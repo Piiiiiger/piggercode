@@ -142,6 +142,32 @@ describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices'
     expect(JSON.parse(launched[launched.indexOf('--settings') + 1] ?? '')).toEqual({ tui: 'fullscreen', ultracode: true });
     expect(launched).not.toContain('--effort');
   });
+
+  it('embeds the built-in statusLine command in the same single --settings JSON flag', () => {
+    const launched = planClaudeNativeTerminalLaunch({
+      resumeClaudeSessionId: null,
+      firstPrompt: 'hi',
+      controls: {
+        ...NO_CONTROLS,
+        modelId: 'claude-opus-5-5',
+        configOptionOverrides: configOptionOverrides({ ultracode: 'true' }),
+      },
+      transcriptExists: () => false,
+      newClaudeSessionId: () => 'new-id',
+      statusLineCommand: "'/opt/piggercode/node' '/opt/piggercode/cliStatuslineEntrypoint.mjs' 'claude'",
+    }).args;
+    expect(launched.filter((arg) => arg === '--settings')).toHaveLength(1);
+    expect(JSON.parse(launched[launched.indexOf('--settings') + 1] ?? '')).toEqual({
+      tui: 'fullscreen',
+      ultracode: true,
+      statusLine: {
+        type: 'command',
+        command: "'/opt/piggercode/node' '/opt/piggercode/cliStatuslineEntrypoint.mjs' 'claude'",
+        padding: 0,
+        refreshInterval: 15,
+      },
+    });
+  });
 });
 
 describe('claudeNativeTerminalEnv', () => {

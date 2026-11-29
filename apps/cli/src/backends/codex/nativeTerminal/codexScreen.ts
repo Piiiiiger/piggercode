@@ -65,7 +65,8 @@ function hasNonGreyText(rawLine: string): boolean {
 
 export type CodexInputBox = 'empty' | 'draft' | 'unknown';
 
-const CODEX_FOOTER_LINE = /(?:\b\d+%\s+(?:context\s+)?left\b|\?\s+for\s+shortcuts|\bshift\+tab\b|\bmodel:\s)/i;
+const CODEX_FOOTER_LINE = /(?:\b\d+%\s+(?:context\s+)?left\b|\?\s+for\s+shortcuts|\bshift\+tab\b|\bmodel:\s|\b(?:Ctx|Context)\s+[━─]{4,}\s+\d+%)/i;
+const CUSTOM_STATUSLINE_BAR = /\b(?:Ctx|Context)\s+[━─]{4,}\s+\d+%/;
 const NUMBERED_CHOOSER_OPTION = /^(?:›\s*)?\d+\.\s+\S/;
 const SLASH_PICKER_ROW = /^\s*\/[a-z0-9_-]+\s{2,}\S/i;
 
@@ -107,10 +108,11 @@ export function readCodexInputBox(screen: string): CodexInputBox {
   const firstRawWithoutPrompt = rawLines[promptIndex]!.replace(/^(\s*(?:\u001b\[[0-9;]*m)*)›/, '$1');
   if (hasNonGreyText(firstRawWithoutPrompt)) return 'draft';
 
-  // Inspect continuation lines between the prompt and the grey status footer.
+  // Inspect continuation lines between the prompt and the status footer.
   for (let index = promptIndex + 1; index < rawLines.length; index += 1) {
     const plain = plainLines[index]!.trim();
     if (!plain) continue;
+    if (CUSTOM_STATUSLINE_BAR.test(plain)) break;
     if (CODEX_FOOTER_LINE.test(plain) && !hasNonGreyText(rawLines[index]!)) break;
     if (CODEX_FOOTER_LINE.test(plain)) continue;
     if (hasNonGreyText(rawLines[index]!)) return 'draft';

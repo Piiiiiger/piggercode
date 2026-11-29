@@ -40,6 +40,17 @@ describe('codexScreen', () => {
       '  2. No',
     ].join('\n');
     expect(readCodexInputBox(chooser)).toBe('unknown');
+
+    const withColoredCustomStatusline = [
+      `${ESC}[2m╭────────────────────────────────────────────╮${ESC}[0m`,
+      `${ESC}[2m│${ESC}[0m >_ ${ESC}[1mOpenAI Codex${ESC}[0m (v0.172.0)                 ${ESC}[2m│${ESC}[0m`,
+      `${ESC}[2m╰────────────────────────────────────────────╯${ESC}[0m`,
+      '',
+      `${ESC}[1m›${ESC}[0m${ESC}[39m${ESC}[49m ${ESC}[2mAsk Codex to do anything${ESC}[0m`,
+      `  ${ESC}[38;2;128;136;152mCtx${ESC}[0m ${ESC}[38;2;86;156;214m━━━${ESC}[38;2;58;62;72m───${ESC}[0m ${ESC}[1;38;2;86;156;214m31%${ESC}[0m · ${ESC}[38;2;120;196;214mGPT 6.2 Sol${ESC}[0m`,
+      `  ${ESC}[2m← for agents · ? for shortcuts${ESC}[0m`,
+    ].join('\n');
+    expect(readCodexInputBox(withColoredCustomStatusline)).toBe('empty');
   });
 
   it('extracts usage-limit notices above the composer without matching user drafts', () => {

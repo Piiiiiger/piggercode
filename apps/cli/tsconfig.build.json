@@ -5,7 +5,8 @@
     "src/lib.ts",
     "src/backends/codex/happyMcpStdioBridge.ts",
     "src/mcp/bridges/remoteMcpStdioBridge.ts",
-    "src/mcp/launchers/stdioMcpServerLauncher.ts"
+    "src/mcp/launchers/stdioMcpServerLauncher.ts",
+    "src/terminal/statusline/cliStatuslineEntrypoint.ts"
   ],
   "exclude": [
     "node_modules",

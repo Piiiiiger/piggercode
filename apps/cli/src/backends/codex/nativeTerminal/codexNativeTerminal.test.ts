@@ -110,6 +110,26 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
     expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: null, controls: NO_CONTROLS, accountLogin: false }).args)
       .not.toContain('-c');
 
+    const withStatuslineOnAccount = planCodexNativeTerminalLaunch({
+      resumeThreadId: null,
+      firstPrompt: null,
+      controls: NO_CONTROLS,
+      accountLogin: true,
+      statuslineProvider: { command: '/opt/piggercode/node', args: ['/opt/piggercode/cliStatuslineEntrypoint.mjs', 'codex'] },
+    }).args;
+    expect(withStatuslineOnAccount).toContain('features.tui_extensions_statusline=true');
+    expect(withStatuslineOnAccount).toContain('tui.status_line_provider={server="piggercode_statusline",tool="statusline"}');
+
+    // Native accountLogin=false keeps zero -c flags so Codex attaches to its shared app-server daemon
+    // (which reads piggercode_statusline from $CODEX_HOME/config.toml).
+    expect(planCodexNativeTerminalLaunch({
+      resumeThreadId: null,
+      firstPrompt: null,
+      controls: NO_CONTROLS,
+      accountLogin: false,
+      statuslineProvider: { command: '/opt/piggercode/node', args: ['/opt/piggercode/cliStatuslineEntrypoint.mjs', 'codex'] },
+    }).args).not.toContain('-c');
+
     const isolatedEnv = codexNativeTerminalEnv({
       baseEnv: {
         PATH: '/bin',

@@ -61,6 +61,16 @@
         "types": "./dist/mcp/launchers/stdioMcpServerLauncher.d.mts",
         "default": "./dist/mcp/launchers/stdioMcpServerLauncher.mjs"
       }
+    },
+    "./terminal/statusline/cliStatuslineEntrypoint": {
+      "require": {
+        "types": "./dist/terminal/statusline/cliStatuslineEntrypoint.d.cts",
+        "default": "./dist/terminal/statusline/cliStatuslineEntrypoint.cjs"
+      },
+      "import": {
+        "types": "./dist/terminal/statusline/cliStatuslineEntrypoint.d.mts",
+        "default": "./dist/terminal/statusline/cliStatuslineEntrypoint.mjs"
+      }
     }
   },
   "bin": {

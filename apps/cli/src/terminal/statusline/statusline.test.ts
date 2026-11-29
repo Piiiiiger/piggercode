@@ -1,0 +1,391 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { estimateTokenCost } from './pricing';
+import { readGitSummary } from './gitInfo';
+import { scanProviderSpend } from './transcriptSpend';
+import { renderClaudePanel, renderAgyPanel, renderCodexUiTree } from './renderPanel';
+import { handleCodexStatuslineRpc } from './codexMcpServer';
+
+const ANSI_RE = /\u001b\[[0-9;]*m/g;
+const stripAnsi = (value: string): string => value.replace(ANSI_RE, '');
+
+const tempDirs: string[] = [];
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('pricing', () => {
+  it('prices Claude, Codex/OpenAI, and Gemini/Antigravity models with cache discounts', () => {
+    const opus = estimateTokenCost('claude-opus-5-5', {
+      inputTokens: 100_000,
+      outputTokens: 10_000,
+      cacheWrite5mTokens: 50_000,
+      cacheReadTokens: 200_000,
+    });
+    // 0.1*4 + 0.01*20 + 0.05*5 + 0.2*0.2 = 0.4 + 0.2 + 0.25 + 0.04 = 0.89
+    expect(opus.totalUsd).toBeCloseTo(0.89, 5);
+
+    const codex = estimateTokenCost('gpt-6.2-sol', {
+      inputTokens: 100_000,
+      outputTokens: 20_000,
+      cacheReadTokens: 400_000,
+    });
+    expect(codex.totalUsd).toBeGreaterThan(0.2);
+
+    const agy = estimateTokenCost('Gemini 4 Carbon (High)', {
+      inputTokens: 100_000,
+      outputTokens: 20_000,
+      cacheReadTokens: 300_000,
+    });
+    expect(agy.totalUsd).toBeGreaterThan(0.2);
+  });
+});
+
+describe('gitInfo', () => {
+  it('reads branch from .git/HEAD directly even when git status is skipped (e.g. shared mounts)', () => {
+    const repo = makeTempDir('pc-git-');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/pigger\n');
+    const nested = join(repo, 'apps', 'cli');
+    mkdirSync(nested, { recursive: true });
+
+    const summary = readGitSummary(nested, { skipSubprocess: true });
+    expect(summary).toEqual({ branch: 'pigger', dirty: false, ahead: 0, behind: 0 });
+  });
+});
+
+describe('transcriptSpend', () => {
+  it('incrementally aggregates Claude, Codex, and Agy transcripts without double-counting', () => {
+    const root = makeTempDir('pc-spend-');
+    const cacheRoot = join(root, 'cache');
+    const now = new Date('2026-11-29T10:00:00Z');
+
+    // 1. Claude JSONL (dedupes streaming updates by message.id)
+    const claudeDir = join(root, 'claude', 'proj-a');
+    mkdirSync(claudeDir, { recursive: true });
+    const claudeFile = join(claudeDir, 's1.jsonl');
+    writeFileSync(
+      claudeFile,
+      [
+        JSON.stringify({
+          timestamp: '2026-11-29T09:00:00Z',
+          message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 10_000, output_tokens: 500 } },
+        }),
+        JSON.stringify({
+          timestamp: '2026-11-29T09:00:02Z',
+          message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 10_000, output_tokens: 2_000 } },
+        }),
+      ].join('\n') + '\n',
+    );
+    const claudeFirst = scanProviderSpend({ provider: 'claude', roots: [join(root, 'claude')], cacheDir: cacheRoot, now });
+    // 10k * $4/M + 2k * $20/M = 0.04 + 0.04 = 0.08
+    expect(claudeFirst.monthUsd).toBeCloseTo(0.08, 4);
+
+    appendFileSync(
+      claudeFile,
+      JSON.stringify({
+        timestamp: '2026-11-29T09:30:00Z',
+        message: { id: 'm2', model: 'claude-opus-5-5', usage: { input_tokens: 5_000, output_tokens: 1_000 } },
+      }) + '\n',
+    );
+    const claudeSecond = scanProviderSpend({ provider: 'claude', roots: [join(root, 'claude')], cacheDir: cacheRoot, now });
+    // + (5k * $4/M + 1k * $20/M = 0.04) => 0.12
+    expect(claudeSecond.monthUsd).toBeCloseTo(0.12, 4);
+
+    // 2. Codex rollout JSONL (uses last_token_usage delta, input_tokens includes cached_input_tokens, skips duplicate total_tokens)
+    const codexDir = join(root, 'codex', '2026', '11', '29');
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(
+      join(codexDir, 'rollout-1.jsonl'),
+      [
+        JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-6.2-sol' } }),
+        JSON.stringify({
+          timestamp: '2026-11-29T09:10:00Z',
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: {
+              total_token_usage: { input_tokens: 20_000, cached_input_tokens: 5_000, output_tokens: 1_000, total_tokens: 21_000 },
+              last_token_usage: { input_tokens: 20_000, cached_input_tokens: 5_000, output_tokens: 1_000, total_tokens: 21_000 },
+            },
+          },
+        }),
+        // Duplicate snapshot with identical total_tokens must not double-count
+        JSON.stringify({
+          timestamp: '2026-11-29T09:10:01Z',
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: {
+              total_token_usage: { input_tokens: 20_000, cached_input_tokens: 5_000, output_tokens: 1_000, total_tokens: 21_000 },
+              last_token_usage: { input_tokens: 20_000, cached_input_tokens: 5_000, output_tokens: 1_000, total_tokens: 21_000 },
+            },
+          },
+        }),
+      ].join('\n') + '\n',
+    );
+    const codexSpend = scanProviderSpend({ provider: 'codex', roots: [join(root, 'codex')], cacheDir: cacheRoot, now });
+    const expectedCodexOnce = estimateTokenCost('gpt-6.2-sol', {
+      inputTokens: 15_000,
+      cacheReadTokens: 5_000,
+      outputTokens: 1_000,
+    }).totalUsd;
+    expect(codexSpend.monthUsd).toBeCloseTo(expectedCodexOnce, 5);
+
+    // 3. Antigravity transcript.jsonl
+    const agyDir = join(root, 'agy', 'conv-1', '.system_generated', 'logs');
+    mkdirSync(agyDir, { recursive: true });
+    writeFileSync(
+      join(agyDir, 'transcript.jsonl'),
+      JSON.stringify({
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-11-29T09:20:00Z',
+        model: 'gemini-4-carbon-high',
+        input_tokens: 10_000,
+        cache_read_tokens: 30_000,
+        output_tokens: 2_000,
+      }) + '\n',
+    );
+    const agySpend = scanProviderSpend({ provider: 'agy', roots: [join(root, 'agy')], cacheDir: cacheRoot, now });
+    const expectedAgy = estimateTokenCost('gemini-4-carbon-high', {
+      inputTokens: 10_000,
+      cacheReadTokens: 30_000,
+      outputTokens: 2_000,
+    }).totalUsd;
+    expect(agySpend.monthUsd).toBeCloseTo(expectedAgy, 5);
+    expect(agySpend.sessionUsdByConversation['conv-1']).toBeCloseTo(expectedAgy, 5);
+    expect(agySpend.complete).toBe(true);
+  });
+
+  it('compacts older historical turns by month while preserving all-time/session totals and supporting bounded-budget incremental scans', () => {
+    const root = makeTempDir('pc-spend-compact-');
+    const cacheRoot = join(root, 'cache');
+    const now = new Date('2026-11-29T10:00:00Z');
+    const claudeDir = join(root, 'claude', 'proj-b');
+    mkdirSync(claudeDir, { recursive: true });
+
+    // Older archive file from prior month + earlier in current month (> 8 days ago)
+    const oldFile = join(claudeDir, 'old-session.jsonl');
+    writeFileSync(
+      oldFile,
+      [
+        JSON.stringify({
+          timestamp: '2026-10-15T12:00:00Z',
+          message: { id: 'oct-1', model: 'claude-opus-5-5', usage: { input_tokens: 100_000, output_tokens: 10_000 } },
+        }),
+        JSON.stringify({
+          timestamp: '2026-11-05T12:00:00Z',
+          message: { id: 'nov-early', model: 'claude-opus-5-5', usage: { input_tokens: 50_000, output_tokens: 5_000 } },
+        }),
+      ].join('\n') + '\n',
+    );
+
+    // Recent active session file
+    const activeFile = join(claudeDir, 'active-session.jsonl');
+    writeFileSync(
+      activeFile,
+      [
+        // Non-usage progress/tool line must be skipped cheaply without affecting totals
+        JSON.stringify({ type: 'user', message: { content: 'hello world' } }),
+        JSON.stringify({
+          timestamp: '2026-11-29T09:45:00Z',
+          message: { id: 'live-1', model: 'claude-opus-5-5', usage: { input_tokens: 25_000, output_tokens: 2_500 } },
+        }),
+      ].join('\n') + '\n',
+    );
+
+    // Budget = 0ms still processes at least the highest-priority active session first
+    const firstSlice = scanProviderSpend({
+      provider: 'claude',
+      roots: [join(root, 'claude')],
+      cacheDir: cacheRoot,
+      priorityConversationId: 'active-session',
+      budgetMs: 0,
+      now,
+    });
+    // live-1 = 0.025*4 + 0.0025*20 = 0.15
+    expect(firstSlice.sessionUsdByConversation['active-session']).toBeCloseTo(0.15, 5);
+    expect(firstSlice.complete).toBe(false);
+
+    // Next slice finishes remaining archive file and converges exact month/all totals
+    const converged = scanProviderSpend({
+      provider: 'claude',
+      roots: [join(root, 'claude')],
+      cacheDir: cacheRoot,
+      now,
+    });
+    expect(converged.complete).toBe(true);
+    // oct-1 = 0.60, nov-early = 0.30, live-1 = 0.15
+    expect(converged.fiveHourUsd).toBeCloseTo(0.15, 5);
+    expect(converged.sevenDayUsd).toBeCloseTo(0.15, 5);
+    expect(converged.monthUsd).toBeCloseTo(0.45, 5);
+    expect(converged.allUsd).toBeCloseTo(1.05, 5);
+    expect(converged.sessionUsdByConversation['old-session']).toBeCloseTo(0.9, 5);
+  });
+});
+
+describe('renderPanel', () => {
+  const now = new Date('2026-11-29T10:00:00Z');
+
+  it('renders Agy multi-line panel with unified USED %, reset countdowns, spend columns, account, and activity', () => {
+    const output = renderAgyPanel(
+      {
+        conversation_id: 'conv-1',
+        cwd: '/home/user/piggercode',
+        model: { id: 'Gemini 4 Carbon (High)', display_name: 'Gemini 4 Carbon (High)', effort: 'high' },
+        context_window: {
+          used_percentage: 14.7,
+          context_window_size: 1_048_576,
+          total_input_tokens: 154_344,
+          total_output_tokens: 40_129,
+          current_usage: { cache_read_input_tokens: 162_540 },
+        },
+        quota: {
+          'gemini-5h': { remaining_fraction: 0.91, reset_in_seconds: 4320 },
+          'gemini-weekly': { remaining_fraction: 0.95, reset_in_seconds: 372600 },
+          '3p-5h': { remaining_fraction: 1, reset_in_seconds: 0 },
+          '3p-weekly': { remaining_fraction: 1, reset_in_seconds: 0 },
+        },
+        email: 'dev@example.test',
+        plan_tier: 'Google AI Pro',
+        cycle_mode: 'auto',
+        agent_state: 'working',
+        task_count: 1,
+        subagents: [{ name: 'r1', role: 'Researcher', status: 'running' }],
+        terminal_width: 110,
+      },
+      {
+        spend: { fiveHourUsd: 4.2, sevenDayUsd: 28.5, monthUsd: 186, allUsd: 412, sessionUsd: 1.42 },
+        git: { branch: 'pigger', dirty: false, ahead: 0, behind: 0 },
+        now,
+      },
+    );
+
+    const plain = stripAnsi(output);
+    // Remaining 0.91 -> 9% used (NOT 91%!)
+    expect(plain).toContain('Context');
+    expect(plain).toContain('15%');
+    expect(plain).toContain('Gem 5h');
+    expect(plain).toContain('9%');
+    expect(plain).toContain('resets in 1h 12m');
+    expect(plain).toContain('Gem 7d');
+    expect(plain).toContain('5%');
+    expect(plain).toContain('session');
+    expect(plain).toContain('$1.42');
+    expect(plain).toContain('month');
+    expect(plain).toContain('$186');
+    expect(plain).toContain('all');
+    expect(plain).toContain('$412');
+    expect(plain).toContain('Gemini 4 Carbon');
+    expect(plain).toContain('dev@example.test');
+    expect(plain).toContain('piggercode ⎇ pigger');
+    expect(plain).toContain('Researcher');
+    // Must never emit standalone 10+ horizontal rule lines that would confuse agyScreen findInputBox
+    for (const line of plain.split('\n')) {
+      expect(/^─{10,}$/.test(line.trim())).toBe(false);
+    }
+  });
+
+  it('renders Claude multi-line panel without triggering limit-notice regexes', () => {
+    const output = renderClaudePanel(
+      {
+        model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' },
+        effort: { level: 'xhigh' },
+        cwd: '/home/user/piggercode',
+        context_window: {
+          used_percentage: 78,
+          context_window_size: 1_000_000,
+          current_usage: { input_tokens: 480_000, cache_read_input_tokens: 300_000 },
+        },
+        prompt_cache: { warm: true, caching_observed: true, ttl: '1h', expires_at: Math.floor(now.getTime() / 1000) + 3480, recache_tokens_if_cold: 300_000 },
+        cost: { total_cost_usd: 8.35 },
+      },
+      {
+        quota: {
+          five_hour: { utilization: 100, resets_at: '2026-11-29T11:48:00Z' },
+          seven_day: { utilization: 35, resets_at: '2026-12-04T12:00:00Z' },
+        },
+        spend: { fiveHourUsd: 88.4, sevenDayUsd: 429, monthUsd: 3100, allUsd: 3500, sessionUsd: 8.35 },
+        git: { branch: 'pigger', dirty: true, ahead: 1, behind: 0 },
+        accountLabel: 'work',
+        columns: 110,
+        now,
+      },
+    );
+    const plain = stripAnsi(output);
+    expect(plain).toContain('Context');
+    expect(plain).toContain('78%');
+    expect(plain).toContain('780k/1.0M');
+    expect(plain).toContain('cache 58m');
+    expect(plain).toContain('rebuild $2.40');
+    expect(plain).toContain('5-hour');
+    expect(plain).toContain('100%');
+    expect(plain).toContain('resets in 1h 48m');
+    expect(plain).toContain('Opus 5.5');
+    expect(plain).toContain('work');
+    // Must not match CLAUDE_LIMIT_NOTICE_RE
+    expect(/(?:you(?:'ve| have)\s+hit\s+your\s+limit|claude\s+usage\s+limit\s+reached|rate\s+limit\s+(?:reached|exceeded)|resets\s+\d{1,2}(?::\d{2})?\s*(?:am|pm))/i.test(plain)).toBe(false);
+  });
+
+  it('renders Codex single-row UiTree within Codex node/depth budgets and responds via MCP resources/read', () => {
+    const state = {
+      account: {
+        rate_limits: [
+          {
+            limit_id: 'codex',
+            limit_name: null,
+            primary_limit: { used_percent: 18, window_minutes: 300, resets_at: Math.floor(now.getTime() / 1000) + 6480 },
+            secondary_limit: { used_percent: 35, window_minutes: 10080, resets_at: Math.floor(now.getTime() / 1000) + 439200 },
+          },
+        ],
+      },
+      thread: {
+        id: 't-1',
+        agent: { state: 'working' },
+        model: { display_name: 'GPT 6.2 Sol', id: 'gpt-6.2-sol', reasoning_level: 'high', service_tier: 'fast' },
+        workspace: { cwd: '/home/user/piggercode' },
+        usage: {
+          context: { used_percentage: 31, used_tokens: 84_000, context_window_size: 272_000 },
+          total: { total_input_tokens: 100_000, cache_read_input_tokens: 80_000, cache_write_input_tokens: 0, other_input_tokens: 20_000, output_tokens: 5_000 },
+        },
+      },
+    };
+    const tree = renderCodexUiTree(state, {
+      spend: { fiveHourUsd: 14.2, sevenDayUsd: 89, monthUsd: 420, allUsd: 980, sessionUsd: 1.2 },
+      git: { branch: 'pigger', dirty: false, ahead: 0, behind: 0 },
+      now,
+    });
+    const serialized = JSON.stringify(tree);
+    expect(typeof tree === 'object' && tree !== null ? tree.props : null).toEqual({ gap: 1, wrap: 'nowrap' });
+    expect(serialized.length).toBeLessThan(16_384);
+    expect(serialized).toContain('Ctx');
+    expect(serialized).toContain('31%');
+    expect(serialized).toContain('18%');
+    expect(serialized).toContain('35%');
+    expect(serialized).toContain('$980');
+    expect(serialized).toContain('GPT 6.2 Sol');
+
+    const toolsList = handleCodexStatuslineRpc('tools/list', {}, () => tree);
+    expect((toolsList as { tools: Array<{ name: string }> }).tools[0]?.name).toBe('statusline');
+
+    const readRes = handleCodexStatuslineRpc(
+      'resources/read',
+      { uri: 'ui://piggercode/statusline', _meta: { 'com.openai/codex-statusline-state': state } },
+      () => tree,
+    ) as { contents: Array<{ text: string }> };
+    expect(JSON.parse(readRes.contents[0]!.text)).toEqual(tree);
+  });
+});

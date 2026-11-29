@@ -71,6 +71,12 @@ const COMMAND_SURFACE_MANIFEST: readonly CliCommandSurfaceEntry[] = [
     allowTmux: false,
   },
   {
+    command: 'statusline',
+    rootHelpLabel: 'piggercode statusline',
+    rootHelpDescription: 'Configure and render the status panel for Claude Code, Codex, and Antigravity CLI',
+    allowTmux: false,
+  },
+  {
     command: 'service',
     rootHelpLabel: 'piggercode service',
     rootHelpDescription: 'Manage automatic startup',

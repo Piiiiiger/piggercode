@@ -27,6 +27,7 @@ import { handleSelfCliCommand } from './commands/self';
 import { handleSelfUpdateCliCommand } from './commands/selfUpdate';
 import { handleSetupCliCommand } from './commands/setup';
 import { handleStatusCliCommand } from './commands/status';
+import { handleStatuslineCliCommand } from './commands/statusline';
 import { handleToolsCliCommand } from './commands/tools';
 
 export type CommandContext = Readonly<{
@@ -84,6 +85,7 @@ export const commandRegistry: Readonly<Record<string, CommandHandler>> = {
   'self-update': handleSelfUpdateCliCommand,
   setup: handleSetupCliCommand,
   status: handleStatusCliCommand,
+  statusline: handleStatuslineCliCommand,
   tools: handleToolsCliCommand,
   ...buildAgentCommandRegistry(),
 };

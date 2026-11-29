@@ -32,6 +32,12 @@ import {
   type TerminalChildPlan,
   type TerminalScreenInspection,
 } from '@/terminal/nativeTerminal/terminalConnectedAccountSwitcher';
+import {
+  buildCodexStatuslineOverrideArgs,
+  ensureCodexStatuslineConfigToml,
+  resolveCliStatuslineProcessSpec,
+  type StatuslineProcessSpec,
+} from '@/terminal/statusline/resolveStatuslineLaunch';
 import { logger } from '@/ui/logger';
 import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSessionDetectionEnv';
 
@@ -109,9 +115,10 @@ export const codexNativeTerminal: NativeTerminalProvider = {
   flavor: 'codex',
   name: 'Codex',
   logPrefix: '[codex-terminal]',
-  planLaunch: ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment }) => {
+  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment }) => {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
     const codex = requireProviderCliLaunchSpec('codex', { processEnv: ambientBaseEnv });
+    const statuslineProvider = await resolveCliStatuslineProcessSpec('codex');
     const pane = createOwnTerminalPane();
     let activeChildEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...initialPreparedEnv };
 
@@ -128,6 +135,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
         firstPrompt: plan.firstPrompt,
         controls,
         accountLogin,
+        statuslineProvider,
       });
       if (launch.threadId) {
         plan.hooks.onConversationId?.(launch.threadId);
@@ -136,6 +144,11 @@ export const codexNativeTerminal: NativeTerminalProvider = {
       return {
         cli: { command: codex.command, args: [...codex.args, ...launch.args] },
         env,
+        beforeStart: async () => {
+          if (!accountLogin && statuslineProvider) {
+            ensureCodexStatuslineConfigToml(codexHome, statuslineProvider);
+          }
+        },
         ...(plan.commitBeforeSpawn ? { beforeSpawn: plan.commitBeforeSpawn } : {}),
         follow: ({ session, childPid, reportActivity, reportStarted }) => {
           plan.hooks.onChildPid?.(childPid);
@@ -259,11 +272,18 @@ export function planCodexNativeTerminalLaunch(params: Readonly<{
   controls: NativeTerminalControls;
   /** The session runs with a connected account's own Codex home (not the machine's native login). */
   accountLogin: boolean;
+  statuslineProvider?: StatuslineProcessSpec | null;
 }>): Readonly<{ threadId: string | null; args: string[] }> {
   const choices = [
     '--no-alt-screen',
     ...codexControlArgs(params.controls),
-    ...(params.accountLogin ? ['-c', 'cli_auth_credentials_store="file"'] : []),
+    ...(params.accountLogin
+      ? [
+          '-c',
+          'cli_auth_credentials_store="file"',
+          ...(params.statuslineProvider ? buildCodexStatuslineOverrideArgs(params.statuslineProvider) : []),
+        ]
+      : []),
   ];
   const resume = params.resumeThreadId?.trim() ?? '';
   if (resume) return { threadId: resume, args: [...choices, 'resume', resume] };

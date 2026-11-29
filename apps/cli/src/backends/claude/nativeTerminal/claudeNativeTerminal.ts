@@ -33,6 +33,7 @@ import {
   type TerminalChildPlan,
   type TerminalScreenInspection,
 } from '@/terminal/nativeTerminal/terminalConnectedAccountSwitcher';
+import { resolveCliStatuslineShellCommand } from '@/terminal/statusline/resolveStatuslineLaunch';
 import { logger } from '@/ui/logger';
 
 import { planClaudeNativeTerminalLaunch } from './claudeNativeTerminalLaunch';
@@ -156,6 +157,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
   planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment }) => {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
     const claude = requireProviderCliLaunchSpec('claude', { processEnv: ambientBaseEnv });
+    const statusLineCommand = await resolveCliStatuslineShellCommand('claude');
     const pane = createOwnTerminalPane();
     let activeChildEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...initialPreparedEnv };
 
@@ -177,6 +179,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
           ? await readClaudeLastReplyChoices(resumeTranscript)
           : null,
         newClaudeSessionId: randomUUID,
+        statusLineCommand,
       });
       plan.hooks.onConversationId?.(launch.claudeSessionId);
       const transcriptPath = transcriptOf(launch.claudeSessionId);

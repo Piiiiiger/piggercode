@@ -17,6 +17,7 @@ describe('CLI command-surface manifest', () => {
       'notify',
       'install',
       'status',
+      'statusline',
       'service',
       'daemon',
       'doctor',
@@ -38,6 +39,7 @@ describe('CLI command-surface manifest', () => {
     expect(isTmuxAllowedCommand('daemon')).toBe(false);
     expect(isTmuxAllowedCommand('service')).toBe(false);
     expect(isTmuxAllowedCommand('status')).toBe(false);
+    expect(isTmuxAllowedCommand('statusline')).toBe(false);
     expect(isTmuxAllowedCommand('session')).toBe(false);
     expect(isTmuxAllowedCommand('sessions')).toBe(false);
     expect(isTmuxAllowedCommand('automation')).toBe(false);

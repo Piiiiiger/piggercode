@@ -42,6 +42,7 @@ import type { NativeTerminalActivity } from '@/terminal/nativeTerminal/nativeTer
 import { createOwnTerminalPane, type OwnTerminalPane } from '@/terminal/nativeTerminal/ownTerminalPane';
 import type { NativeTerminalControls, NativeTerminalProvider } from '@/terminal/nativeTerminal/runNativeTerminal';
 import type { NativeTerminalCliSpec, NativeTerminalSessionClient } from '@/terminal/nativeTerminal/runNativeTerminalSession';
+import { resolveCliStatuslineShellCommand } from '@/terminal/statusline/resolveStatuslineLaunch';
 import { logger } from '@/ui/logger';
 import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSessionDetectionEnv';
 import { openSqliteDatabaseSync, type SqliteDatabaseSync, type SqliteStatementSync } from '@/utils/sqlite/sqliteSync';
@@ -96,6 +97,8 @@ export type AgyNativeTerminalDeps = Readonly<{
   resolveAccountLinkPath?: (accountId: string) => string;
   /** The agy command to run (the managed or installed one). */
   resolveAgy: () => Readonly<{ command: string; args: readonly string[] }>;
+  /** Built-in PiggerCode status panel shell command for agy's statusLine setting. */
+  resolveStatusLineCommand?: () => Promise<string | null>;
 }>;
 
 const DEFAULT_DEPS: AgyNativeTerminalDeps = {
@@ -121,6 +124,7 @@ const DEFAULT_DEPS: AgyNativeTerminalDeps = {
   },
   resolveAccountLinkPath: (accountId) => join(resolveAgyAccountsDir(), accountId),
   resolveAgy: () => requireProviderCliLaunchSpec('agy', { processEnv: process.env }),
+  resolveStatusLineCommand: () => resolveCliStatuslineShellCommand('agy'),
 };
 
 /**
@@ -168,11 +172,13 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
       };
       const account = await chooseAccount(controls.modelId?.trim() || null);
       if (!account) throw new Error(noLoginMessage(refusal));
+      const statusLineCommand = (await deps.resolveStatusLineCommand?.()) ?? null;
       const buildChild = (plan: AgyChildPlan): NativeTerminalCliSpec => {
         const launch = planAgyNativeTerminalLaunch({
           resumeConversationId: plan.conversationId,
           firstPrompt: plan.firstPrompt,
           controls,
+          statusLineCommand,
         });
         const agy = deps.resolveAgy();
         const cli = { command: agy.command, args: [...agy.args, ...launch.args] };
@@ -300,6 +306,7 @@ export function planAgyNativeTerminalLaunch(params: Readonly<{
    */
   firstPrompt: string | null;
   controls: NativeTerminalControls;
+  statusLineCommand?: string | null;
 }>): Readonly<{ conversationId: string | null; args: string[] }> {
   const rawModelId = params.controls.modelId?.trim() ?? '';
   const modelId = rawModelId && rawModelId !== 'default' ? rawModelId : '';
@@ -309,10 +316,21 @@ export function planAgyNativeTerminalLaunch(params: Readonly<{
     )
     : null;
   const resume = params.resumeConversationId?.trim() ?? '';
+  const sessionSettings = params.statusLineCommand
+    ? JSON.stringify({
+        title: AGY_STATE_TITLE_SETTING,
+        statusLine: {
+          type: 'command',
+          enabled: true,
+          stack_with_default: false,
+          command: params.statusLineCommand,
+        },
+      })
+    : AGY_SESSION_SETTINGS;
   // agy 1.5.14 takes `--conversation` and `--prompt-interactive` together; a conversation it cannot find
   // gets a warning and a new conversation with the prompt.
   const args = [
-    `--settings=${AGY_SESSION_SETTINGS}`,
+    `--settings=${sessionSettings}`,
     ...(modelId ? [`--model=${modelId}`] : []),
     ...(reasoningEffort ? [`--effort=${reasoningEffort}`] : []),
     ...agyPermissionArgs(params.controls.permissionMode ?? 'default'),

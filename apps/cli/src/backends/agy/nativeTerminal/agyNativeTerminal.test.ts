@@ -89,6 +89,21 @@ describe('planAgyNativeTerminalLaunch', () => {
 
     const prompted = planAgyNativeTerminalLaunch({ resumeConversationId: FIRST, firstPrompt: 'go on', controls: NO_CONTROLS });
     expect(prompted.args.filter((arg) => !arg.startsWith('--settings='))).toEqual([`--conversation=${FIRST}`, '--prompt-interactive=go on']);
+
+    const withStatusline = planAgyNativeTerminalLaunch({
+      resumeConversationId: null,
+      firstPrompt: null,
+      controls: NO_CONTROLS,
+      statusLineCommand: "'/opt/piggercode/node' '/opt/piggercode/cliStatuslineEntrypoint.mjs' 'agy'",
+    });
+    const parsed = sessionSettings(withStatusline.args) as Record<string, unknown>;
+    expect(parsed.title).toBeDefined();
+    expect(parsed.statusLine).toEqual({
+      type: 'command',
+      enabled: true,
+      stack_with_default: false,
+      command: "'/opt/piggercode/node' '/opt/piggercode/cliStatuslineEntrypoint.mjs' 'agy'",
+    });
   });
 
   it('starts agy with the model and Thinking level chosen for the session, avoiding conflicts with suffixed ids and leaving default to agy itself', () => {

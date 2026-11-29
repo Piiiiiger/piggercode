@@ -23,8 +23,22 @@ export type ClaudeNativeTerminalLaunch = Readonly<{
  * broken, repeated lines (2026-11-14, phone and computer open at once).
  * Claude reads one `--settings` flag, so Ultracode, when chosen, goes in the same one.
  */
-function claudeSettingsArgs(ultracode: boolean): string[] {
-  return ['--settings', JSON.stringify(ultracode ? { tui: 'fullscreen', ultracode: true } : { tui: 'fullscreen' })];
+function claudeSettingsArgs(ultracode: boolean, statusLineCommand?: string | null): string[] {
+  const settings: Record<string, unknown> = {
+    tui: 'fullscreen',
+    ...(ultracode ? { ultracode: true } : {}),
+    ...(statusLineCommand
+      ? {
+          statusLine: {
+            type: 'command',
+            command: statusLineCommand,
+            padding: 0,
+            refreshInterval: 15,
+          },
+        }
+      : {}),
+  };
+  return ['--settings', JSON.stringify(settings)];
 }
 
 /**
@@ -44,6 +58,7 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
   /** The model and thinking level the conversation to resume last answered with, when known. */
   lastReplyChoices?: ClaudeReplyChoices | null;
   newClaudeSessionId: () => string;
+  statusLineCommand?: string | null;
 }>): ClaudeNativeTerminalLaunch {
   const resume = params.resumeClaudeSessionId?.trim() ?? '';
   const resuming = resume !== '' && params.transcriptExists(resume);
@@ -55,7 +70,7 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
     modelId,
     ultracode: readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'ultracode'),
   });
-  const settings = claudeSettingsArgs(ultracode);
+  const settings = claudeSettingsArgs(ultracode, params.statusLineCommand);
   const choices = claudeControlArgs({ controls: params.controls, modelId, effort, ultracode });
   const prompt = params.firstPrompt ? ['--', params.firstPrompt] : [];
   if (resuming) {

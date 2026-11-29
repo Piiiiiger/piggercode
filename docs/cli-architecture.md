@@ -2679,6 +2679,15 @@ record contains operation context only; it excludes request contents and server
 error payloads. It does not distinguish transport from local preparation failures
 and does not imply a replay guarantee.
 
+## Terminal status panel (development)
+
+`apps/cli/src/terminal/statusline` owns the built-in terminal status panel for Claude Code, Codex, and Antigravity CLI (`agy`).
+
+- `cliStatuslineEntrypoint.ts` is packaged as a standalone runtime entrypoint (`dist/terminal/statusline/cliStatuslineEntrypoint.mjs`) invoked through the managed JavaScript runtime (`resolveNodeBackedMcpServerCommand`), without spawning system `node` or package managers.
+- Claude Code and Antigravity CLI terminal launches inject `statusLine` through their session `--settings` flag (`claudeNativeTerminalLaunch.ts` and `agyNativeTerminal.ts`), rendering aligned context, quota utilization (unified as percentage used with reset countdowns), incremental cached token-based USD spend (`session`, `5h`, `7d`, `month`, `all`), active model/effort/account/repository branch, and in-flight tool or subagent activity.
+- Codex terminal launches keep native sessions free of `-c` overrides by registering `piggercode_statusline` in `$CODEX_HOME/config.toml` (`ensureCodexStatuslineConfigToml`), while embedded connected-account Codex sessions pass the equivalent `-c` overrides (`planCodexNativeTerminalLaunch`). `codexMcpServer.ts` serves Codex's single-row `ui://piggercode/statusline` UI tree over stdio MCP, and `codexScreen.ts` stops composer draft continuation scanning at the rendered statusline row.
+- `piggercode statusline setup` configures local `~/.claude/settings.json`, `~/.codex/config.toml`, and `~/.gemini/antigravity-cli/settings.json` to use the same entrypoint outside PiggerCode sessions.
+
 ## Implementation references
 - CLI entry: `apps/cli/src/index.ts`
 - Daemon: `apps/cli/src/daemon`
