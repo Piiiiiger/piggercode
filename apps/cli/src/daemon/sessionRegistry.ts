@@ -240,6 +240,7 @@ export async function refreshSessionMarkerRespawn(params: Readonly<{
   pid: number;
   spawnOptions: SpawnSessionOptions;
   encryptionMaterial?: RespawnDescriptorEncryptionMaterial;
+  metadataPatch?: Record<string, unknown>;
 }>): Promise<void> {
   await runWithSessionMarkerMutationLock(params.pid, async () => {
     let existing: DaemonSessionMarker | null = null;
@@ -267,8 +268,16 @@ export async function refreshSessionMarkerRespawn(params: Readonly<{
     if (!respawn) return;
 
     const { happyHomeDir: _happyHomeDir, updatedAt: _updatedAt, ...rest } = existing;
+    const nextMetadata = params.metadataPatch
+      ? (
+        existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
+          ? { ...(existing.metadata as Record<string, unknown>), ...params.metadataPatch }
+          : { ...params.metadataPatch }
+      )
+      : existing.metadata;
     await writeSessionMarkerUnlocked({
       ...rest,
+      ...(nextMetadata !== undefined ? { metadata: nextMetadata } : {}),
       respawn,
     });
   });

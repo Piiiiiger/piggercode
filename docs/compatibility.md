@@ -158,6 +158,21 @@ Before adding dual writers, parallel persisted formats, rollout modes, operator 
   lists the real home's login next to the link (the same Google account twice): a rollback removes the
   link and the marker by hand.
 
+### Per-session account assignment for Gemini, Codex, and Claude (2026-11-29)
+
+- Session spawn/resume payloads and session metadata gain optional `agyAccountAssignmentV1`,
+  `terminalAccountAssignmentV1`, and `terminalAccountSwitchV1`, plus `reason: 'manual'`,
+  `waitingFor: 'limit_dialog'`, `failure: 'no_usable_account'`, and `handledAssignedAtMs` on banner states.
+  Older apps ignore unknown metadata keys and unparsed banner variants; older CLIs ignore unknown spawn
+  fields and continue automatic selection.
+- New session RPCs `agy.accountSwitch.assign`, `terminal.accountSwitch.assign`, and
+  `terminal.accountSwitch.confirm` are registered by updated native-terminal runners, and the local daemon
+  control server adds `POST /terminal-account/session` between a machine's own runner and daemon. When the
+  app sends an assign or confirm RPC to an older active runner, `RPC_METHOD_NOT_FOUND` surfaces an update
+  prompt; when a session is stopped (`RPC_METHOD_NOT_AVAILABLE`), the app writes the assignment directly to
+  session metadata (`agyAccountAssignmentV1` / `terminalAccountAssignmentV1` + monotonic
+  `connectedServicesUpdatedAt`) so the next reopen applies it.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.

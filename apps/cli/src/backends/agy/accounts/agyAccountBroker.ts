@@ -4,6 +4,7 @@ import {
   AGY_DEFAULT_ACCOUNT_ID,
   resolveAgyMeterWindowMs,
   resolveAgyRelevantMeterIds,
+  type AgyAccountAssignmentV1,
   type AgyAccountDecisionV1,
   type AgyAccountSessionRequestV1,
   type AgyAccountSessionResponseV1,
@@ -60,6 +61,7 @@ type PendingSwitch = Readonly<{
   toAccountHomeDir: string | null;
   toAccountEntry: string | null;
   reason: AgyAccountSwitchReason;
+  assignmentHandledAtMs?: number;
 }>;
 
 type SessionRecord = {
@@ -67,6 +69,8 @@ type SessionRecord = {
   accountEntry: string | null;
   childEpoch: number;
   modelId: string | null;
+  assignment: AgyAccountAssignmentV1 | null;
+  handledAssignedAtMs: number;
   /** When the runner's limit line was first seen with no later reading of the login's own quota yet. */
   limitHitSinceMs: number | null;
   /** The login's relevant numbers when the limit line was first judged: only different ones, or a read of agy, outweigh it. */
@@ -139,7 +143,7 @@ export function createAgyAccountBroker(params: Readonly<{
     let record = sessions.get(runnerKey);
     if (!record) {
       record = {
-        accountId: null, accountEntry: null, childEpoch: 0, modelId: null, limitHitSinceMs: null, hitMetersKey: null, switchTimes: [], pending: null, allExhausted: false, earliestResetAtMs: null,
+        accountId: null, accountEntry: null, childEpoch: 0, modelId: null, assignment: null, handledAssignedAtMs: 0, limitHitSinceMs: null, hitMetersKey: null, switchTimes: [], pending: null, allExhausted: false, earliestResetAtMs: null,
       };
       sessions.set(runnerKey, record);
     }
@@ -375,6 +379,51 @@ export function createAgyAccountBroker(params: Readonly<{
     found.length === 0 ? null : found.reduce((a, b) => (b.atMs < a.atMs || (b.atMs === a.atMs && b.priority > a.priority) ? b : a))
   );
 
+  const isLoginCoolingDown = (login: Login): boolean => {
+    const at = cooldownStartedAtMs.get(instanceKey(login.accountId, login.entry))
+      ?? cooldownStartedAtMs.get(instanceKey(login.accountId, null));
+    return at !== undefined && now() - at < policy.cooldownMs;
+  };
+
+  const inspectLoginQuota = (
+    login: Login,
+    readings: readonly AgyAccountUsageV1[],
+    modelId: string | null,
+    exceptRunnerKey?: string,
+  ): Readonly<{ kind: 'healthy' | 'low' | 'exhausted' | 'unknown'; remainingPercent: number | null }> => {
+    const reading = readings.find((candidate) => candidate.accountId === login.accountId) ?? null;
+    const state = reading ? toMemberState(reading, modelId, claimsOn(login.accountId, exceptRunnerKey)) : {};
+    if (!state.quotaSnapshot) return { kind: 'unknown', remainingPercent: null };
+    if (state.quotaSnapshot.exhausted) return { kind: 'exhausted', remainingPercent: 0 };
+    const rem = state.quotaSnapshot.effectiveRemainingPercent;
+    if (typeof rem !== 'number') return { kind: 'unknown', remainingPercent: null };
+    if (rem < AGY_QUOTA_FLOOR_PERCENT) {
+      return { kind: 'low', remainingPercent: rem };
+    }
+    return { kind: 'healthy', remainingPercent: rem };
+  };
+
+  const pickAssignedFromRanking = (
+    assignedId: string,
+    ranking: Ranking,
+    modelId: string | null,
+    exceptRunnerKey: string | undefined,
+    requireHealthyFloor: boolean,
+  ): Login | null => {
+    const login = ranking.logins.find((candidate) => candidate.accountId === assignedId && candidate.unavailable === null) ?? null;
+    if (!login || isLoginCoolingDown(login)) return null;
+    const quota = inspectLoginQuota(login, ranking.readings, modelId, exceptRunnerKey);
+    if (quota.kind === 'healthy' || quota.kind === 'unknown') return login;
+    if (quota.kind === 'low' && !requireHealthyFloor) {
+      const betterAlternativeExists = ranking.selected !== null
+        && ranking.selected.accountId !== assignedId
+        && ranking.selected.remainingPercent !== null
+        && ranking.selected.remainingPercent > AGY_QUOTA_FLOOR_PERCENT;
+      if (!betterAlternativeExists) return login;
+    }
+    return null;
+  };
+
   const chooseLaunchAccount = async (request: AgyLaunchAccountRequestV1): Promise<AgyLaunchAccountResponseV1> => {
     const ranking = await rank({
       modelId: request.modelId,
@@ -386,12 +435,17 @@ export function createAgyAccountBroker(params: Readonly<{
     const unavailable = ranking.logins
       .filter((login) => login.unavailable !== null)
       .map((login) => ({ accountId: login.accountId, reason: login.unavailable! }));
+    const assignedLogin = request.assignment?.mode === 'account'
+      ? pickAssignedFromRanking(request.assignment.accountId, ranking, request.modelId, request.runnerKey, false)
+      : null;
     // Nothing can run the model right now: the login that recovers first (a session there waits at agy's limit
     // screen and the banner says when), else the default login, while the real home has a login of its own.
-    const accountId = ranking.selected?.accountId
+    const accountId = assignedLogin?.accountId
+      ?? ranking.selected?.accountId
       ?? earliest(recoveries(ranking.logins, ranking.readings, request.modelId))?.accountId
       ?? (await params.isLoginGone(AGY_DEFAULT_ACCOUNT_ID) ? null : AGY_DEFAULT_ACCOUNT_ID);
     if (accountId === null) {
+      claims.delete(request.runnerKey);
       // Starting agy on the real home now would run a login the person may have removed.
       const namespaceBroken = unavailable.some((login) => login.reason === 'namespace_unavailable');
       return { ok: false, errorCode: namespaceBroken ? 'namespace_unavailable' : 'no_usable_login' };
@@ -411,18 +465,22 @@ export function createAgyAccountBroker(params: Readonly<{
     /**
      * `unknown`: the login's quota for the model is not known (no reading yet, or one that could not be renewed).
      * `removed`: the login left the machine's list, so the session moves whatever its quota.
+     * `manual`: the user assigned a different healthy login to this conversation.
      */
-    status: 'ok' | 'low' | 'exhausted' | 'unknown' | 'removed';
+    status: 'ok' | 'low' | 'exhausted' | 'unknown' | 'removed' | 'manual';
     ranking: Ranking | null;
     target: Readonly<{ accountId: string; homeDir: string | null; entry: string | null }> | null;
+    assignmentHandledAtMs?: number;
   }>;
 
   /** How the session's login stands and, when it should leave it, where to. */
   const assess = async (
     record: SessionRecord,
-    input: Readonly<{ runnerKey: string; limitHit: boolean; probeStale: boolean; claimFor?: string }>,
+    input: Readonly<{ runnerKey: string; limitHit: boolean; probeStale: boolean; claimFor?: string; commitHandledAssignment?: boolean }>,
   ): Promise<Assessment> => {
     const accountId = record.accountId ?? AGY_DEFAULT_ACCOUNT_ID;
+    const assignment = record.assignment;
+    const isFreshManual = assignment !== null && assignment.assignedAtMs > record.handledAssignedAtMs;
     if (await params.isLoginGone(accountId, record.accountEntry ?? undefined)) {
       // Removed, or the real home's own login after the real home joined the list: the session moves at idle to the
       // best login there is, and stays where it is while there is none. The hourly cap does not hold it there: once
@@ -435,13 +493,20 @@ export function createAgyAccountBroker(params: Readonly<{
         exceptRunnerKey: input.runnerKey,
         ...(input.claimFor ? { claimFor: input.claimFor } : {}),
       });
-      const login = ranking.selected ? ranking.logins.find((candidate) => candidate.accountId === ranking.selected!.accountId) : null;
+      const preferredAssigned = assignment?.mode === 'account' && assignment.accountId !== accountId
+        ? pickAssignedFromRanking(assignment.accountId, ranking, record.modelId, input.runnerKey, false)
+        : null;
+      const login = preferredAssigned
+        ?? (ranking.selected ? ranking.logins.find((candidate) => candidate.accountId === ranking.selected!.accountId) ?? null : null);
+      if (login && input.claimFor) claims.set(input.claimFor, { accountId: login.accountId, atMs: now() });
       return {
         status: 'removed',
         ranking,
         target: login ? { accountId: login.accountId, homeDir: login.homeDir, entry: login.entry } : null,
+        ...(isFreshManual && assignment ? { assignmentHandledAtMs: assignment.assignedAtMs } : {}),
       };
     }
+
     let readings = await params.readUsage();
     let reading = readings.find((candidate) => candidate.accountId === accountId) ?? null;
     // The session's own login is read with agy only to confirm a limit (the line, or a window at 0) or to find
@@ -468,6 +533,38 @@ export function createAgyAccountBroker(params: Readonly<{
     const hitStands = input.limitHit && !(readAfterHit && meters.length > 0 && meters.every((meter) => meter.remainingFraction > 0));
     const exhausted = hitStands || meters.some((meter) => meter.remainingFraction <= 0);
     const low = !exhausted && meters.some((meter) => meter.remainingFraction * 100 < AGY_QUOTA_FLOOR_PERCENT);
+    const currentHealthy = !exhausted && !low;
+
+    if (isFreshManual && assignment) {
+      if (assignment.mode === 'account' && assignment.accountId !== accountId) {
+        const manualRanking = await rank({
+          modelId: record.modelId,
+          currentAccountId: accountId,
+          probeStale: input.probeStale,
+          exceptRunnerKey: input.runnerKey,
+        });
+        const manualTarget = pickAssignedFromRanking(
+          assignment.accountId,
+          manualRanking,
+          record.modelId,
+          input.runnerKey,
+          currentHealthy,
+        );
+        if (manualTarget) {
+          if (input.claimFor) claims.set(input.claimFor, { accountId: manualTarget.accountId, atMs: now() });
+          return {
+            status: 'manual',
+            ranking: manualRanking,
+            target: { accountId: manualTarget.accountId, homeDir: manualTarget.homeDir, entry: manualTarget.entry },
+            assignmentHandledAtMs: assignment.assignedAtMs,
+          };
+        }
+      }
+      if (input.commitHandledAssignment) {
+        record.handledAssignedAtMs = Math.max(record.handledAssignedAtMs, assignment.assignedAtMs);
+      }
+    }
+
     if (!exhausted && meters.length === 0) return { status: 'unknown', ranking: null, target: null };
     if (!exhausted && !low) return { status: 'ok', ranking: null, target: null };
     if (record.switchTimes.filter((at) => now() - at < HOUR_MS).length >= policy.maxSwitchesPerSessionHour) {
@@ -481,23 +578,45 @@ export function createAgyAccountBroker(params: Readonly<{
       exceptRunnerKey: input.runnerKey,
       ...(input.claimFor ? { claimFor: input.claimFor } : {}),
     });
-    const adequate = ranking.selected !== null
-      && (exhausted || (ranking.selected.remainingPercent !== null && ranking.selected.remainingPercent > AGY_QUOTA_FLOOR_PERCENT));
-    const login = adequate ? ranking.logins.find((candidate) => candidate.accountId === ranking.selected!.accountId) : null;
+    const recoveredAssigned = assignment?.mode === 'account' && assignment.accountId !== accountId
+      ? pickAssignedFromRanking(assignment.accountId, ranking, record.modelId, input.runnerKey, true)
+      : null;
+    const adequate = recoveredAssigned !== null || (ranking.selected !== null
+      && (exhausted || (ranking.selected.remainingPercent !== null && ranking.selected.remainingPercent > AGY_QUOTA_FLOOR_PERCENT)));
+    const login = recoveredAssigned
+      ?? (adequate && ranking.selected ? ranking.logins.find((candidate) => candidate.accountId === ranking.selected!.accountId) ?? null : null);
+    if (login && input.claimFor) claims.set(input.claimFor, { accountId: login.accountId, atMs: now() });
     return {
       status: exhausted ? 'exhausted' : 'low',
       ranking,
       target: login ? { accountId: login.accountId, homeDir: login.homeDir, entry: login.entry } : null,
+      ...(isFreshManual && assignment ? { assignmentHandledAtMs: assignment.assignedAtMs } : {}),
     };
   };
 
   const reasonForStatus = (status: Assessment['status']): AgyAccountSwitchReason => (
-    status === 'exhausted' || status === 'removed' ? status : 'low'
+    status === 'exhausted' || status === 'removed' || status === 'manual' ? status : 'low'
+  );
+
+  const withHandledAt = <T extends AgyAccountDecisionV1>(decision: T, record: SessionRecord): T => (
+    record.handledAssignedAtMs > 0
+      ? { ...decision, handledAssignedAtMs: record.handledAssignedAtMs }
+      : decision
   );
 
   const handleSignals = async (request: Extract<AgyAccountSessionRequestV1, { kind: 'signals' }>): Promise<AgyAccountDecisionV1> => {
     const record = session(request.runnerKey);
-    if (request.childEpoch < record.childEpoch) return { action: 'none' };
+    if (typeof request.handledAssignedAtMs === 'number') {
+      record.handledAssignedAtMs = Math.max(record.handledAssignedAtMs, request.handledAssignedAtMs);
+    }
+    if (request.assignment) {
+      if (!record.assignment || request.assignment.assignedAtMs >= record.assignment.assignedAtMs) {
+        record.assignment = request.assignment;
+      }
+    }
+    if (request.childEpoch < record.childEpoch) {
+      return withHandledAt({ action: 'none' }, record);
+    }
     record.childEpoch = request.childEpoch;
     record.accountEntry = request.accountEntry ?? (record.accountId === request.accountId ? record.accountEntry : null);
     record.accountId = request.accountId;
@@ -509,20 +628,30 @@ export function createAgyAccountBroker(params: Readonly<{
       record.hitMetersKey = null;
     }
 
-    const assessment = await assess(record, { runnerKey: request.runnerKey, limitHit: request.limitHit, probeStale: true });
+    const assessment = await assess(record, {
+      runnerKey: request.runnerKey,
+      limitHit: request.limitHit,
+      probeStale: true,
+      commitHandledAssignment: true,
+    });
     if (assessment.status === 'unknown') {
       // Nothing new is known: what was said stays said.
-      return record.allExhausted ? { action: 'all_exhausted', earliestResetAtMs: record.earliestResetAtMs } : { action: 'none' };
+      return withHandledAt(
+        record.allExhausted
+          ? { action: 'all_exhausted', earliestResetAtMs: record.earliestResetAtMs }
+          : { action: 'none' },
+        record,
+      );
     }
     if (assessment.status === 'ok') {
       record.pending = null;
-      if (!record.allExhausted) return { action: 'none' };
+      if (!record.allExhausted) return withHandledAt({ action: 'none' }, record);
       record.allExhausted = false;
       record.earliestResetAtMs = null;
-      return {
+      return withHandledAt({
         action: 'recovered',
         continuationPrompt: buildContinuationResumePrompt({ resumePromptMode: 'standard', recoveryKind: 'usage_limit' }),
-      };
+      }, record);
     }
     if (assessment.target) {
       record.allExhausted = false;
@@ -533,16 +662,20 @@ export function createAgyAccountBroker(params: Readonly<{
         && record.pending.toAccountHomeDir === assessment.target.homeDir
         && record.pending.toAccountEntry === assessment.target.entry
         && record.pending.reason === reason
-        ? record.pending
+        ? {
+          ...record.pending,
+          ...(assessment.assignmentHandledAtMs !== undefined ? { assignmentHandledAtMs: assessment.assignmentHandledAtMs } : {}),
+        }
         : {
           requestId: newRequestId(),
           toAccountId: assessment.target.accountId,
           toAccountHomeDir: assessment.target.homeDir,
           toAccountEntry: assessment.target.entry,
           reason,
+          ...(assessment.assignmentHandledAtMs !== undefined ? { assignmentHandledAtMs: assessment.assignmentHandledAtMs } : {}),
         };
       record.pending = pending;
-      return {
+      return withHandledAt({
         action: 'switch',
         request: {
           requestId: pending.requestId,
@@ -551,20 +684,26 @@ export function createAgyAccountBroker(params: Readonly<{
           ...(assessment.target.entry ? { toAccountEntry: assessment.target.entry } : {}),
           reason,
         },
-        // A removed login cut nothing off: its session moves with nothing to continue.
-        ...(reason === 'removed'
+        // A removed or manually-selected login cut nothing off: its session moves with nothing to continue.
+        ...(reason === 'removed' || reason === 'manual'
           ? {}
           : { continuationPrompt: buildContinuationResumePrompt({ resumePromptMode: 'standard', recoveryKind: 'usage_limit' }) }),
-      };
+      }, record);
+    }
+    if (assessment.assignmentHandledAtMs !== undefined) {
+      record.handledAssignedAtMs = Math.max(record.handledAssignedAtMs, assessment.assignmentHandledAtMs);
     }
     record.pending = null;
     if (assessment.status === 'exhausted' && assessment.ranking) {
       record.allExhausted = true;
       record.earliestResetAtMs = earliest(recoveries(assessment.ranking.logins, assessment.ranking.readings, record.modelId))?.atMs
         ?? record.earliestResetAtMs;
-      return { action: 'all_exhausted', earliestResetAtMs: record.earliestResetAtMs };
+      return withHandledAt({
+        action: 'all_exhausted',
+        earliestResetAtMs: record.earliestResetAtMs,
+      }, record);
     }
-    return { action: 'none' };
+    return withHandledAt({ action: 'none' }, record);
   };
 
   const handleConfirm = async (runnerKey: string, requestId: string): Promise<boolean> => {
@@ -597,11 +736,19 @@ export function createAgyAccountBroker(params: Readonly<{
     const pending = record.pending;
     if (pending?.requestId === request.requestId) {
       if (request.outcome === 'switched') {
-        record.switchTimes = [...record.switchTimes.filter((at) => now() - at < HOUR_MS), now()];
+        if (pending.reason !== 'manual') {
+          record.switchTimes = [...record.switchTimes.filter((at) => now() - at < HOUR_MS), now()];
+        }
         record.accountId = pending.toAccountId;
         record.accountEntry = null;
       } else if (request.outcome === 'target_failed') {
         cooldownStartedAtMs.set(instanceKey(pending.toAccountId, pending.toAccountEntry), now());
+      }
+      if (
+        pending.assignmentHandledAtMs !== undefined
+        && (request.outcome === 'switched' || request.outcome === 'target_failed' || request.outcome === 'source_failed')
+      ) {
+        record.handledAssignedAtMs = Math.max(record.handledAssignedAtMs, pending.assignmentHandledAtMs);
       }
       record.pending = null;
     }

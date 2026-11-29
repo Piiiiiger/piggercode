@@ -491,6 +491,8 @@ export function useCreateNewSession(params: Readonly<{
                 },
             });
             const connectedServices = readNewSessionConnectedServicesOption(current.agentNewSessionOptions);
+            const agyAccountAssignmentRaw = current.agentNewSessionOptions?.agyAccountAssignmentV1;
+            const terminalAccountAssignmentRaw = current.agentNewSessionOptions?.terminalAccountAssignmentV1;
 
             const terminal = resolveTerminalSpawnOptions({
                 settings: storage.getState().settings,
@@ -740,6 +742,8 @@ export function useCreateNewSession(params: Readonly<{
                         sourceContext: current.sourceContext ?? null,
                     }),
                     ...spawnSessionExtras,
+                    ...(agyAccountAssignmentRaw ? { agyAccountAssignmentV1: agyAccountAssignmentRaw as any } : {}),
+                    ...(terminalAccountAssignmentRaw ? { terminalAccountAssignmentV1: terminalAccountAssignmentRaw as any } : {}),
                     spawnNonce: launchAttempt.spawnNonce,
                     userAttemptId: launchAttempt.attemptId,
                     firstTurnLocalId: launchAttempt.firstTurnLocalId,

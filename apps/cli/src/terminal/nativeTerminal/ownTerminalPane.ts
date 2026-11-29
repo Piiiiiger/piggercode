@@ -1,9 +1,12 @@
+import type { TerminalControlCapture } from '@piggercode/agents';
 import { TmuxUtilities } from '@/integrations/tmux';
 import { createTmuxTerminalControlPort, type TmuxControlCommandExecutor } from '@/integrations/tmux/control';
 
 export type OwnTerminalPane = Readonly<{
   /** The pane's current screen with its colours (SGR escapes) kept; null when tmux did not give it. */
   readScreen: () => Promise<string | null>;
+  /** Full pane capture including cursor position when available; null when tmux did not give it. */
+  readCapture?: () => Promise<TerminalControlCapture | null>;
   /** Types `text` and presses Enter; true when both reached the pane. */
   typeLine: (text: string) => Promise<boolean>;
 }>;
@@ -31,6 +34,10 @@ export function createOwnTerminalPane(params: Readonly<{
     readScreen: async () => {
       const result = await port.captureScreen();
       return result.status === 'captured' ? result.capture.styledText ?? result.capture.text : null;
+    },
+    readCapture: async () => {
+      const result = await port.captureScreen();
+      return result.status === 'captured' ? result.capture : null;
     },
     typeLine: async (text) => {
       const typed = await port.sendLiteralText(text);

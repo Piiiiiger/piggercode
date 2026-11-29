@@ -161,6 +161,8 @@ export interface ResumeSessionOptions {
     environmentVariables?: Record<string, string>;
     connectedServices?: unknown;
     connectedServicesUpdatedAt?: number;
+    agyAccountAssignmentV1?: import('@piggercode/protocol').AgyAccountAssignmentV1;
+    terminalAccountAssignmentV1?: import('@piggercode/protocol').TerminalAccountAssignmentV1;
     transcriptStorage?: 'direct' | 'persisted';
     attachMetadataIdentityPolicy?: SessionAttachMetadataIdentityPolicy;
     /** Optional explicit server scope for resume spawn routing. */
@@ -267,6 +269,8 @@ async function runResumeSession(
             environmentVariables,
             connectedServices,
             connectedServicesUpdatedAt,
+            agyAccountAssignmentV1,
+            terminalAccountAssignmentV1,
             transcriptStorage,
             attachMetadataIdentityPolicy,
             permissionMode,
@@ -333,6 +337,8 @@ async function runResumeSession(
             ...(parsedConnectedServices !== undefined && typeof connectedServicesUpdatedAt === 'number' && Number.isFinite(connectedServicesUpdatedAt)
                 ? { connectedServicesUpdatedAt }
                 : {}),
+            ...(agyAccountAssignmentV1 ? { agyAccountAssignmentV1 } : {}),
+            ...(terminalAccountAssignmentV1 ? { terminalAccountAssignmentV1 } : {}),
             ...(transcriptStorage ? { transcriptStorage } : {}),
             ...(attachMetadataIdentityPolicy ? { attachMetadataIdentityPolicy } : {}),
             ...(permissionMode ? { permissionMode } : {}),

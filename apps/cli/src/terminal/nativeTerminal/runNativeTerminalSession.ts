@@ -21,7 +21,7 @@ import { readTerminalLastInputAt } from './terminalInputActivity';
 export type NativeTerminalSessionClient = NativeTerminalActivitySession & Pick<
   ApiSessionClient,
   'sessionId' | 'keepAlive' | 'updateMetadata' | 'sendSessionDeath' | 'close' | 'rpcHandlerManager'
->;
+> & Partial<Pick<ApiSessionClient, 'getMetadataSnapshot'>>;
 
 /**
  * Follows what the CLI does with its conversation while it runs (which conversation it writes,
@@ -80,6 +80,8 @@ export type NativeTerminalCliControl = Readonly<{
   isEnding: () => boolean;
   /** When someone last typed into the terminal; see `RunNativeTerminalSessionParams.readLastInputAt`. */
   readLastInputAt: () => Promise<number | null>;
+  /** Stops the running CLI and ends the session cleanly (e.g. when the sole connected credential was deleted). */
+  stopSession?: () => Promise<void> | void;
 }>;
 
 /**
@@ -363,6 +365,9 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
       replace,
       isEnding: () => stopping || ended,
       readLastInputAt,
+      stopSession: () => {
+        termination.requestTermination({ kind: 'killSession' });
+      },
     });
   }
 

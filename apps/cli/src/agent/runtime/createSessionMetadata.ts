@@ -46,6 +46,14 @@ import {
     PIGGERCODE_SESSION_CONNECTED_SERVICE_BROKER_SELECTION_IDENTITY_ENV_KEY,
     readSessionConnectedServiceBrokerSelectionIdentity,
 } from './sessionConnectedServiceBrokerSelectionIdentityEnv';
+import {
+    PIGGERCODE_SESSION_AGY_ACCOUNT_ASSIGNMENT_ENV_KEY,
+    PIGGERCODE_SESSION_CONNECTED_SERVICES_UPDATED_AT_ENV_KEY,
+    PIGGERCODE_SESSION_TERMINAL_ACCOUNT_ASSIGNMENT_ENV_KEY,
+    parseSessionAgyAccountAssignmentJson,
+    parseSessionConnectedServicesUpdatedAtEnv,
+    parseSessionTerminalAccountAssignmentJson,
+} from './sessionAccountAssignmentEnv';
 
 /**
  * Backend flavor identifier for session metadata.
@@ -90,7 +98,10 @@ function consumeSessionEnv(
         | 'PIGGERCODE_SESSION_MCP_SELECTION_JSON'
         | typeof PIGGERCODE_SESSION_CONNECTED_SERVICE_BROKER_SELECTION_IDENTITY_ENV_KEY
         | typeof PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_ENV_KEY
-        | typeof PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY,
+        | typeof PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY
+        | typeof PIGGERCODE_SESSION_CONNECTED_SERVICES_UPDATED_AT_ENV_KEY
+        | typeof PIGGERCODE_SESSION_AGY_ACCOUNT_ASSIGNMENT_ENV_KEY
+        | typeof PIGGERCODE_SESSION_TERMINAL_ACCOUNT_ASSIGNMENT_ENV_KEY,
 ): string | null {
     const raw = process.env[name];
     delete process.env[name];
@@ -178,6 +189,15 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
     const connectedServiceBrokerSelectionIdentityV1 = readSessionConnectedServiceBrokerSelectionIdentity(
         consumeSessionEnv(PIGGERCODE_SESSION_CONNECTED_SERVICE_BROKER_SELECTION_IDENTITY_ENV_KEY),
     );
+    const connectedServicesUpdatedAt = parseSessionConnectedServicesUpdatedAtEnv(
+        consumeSessionEnv(PIGGERCODE_SESSION_CONNECTED_SERVICES_UPDATED_AT_ENV_KEY),
+    );
+    const agyAccountAssignmentV1 = parseSessionAgyAccountAssignmentJson(
+        consumeSessionEnv(PIGGERCODE_SESSION_AGY_ACCOUNT_ASSIGNMENT_ENV_KEY),
+    );
+    const terminalAccountAssignmentV1 = parseSessionTerminalAccountAssignmentJson(
+        consumeSessionEnv(PIGGERCODE_SESSION_TERMINAL_ACCOUNT_ASSIGNMENT_ENV_KEY),
+    );
     const sessionConfigOptionOverrides = parseSessionConfigOptionOverridesFromEnvironment();
     const sessionPath = resolveRequestedSessionDirectory({ requestedDirectory: opts.directory });
     const sessionWorkspaceLocationV1 = buildSessionWorkspaceLocationFromEnvironment({
@@ -239,12 +259,15 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
             : {}),
         ...(mcpSelection ? { mcpSelectionV1: mcpSelection } : {}),
         ...(connectedServices ? { connectedServices } : {}),
+        ...(connectedServicesUpdatedAt !== null ? { connectedServicesUpdatedAt } : {}),
         ...(connectedServiceMaterializationIdentityV1
             ? { connectedServiceMaterializationIdentityV1 }
             : {}),
         ...(connectedServiceBrokerSelectionIdentityV1
             ? { connectedServiceBrokerSelectionIdentityV1 }
             : {}),
+        ...(agyAccountAssignmentV1 ? { agyAccountAssignmentV1 } : {}),
+        ...(terminalAccountAssignmentV1 ? { terminalAccountAssignmentV1 } : {}),
     };
 
     const metadata = applySessionConfigOptionOverridesToMetadata(metadataBase, sessionConfigOptionOverrides);

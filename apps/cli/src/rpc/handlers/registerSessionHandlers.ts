@@ -201,6 +201,10 @@ export interface SpawnSessionOptions {
      * across spawn, respawn, reconnect, refresh, and metadata-only re-entry paths.
      */
     connectedServiceMaterializationIdentityV1?: ConnectedServiceMaterializationIdentityV1;
+    /** Optional per-session Antigravity account assignment ('auto' or concrete accountId). */
+    agyAccountAssignmentV1?: import('@piggercode/protocol').AgyAccountAssignmentV1;
+    /** Optional per-session terminal account assignment ('auto', 'native', or connected profile). */
+    terminalAccountAssignmentV1?: import('@piggercode/protocol').TerminalAccountAssignmentV1;
     /**
      * Daemon-tracked materialization diagnostics from connected-service auth resolution.
      * Internal-only: this never comes from RPC transport payloads.

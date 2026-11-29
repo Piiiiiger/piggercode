@@ -3,63 +3,249 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import type { TerminalControlCapture } from '@piggercode/agents';
+import type { TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
+
 import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
 import { prepareClaudeSubprocessEnv } from '@/backends/claude/spawn/buildClaudeSubprocessEnv';
 import { resolveClaudeSessionEnvOverlay } from '@/backends/claude/spawn/resolveClaudeSessionEnvOverlay';
+import { parseClaudeScreenState, type ClaudeScreenState } from '@/backends/claude/unifiedTerminal/tuiControls/screenState';
 import { getProjectPath } from '@/backends/claude/utils/path';
 import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
+import { sendDaemonTerminalAccountSession } from '@/daemon/controlClient';
+import {
+  findConnectedServiceChildSelection,
+  PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY,
+  PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY,
+  PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT_ENV_KEY,
+  readConnectedServiceChildSelectionsFromEnv,
+  readConnectedServiceMaterializedEnvKeysFromEnv,
+  stripInheritedConnectedServiceEnvironment,
+} from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+import { PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR } from '@/daemon/spawn/spawnExplicitEnvKeysMarker';
 import { startFileWatcher } from '@/integrations/watcher/startFileWatcher';
 import { requireProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
+import { createOwnTerminalPane } from '@/terminal/nativeTerminal/ownTerminalPane';
 import type { NativeTerminalProvider } from '@/terminal/nativeTerminal/runNativeTerminal';
-import type { NativeTerminalSessionClient } from '@/terminal/nativeTerminal/runNativeTerminalSession';
+import type { NativeTerminalCliSpec, NativeTerminalSessionClient } from '@/terminal/nativeTerminal/runNativeTerminalSession';
+import {
+  createTerminalConnectedAccountSwitcher,
+  type TerminalChildPlan,
+  type TerminalScreenInspection,
+} from '@/terminal/nativeTerminal/terminalConnectedAccountSwitcher';
 import { logger } from '@/ui/logger';
 
 import { planClaudeNativeTerminalLaunch } from './claudeNativeTerminalLaunch';
 import { claudeSessionStatusPath, followClaudeSessionStatus } from './claudeSessionStatusFollower';
-import { createClaudeTranscriptTitleFollower } from './claudeTranscriptTitleFollower';
 import { readClaudeLastReplyChoices } from './claudeTranscriptReplyChoices';
+import { createClaudeTranscriptTitleFollower } from './claudeTranscriptTitleFollower';
+
+const CLAUDE_SUBSCRIPTION_STRIPPED_ENV_KEYS = [
+  'ANTHROPIC_BASE_URL',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'all_proxy',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_FOUNDRY',
+] as const;
+
+export function hasAnyClaudeNonLimitDialog(state: ClaudeScreenState): boolean {
+  return (
+    state.switchModelDialogVisible
+    || state.resumeChoiceDialogVisible
+    || state.safeguardPauseDialogVisible
+    || state.effortChangeDialogVisible
+    || state.unrecognizedConfirmationDialogVisible
+    || state.trustFolderPromptVisible
+    || state.permissionPromptVisible
+    || state.permissionEditorOpen
+  );
+}
+
+const CLAUDE_LIMIT_NOTICE_RE = /(?:you(?:'ve| have)\s+hit\s+your\s+limit|claude\s+usage\s+limit\s+reached|rate\s+limit\s+(?:reached|exceeded)|resets\s+\d{1,2}(?::\d{2})?\s*(?:am|pm))/i;
+
+export function inspectClaudeTerminalScreen(capture: TerminalControlCapture): TerminalScreenInspection {
+  const raw = capture.styledText || capture.text;
+  const state = parseClaudeScreenState(raw, { cursor: capture.cursor });
+  const nonLimitDialog = hasAnyClaudeNonLimitDialog(state);
+  const hasDraft = state.userDraftPresent
+    || (state.composerContent !== null && state.composerContent !== '')
+    || state.shellComposerContent !== null;
+  const nonLimitOverlayOpen = nonLimitDialog
+    || state.slashPickerOpen
+    || state.queuedMessageBannerVisible
+    || state.selectionListVisible
+    || hasDraft;
+
+  let composer: TerminalScreenInspection['composer'] = 'unknown';
+  if (hasDraft) {
+    composer = 'draft';
+  } else if (
+    !nonLimitOverlayOpen
+    && !state.usageLimitDialogVisible
+    && !state.generating
+    && (
+      (state.inputBoxInteractive && state.composerContent === '')
+      || (state.usageLimitWaitVisible && (state.composerContent === '' || state.composerContent === null))
+    )
+  ) {
+    composer = 'empty';
+  }
+
+  const limitNotices: string[] = [];
+  if (state.usageLimitDialogVisible || state.usageLimitWaitVisible) {
+    limitNotices.push('claude_usage_limit_state');
+  }
+  for (const line of state.text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed && CLAUDE_LIMIT_NOTICE_RE.test(trimmed)) {
+      limitNotices.push(trimmed);
+    }
+  }
+
+  return {
+    composer,
+    limitDialogOpen: state.usageLimitDialogVisible,
+    passiveLimitWait: Boolean(
+      state.usageLimitWaitVisible
+      && !state.generating
+      && !nonLimitOverlayOpen
+      && !state.usageLimitDialogVisible,
+    ),
+    nonLimitOverlayOpen,
+    limitNotices,
+  };
+}
+
+function captureInitialConnectedEnv(sourceEnv: NodeJS.ProcessEnv): Readonly<{
+  ambientBaseEnv: Record<string, string>;
+  initialPreparedEnv: Record<string, string>;
+  initialSelection: TerminalRuntimeAccountSelectionV1;
+}> {
+  const selections = readConnectedServiceChildSelectionsFromEnv(sourceEnv);
+  const profileSel = selections.find((s): s is Extract<typeof s, { kind: 'profile' }> => s.kind === 'profile');
+  const initialSelection: TerminalRuntimeAccountSelectionV1 = profileSel
+    ? { kind: 'profile', serviceId: profileSel.serviceId, profileId: profileSel.profileId }
+    : { kind: 'native' };
+
+  const ambientBaseEnv = stripInheritedConnectedServiceEnvironment(sourceEnv);
+  delete ambientBaseEnv[PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR];
+
+  const initialPreparedEnv: Record<string, string> = {};
+  for (const key of [
+    ...readConnectedServiceMaterializedEnvKeysFromEnv(sourceEnv),
+    PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY,
+    PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY,
+    PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT_ENV_KEY,
+  ]) {
+    const val = sourceEnv[key];
+    if (typeof val === 'string') initialPreparedEnv[key] = val;
+  }
+  return { ambientBaseEnv, initialPreparedEnv, initialSelection };
+}
 
 /** Native Claude Code as a 「终端」 session: `claude` with the conversation to open and the screen's choices. */
 export const claudeNativeTerminal: NativeTerminalProvider = {
   flavor: 'claude',
   name: 'Claude Code',
   logPrefix: '[claude-terminal]',
-  planLaunch: async ({ directory, resumeId, firstPrompt, controls }) => {
-    const projectDir = getProjectPath(directory);
-    const transcriptOf = (claudeSessionId: string) => join(projectDir, `${claudeSessionId}.jsonl`);
-    const resumeTranscript = resumeId?.trim() ? transcriptOf(resumeId.trim()) : null;
-    const launch = planClaudeNativeTerminalLaunch({
-      resumeClaudeSessionId: resumeId,
-      firstPrompt,
-      controls,
-      transcriptExists: (claudeSessionId) => existsSync(transcriptOf(claudeSessionId)),
-      lastReplyChoices: resumeTranscript ? await readClaudeLastReplyChoices(resumeTranscript) : null,
-      newClaudeSessionId: randomUUID,
+  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment }) => {
+    const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
+    const claude = requireProviderCliLaunchSpec('claude', { processEnv: ambientBaseEnv });
+    const pane = createOwnTerminalPane();
+    let activeChildEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...initialPreparedEnv };
+
+    const buildChild = async (plan: TerminalChildPlan): Promise<NativeTerminalCliSpec> => {
+      const composedInputEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...plan.preparedEnv };
+      const env = claudeNativeTerminalEnv({ baseEnv: composedInputEnv, directory });
+      activeChildEnv = env;
+      const claudeConfigDir = resolveConfiguredClaudeConfigDir({ env });
+      const projectDir = getProjectPath(directory, claudeConfigDir);
+      const transcriptOf = (claudeSessionId: string) => join(projectDir, `${claudeSessionId}.jsonl`);
+      const resumeCandidate = plan.conversationId?.trim() || null;
+      const resumeTranscript = resumeCandidate ? transcriptOf(resumeCandidate) : null;
+      const launch = planClaudeNativeTerminalLaunch({
+        resumeClaudeSessionId: resumeCandidate,
+        firstPrompt: plan.firstPrompt,
+        controls,
+        transcriptExists: (claudeSessionId) => existsSync(transcriptOf(claudeSessionId)),
+        lastReplyChoices: resumeTranscript && existsSync(resumeTranscript)
+          ? await readClaudeLastReplyChoices(resumeTranscript)
+          : null,
+        newClaudeSessionId: randomUUID,
+      });
+      plan.hooks.onConversationId?.(launch.claudeSessionId);
+      const transcriptPath = transcriptOf(launch.claudeSessionId);
+
+      return {
+        cli: { command: claude.command, args: [...claude.args, ...launch.args] },
+        env,
+        beforeStart: async () => {
+          await mkdir(projectDir, { recursive: true }).catch((error) => {
+            logger.debug('[claude-terminal] Could not create the Claude project folder', error);
+          });
+        },
+        ...(plan.commitBeforeSpawn ? { beforeSpawn: plan.commitBeforeSpawn } : {}),
+        follow: ({ session, childPid, reportActivity, reportStarted }) => {
+          plan.hooks.onChildPid?.(childPid);
+          const stopTitle = followClaudeTitle({ session, transcriptPath, claudeSessionId: launch.claudeSessionId });
+          const stopStatus = childPid === null ? null : followClaudeSessionStatus({
+            statusPath: claudeSessionStatusPath(claudeConfigDir, childPid),
+            reportActivity: (activity) => {
+              reportActivity(activity);
+              plan.hooks.onActivity(activity);
+            },
+            reportStarted: () => {
+              reportStarted();
+              plan.hooks.onStarted();
+            },
+          });
+          return async () => {
+            await Promise.all([stopTitle(), stopStatus?.()]);
+          };
+        },
+      };
+    };
+
+    const initialClaudeSessionId = resumeId?.trim() || randomUUID();
+    const { switcher, firstChildHooks } = createTerminalConnectedAccountSwitcher({
+      agentId: 'claude',
+      cwd: directory,
+      initialSelection,
+      initialConversationId: initialClaudeSessionId,
+      initialAssignment: terminalAccountAssignment ?? null,
+      pane,
+      inspectScreen: inspectClaudeTerminalScreen,
+      doesTranscriptExist: (_selection, conversationId) => {
+        if (!conversationId) return false;
+        const claudeConfigDir = resolveConfiguredClaudeConfigDir({ env: activeChildEnv });
+        return existsSync(join(getProjectPath(directory, claudeConfigDir), `${conversationId}.jsonl`));
+      },
+      requireConversationForAutoSwitch: false,
+      sendToDaemon: sendDaemonTerminalAccountSession,
+      buildChild,
     });
-    const claude = requireProviderCliLaunchSpec('claude', { processEnv: process.env });
-    const transcriptPath = transcriptOf(launch.claudeSessionId);
-    const env = claudeNativeTerminalEnv({ baseEnv: process.env, directory });
+
+    const first = await buildChild({
+      selection: initialSelection,
+      preparedEnv: initialPreparedEnv,
+      conversationId: initialClaudeSessionId,
+      firstPrompt,
+      childEpoch: 1,
+      hooks: firstChildHooks,
+    });
+
     return {
-      cli: { command: claude.command, args: [...claude.args, ...launch.args] },
-      env,
-      metadata: { claudeSessionId: launch.claudeSessionId },
-      // Claude creates this folder with the first message; the title watcher needs it before.
-      beforeStart: async () => {
-        await mkdir(projectDir, { recursive: true }).catch((error) => {
-          logger.debug('[claude-terminal] Could not create the Claude project folder', error);
-        });
+      ...first,
+      metadata: {
+        claudeSessionId: initialClaudeSessionId,
+        ...(terminalAccountAssignment ? { terminalAccountAssignmentV1: terminalAccountAssignment } : {}),
       },
-      follow: ({ session, childPid, reportActivity }) => {
-        const stopTitle = followClaudeTitle({ session, transcriptPath, claudeSessionId: launch.claudeSessionId });
-        // Claude keeps what it shows in a record named after its process (the CLI is started directly).
-        const stopStatus = childPid === null ? null : followClaudeSessionStatus({
-          statusPath: claudeSessionStatusPath(resolveConfiguredClaudeConfigDir({ env }), childPid),
-          reportActivity,
-        });
-        return async () => {
-          await Promise.all([stopTitle(), stopStatus?.()]);
-        };
-      },
+      switcher,
     };
   },
 };
@@ -74,7 +260,8 @@ export function claudeNativeTerminalEnv(params: Readonly<{
   directory: string;
   inSharedFolder?: (path: string) => boolean;
 }>): NodeJS.ProcessEnv {
-  return prepareClaudeSubprocessEnv({
+  const isSubscriptionAccount = findConnectedServiceChildSelection(params.baseEnv, 'claude-subscription') !== null;
+  const prepared = prepareClaudeSubprocessEnv({
     baseEnv: params.baseEnv,
     envOverlay: resolveClaudeSessionEnvOverlay({
       cwd: params.directory,
@@ -82,6 +269,12 @@ export function claudeNativeTerminalEnv(params: Readonly<{
       ...(params.inSharedFolder ? { inSharedFolder: params.inSharedFolder } : {}),
     }),
   });
+  if (isSubscriptionAccount) {
+    for (const key of CLAUDE_SUBSCRIPTION_STRIPPED_ENV_KEYS) {
+      delete prepared[key];
+    }
+  }
+  return prepared;
 }
 
 /** Names the session after the title Claude gives the conversation (a `/rename` wins). */

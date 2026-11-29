@@ -35,6 +35,60 @@ const CLAUDE_CREDENTIAL_HOME_ENTRIES = Object.freeze([
   'accounts',
 ] as const);
 
+const CLAUDE_SUBSCRIPTION_SANITIZED_SETTINGS_ENTRIES = Object.freeze([
+  'settings.json',
+  'settings.local.json',
+] as const);
+
+const CLAUDE_SUBSCRIPTION_STRIPPED_SETTINGS_ENV_KEYS = Object.freeze([
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'all_proxy',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_FOUNDRY',
+] as const);
+
+export function sanitizeClaudeSubscriptionSettingsJson(content: string): string {
+  if (!content.trim()) return '{}\n';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return content;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return content;
+  const record = { ...(parsed as Record<string, unknown>) };
+  let changed = false;
+  if ('apiKeyHelper' in record) {
+    delete record.apiKeyHelper;
+    changed = true;
+  }
+  if (record.env && typeof record.env === 'object' && !Array.isArray(record.env)) {
+    const nextEnv = { ...(record.env as Record<string, unknown>) };
+    for (const key of CLAUDE_SUBSCRIPTION_STRIPPED_SETTINGS_ENV_KEYS) {
+      if (key in nextEnv) {
+        delete nextEnv[key];
+        changed = true;
+      }
+    }
+    if (Object.keys(nextEnv).length === 0) {
+      delete record.env;
+    } else {
+      record.env = nextEnv;
+    }
+  }
+  if (!changed) return content;
+  return `${JSON.stringify(record, null, 2)}\n`;
+}
+
 type ClaudeStateMode = 'shared' | 'isolated';
 
 export type SyncClaudeConnectedServiceHomeResult = Readonly<{
@@ -491,6 +545,16 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
             },
           ]
         : [];
+    const forceCopiedEntries: string[] = [];
+    const copyTransformByEntry: Record<string, (content: string) => string> = {};
+    if (params.preserveNativeAuthFiles === true) {
+      for (const entryName of CLAUDE_SUBSCRIPTION_SANITIZED_SETTINGS_ENTRIES) {
+        const exists = await stat(join(sourceDir, entryName)).then((st) => st.isFile()).catch(() => false);
+        if (!exists) continue;
+        forceCopiedEntries.push(entryName);
+        copyTransformByEntry[entryName] = sanitizeClaudeSubscriptionSettingsJson;
+      }
+    }
     const applyResult = await applyConnectedServiceStateSharingDescriptor({
       descriptor: claudeConnectedServiceStateSharingDescriptor,
       nativeSourceContext: {
@@ -508,6 +572,7 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
       effectiveStateMode: settings.stateMode,
       cwd: params.sessionDirectory ?? process.cwd(),
       existingManifest,
+      ...(forceCopiedEntries.length > 0 ? { forceCopiedEntries, copyTransformByEntry } : {}),
       sessionImportRoots: importSessionRoots,
       resolveVendorResumeIdFromImportedFile: resolveVendorResumeIdFromImportedClaudeSession,
       providerLabel: 'Claude',

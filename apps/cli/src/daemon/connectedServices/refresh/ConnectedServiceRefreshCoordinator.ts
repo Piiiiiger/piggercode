@@ -744,6 +744,38 @@ export class ConnectedServiceRefreshCoordinator {
   }
 
   /**
+   * I2: an in-place terminal switch replaced a native client on the same runner PID without
+   * unregistering the PID. Read back any rotation the outgoing client wrote for bindings it left,
+   * in the background (`readBackOnly: true`), without rotating the login or stalling `commit_switch`.
+   */
+  notifyRuntimeTargetBindingsExited(
+    previousTarget: ConnectedServiceRuntimeTarget,
+    retainedBindings: ReadonlyArray<BoundProfile> = [],
+  ): void {
+    const retainedKeys = new Set(retainedBindings.map((binding) => bindingKey(binding)));
+    void (async () => {
+      for (const binding of previousTarget.boundProfiles) {
+        if (retainedKeys.has(bindingKey(binding))) continue;
+        try {
+          const owners = await resolveConnectedServiceNativeCredentialOwners(binding.serviceId);
+          if (!owners.some((owner) => owner.agentId === previousTarget.agentId)) continue;
+          await this.refreshOauthBinding(binding, this.params.now(), {
+            force: false,
+            reason: 'scheduled',
+            readBackOnly: true,
+          });
+        } catch (error) {
+          logger.warn('[DAEMON RUN] Connected-service read-back after an in-place terminal switch failed; retried on the next refresh', {
+            serviceId: binding.serviceId,
+            profileId: binding.profileId,
+            error: serializeAxiosErrorForLog(error),
+          });
+        }
+      }
+    })();
+  }
+
+  /**
    * Whether a running native client (or a launch about to start one) owns this login's refresh
    * token, and the materialized homes where such clients keep their rotations.
    */

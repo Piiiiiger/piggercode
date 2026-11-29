@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configOptionOverrides, fakeServerSession, NO_CONTROLS } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
 
 import { claudeNativeTerminalEnv, followClaudeTitle } from './claudeNativeTerminal';
+import { sanitizeClaudeSubscriptionSettingsJson } from '../connectedServices/syncClaudeConnectedServiceHome';
+import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
 import { planClaudeNativeTerminalLaunch } from './claudeNativeTerminalLaunch';
 
 /** Claude Code's default renderer, given as a flag (it outranks every settings file). */
@@ -148,6 +150,39 @@ describe('claudeNativeTerminalEnv', () => {
       .CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS).toBe('1');
     expect(claudeNativeTerminalEnv({ baseEnv: { PATH: '/bin' }, directory: '/srv/repo', inSharedFolder: () => false })
       .CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS).toBeUndefined();
+  });
+
+  it('strips base URL, proxy, and cloud-provider env vars for claude-subscription accounts and sanitizes settings.json', () => {
+    const subEnv = claudeNativeTerminalEnv({
+      baseEnv: {
+        PATH: '/bin',
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317',
+        HTTPS_PROXY: 'http://127.0.0.1:7890',
+        CLAUDE_CODE_USE_BEDROCK: '1',
+        [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([
+          { kind: 'profile', serviceId: 'claude-subscription', profileId: 'pro-a', credentialRevision: null },
+        ]),
+      },
+      directory: '/srv/repo',
+      inSharedFolder: () => false,
+    });
+    expect(subEnv.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(subEnv.HTTPS_PROXY).toBeUndefined();
+    expect(subEnv.CLAUDE_CODE_USE_BEDROCK).toBeUndefined();
+
+    const sanitized = JSON.parse(sanitizeClaudeSubscriptionSettingsJson(JSON.stringify({
+      apiKeyHelper: '/usr/local/bin/helper',
+      alwaysThinkingEnabled: true,
+      env: {
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317',
+        ANTHROPIC_AUTH_TOKEN: 'cpa-token',
+        CUSTOM_FLAG: 'keep',
+      },
+    })));
+    expect(sanitized).toEqual({
+      alwaysThinkingEnabled: true,
+      env: { CUSTOM_FLAG: 'keep' },
+    });
   });
 });
 

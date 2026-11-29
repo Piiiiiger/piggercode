@@ -32,6 +32,7 @@ interface SessionHeaderViewProps {
     subtitle?: string;
     subtitleEllipsizeMode?: 'head' | 'tail';
     badges?: ReadonlyArray<string>;
+    titleRowAccessory?: React.ReactNode;
     onBackPress?: () => void;
     avatarId?: string;
     /** Resolved agent for this session, when there is one. Shown in place of the avatar on request. */
@@ -64,6 +65,7 @@ export const SessionHeaderView = React.memo(function SessionHeaderView({
     subtitle,
     subtitleEllipsizeMode = 'tail',
     badges,
+    titleRowAccessory,
     onBackPress,
     avatarId,
     agentId,
@@ -213,6 +215,7 @@ export const SessionHeaderView = React.memo(function SessionHeaderView({
                                 </View>
                             ))
                         ) : null}
+                        {titleRowAccessory ?? null}
                     </View>
                     {subtitle && (
                         <Text

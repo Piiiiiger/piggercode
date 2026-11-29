@@ -11,6 +11,7 @@ import { AGENT_INPUT_CHIP_ICON_SIZE_PX, AGENT_INPUT_CHIP_ICON_STYLE, AGENT_INPUT
 export function createConnectedServicesAuthActionChip(params: Readonly<{
     key?: string;
     testID?: string;
+    stabilityKey?: string;
     label: string;
     authSource?: 'native' | 'connected';
     connectedCount: number;
@@ -25,6 +26,7 @@ export function createConnectedServicesAuthActionChip(params: Readonly<{
 
     return {
         key: params.key ?? 'new-session-connected-services-auth',
+        ...(params.stabilityKey ? { stabilityKey: params.stabilityKey } : {}),
         controlId: 'connectedServices',
         collapsedContentPopover: {
             title: params.label,

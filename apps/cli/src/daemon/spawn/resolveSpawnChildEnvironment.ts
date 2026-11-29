@@ -17,6 +17,14 @@ import {
   PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_ENV_KEY,
   serializeSessionConnectedServiceMaterializationIdentityForEnv,
 } from '@/agent/runtime/sessionConnectedServiceMaterializationIdentityEnv';
+import {
+  PIGGERCODE_SESSION_AGY_ACCOUNT_ASSIGNMENT_ENV_KEY,
+  PIGGERCODE_SESSION_CONNECTED_SERVICES_UPDATED_AT_ENV_KEY,
+  PIGGERCODE_SESSION_TERMINAL_ACCOUNT_ASSIGNMENT_ENV_KEY,
+  serializeSessionAgyAccountAssignmentForEnv,
+  serializeSessionConnectedServicesUpdatedAtForEnv,
+  serializeSessionTerminalAccountAssignmentForEnv,
+} from '@/agent/runtime/sessionAccountAssignmentEnv';
 import { PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR } from './spawnExplicitEnvKeysMarker';
 import { stripDaemonOwnedChildEnvOverrides } from './stripDaemonOwnedChildEnvOverrides';
 import type { ConnectedServicesMaterializationDiagnostic } from '@/daemon/connectedServices/materialize/providerMaterializerTypes';
@@ -246,6 +254,22 @@ export async function resolveSpawnChildEnvironment(params: {
   if (connectedServiceMaterializationIdentityJson) {
     extraEnvForChild[PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_ENV_KEY] =
       connectedServiceMaterializationIdentityJson;
+  }
+  const connectedServicesUpdatedAtEnv = serializeSessionConnectedServicesUpdatedAtForEnv(
+    params.options.connectedServicesUpdatedAt,
+  );
+  if (connectedServicesUpdatedAtEnv) {
+    extraEnvForChild[PIGGERCODE_SESSION_CONNECTED_SERVICES_UPDATED_AT_ENV_KEY] = connectedServicesUpdatedAtEnv;
+  }
+  const agyAccountAssignmentJson = serializeSessionAgyAccountAssignmentForEnv(params.options.agyAccountAssignmentV1);
+  if (agyAccountAssignmentJson) {
+    extraEnvForChild[PIGGERCODE_SESSION_AGY_ACCOUNT_ASSIGNMENT_ENV_KEY] = agyAccountAssignmentJson;
+  }
+  const terminalAccountAssignmentJson = serializeSessionTerminalAccountAssignmentForEnv(
+    params.options.terminalAccountAssignmentV1,
+  );
+  if (terminalAccountAssignmentJson) {
+    extraEnvForChild[PIGGERCODE_SESSION_TERMINAL_ACCOUNT_ASSIGNMENT_ENV_KEY] = terminalAccountAssignmentJson;
   }
   extraEnvForChild[SESSION_REQUESTED_DIRECTORY_ENV] = params.options.directory;
   extraEnvForChild[SESSION_MACHINE_WORKSPACE_PATH_ENV] = params.options.directory;

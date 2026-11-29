@@ -1,6 +1,9 @@
 import {
+    AGY_ACCOUNT_ASSIGN_RPC_METHOD,
     AGY_ACCOUNT_SWITCH_CONFIRM_RPC_METHOD,
+    AgyAccountAssignmentV1Schema,
     AgyAccountSwitchStateV1Schema,
+    type AgyAccountAssignmentV1,
     type AgyAccountSwitchStateV1,
 } from '@piggercode/protocol';
 
@@ -9,9 +12,10 @@ import {
  * the only parser; anything malformed reads as absent: an old CLI writes nothing and a newer one may add fields,
  * neither may break the session view.
  */
-export type { AgyAccountSwitchStateV1 };
+export type { AgyAccountAssignmentV1, AgyAccountSwitchStateV1 };
 
 export const AGY_ACCOUNT_SWITCH_CONFIRM_METHOD = AGY_ACCOUNT_SWITCH_CONFIRM_RPC_METHOD;
+export const AGY_ACCOUNT_ASSIGN_METHOD = AGY_ACCOUNT_ASSIGN_RPC_METHOD;
 
 /** The `switched` banner is transient: it hides this long after the CLI wrote it. */
 export const AGY_SWITCHED_BANNER_VISIBLE_MS = 60_000;
@@ -34,4 +38,10 @@ export function readAgyAccountId(metadata: unknown): string | null {
 export function readAgyAccountSwitch(metadata: unknown): AgyAccountSwitchStateV1 | null {
     if (!metadata || typeof metadata !== 'object') return null;
     return parseAgyAccountSwitchV1((metadata as Record<string, unknown>).agyAccountSwitchV1);
+}
+
+export function readAgyAccountAssignment(metadata: unknown): AgyAccountAssignmentV1 | null {
+    if (!metadata || typeof metadata !== 'object') return null;
+    const parsed = AgyAccountAssignmentV1Schema.safeParse((metadata as Record<string, unknown>).agyAccountAssignmentV1);
+    return parsed.success ? parsed.data : null;
 }

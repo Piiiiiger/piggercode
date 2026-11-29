@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { View } from 'react-native';
 
+import { AGY_DEFAULT_ACCOUNT_ID } from '@piggercode/protocol';
+
 import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { Text } from '@/components/ui/text/Text';
 import { embeddedTerminalPaneStyles } from '@/components/terminal/embedded/embeddedTerminalPaneStyles';
@@ -11,56 +13,67 @@ import {
     readAgyAccountSwitch,
     type AgyAccountSwitchStateV1,
 } from '@/sync/domains/connectedServices/agyAccountSwitch';
-import { confirmAgyAccountSwitch } from '@/sync/ops/agyAccountSwitch';
+import {
+    readTerminalAccountSwitch,
+    resolveTerminalConnectedProfileLabel,
+    type TerminalAccountSwitchStateV1,
+} from '@/sync/domains/connectedServices/terminalAccountSwitch';
 import { storage } from '@/sync/domains/state/storageStore';
+import { confirmAgyAccountSwitch } from '@/sync/ops/agyAccountSwitch';
+import { confirmTerminalAccountSwitch } from '@/sync/ops/terminalAccountSwitch';
 import { t } from '@/text';
-import { AGY_DEFAULT_ACCOUNT_ID } from '@piggercode/protocol';
 
 /** setTimeout's longest delay (32-bit signed milliseconds); a longer one fires at once. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
+
+type AnySwitchState = AgyAccountSwitchStateV1 | TerminalAccountSwitchStateV1;
 
 function formatLocalTime(ms: number): string {
     const date = new Date(ms);
     return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-function accountName(id: string | undefined): string {
-    return id ? agyAccountLabel({ accountId: id }) : t('terminalEmbedded.agyAccount.otherAccount');
-}
-
-function waitingDetail(waitingFor: AgyAccountSwitchStateV1['waitingFor']): string | null {
+function waitingDetail(waitingFor: TerminalAccountSwitchStateV1['waitingFor'] | AgyAccountSwitchStateV1['waitingFor']): string | null {
     switch (waitingFor) {
         case 'idle': return t('terminalEmbedded.agyAccount.waitingFor.idle');
         case 'input': return t('terminalEmbedded.agyAccount.waitingFor.input');
         case 'draft': return t('terminalEmbedded.agyAccount.waitingFor.draft');
         case 'conversation': return t('terminalEmbedded.agyAccount.waitingFor.conversation');
         case 'unknown_input': return t('terminalEmbedded.agyAccount.waitingFor.unknownInput');
+        case 'limit_dialog': return t('terminalEmbedded.agyAccount.waitingFor.limitDialog');
         default: return null;
     }
 }
 
-function stateMessage(state: AgyAccountSwitchStateV1): string | null {
+function stateMessage(
+    state: AnySwitchState,
+    formatName: (id: string | undefined) => string,
+): string | null {
     switch (state.state) {
         case 'waiting': {
-            const to = accountName(state.toAccountId);
-            const base = state.reason === 'low'
-                ? t('terminalEmbedded.agyAccount.waitingLow', { to })
-                : state.reason === 'removed'
-                    ? t('terminalEmbedded.agyAccount.waitingRemoved', { to })
-                    : t('terminalEmbedded.agyAccount.waitingExhausted', { to });
+            const to = formatName(state.toAccountId);
+            const base = state.reason === 'manual'
+                ? t('terminalEmbedded.agyAccount.waitingManual', { to })
+                : state.reason === 'low'
+                    ? t('terminalEmbedded.agyAccount.waitingLow', { to })
+                    : state.reason === 'removed'
+                        ? t('terminalEmbedded.agyAccount.waitingRemoved', { to })
+                        : t('terminalEmbedded.agyAccount.waitingExhausted', { to });
             const detail = waitingDetail(state.waitingFor);
             return detail ? `${base} ${detail}` : base;
         }
         case 'needs_confirmation':
-            return state.reason === 'low'
-                ? t('terminalEmbedded.agyAccount.needsConfirmationLow')
-                : state.reason === 'removed'
-                    ? t('terminalEmbedded.agyAccount.needsConfirmationRemoved')
-                    : t('terminalEmbedded.agyAccount.needsConfirmationExhausted');
+            return state.reason === 'manual'
+                ? t('terminalEmbedded.agyAccount.needsConfirmationManual')
+                : state.reason === 'low'
+                    ? t('terminalEmbedded.agyAccount.needsConfirmationLow')
+                    : state.reason === 'removed'
+                        ? t('terminalEmbedded.agyAccount.needsConfirmationRemoved')
+                        : t('terminalEmbedded.agyAccount.needsConfirmationExhausted');
         case 'switched':
             return t('terminalEmbedded.agyAccount.switched', {
-                from: accountName(state.fromAccountId),
-                to: accountName(state.toAccountId),
+                from: formatName(state.fromAccountId),
+                to: formatName(state.toAccountId),
             });
         case 'all_exhausted':
             return typeof state.earliestResetAtMs === 'number'
@@ -69,10 +82,12 @@ function stateMessage(state: AgyAccountSwitchStateV1): string | null {
         case 'failed':
             return state.failure === 'target_start_failed'
                 ? t('terminalEmbedded.agyAccount.failedTarget', {
-                    to: accountName(state.toAccountId),
-                    from: accountName(state.fromAccountId),
+                    to: formatName(state.toAccountId),
+                    from: formatName(state.fromAccountId),
                 })
-                : t('terminalEmbedded.agyAccount.failedSource');
+                : state.failure === 'no_usable_account'
+                    ? t('terminalEmbedded.agyAccount.failedNoUsableAccount')
+                    : t('terminalEmbedded.agyAccount.failedSource');
         case 'none':
             return null;
     }
@@ -81,8 +96,8 @@ function stateMessage(state: AgyAccountSwitchStateV1): string | null {
 type ConfirmFailure = 'unsupported' | 'failed' | null;
 
 /**
- * The agy login switch above a session's terminal: what the runner reports in `agyAccountSwitchV1`, and the
- * one button it can need. Renders nothing for an old CLI, which writes neither field.
+ * The account switch banner above a native-terminal session (`agyAccountSwitchV1` for Gemini or
+ * `terminalAccountSwitchV1` for Codex/Claude) and the confirmation button for D9 background subprocesses.
  */
 export const AgyAccountSwitchBanner = React.memo(function AgyAccountSwitchBanner(props: Readonly<{
     sessionId: string;
@@ -90,8 +105,43 @@ export const AgyAccountSwitchBanner = React.memo(function AgyAccountSwitchBanner
 }>) {
     const styles = embeddedTerminalPaneStyles;
     const metadata = storage((s) => s.sessions[props.sessionId]?.metadata ?? null);
-    const state = React.useMemo(() => readAgyAccountSwitch(metadata), [metadata]);
+    const connectedServicesV2 = storage((s) => s.profile?.connectedServicesV2 ?? null);
+    const labelsByKey = storage((s) => s.settings?.connectedServicesProfileLabelByKey ?? null);
+
+    const agyState = React.useMemo(() => readAgyAccountSwitch(metadata), [metadata]);
+    const terminalState = React.useMemo(() => readTerminalAccountSwitch(metadata), [metadata]);
     const accountId = React.useMemo(() => readAgyAccountId(metadata), [metadata]);
+
+    const activeSource: 'agy' | 'terminal' | null = React.useMemo(() => {
+        if (terminalState && agyState) {
+            if (terminalState.state !== 'none' && agyState.state === 'none') return 'terminal';
+            if (agyState.state !== 'none' && terminalState.state === 'none') return 'agy';
+            return terminalState.updatedAtMs >= agyState.updatedAtMs ? 'terminal' : 'agy';
+        }
+        if (terminalState) return 'terminal';
+        if (agyState) return 'agy';
+        return null;
+    }, [agyState, terminalState]);
+
+    const state: AnySwitchState | null = activeSource === 'terminal'
+        ? terminalState
+        : activeSource === 'agy'
+            ? agyState
+            : null;
+
+    const formatName = React.useCallback((id: string | undefined): string => {
+        if (!id) return t('terminalEmbedded.agyAccount.otherAccount');
+        if (activeSource === 'terminal') {
+            if (id === 'native') return t('sessionInfo.accountNative');
+            return resolveTerminalConnectedProfileLabel({
+                connectedServicesV2,
+                labelsByKey,
+                serviceId: terminalState?.serviceId ?? null,
+                profileId: id,
+            });
+        }
+        return agyAccountLabel({ accountId: id });
+    }, [activeSource, connectedServicesV2, labelsByKey, terminalState?.serviceId]);
 
     const requestId = state?.requestId ?? null;
     const [pendingRequestId, setPendingRequestId] = React.useState<string | null>(null);
@@ -118,11 +168,14 @@ export const AgyAccountSwitchBanner = React.memo(function AgyAccountSwitchBanner
     }, [hideAtMs]);
 
     const onConfirm = React.useCallback(() => {
-        if (!requestId) return;
+        if (!requestId || !activeSource) return;
         setPendingRequestId(requestId);
         // A new try starts clean: an earlier failure's note does not stay beside it.
         setConfirmFailure({ requestId: null, kind: null });
-        void confirmAgyAccountSwitch({ sessionId: props.sessionId, requestId }).then((result) => {
+        const confirmOp = activeSource === 'terminal'
+            ? confirmTerminalAccountSwitch({ sessionId: props.sessionId, requestId })
+            : confirmAgyAccountSwitch({ sessionId: props.sessionId, requestId });
+        void confirmOp.then((result) => {
             if (result === 'unsupported' || result === 'failed') {
                 setConfirmFailure({ requestId, kind: result });
                 // A refusal that can be retried frees the button; an old CLI never will accept it.
@@ -131,13 +184,15 @@ export const AgyAccountSwitchBanner = React.memo(function AgyAccountSwitchBanner
             // `done`: the button stays down until the runner moves the state on. `stale`: the state is already moving on.
             // Neither leaves a failure note behind.
         });
-    }, [props.sessionId, requestId]);
+    }, [activeSource, props.sessionId, requestId]);
 
     if (!state) return null;
 
     const expired = hideAtMs !== null && Date.now() >= hideAtMs;
-    const message = expired ? null : stateMessage(state);
-    const showSudoNote = state.sudoUnavailable === true && accountId !== AGY_DEFAULT_ACCOUNT_ID;
+    const message = expired ? null : stateMessage(state, formatName);
+    const showSudoNote = activeSource === 'agy'
+        && agyState?.sudoUnavailable === true
+        && accountId !== AGY_DEFAULT_ACCOUNT_ID;
     if (!message && !showSudoNote) return null;
 
     const testId = (suffix: string) => (props.testIdPrefix ? `${props.testIdPrefix}-${suffix}` : undefined);

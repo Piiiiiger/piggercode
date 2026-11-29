@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { readNewestSessionConfigOptionOverridesMetadataStateV1, type SessionConfigOptionOverridesMetadataStateV1 } from '@piggercode/agents';
+import type { AgyAccountAssignmentV1, TerminalAccountAssignmentV1 } from '@piggercode/protocol';
 
 import { createSessionMetadata, type BackendFlavor } from '@/agent/runtime/createSessionMetadata';
 import { createStartupMetadataOverrides } from '@/agent/runtime/createStartupMetadataOverrides';
@@ -53,6 +54,8 @@ export type NativeTerminalProvider = Readonly<{
     /** What the user typed when creating the session; the CLI gets it as its first prompt. */
     firstPrompt: string | null;
     controls: NativeTerminalControls;
+    agyAccountAssignment?: AgyAccountAssignmentV1 | null;
+    terminalAccountAssignment?: TerminalAccountAssignmentV1 | null;
   }>) => NativeTerminalLaunch | Promise<NativeTerminalLaunch>;
 }>;
 
@@ -97,6 +100,8 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
       // The daemon hands these over in the environment; the session metadata has just taken them.
       configOptionOverrides: readNewestSessionConfigOptionOverridesMetadataStateV1(metadata as Record<string, unknown>),
     },
+    agyAccountAssignment: metadata.agyAccountAssignmentV1 ?? null,
+    terminalAccountAssignment: metadata.terminalAccountAssignmentV1 ?? null,
   });
   const { session } = await initializeBackendRunSession({
     api,

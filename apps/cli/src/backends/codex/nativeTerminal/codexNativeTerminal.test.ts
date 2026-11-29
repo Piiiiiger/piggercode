@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NativeTerminalActivity } from '@/terminal/nativeTerminal/nativeTerminalActivityReporter';
 import { configOptionOverrides, fakeServerSession, NO_CONTROLS } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
 
-import { followCodexThread, planCodexNativeTerminalLaunch, readCodexWindowTitle } from './codexNativeTerminal';
+import { codexNativeTerminalEnv, followCodexThread, planCodexNativeTerminalLaunch, readCodexWindowTitle } from './codexNativeTerminal';
 
 const FIRST = '01a1c03e-91d3-7dc3-a965-9f0c6ff6e973';
 const SAME_NAME_ELSEWHERE = '01a1c03f-0000-7000-8000-000000000001';
@@ -109,6 +109,19 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
     }
     expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: null, controls: NO_CONTROLS, accountLogin: false }).args)
       .not.toContain('-c');
+
+    const isolatedEnv = codexNativeTerminalEnv({
+      baseEnv: {
+        PATH: '/bin',
+        OPENAI_API_KEY: 'sk-cpa',
+        OPENAI_BASE_URL: 'http://127.0.0.1:8317/v1',
+        HTTP_PROXY: 'http://127.0.0.1:7890',
+      },
+      accountLogin: true,
+    });
+    expect(isolatedEnv.OPENAI_API_KEY).toBeUndefined();
+    expect(isolatedEnv.OPENAI_BASE_URL).toBeUndefined();
+    expect(isolatedEnv.HTTP_PROXY).toBeUndefined();
   });
 });
 

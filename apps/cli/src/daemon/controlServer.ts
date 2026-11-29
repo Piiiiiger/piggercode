@@ -96,6 +96,10 @@ import {
   type AgyAccountSessionResponseV1,
   type AgyLaunchAccountRequestV1,
   type AgyLaunchAccountResponseV1,
+  TerminalAccountSessionRequestV1Schema,
+  TerminalAccountSessionResponseV1Schema,
+  type TerminalAccountSessionRequestV1,
+  type TerminalAccountSessionResponseV1,
 } from '@piggercode/protocol';
 import {
   ConnectedServiceRuntimeAuthFailureKindSchema,
@@ -364,6 +368,7 @@ export function createDaemonControlApp({
   handleAgyAccountUsageReport,
   handleAgyLaunchAccount,
   handleAgyAccountSession,
+  handleTerminalAccountSession,
   handleConnectedServiceQuotaRecoveryCreditConsume,
   handleCodexChatGptAuthTokensRefresh,
   handleClaudeSubscriptionAuthTokensRefresh,
@@ -451,6 +456,7 @@ export function createDaemonControlApp({
   handleAgyAccountUsageReport?: (report: AgyAccountUsageReportV1) => Promise<void>;
   handleAgyLaunchAccount?: (request: AgyLaunchAccountRequestV1) => Promise<AgyLaunchAccountResponseV1>;
   handleAgyAccountSession?: (request: AgyAccountSessionRequestV1) => Promise<AgyAccountSessionResponseV1>;
+  handleTerminalAccountSession?: (request: TerminalAccountSessionRequestV1) => Promise<TerminalAccountSessionResponseV1>;
   handleConnectedServiceQuotaRecoveryCreditConsume?: (input: Readonly<{
     serviceId: ConnectedServiceId;
     profileId: string;
@@ -1376,6 +1382,24 @@ export function createDaemonControlApp({
     return await handleAgyAccountSession(request.body);
   });
 
+  typed.post('/terminal-account/session', {
+    schema: {
+      body: TerminalAccountSessionRequestV1Schema,
+      response: {
+        200: TerminalAccountSessionResponseV1Schema,
+        401: authSchema401,
+        501: z.object({ ok: z.literal(false), errorCode: z.literal('terminal_account_handler_unavailable') }),
+      },
+    },
+    preHandler: requireAuth,
+  }, async (request, reply) => {
+    if (!handleTerminalAccountSession) {
+      reply.code(501);
+      return { ok: false as const, errorCode: 'terminal_account_handler_unavailable' as const };
+    }
+    return await handleTerminalAccountSession(request.body);
+  });
+
   typed.post('/connected-service-quota-recovery-credit/consume', {
     schema: {
       body: ConnectedServiceQuotaRecoveryCreditConsumeRequestV1Schema,
@@ -2208,6 +2232,7 @@ export function startDaemonControlServer({
   handleAgyAccountUsageReport,
   handleAgyLaunchAccount,
   handleAgyAccountSession,
+  handleTerminalAccountSession,
   handleConnectedServiceQuotaRecoveryCreditConsume,
   handleCodexChatGptAuthTokensRefresh,
   handleClaudeSubscriptionAuthTokensRefresh,
@@ -2289,6 +2314,7 @@ export function startDaemonControlServer({
   handleAgyAccountUsageReport?: (report: AgyAccountUsageReportV1) => Promise<void>;
   handleAgyLaunchAccount?: (request: AgyLaunchAccountRequestV1) => Promise<AgyLaunchAccountResponseV1>;
   handleAgyAccountSession?: (request: AgyAccountSessionRequestV1) => Promise<AgyAccountSessionResponseV1>;
+  handleTerminalAccountSession?: (request: TerminalAccountSessionRequestV1) => Promise<TerminalAccountSessionResponseV1>;
   handleConnectedServiceQuotaRecoveryCreditConsume?: (input: Readonly<{
     serviceId: ConnectedServiceId;
     profileId: string;
@@ -2338,6 +2364,7 @@ export function startDaemonControlServer({
       handleAgyAccountUsageReport,
       handleAgyLaunchAccount,
       handleAgyAccountSession,
+      handleTerminalAccountSession,
       handleConnectedServiceQuotaRecoveryCreditConsume,
       handleCodexChatGptAuthTokensRefresh,
       handleClaudeSubscriptionAuthTokensRefresh,

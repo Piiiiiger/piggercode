@@ -37,4 +37,86 @@ describe('buildTerminalReopenOptions', () => {
             backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         });
     });
+
+    it('forwards saved account assignments and connected service bindings when reopening a stopped session', () => {
+        const base = createSessionFixture();
+        const agySession = createSessionFixture({
+            metadata: {
+                ...base.metadata!,
+                flavor: 'agy',
+                agyAccountAssignmentV1: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 1234 },
+            } as any,
+        });
+        expect(buildTerminalReopenOptions({
+            sessionId: 'session-agy',
+            session: agySession,
+            machineId: 'machine-1',
+            directory: '/project',
+            serverId: 'server-a',
+        })).toEqual({
+            sessionId: 'session-agy',
+            machineId: 'machine-1',
+            directory: '/project',
+            backendTarget: { kind: 'builtInAgent', agentId: 'agy' },
+            serverId: 'server-a',
+            agyAccountAssignmentV1: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 1234 },
+        });
+
+        const codexSession = createSessionFixture({
+            metadata: {
+                ...base.metadata!,
+                flavor: 'codex',
+                codexSessionId: 'thread-2',
+                terminalAccountAssignmentV1: {
+                    v: 1,
+                    mode: 'profile',
+                    serviceId: 'openai-codex',
+                    profileId: 'work',
+                    assignedAtMs: 5678,
+                },
+                connectedServices: {
+                    v: 1,
+                    bindingsByServiceId: {
+                        'openai-codex': {
+                            source: 'connected',
+                            selection: 'profile',
+                            profileId: 'work',
+                        },
+                    },
+                },
+                connectedServicesUpdatedAt: 9999,
+            } as any,
+        });
+        expect(buildTerminalReopenOptions({
+            sessionId: 'session-codex',
+            session: codexSession,
+            machineId: 'machine-1',
+            directory: '/project',
+            serverId: null,
+        })).toEqual({
+            sessionId: 'session-codex',
+            machineId: 'machine-1',
+            directory: '/project',
+            backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+            resume: 'thread-2',
+            terminalAccountAssignmentV1: {
+                v: 1,
+                mode: 'profile',
+                serviceId: 'openai-codex',
+                profileId: 'work',
+                assignedAtMs: 5678,
+            },
+            connectedServices: {
+                v: 1,
+                bindingsByServiceId: {
+                    'openai-codex': {
+                        source: 'connected',
+                        selection: 'profile',
+                        profileId: 'work',
+                    },
+                },
+            },
+            connectedServicesUpdatedAt: 9999,
+        });
+    });
 });

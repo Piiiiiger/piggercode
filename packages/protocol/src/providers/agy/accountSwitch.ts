@@ -8,8 +8,26 @@ import { z } from 'zod';
  * Why a session moves to another login: its own is used up (`exhausted`) or nearly (`low`), or it was removed from
  * the machine (`removed`; an older app shows no banner for it, an older runner still moves).
  */
-export const AgyAccountSwitchReasonSchema = z.enum(['exhausted', 'low', 'removed']);
+export const AgyAccountIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Invalid agy account id');
+export type AgyAccountId = z.infer<typeof AgyAccountIdSchema>;
+
+export const AgyAccountSwitchReasonSchema = z.enum(['exhausted', 'low', 'removed', 'manual']);
 export type AgyAccountSwitchReason = z.infer<typeof AgyAccountSwitchReasonSchema>;
+
+export const AgyAccountAssignmentV1Schema = z.discriminatedUnion('mode', [
+  z.object({
+    v: z.literal(1),
+    mode: z.literal('auto'),
+    assignedAtMs: z.number().int().nonnegative(),
+  }),
+  z.object({
+    v: z.literal(1),
+    mode: z.literal('account'),
+    accountId: AgyAccountIdSchema,
+    assignedAtMs: z.number().int().nonnegative(),
+  }),
+]);
+export type AgyAccountAssignmentV1 = z.infer<typeof AgyAccountAssignmentV1Schema>;
 
 export const AgyAccountSwitchStateV1Schema = z.object({
   v: z.literal(1),
@@ -21,9 +39,11 @@ export const AgyAccountSwitchStateV1Schema = z.object({
   waitingFor: z.enum(['idle', 'input', 'draft', 'conversation', 'unknown_input']).optional(),
   earliestResetAtMs: z.number().int().nonnegative().nullable().optional(),
   requestId: z.string().trim().min(1).optional(),
-  failure: z.enum(['target_start_failed', 'source_start_failed']).optional(),
+  failure: z.enum(['target_start_failed', 'source_start_failed', 'no_usable_account']).optional(),
   /** The session runs on a login other than the default one, inside a namespace where `sudo` cannot work. */
   sudoUnavailable: z.boolean().optional(),
+  /** Latest `assignedAtMs` already evaluated by the broker/runner so restarts never replay old clicks. */
+  handledAssignedAtMs: z.number().int().nonnegative().optional(),
   updatedAtMs: z.number().int().nonnegative(),
 });
 export type AgyAccountSwitchStateV1 = z.infer<typeof AgyAccountSwitchStateV1Schema>;
@@ -40,6 +60,20 @@ export const AgyAccountSwitchConfirmResponseV1Schema = z.discriminatedUnion('ok'
 ]);
 export type AgyAccountSwitchConfirmResponseV1 = z.infer<typeof AgyAccountSwitchConfirmResponseV1Schema>;
 
+/** Session RPC (app to runner): assign an agy login (`mode: 'account'`) or return to automatic selection (`mode: 'auto'`). */
+export const AGY_ACCOUNT_ASSIGN_RPC_METHOD = 'agy.accountSwitch.assign';
+
+export const AgyAccountAssignRequestV1Schema = z.object({
+  assignment: AgyAccountAssignmentV1Schema,
+});
+export type AgyAccountAssignRequestV1 = z.infer<typeof AgyAccountAssignRequestV1Schema>;
+
+export const AgyAccountAssignResponseV1Schema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), reason: z.enum(['invalid_request', 'stale_assignment', 'not_supported']) }),
+]);
+export type AgyAccountAssignResponseV1 = z.infer<typeof AgyAccountAssignResponseV1Schema>;
+
 /** Why a login cannot be picked on this machine, reported with the launch choice. */
 export const AgyLoginUnavailableReasonSchema = z.enum(['namespace_unavailable', 'login_incomplete', 'needs_sign_in']);
 export type AgyLoginUnavailableReason = z.infer<typeof AgyLoginUnavailableReasonSchema>;
@@ -49,6 +83,7 @@ export const AgyLaunchAccountRequestV1Schema = z.object({
   /** One per runner; the daemon counts the launch against the chosen login until this runner reports. */
   runnerKey: z.string().trim().min(1),
   modelId: z.string().trim().min(1).nullable(),
+  assignment: AgyAccountAssignmentV1Schema.optional(),
 });
 export type AgyLaunchAccountRequestV1 = z.infer<typeof AgyLaunchAccountRequestV1Schema>;
 
@@ -86,6 +121,7 @@ export const AgyAccountDecisionV1Schema = z.object({
   request: AgyAccountSwitchRequestV1Schema.optional(),
   earliestResetAtMs: z.number().int().nonnegative().nullable().optional(),
   continuationPrompt: z.string().min(1).optional(),
+  handledAssignedAtMs: z.number().int().nonnegative().optional(),
 });
 export type AgyAccountDecisionV1 = z.infer<typeof AgyAccountDecisionV1Schema>;
 
@@ -103,6 +139,8 @@ export const AgyAccountSessionRequestV1Schema = z.discriminatedUnion('kind', [
     conversationId: z.string().trim().min(1).nullable(),
     /** agy's quota-reached line appeared on screen since this process started and nothing was typed since. */
     limitHit: z.boolean(),
+    assignment: AgyAccountAssignmentV1Schema.optional(),
+    handledAssignedAtMs: z.number().int().nonnegative().optional(),
   }),
   /** Right before agy is stopped: is the request still wanted? */
   z.object({ kind: z.literal('confirm'), runnerKey: z.string().trim().min(1), requestId: z.string().trim().min(1) }),

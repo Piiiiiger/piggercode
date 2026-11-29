@@ -201,8 +201,12 @@ export function useNewSessionAgentInputPresentation(params: Readonly<{
         onWindowsRemoteSessionLaunchModeChange: params.setWindowsRemoteSessionLaunchModeOverride,
     });
     const combinedExtraActionChips = React.useMemo(
-        () => [linkFileChip, ...agentInputExtraActionChips],
-        [agentInputExtraActionChips, linkFileChip],
+        () => [
+            linkFileChip,
+            ...(params.connectedServicesAuthChip ? [params.connectedServicesAuthChip] : []),
+            ...agentInputExtraActionChips,
+        ],
+        [agentInputExtraActionChips, linkFileChip, params.connectedServicesAuthChip],
     );
     const combinedExtraActionChipsSignature = React.useMemo(() => buildExtraActionChipsSignature({
         chips: combinedExtraActionChips,

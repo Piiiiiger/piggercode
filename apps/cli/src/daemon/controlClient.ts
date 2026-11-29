@@ -68,6 +68,8 @@ import {
   type AgyAccountSessionResponseV1,
   type AgyLaunchAccountRequestV1,
   type AgyLaunchAccountResponseV1,
+  type TerminalAccountSessionRequestV1,
+  type TerminalAccountSessionResponseV1,
 } from '@piggercode/protocol';
 import {
   StopSessionResultSchema,
@@ -663,6 +665,14 @@ export async function sendDaemonAgyAccountSession(
   request: AgyAccountSessionRequestV1,
 ): Promise<AgyAccountSessionResponseV1 | { error: string }> {
   return await daemonPost('/agy-account/session', request, { timeoutMs: AGY_ACCOUNT_SESSION_TIMEOUT_MS });
+}
+
+const TERMINAL_ACCOUNT_SESSION_TIMEOUT_MS = 3 * DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
+
+export async function sendDaemonTerminalAccountSession(
+  request: TerminalAccountSessionRequestV1,
+): Promise<TerminalAccountSessionResponseV1 | { error: string }> {
+  return await daemonPost('/terminal-account/session', request, { timeoutMs: TERMINAL_ACCOUNT_SESSION_TIMEOUT_MS });
 }
 
 export async function notifyDaemonConnectedServiceQuotaRecoveryCreditConsume(

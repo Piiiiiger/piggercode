@@ -1,14 +1,18 @@
 import { z } from 'zod';
 import {
+    AgyAccountAssignmentV1Schema,
     BackendTargetRefSchema,
     SessionAttachMetadataIdentityPolicySchema,
     SessionAuthoringValueV1Schema,
     SessionInitialGoalRequestV1Schema,
     SpawnSessionExecutionAuthorizationSchema,
+    TerminalAccountAssignmentV1Schema,
+    type AgyAccountAssignmentV1,
     type SessionAttachMetadataIdentityPolicy,
     type BackendTargetRefV1,
     type SessionInitialGoalRequestV1,
     type SessionAuthoringValueV1,
+    type TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
 import { SpawnSessionTerminalSchema } from '@piggercode/protocol/spawnSession';
 import { isPermissionMode, type PermissionMode } from '../../permissions/permissionTypes';
@@ -26,6 +30,8 @@ export type ResumeHappySessionRpcParams = {
     terminal?: TerminalSpawnOptions;
     connectedServices?: SessionAuthoringValueV1['connectedServices'];
     connectedServicesUpdatedAt?: number;
+    agyAccountAssignmentV1?: AgyAccountAssignmentV1;
+    terminalAccountAssignmentV1?: TerminalAccountAssignmentV1;
     transcriptStorage?: 'direct' | 'persisted';
     attachMetadataIdentityPolicy?: SessionAttachMetadataIdentityPolicy;
     permissionMode?: PermissionMode;
@@ -54,6 +60,8 @@ const ResumeHappySessionRpcParamsSchema = z.object({
     terminal: SpawnSessionTerminalSchema.optional(),
     connectedServices: SessionAuthoringValueV1Schema.shape.connectedServices.optional(),
     connectedServicesUpdatedAt: z.number().optional(),
+    agyAccountAssignmentV1: AgyAccountAssignmentV1Schema.optional(),
+    terminalAccountAssignmentV1: TerminalAccountAssignmentV1Schema.optional(),
     transcriptStorage: z.enum(['direct', 'persisted']).optional(),
     attachMetadataIdentityPolicy: SessionAttachMetadataIdentityPolicySchema.optional(),
     permissionMode: z.string().refine((value) => isPermissionMode(value)).optional(),

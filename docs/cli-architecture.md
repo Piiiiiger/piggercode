@@ -1346,7 +1346,20 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   A target that does not show a state is reported (`target_failed`, its login rests for the pool's
   cooldown) and the old login starts again on the same conversation; if that fails too the failed
   terminal stays on screen until the user closes it. The app's banner is the metadata
-  `agyAccountSwitchV1`.
+  `agyAccountSwitchV1`, and per-session account assignment (`agyAccountAssignmentV1`, updated live via
+  `agy.accountSwitch.assign` or persisted on stopped sessions for reopen) prefers the assigned login while
+  it stays at or above 5 % remaining, falling back automatically when exhausted or under 5 % and holding
+  `handledAssignedAtMs` so a healthy fallback login does not bounce back until a newer manual assignment
+  arrives or the fallback itself drops under 5 %.
+- **Moving a running Codex or Claude native-terminal session across connected accounts** (`terminalConnectedAccountBroker.ts`,
+  `terminalConnectedAccountSwitcher.ts`, `POST /terminal-account/session`). Launch selection (`chooseLaunchSelection`)
+  and runtime signals apply the same 5 % quota floor, anti-ping-pong `handledAssignedAtMs` stickiness, and
+  deleted-credential failover across connected profiles (`openai-codex` / `claude-subscription`) and local CLI
+  login (`native`), while `terminal.accountSwitch.assign` and `terminal.accountSwitch.confirm` drive manual
+  switching and D9 background-subprocess confirmation. Both forward switches and `target_start_failed`
+  rollbacks execute a symmetric 2-phase `prepare_switch` -> `commit_switch` handshake so the daemon's
+  `sessionRegistry`, `runtimeTargetBindings`, and `connectedServiceMaterializationIdentityV1` always match
+  the active pane child.
 - **Native token ownership (Codex).** A Codex CLI with an account home refreshes its login itself.
   While such a client runs (any live runtime target, including one reattached after a daemon
   restart), or a launch holds the login (`holdNativeCredentialLaunch`, from before the preflight until

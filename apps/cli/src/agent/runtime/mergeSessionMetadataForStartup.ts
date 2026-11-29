@@ -6,10 +6,14 @@ import {
     SESSION_MODE_OVERRIDE_KEY,
 } from '@piggercode/agents';
 import {
+    AgyAccountAssignmentV1Schema,
     buildAcpSessionModeOverrideV1,
     buildModelOverrideV1,
     readSessionMcpSelectionV1FromMetadata,
+    TerminalAccountAssignmentV1Schema,
+    type AgyAccountAssignmentV1,
     type SessionAttachMetadataIdentityPolicy,
+    type TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
 import { readNonBlankSessionControlIdentifier } from '@/agent/runtime/sessionControlIdentifiers';
 
@@ -398,6 +402,51 @@ export function mergeSessionMetadataForStartup(opts: {
     // becomes the running configuration. Any prior applied-selection baseline
     // is therefore obsolete, including stale markers left by older clients.
     delete (merged as any).mcpSelectionRestartRequiredV1;
+
+    const currentAgyAssign = AgyAccountAssignmentV1Schema.safeParse(opts.current.agyAccountAssignmentV1);
+    const nextAgyAssign = AgyAccountAssignmentV1Schema.safeParse(opts.next.agyAccountAssignmentV1);
+    const resolvedAgyAssign: AgyAccountAssignmentV1 | null =
+        currentAgyAssign.success && nextAgyAssign.success
+            ? (nextAgyAssign.data.assignedAtMs > currentAgyAssign.data.assignedAtMs ? nextAgyAssign.data : currentAgyAssign.data)
+            : nextAgyAssign.success
+                ? nextAgyAssign.data
+                : currentAgyAssign.success
+                    ? currentAgyAssign.data
+                    : null;
+    if (resolvedAgyAssign) {
+        merged.agyAccountAssignmentV1 = resolvedAgyAssign;
+    } else {
+        delete (merged as any).agyAccountAssignmentV1;
+    }
+
+    const currentTermAssign = TerminalAccountAssignmentV1Schema.safeParse(opts.current.terminalAccountAssignmentV1);
+    const nextTermAssign = TerminalAccountAssignmentV1Schema.safeParse(opts.next.terminalAccountAssignmentV1);
+    const resolvedTermAssign: TerminalAccountAssignmentV1 | null =
+        currentTermAssign.success && nextTermAssign.success
+            ? (nextTermAssign.data.assignedAtMs > currentTermAssign.data.assignedAtMs ? nextTermAssign.data : currentTermAssign.data)
+            : nextTermAssign.success
+                ? nextTermAssign.data
+                : currentTermAssign.success
+                    ? currentTermAssign.data
+                    : null;
+    if (resolvedTermAssign) {
+        merged.terminalAccountAssignmentV1 = resolvedTermAssign;
+    } else {
+        delete (merged as any).terminalAccountAssignmentV1;
+    }
+
+    if (mode === 'attach' && opts.current.connectedServices && opts.next.connectedServices) {
+        const currentAt = typeof opts.current.connectedServicesUpdatedAt === 'number' && Number.isFinite(opts.current.connectedServicesUpdatedAt)
+            ? opts.current.connectedServicesUpdatedAt
+            : null;
+        const nextAt = typeof opts.next.connectedServicesUpdatedAt === 'number' && Number.isFinite(opts.next.connectedServicesUpdatedAt)
+            ? opts.next.connectedServicesUpdatedAt
+            : null;
+        if (currentAt !== null && (nextAt === null || currentAt > nextAt)) {
+            merged.connectedServices = opts.current.connectedServices;
+            merged.connectedServicesUpdatedAt = currentAt;
+        }
+    }
 
     return merged;
 }

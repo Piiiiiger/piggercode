@@ -133,7 +133,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
     flavor: 'agy',
     name: 'Antigravity',
     logPrefix: '[agy-terminal]',
-    planLaunch: async ({ resumeId, firstPrompt, controls }) => {
+    planLaunch: async ({ resumeId, firstPrompt, controls, agyAccountAssignment }) => {
       const runnerKey = randomUUID();
       const resume = resumeId?.trim() || null;
       // Once the real home joined the logins, its own login is no fallback: it may be one the person removed.
@@ -143,7 +143,11 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
       const chooseAccount = async (
         modelId: string | null,
       ): Promise<Readonly<{ accountId: string; homeDir: string | null; entry?: string | null }> | null> => {
-        const choice = await deps.requestLaunchAccount({ runnerKey, modelId });
+        const choice = await deps.requestLaunchAccount({
+          runnerKey,
+          modelId,
+          ...(agyAccountAssignment ? { assignment: agyAccountAssignment } : {}),
+        });
         if ('ok' in choice && choice.ok) {
           if (choice.accountId === AGY_DEFAULT_ACCOUNT_ID && (homeAdopted || await deps.isHomeAdopted())) {
             refusal = 'no_usable_login';
@@ -246,6 +250,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         initialAccount: account,
         initialConversationId: resume,
         initialFirstPrompt: firstPrompt,
+        initialAssignment: agyAccountAssignment ?? null,
         chooseAccount,
         fallbackAccount,
         ...(deps.isAccountGone ? { isAccountGone: deps.isAccountGone } : {}),
@@ -264,7 +269,10 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
       });
       return {
         ...first,
-        metadata: resume ? { agySessionId: resume } : {},
+        metadata: {
+          ...(resume ? { agySessionId: resume } : {}),
+          ...(agyAccountAssignment ? { agyAccountAssignmentV1: agyAccountAssignment } : {}),
+        },
         switcher,
       };
     },

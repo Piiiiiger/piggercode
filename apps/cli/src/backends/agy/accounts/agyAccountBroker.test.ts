@@ -693,4 +693,118 @@ describe('agy login priority', () => {
     await lowMachine.handleSession({ kind: 'ended', runnerKey: 'runner-1' });
     expect(lowMachine.activeAccountIds()).toEqual([]);
   });
+
+  it('honours per-session assignment at launch and runtime with <5% fallback and anti-ping-pong stickiness', async () => {
+    const { broker, set } = machine([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW, 10),
+      usage('b', GEMINI_OK(NOW + 4 * H), NOW, 0),
+    ], { gone: ['default'] });
+
+    // Assigned `b` overrides priority/expiry_first when `b` is healthy (>= 5 %).
+    expect(await broker.chooseLaunchAccount({
+      runnerKey: 'r-assign',
+      modelId: 'gemini-4-neon-high',
+      assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 100 },
+    })).toMatchObject({ ok: true, accountId: 'b' });
+
+    // Launch fallback: assigned `b` is at 3 % (< 5 %) while `a` is healthy -> launches on `a`.
+    set([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW, 0),
+      usage('b', LOW, NOW, 10),
+    ]);
+    expect(await broker.chooseLaunchAccount({
+      runnerKey: 'r-low-assign',
+      modelId: 'gemini-4-neon-high',
+      assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 200 },
+    })).toMatchObject({ ok: true, accountId: 'a' });
+
+    // Running on fallback `a` with initial handledAssignedAtMs = 200: even after `b` recovers to healthy,
+    // session stays on `a` (no ping-pong) until `a` itself drops below 5 % or user issues a newer assignment.
+    set([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW, 0),
+      usage('b', GEMINI_OK(NOW + 4 * H), NOW, 0),
+      usage('c', GEMINI_OK(NOW + 30 * 60_000), NOW, 5),
+    ]);
+    const stayOnA = await broker.handleSession({
+      kind: 'signals',
+      runnerKey: 'r-low-assign',
+      accountId: 'a',
+      childEpoch: 1,
+      modelId: 'gemini-4-neon-high',
+      conversationId: 'c-1',
+      limitHit: false,
+      assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 200 },
+      handledAssignedAtMs: 200,
+    });
+    expect(stayOnA).toEqual({ ok: true, decision: { action: 'none', handledAssignedAtMs: 200 } });
+
+    // When `a` drops below 5 %, recovered assigned `b` is chosen first ahead of higher-priority `c`.
+    set([
+      usage('a', LOW, NOW, 0),
+      usage('b', GEMINI_OK(NOW + 4 * H), NOW, 0),
+      usage('c', GEMINI_OK(NOW + 30 * 60_000), NOW, 5),
+    ]);
+    const backToB = await broker.handleSession({
+      kind: 'signals',
+      runnerKey: 'r-low-assign',
+      accountId: 'a',
+      childEpoch: 1,
+      modelId: 'gemini-4-neon-high',
+      conversationId: 'c-1',
+      limitHit: false,
+      assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 200 },
+      handledAssignedAtMs: 200,
+    });
+    expect(backToB).toMatchObject({
+      ok: true,
+      decision: { action: 'switch', request: { toAccountId: 'b', reason: 'low' }, handledAssignedAtMs: 200 },
+    });
+
+    // Explicit manual switch (`assignedAtMs: 300 > 200`) to `c` triggers `reason: 'manual'` with no continuation prompt.
+    set([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW, 0),
+      usage('b', GEMINI_OK(NOW + 4 * H), NOW, 0),
+      usage('c', GEMINI_OK(NOW + 30 * 60_000), NOW, 5),
+    ]);
+    const manualSwitch = await broker.handleSession({
+      kind: 'signals',
+      runnerKey: 'r-low-assign',
+      accountId: 'b',
+      childEpoch: 2,
+      modelId: 'gemini-4-neon-high',
+      conversationId: 'c-1',
+      limitHit: false,
+      assignment: { v: 1, mode: 'account', accountId: 'c', assignedAtMs: 300 },
+      handledAssignedAtMs: 200,
+    });
+    expect(manualSwitch).toMatchObject({
+      ok: true,
+      decision: { action: 'switch', request: { toAccountId: 'c', reason: 'manual' } },
+    });
+    const manualDecision = (manualSwitch as Extract<typeof manualSwitch, { ok: true }>).decision!;
+    expect(manualDecision.continuationPrompt).toBeUndefined();
+    expect(await broker.handleSession({
+      kind: 'confirm',
+      runnerKey: 'r-low-assign',
+      requestId: manualDecision.request!.requestId,
+    })).toEqual({ ok: true, valid: true });
+    await broker.handleSession({
+      kind: 'result',
+      runnerKey: 'r-low-assign',
+      requestId: manualDecision.request!.requestId,
+      outcome: 'switched',
+    });
+    const settled = await broker.handleSession({
+      kind: 'signals',
+      runnerKey: 'r-low-assign',
+      accountId: 'c',
+      childEpoch: 3,
+      modelId: 'gemini-4-neon-high',
+      conversationId: 'c-1',
+      limitHit: false,
+      assignment: { v: 1, mode: 'account', accountId: 'c', assignedAtMs: 300 },
+      handledAssignedAtMs: 200,
+    });
+    expect(settled).toEqual({ ok: true, decision: { action: 'none', handledAssignedAtMs: 300 } });
+  });
 });

@@ -262,4 +262,108 @@ describe('AgyAccountSwitchBanner', () => {
             expect((await renderBanner()).findByTestId('p-agy-account-sudo')).toBeNull();
         });
     });
+
+    describe('manual assignment & terminalAccountSwitchV1 (Codex / Claude)', () => {
+        it('renders manual waiting, limit_dialog detail, and no_usable_account failure', async () => {
+            setMetadata({
+                agyAccountSwitchV1: {
+                    v: 1,
+                    state: 'waiting',
+                    reason: 'manual',
+                    toAccountId: 'b',
+                    waitingFor: 'draft',
+                    updatedAtMs: NOW,
+                },
+            });
+            expect((await renderBanner()).getTextContent()).toContain('terminalEmbedded.agyAccount.waitingManual');
+
+            setMetadata({
+                terminalAccountSwitchV1: {
+                    v: 1,
+                    state: 'waiting',
+                    serviceId: 'claude-subscription',
+                    reason: 'exhausted',
+                    toAccountId: 'pro-2',
+                    waitingFor: 'limit_dialog',
+                    updatedAtMs: NOW,
+                },
+            });
+            expect((await renderBanner()).getTextContent()).toContain('terminalEmbedded.agyAccount.waitingFor.limitDialog');
+
+            setMetadata({
+                agyAccountSwitchV1: {
+                    v: 1,
+                    state: 'failed',
+                    failure: 'no_usable_account',
+                    updatedAtMs: NOW,
+                },
+            });
+            expect((await renderBanner()).getTextContent()).toContain('terminalEmbedded.agyAccount.failedNoUsableAccount');
+        });
+
+        it('renders terminalAccountSwitchV1 with native/profile labels and routes confirm to terminal.accountSwitch.confirm', async () => {
+            storage.setState((state) => ({
+                ...state,
+                profile: {
+                    ...(state.profile ?? ({ id: 'u1' } as any)),
+                    connectedServicesV2: [
+                        {
+                            serviceId: 'openai-codex',
+                            profiles: [
+                                {
+                                    profileId: 'work',
+                                    status: 'connected',
+                                    providerEmail: 'dev@work.io',
+                                },
+                            ],
+                        },
+                    ] as any,
+                },
+                settings: {
+                    ...state.settings,
+                    connectedServicesProfileLabelByKey: {
+                        'openai-codex/work': 'Work Team',
+                    },
+                } as any,
+            }));
+
+            setMetadata({
+                terminalAccountSwitchV1: {
+                    v: 1,
+                    state: 'switched',
+                    serviceId: 'openai-codex',
+                    fromAccountId: 'native',
+                    toAccountId: 'work',
+                    updatedAtMs: NOW,
+                },
+            });
+            const switchedText = (await renderBanner()).getTextContent();
+            expect(switchedText).toContain('terminalEmbedded.agyAccount.switched');
+            expect(switchedText).toContain('sessionInfo.accountNative');
+            expect(switchedText).toContain('Work Team · dev@work.io');
+
+            rpc.call.mockResolvedValue({ ok: true });
+            setMetadata({
+                terminalAccountSwitchV1: {
+                    v: 1,
+                    state: 'needs_confirmation',
+                    serviceId: 'openai-codex',
+                    reason: 'manual',
+                    requestId: 'term-r1',
+                    toAccountId: 'work',
+                    updatedAtMs: NOW,
+                },
+            });
+            const confirmScreen = await renderBanner();
+            expect(confirmScreen.getTextContent()).toContain('terminalEmbedded.agyAccount.needsConfirmationManual');
+            await act(async () => {
+                confirmScreen.findByTestId('p-agy-account-confirm')?.props.onPress();
+            });
+            expect(rpc.call).toHaveBeenCalledWith(expect.objectContaining({
+                sessionId: 's1',
+                method: 'terminal.accountSwitch.confirm',
+                payload: { requestId: 'term-r1' },
+            }));
+        });
+    });
 });

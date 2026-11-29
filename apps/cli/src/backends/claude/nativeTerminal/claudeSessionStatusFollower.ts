@@ -42,12 +42,14 @@ const STATUS_READ_INTERVAL_MS = 1_000;
 export function followClaudeSessionStatus(params: Readonly<{
   statusPath: string;
   reportActivity: (activity: NativeTerminalActivity) => void;
+  reportStarted?: () => void;
   intervalMs?: number;
 }>): () => Promise<void> {
   let lastRaw: string | null = null;
   let unknownReported = false;
   let backgroundReported = false;
   let idleHeldBack = false;
+  let startedReported = false;
   const reportUnknown = (): void => {
     lastRaw = null;
     idleHeldBack = false;
@@ -83,6 +85,10 @@ export function followClaudeSessionStatus(params: Readonly<{
     if (!activity) {
       reportUnknown();
       return;
+    }
+    if (!startedReported) {
+      startedReported = true;
+      params.reportStarted?.();
     }
     // When its background shell ends, Claude passes through idle (0.08 s on 2.1.330) on its way to the
     // shell's result. Only an idle the next read still shows ends the turn.

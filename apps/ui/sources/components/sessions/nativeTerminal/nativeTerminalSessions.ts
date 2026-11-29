@@ -1,4 +1,9 @@
 import { resolveAgentIdFromSessionMetadata, resolveVendorResumeIdFromSessionMetadata } from '@piggercode/agents';
+import {
+    AgyAccountAssignmentV1Schema,
+    ConnectedServiceBindingsV1Schema,
+    TerminalAccountAssignmentV1Schema,
+} from '@piggercode/protocol';
 
 import { agentSupportsNativeTerminalSessions, getAgentCore } from '@/agents/registry/registryCore';
 import type { Session } from '@/sync/domains/state/storageTypes';
@@ -15,9 +20,17 @@ export function buildTerminalReopenOptions(params: Readonly<{
     directory: string;
     serverId: string | null;
 }>): ResumeSessionOptions | null {
-    const agentId = resolveAgentIdFromSessionMetadata(params.session.metadata);
+    const metadata = params.session.metadata;
+    const agentId = resolveAgentIdFromSessionMetadata(metadata);
     if (!agentId || !agentSupportsNativeTerminalSessions(agentId)) return null;
-    const resume = resolveVendorResumeIdFromSessionMetadata(agentId, params.session.metadata);
+    const resume = resolveVendorResumeIdFromSessionMetadata(agentId, metadata);
+    const metaRecord = metadata && typeof metadata === 'object' ? (metadata as unknown as Record<string, unknown>) : null;
+    const agyAssign = AgyAccountAssignmentV1Schema.safeParse(metaRecord?.agyAccountAssignmentV1);
+    const termAssign = TerminalAccountAssignmentV1Schema.safeParse(metaRecord?.terminalAccountAssignmentV1);
+    const bindings = ConnectedServiceBindingsV1Schema.safeParse(metaRecord?.connectedServices);
+    const updatedAt = typeof metaRecord?.connectedServicesUpdatedAt === 'number' && Number.isFinite(metaRecord.connectedServicesUpdatedAt)
+        ? metaRecord.connectedServicesUpdatedAt
+        : undefined;
     return {
         sessionId: params.sessionId,
         machineId: params.machineId,
@@ -25,5 +38,9 @@ export function buildTerminalReopenOptions(params: Readonly<{
         backendTarget: { kind: 'builtInAgent', agentId: getAgentCore(agentId).cli.spawnAgent },
         ...(resume ? { resume } : {}),
         ...(params.serverId ? { serverId: params.serverId } : {}),
+        ...(agyAssign.success ? { agyAccountAssignmentV1: agyAssign.data } : {}),
+        ...(termAssign.success ? { terminalAccountAssignmentV1: termAssign.data } : {}),
+        ...(bindings.success ? { connectedServices: bindings.data } : {}),
+        ...(bindings.success && updatedAt !== undefined ? { connectedServicesUpdatedAt: updatedAt } : {}),
     };
 }

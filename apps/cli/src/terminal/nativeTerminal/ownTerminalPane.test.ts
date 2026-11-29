@@ -24,6 +24,8 @@ describe('createOwnTerminalPane', () => {
     expect(pane).not.toBeNull();
     expect(await pane!.readScreen()).toContain('\u001b[94m>');
     expect(sent[0]).toEqual(['capture-pane', '-p', '-e', '-t', '%7']);
+    const capture = await pane!.readCapture?.();
+    expect(capture?.styledText).toContain('\u001b[94m>');
 
     sent.length = 0;
     expect(await pane!.typeLine('Continue where you left off')).toBe(true);

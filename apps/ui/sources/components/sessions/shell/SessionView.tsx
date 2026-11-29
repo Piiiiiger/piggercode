@@ -1,6 +1,7 @@
 
 import type { AttachmentDraft } from '@/components/sessions/attachments/attachmentDraftModel';
 import { SessionHeaderView } from '@/components/sessions/shell/SessionHeaderView';
+import { SessionHeaderAccountMenu } from '@/components/sessions/actions/SessionHeaderAccountMenu';
 import { SessionHeaderActionMenu } from '@/components/sessions/actions/SessionHeaderActionMenu';
 import { resolveSessionHeaderActionTargetPx, SESSION_HEADER_ICON_SIZE_PX } from '@/components/sessions/actions/sessionHeaderIconMetrics';
 import { SessionHeaderInfoButton } from '@/components/sessions/actions/SessionHeaderInfoButton';
@@ -630,6 +631,7 @@ export const SessionView = React.memo((props: SessionViewProps) => {
                 ?? resolveAgentIdFromFlavor(headerSession.metadata?.flavor ?? null),
 	            rightElement,
 	            badges: providerBadge ? [storageBadge, providerBadge] : [storageBadge],
+	            titleRowAccessory: <SessionHeaderAccountMenu sessionId={sessionId} session={headerSession} />,
 	            isConnected: isConnected,
 	            flavor: headerSession.metadata?.flavor || null,
 	        };

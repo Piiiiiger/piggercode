@@ -6,11 +6,13 @@ import { PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_ENV_KEY }
 import { CODEX_APP_SERVER_TRANSPORT_ENV_KEY } from '@/backends/codex/appServer/daemon/codexAppServerDaemonTransport';
 import {
   AgentRuntimeDescriptorV1Schema,
+  AgyAccountAssignmentV1Schema,
   BackendTargetRefSchema,
   ConnectedServiceMaterializationIdentityV1Schema,
   openAccountScopedBlobCiphertext,
   sealAccountScopedBlobCiphertext,
   SessionMcpSelectionV1Schema,
+  TerminalAccountAssignmentV1Schema,
   type AccountScopedCryptoMaterial,
 } from '@piggercode/protocol';
 import { randomBytes as nodeRandomBytes } from 'node:crypto';
@@ -192,6 +194,8 @@ export const SessionRunnerRespawnDescriptorV1Schema = z
     connectedServices: z.unknown().optional(),
     connectedServicesUpdatedAt: z.number().int().optional(),
     connectedServiceMaterializationIdentityV1: ConnectedServiceMaterializationIdentityV1Schema.optional(),
+    agyAccountAssignmentV1: AgyAccountAssignmentV1Schema.optional(),
+    terminalAccountAssignmentV1: TerminalAccountAssignmentV1Schema.optional(),
     mcpSelection: SessionMcpSelectionV1Schema.optional(),
     agentRuntimeDescriptorV1: AgentRuntimeDescriptorV1Schema.optional(),
     codexBackendMode: z.enum(['mcp', 'acp', 'appServer']).optional(),
@@ -269,6 +273,12 @@ export function buildSessionRunnerRespawnDescriptorV1FromSpawnOptions(
     ...(spawnOptions.connectedServiceMaterializationIdentityV1
       ? { connectedServiceMaterializationIdentityV1: spawnOptions.connectedServiceMaterializationIdentityV1 }
       : {}),
+    ...(spawnOptions.agyAccountAssignmentV1
+      ? { agyAccountAssignmentV1: spawnOptions.agyAccountAssignmentV1 }
+      : {}),
+    ...(spawnOptions.terminalAccountAssignmentV1
+      ? { terminalAccountAssignmentV1: spawnOptions.terminalAccountAssignmentV1 }
+      : {}),
     ...(spawnOptions.mcpSelection ? { mcpSelection: spawnOptions.mcpSelection } : {}),
     ...(spawnOptions.agentRuntimeDescriptorV1 ? { agentRuntimeDescriptorV1: spawnOptions.agentRuntimeDescriptorV1 } : {}),
     ...(canonicalCodexBackendMode ? { codexBackendMode: canonicalCodexBackendMode } : {}),
@@ -321,6 +331,12 @@ export function buildSpawnSessionOptionsFromRespawnDescriptorV1(
       : {}),
     ...(descriptor.connectedServiceMaterializationIdentityV1
       ? { connectedServiceMaterializationIdentityV1: descriptor.connectedServiceMaterializationIdentityV1 }
+      : {}),
+    ...(descriptor.agyAccountAssignmentV1
+      ? { agyAccountAssignmentV1: descriptor.agyAccountAssignmentV1 }
+      : {}),
+    ...(descriptor.terminalAccountAssignmentV1
+      ? { terminalAccountAssignmentV1: descriptor.terminalAccountAssignmentV1 }
       : {}),
     ...(descriptor.mcpSelection ? { mcpSelection: descriptor.mcpSelection } : {}),
     ...(descriptor.agentRuntimeDescriptorV1 ? { agentRuntimeDescriptorV1: descriptor.agentRuntimeDescriptorV1 } : {}),

@@ -4,6 +4,7 @@ import { SOCKET_RPC_EVENTS, type SocketRpcRequestPayload as ProtocolSocketRpcReq
 import { CliUpdateFactsSchema, SentFromSchema } from '@piggercode/protocol'
 import type { ExecutionRunPublicState } from '@piggercode/protocol'
 import type {
+  AgyAccountAssignmentV1,
   AgyAccountSwitchStateV1,
   AcpConfigOptionOverridesV1,
   AcceptedPendingSettlementRequestV1,
@@ -27,6 +28,8 @@ import type {
   SessionTranscriptObservationAckV1,
   SessionTranscriptObservationCapabilityAckV1,
   SessionWorkspaceLocationV1,
+  TerminalAccountAssignmentV1,
+  TerminalAccountSwitchStateV1,
 } from '@piggercode/protocol'
 import {
   ContentPublicKeyFingerprintSchema,
@@ -565,7 +568,10 @@ export type Metadata = {
   codexSessionId?: string, // Codex session/conversation ID (uuid)
   agySessionId?: string, // Antigravity CLI conversation ID (uuid)
   agyAccountId?: string, // The agy login the current agy process runs on: 'default' or a login folder name (UA2)
+  agyAccountAssignmentV1?: AgyAccountAssignmentV1, // Per-session agy account assignment ('auto' or concrete accountId)
   agyAccountSwitchV1?: AgyAccountSwitchStateV1, // The app's banner about moving the session to another login (UA3)
+  terminalAccountAssignmentV1?: TerminalAccountAssignmentV1, // Per-session terminal account assignment for codex/claude
+  terminalAccountSwitchV1?: TerminalAccountSwitchStateV1, // Terminal account switch banner state for codex/claude
   codexBackendMode?: 'mcp' | 'acp' | 'appServer',
   agentRuntimeDescriptorV1?: unknown,
   // Compact, count-only workflow activity headline (CWF3). The live invalidation pointer to durable

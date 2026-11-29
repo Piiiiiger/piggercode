@@ -1,4 +1,8 @@
-import type { AgyAccountSessionRequestV1, AgyAccountSessionResponseV1 } from '@piggercode/protocol';
+import {
+  AGY_ACCOUNT_ASSIGN_RPC_METHOD,
+  type AgyAccountSessionRequestV1,
+  type AgyAccountSessionResponseV1,
+} from '@piggercode/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fakeServerSession } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
@@ -601,5 +605,44 @@ describe('safety of the switch (review round 1)', () => {
       reason: 'removed',
     }));
     expect(emptyPromptRemoved.plans[0]).toMatchObject({ accountId: 'b', conversationId: null, firstPrompt: null });
+  });
+
+  it('registers agy.accountSwitch.assign, persists monotonic assignment metadata, and executes manual switch without typing continuation', async () => {
+    const h = harness({ account: 'a', outcomes: ['ok'], fallback: null });
+    h.state(IDLE);
+    h.screen.text = withNotice(EMPTY_BOX);
+    h.started();
+    h.daemon.signals = {
+      ok: true,
+      decision: {
+        action: 'switch',
+        request: { requestId: 'r-man', toAccountId: 'b', toAccountHomeDir: '/logins/b', reason: 'manual' },
+        continuationPrompt: CONTINUE,
+        handledAssignedAtMs: 500,
+      },
+    };
+    const assignHandler = h.server.handlers.get(AGY_ACCOUNT_ASSIGN_RPC_METHOD)!;
+    const assignReply = await assignHandler({
+      assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 500 },
+    });
+    expect(assignReply).toEqual({ ok: true });
+    const staleReply = await assignHandler({
+      assignment: { v: 1, mode: 'account', accountId: 'a', assignedAtMs: 400 },
+    });
+    expect(staleReply).toEqual({ ok: false, reason: 'stale_assignment' });
+    await vi.waitFor(() => expect(h.banner()).toMatchObject({
+      state: 'switched',
+      fromAccountId: 'a',
+      toAccountId: 'b',
+      reason: 'manual',
+      handledAssignedAtMs: 500,
+    }));
+    expect(h.server.metadata().agyAccountAssignmentV1).toEqual({
+      v: 1,
+      mode: 'account',
+      accountId: 'b',
+      assignedAtMs: 500,
+    });
+    expect(h.plans[0]).toMatchObject({ accountId: 'b', conversationId: CONVERSATION, firstPrompt: null });
   });
 });

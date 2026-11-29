@@ -1,7 +1,12 @@
 import {
+  AGY_ACCOUNT_ASSIGN_RPC_METHOD,
   AGY_ACCOUNT_SWITCH_CONFIRM_RPC_METHOD,
   AGY_DEFAULT_ACCOUNT_ID,
+  AgyAccountAssignRequestV1Schema,
+  AgyAccountAssignmentV1Schema,
   AgyAccountSwitchConfirmRequestV1Schema,
+  type AgyAccountAssignResponseV1,
+  type AgyAccountAssignmentV1,
   type AgyAccountSessionRequestV1,
   type AgyAccountSessionResponseV1,
   type AgyAccountSwitchConfirmResponseV1,
@@ -73,14 +78,18 @@ export type AgyChildPlan = Readonly<{
   hooks: AgyChildHooks;
 }>;
 
-type PendingRequest = Readonly<{ request: AgyAccountSwitchRequestV1; continuationPrompt: string | null }>;
+type PendingRequest = Readonly<{
+  request: AgyAccountSwitchRequestV1;
+  continuationPrompt: string | null;
+  assignedAtMs?: number;
+}>;
 
 type Verdict =
   | Readonly<{ ok: true }>
   | Readonly<{ ok: false; waitingFor: NonNullable<AgyAccountSwitchStateV1['waitingFor']> }>
   | Readonly<{ ok: false; needsConfirmation: true }>;
 
-type BannerBase = Omit<AgyAccountSwitchStateV1, 'v' | 'updatedAtMs' | 'sudoUnavailable'>;
+type BannerBase = Omit<AgyAccountSwitchStateV1, 'v' | 'updatedAtMs' | 'sudoUnavailable' | 'handledAssignedAtMs'>;
 
 export type AgySessionSwitcher = Readonly<{
   switcher: NativeTerminalCliSwitcher;
@@ -105,6 +114,7 @@ export function createAgySessionSwitcher(params: Readonly<{
   /** What the first agy was started to open, kept for starting it again on another login. */
   initialConversationId: string | null;
   initialFirstPrompt: string | null;
+  initialAssignment?: AgyAccountAssignmentV1 | null;
   /**
    * Asks the daemon for a login again (the one that needs signing in is left out of its answer); null when none can
    * be had and there is nothing to fall back to.
@@ -135,6 +145,9 @@ export function createAgySessionSwitcher(params: Readonly<{
   let lastSignals: string | null = null;
   let lastSignalsAt = 0;
   let signalFailure: string | null = null;
+  let currentAssignment: AgyAccountAssignmentV1 | null = params.initialAssignment ?? null;
+  let handledAssignedAtMs = params.initialAssignment?.assignedAtMs ?? 0;
+  let wakeTick: () => void = () => undefined;
 
   const newChild = (accountId: string, homeDir: string | null, accountEntry: string | null, epoch: number): ChildState => {
     let markSignIn: () => void = () => undefined;
@@ -164,13 +177,19 @@ export function createAgySessionSwitcher(params: Readonly<{
   const publish = (next: BannerBase): void => {
     banner = next;
     const sudoUnavailable = child.accountId !== AGY_DEFAULT_ACCOUNT_ID;
-    const key = JSON.stringify({ ...next, sudoUnavailable });
+    const key = JSON.stringify({ ...next, sudoUnavailable, handledAssignedAtMs });
     if (key === bannerKey) return;
     const first = bannerKey === null;
     bannerKey = key;
-    // Nothing to say on a session that never left the default login.
-    if (first && next.state === 'none' && !sudoUnavailable) return;
-    const state: AgyAccountSwitchStateV1 = { v: 1, ...next, ...(sudoUnavailable ? { sudoUnavailable: true } : {}), updatedAtMs: now() };
+    // Nothing to say on a session that never left the default login and has no handled assignment marker.
+    if (first && next.state === 'none' && !sudoUnavailable && handledAssignedAtMs <= 0) return;
+    const state: AgyAccountSwitchStateV1 = {
+      v: 1,
+      ...next,
+      ...(sudoUnavailable ? { sudoUnavailable: true } : {}),
+      ...(handledAssignedAtMs > 0 ? { handledAssignedAtMs } : {}),
+      updatedAtMs: now(),
+    };
     write((metadata) => ({ ...metadata, agyAccountSwitchV1: state }));
   };
   const publishCurrent = (): void => publish(banner);
@@ -230,7 +249,9 @@ export function createAgySessionSwitcher(params: Readonly<{
     const fields = child.fields;
     const activity = fields?.activity;
     if (!fields || !activity || activity.kind !== 'idle') return { ok: false, waitingFor: 'idle' };
-    if (!fields.conversationId && pending.request.reason !== 'removed') return { ok: false, waitingFor: 'conversation' };
+    if (!fields.conversationId && pending.request.reason !== 'removed' && pending.request.reason !== 'manual') {
+      return { ok: false, waitingFor: 'conversation' };
+    }
     const inputAt = control ? await control.readLastInputAt().catch(() => null) : null;
     if (inputAt === null) return { ok: false, waitingFor: 'unknown_input' };
     if (inputAt > 0 && now() - inputAt < INPUT_QUIET_MS) return { ok: false, waitingFor: 'input' };
@@ -366,7 +387,7 @@ export function createAgySessionSwitcher(params: Readonly<{
 
   const execute = async (pending: PendingRequest): Promise<void> => {
     const cli = control;
-    if (!cli) return;
+    if (!cli || switching || stopped) return;
     switching = true;
     const source = { accountId: child.accountId, homeDir: child.homeDir, entry: child.accountEntry };
     const sourceEpoch = child.epoch;
@@ -376,6 +397,9 @@ export function createAgySessionSwitcher(params: Readonly<{
       entry: pending.request.toAccountEntry ?? null,
     };
     const { requestId } = pending.request;
+    const executingAssignedAtMs = pending.request.reason === 'manual'
+      ? (pending.assignedAtMs ?? currentAssignment?.assignedAtMs ?? 0)
+      : 0;
     let settle: (() => void) | null = null;
     try {
       // Last look: the daemon may have changed its mind while agy was busy, and so may agy's screen.
@@ -390,9 +414,12 @@ export function createAgySessionSwitcher(params: Readonly<{
         return;
       }
       const conversationId = child.fields?.conversationId ?? null;
-      if (!conversationId && pending.request.reason !== 'removed') return;
+      if (!conversationId && pending.request.reason !== 'removed' && pending.request.reason !== 'manual') return;
       // Only a turn the limit cut off, and nothing typed since, gets the continuation (judged by the look above).
-      const cutOff = conversationId !== null && child.latch !== null;
+      const cutOff = pending.request.reason !== 'manual'
+        && pending.request.reason !== 'removed'
+        && conversationId !== null
+        && child.latch !== null;
       const first = await startOn(cli, target, conversationId, cutOff ? pending.continuationPrompt : null, sourceEpoch + 1, true);
       if (first.kind !== 'running') {
         // Stopped by the user, or the replacement could not be prepared: nothing about the target's login.
@@ -408,12 +435,18 @@ export function createAgySessionSwitcher(params: Readonly<{
       if (first.started) {
         request = null;
         confirmed.clear();
+        if (executingAssignedAtMs > 0) {
+          handledAssignedAtMs = Math.max(handledAssignedAtMs, executingAssignedAtMs);
+        }
         publish({ state: 'switched', fromAccountId: source.accountId, toAccountId: target.accountId, reason: pending.request.reason });
         await report('switched', requestId);
         return;
       }
       // The target did not start: its login rests for a while. When the source was removed (originally or while the
       // switch ran), never start it again: ask the daemon for another usable login instead, and fail closed if none is left.
+      if (executingAssignedAtMs > 0) {
+        handledAssignedAtMs = Math.max(handledAssignedAtMs, executingAssignedAtMs);
+      }
       const daemonSaidRemoved = await report('target_failed', requestId);
       if (first.needsSignIn) await reportUnusable(target.accountId, target.entry);
       const removed = pending.request.reason === 'removed'
@@ -503,11 +536,35 @@ export function createAgySessionSwitcher(params: Readonly<{
     if (!(await params.pane.typeLine(prompt))) logger.infoFile('[agy-terminal] Could not type the continuation into agy');
   };
 
-  const onDecision = async (decision: NonNullable<Extract<AgyAccountSessionResponseV1, { ok: true }>['decision']>): Promise<void> => {
+  const syncAssignmentFromMetadata = (cli: NativeTerminalCliControl): void => {
+    const snapshot = cli.session.getMetadataSnapshot?.();
+    if (!snapshot) return;
+    const parsedAssign = AgyAccountAssignmentV1Schema.safeParse(snapshot.agyAccountAssignmentV1);
+    if (parsedAssign.success && (!currentAssignment || parsedAssign.data.assignedAtMs > currentAssignment.assignedAtMs)) {
+      currentAssignment = parsedAssign.data;
+    }
+    const persistedHandled = snapshot.agyAccountSwitchV1?.handledAssignedAtMs;
+    if (typeof persistedHandled === 'number' && Number.isFinite(persistedHandled) && persistedHandled > handledAssignedAtMs) {
+      handledAssignedAtMs = Math.trunc(persistedHandled);
+    }
+  };
+
+  const onDecision = async (
+    decision: NonNullable<Extract<AgyAccountSessionResponseV1, { ok: true }>['decision']>,
+    signaledAssignedAtMs = 0,
+  ): Promise<void> => {
+    const handledAdvanced = typeof decision.handledAssignedAtMs === 'number' && decision.handledAssignedAtMs > handledAssignedAtMs;
+    if (handledAdvanced) {
+      handledAssignedAtMs = decision.handledAssignedAtMs!;
+    }
     switch (decision.action) {
       case 'none':
         request = null;
-        if (banner.state === 'waiting' || banner.state === 'needs_confirmation' || banner.state === 'all_exhausted') publish({ state: 'none' });
+        if (banner.state === 'waiting' || banner.state === 'needs_confirmation' || banner.state === 'all_exhausted') {
+          publish({ state: 'none' });
+        } else if (handledAdvanced) {
+          publishCurrent();
+        }
         return;
       case 'recovered':
         request = null;
@@ -521,7 +578,11 @@ export function createAgySessionSwitcher(params: Readonly<{
       case 'switch':
         if (!decision.request) return;
         if (request?.request.requestId !== decision.request.requestId) confirmed.clear();
-        request = { request: decision.request, continuationPrompt: decision.continuationPrompt ?? null };
+        request = {
+          request: decision.request,
+          continuationPrompt: decision.continuationPrompt ?? null,
+          ...(decision.request.reason === 'manual' && signaledAssignedAtMs > 0 ? { assignedAtMs: signaledAssignedAtMs } : {}),
+        };
         await attempt();
         return;
     }
@@ -531,6 +592,7 @@ export function createAgySessionSwitcher(params: Readonly<{
     const cli = control;
     const state = child;
     if (!cli || switching || stopped || !state.started || !state.fields || !cli.current().isRunning()) return;
+    syncAssignmentFromMetadata(cli);
     const lastInputAt = await cli.readLastInputAt().catch(() => null);
     const screen = params.pane ? await params.pane.readScreen().catch(() => null) : null;
     if (stopped || child !== state || switching) return;
@@ -544,6 +606,8 @@ export function createAgySessionSwitcher(params: Readonly<{
       modelId: modelId(state),
       conversationId: state.fields.conversationId,
       limitHit: state.latch !== null,
+      ...(currentAssignment ? { assignment: currentAssignment } : {}),
+      ...(handledAssignedAtMs > 0 ? { handledAssignedAtMs } : {}),
     };
     const key = JSON.stringify(signals);
     if (key === lastSignals && now() - lastSignalsAt < SIGNAL_HEARTBEAT_MS) {
@@ -563,7 +627,7 @@ export function createAgySessionSwitcher(params: Readonly<{
       return;
     }
     signalFailure = null;
-    await onDecision(response.decision ?? { action: 'none' });
+    await onDecision(response.decision ?? { action: 'none' }, signals.assignment?.assignedAtMs ?? 0);
   };
 
   const confirmRpc = async (raw: unknown): Promise<AgyAccountSwitchConfirmResponseV1> => {
@@ -572,27 +636,74 @@ export function createAgySessionSwitcher(params: Readonly<{
     if (!request || !parsed.success) return { ok: false, reason: 'no_request' };
     if (request.request.requestId !== parsed.data.requestId) return { ok: false, reason: 'stale_request' };
     confirmed.add(parsed.data.requestId);
+    wakeTick();
+    return { ok: true };
+  };
+
+  const assignRpc = async (raw: unknown): Promise<AgyAccountAssignResponseV1> => {
+    if (!params.pane) return { ok: false, reason: 'not_supported' };
+    const parsed = AgyAccountAssignRequestV1Schema.safeParse(raw);
+    if (!parsed.success) return { ok: false, reason: 'invalid_request' };
+    const nextAssignment = parsed.data.assignment;
+    if (currentAssignment && nextAssignment.assignedAtMs < currentAssignment.assignedAtMs) {
+      return { ok: false, reason: 'stale_assignment' };
+    }
+    currentAssignment = nextAssignment;
+    write((metadata) => {
+      const prev = AgyAccountAssignmentV1Schema.safeParse(metadata.agyAccountAssignmentV1);
+      if (prev.success && prev.data.assignedAtMs > nextAssignment.assignedAtMs) return metadata;
+      return { ...metadata, agyAccountAssignmentV1: nextAssignment };
+    });
+    lastSignals = null;
+    wakeTick();
     return { ok: true };
   };
 
   const switcher: NativeTerminalCliSwitcher = {
     start: (cli) => {
       control = cli;
+      syncAssignmentFromMetadata(cli);
       cli.session.rpcHandlerManager.registerHandler(AGY_ACCOUNT_SWITCH_CONFIRM_RPC_METHOD, confirmRpc);
+      cli.session.rpcHandlerManager.registerHandler(AGY_ACCOUNT_ASSIGN_RPC_METHOD, assignRpc);
       let timer: NodeJS.Timeout | null = null;
-      const schedule = (delayMs: number): void => {
+      let tickInFlight = false;
+      let wakeRequested = false;
+      const scheduleNext = (delayMs: number): void => {
+        if (stopped) return;
+        if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
-          void tick()
-            .catch((error: unknown) => {
-              logger.infoFile('[agy-terminal] Could not look after the agy login', error instanceof Error ? error.message : String(error));
-            })
-            .finally(() => {
-              if (!stopped) schedule(params.tickMs ?? TICK_MS);
-            });
+          timer = null;
+          wakeTick();
         }, delayMs);
         timer.unref?.();
       };
-      schedule(params.tickMs ?? TICK_MS);
+      wakeTick = () => {
+        if (stopped) return;
+        if (tickInFlight) {
+          wakeRequested = true;
+          return;
+        }
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        tickInFlight = true;
+        void tick()
+          .catch((error: unknown) => {
+            logger.infoFile('[agy-terminal] Could not look after the agy login', error instanceof Error ? error.message : String(error));
+          })
+          .finally(() => {
+            tickInFlight = false;
+            if (stopped) return;
+            if (wakeRequested) {
+              wakeRequested = false;
+              wakeTick();
+            } else {
+              scheduleNext(params.tickMs ?? TICK_MS);
+            }
+          });
+      };
+      scheduleNext(params.tickMs ?? TICK_MS);
       return async () => {
         stopped = true;
         if (timer) clearTimeout(timer);

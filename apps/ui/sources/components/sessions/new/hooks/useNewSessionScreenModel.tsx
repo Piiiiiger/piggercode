@@ -56,6 +56,7 @@ import type { OptionPickerProbeState } from '@/components/sessions/pickers/Optio
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { resolveLocalFeaturePolicyEnabled } from '@/sync/domains/features/featureLocalPolicy';
 import { useNewSessionConnectedServices } from '@/components/sessions/new/modules/useNewSessionConnectedServices';
+import { useNewSessionAccountAssignmentChip } from '@/components/sessions/new/modules/useNewSessionAccountAssignmentChip';
 import {
     buildNewSessionAuthoringDraftFromPersistedDraft,
     buildNewSessionAuthoringDraftFromTempData,
@@ -824,14 +825,46 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setAgentOptionStateForCurrentAgent,
     });
 
+    const {
+        accountAssignmentChip,
+        agyAccountAssignmentV1,
+        terminalAccountAssignmentV1,
+        terminalConnectedServicesPayload,
+    } = useNewSessionAccountAssignmentChip({
+        agentId: agentType,
+        targetMachineId: selectedMachineId,
+        connectedServicesFeatureEnabled,
+        defaultBindingsPayload: connectedServicesBindingsPayload,
+        agentOptionState,
+        settings,
+        router,
+        setAgentOptionStateForCurrentAgent,
+    });
+
+    const effectiveConnectedServicesBindings = terminalAccountAssignmentV1
+        ? terminalConnectedServicesPayload
+        : connectedServicesBindingsPayload;
+
     const agentNewSessionOptions = React.useMemo(() => {
         const base = buildNewSessionOptionsFromUiState({ agentId: agentType, agentOptionState }) ?? {};
         const merged: Record<string, unknown> = { ...base };
-        if (connectedServicesBindingsPayload) {
-            merged.connectedServices = connectedServicesBindingsPayload;
+        if (effectiveConnectedServicesBindings) {
+            merged.connectedServices = effectiveConnectedServicesBindings;
+        }
+        if (agyAccountAssignmentV1) {
+            merged.agyAccountAssignmentV1 = agyAccountAssignmentV1;
+        }
+        if (terminalAccountAssignmentV1) {
+            merged.terminalAccountAssignmentV1 = terminalAccountAssignmentV1;
         }
         return Object.keys(merged).length > 0 ? merged : null;
-    }, [agentOptionState, agentType, connectedServicesBindingsPayload]);
+    }, [
+        agentOptionState,
+        agentType,
+        agyAccountAssignmentV1,
+        effectiveConnectedServicesBindings,
+        terminalAccountAssignmentV1,
+    ]);
 
     const { preflightModels, preflightModelsTargetKey, modelOptions, probe: modelOptionsProbeState } = useNewSessionPreflightModelsState({
         backendTarget,
@@ -840,7 +873,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         cwd: selectedPath,
         profileId: useProfiles ? selectedProfileId : null,
         probeContext: resolveNewSessionCapabilityProbeContext({ backendTarget, settings }),
-        connectedServices: connectedServicesBindingsPayload,
+        connectedServices: effectiveConnectedServicesBindings,
     });
 
     const { configOptions: acpConfigOptions, probe: acpConfigOptionsProbeState } = useNewSessionPreflightConfigOptionsState({
@@ -1894,7 +1927,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         agentType,
         agentOptionState,
         setAgentOptionStateForCurrentAgent,
-        connectedServicesAuthChip,
+        connectedServicesAuthChip: accountAssignmentChip ?? connectedServicesAuthChip,
         showServerPickerChip,
         targetServerId,
         targetServerName,

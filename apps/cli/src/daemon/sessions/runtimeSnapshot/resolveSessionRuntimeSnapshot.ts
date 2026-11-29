@@ -16,12 +16,16 @@ import {
   type AgentId,
 } from '@piggercode/agents';
 import {
+  AgyAccountAssignmentV1Schema,
   ConnectedServiceBindingsV1Schema,
   ConnectedServiceMaterializationIdentityV1Schema,
   SessionMcpSelectionV1Schema,
+  TerminalAccountAssignmentV1Schema,
+  type AgyAccountAssignmentV1,
   type ConnectedServiceBindingsV1,
   type ConnectedServiceMaterializationIdentityV1,
   type SessionMcpSelectionV1,
+  type TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
 import {
   PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_ENV_KEY,
@@ -35,6 +39,8 @@ export type SessionRuntimeSnapshot = Readonly<{
   connectedServices: ConnectedServiceBindingsV1 | null;
   connectedServicesUpdatedAt: number | null;
   connectedServiceMaterializationIdentityV1: ConnectedServiceMaterializationIdentityV1 | null;
+  agyAccountAssignmentV1?: AgyAccountAssignmentV1 | null;
+  terminalAccountAssignmentV1?: TerminalAccountAssignmentV1 | null;
   mcpSelection: SessionMcpSelectionV1 | null;
   permissionMode: SnapshotValue<PermissionMode> | null;
   agentModeId: SnapshotValue<string> | null;
@@ -105,6 +111,41 @@ function parseMcpSelection(value: unknown): SessionMcpSelectionV1 | null {
   if (value === undefined || value === null) return null;
   const parsed = SessionMcpSelectionV1Schema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+type AssignmentCandidate<T extends { assignedAtMs: number }> = Readonly<{
+  source: CandidateSource;
+  value: T;
+}>;
+
+function readAgyAccountAssignmentCandidate(
+  value: unknown,
+  source: CandidateSource,
+): AssignmentCandidate<AgyAccountAssignmentV1> | null {
+  if (value === undefined || value === null) return null;
+  const parsed = AgyAccountAssignmentV1Schema.safeParse(value);
+  return parsed.success ? { source, value: parsed.data } : null;
+}
+
+function readTerminalAccountAssignmentCandidate(
+  value: unknown,
+  source: CandidateSource,
+): AssignmentCandidate<TerminalAccountAssignmentV1> | null {
+  if (value === undefined || value === null) return null;
+  const parsed = TerminalAccountAssignmentV1Schema.safeParse(value);
+  return parsed.success ? { source, value: parsed.data } : null;
+}
+
+function chooseAssignmentCandidate<T extends { assignedAtMs: number }>(
+  candidates: ReadonlyArray<AssignmentCandidate<T> | null>,
+): T | null {
+  const valid = candidates.filter((candidate): candidate is AssignmentCandidate<T> => candidate !== null);
+  if (valid.length < 1) return null;
+  return [...valid].sort((left, right) => {
+    const delta = right.value.assignedAtMs - left.value.assignedAtMs;
+    if (delta !== 0) return delta;
+    return SOURCE_PRIORITY[right.source] - SOURCE_PRIORITY[left.source];
+  })[0].value;
 }
 
 function readMaterializationIdentityCandidate(value: unknown): MaterializationIdentityCandidate | null {
@@ -315,6 +356,14 @@ function applySnapshotToSpawnOptions(
     next.connectedServiceMaterializationIdentityV1 = snapshot.connectedServiceMaterializationIdentityV1;
   }
 
+  if (snapshot.agyAccountAssignmentV1) {
+    next.agyAccountAssignmentV1 = snapshot.agyAccountAssignmentV1;
+  }
+
+  if (snapshot.terminalAccountAssignmentV1) {
+    next.terminalAccountAssignmentV1 = snapshot.terminalAccountAssignmentV1;
+  }
+
   if (snapshot.mcpSelection) {
     next.mcpSelection = snapshot.mcpSelection;
   }
@@ -386,6 +435,22 @@ export function resolveSessionRuntimeSnapshot(
       readMaterializationIdentityFromOptionsEnv(params.trackedSpawnOptions),
       readMaterializationIdentityCandidate(params.incomingOptions.connectedServiceMaterializationIdentityV1),
     ])?.value ?? null,
+    ...(() => {
+      const agyAssign = chooseAssignmentCandidate([
+        readAgyAccountAssignmentCandidate(params.persistedMetadata?.agyAccountAssignmentV1, 'persisted'),
+        readAgyAccountAssignmentCandidate(params.trackedSpawnOptions?.agyAccountAssignmentV1, 'tracked'),
+        readAgyAccountAssignmentCandidate(params.incomingOptions.agyAccountAssignmentV1, 'incoming'),
+      ]);
+      const termAssign = chooseAssignmentCandidate([
+        readTerminalAccountAssignmentCandidate(params.persistedMetadata?.terminalAccountAssignmentV1, 'persisted'),
+        readTerminalAccountAssignmentCandidate(params.trackedSpawnOptions?.terminalAccountAssignmentV1, 'tracked'),
+        readTerminalAccountAssignmentCandidate(params.incomingOptions.terminalAccountAssignmentV1, 'incoming'),
+      ]);
+      return {
+        ...(agyAssign ? { agyAccountAssignmentV1: agyAssign } : {}),
+        ...(termAssign ? { terminalAccountAssignmentV1: termAssign } : {}),
+      };
+    })(),
     // Session metadata is the canonical owner after creation. Incoming/tracked
     // options are only fallbacks for a new Session or an older snapshot.
     mcpSelection:

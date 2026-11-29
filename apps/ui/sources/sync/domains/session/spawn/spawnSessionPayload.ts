@@ -10,10 +10,12 @@ import {
 import type {
     AcpConfigOptionOverridesV1,
     AgentRuntimeDescriptorV1,
+    AgyAccountAssignmentV1,
     BackendTargetRefV1,
     SessionMcpSelectionV1,
     SessionSpawnSourceContextV1,
     PendingFirstInputV1,
+    TerminalAccountAssignmentV1,
     WindowsRemoteSessionLaunchMode,
 } from '@piggercode/protocol';
 
@@ -83,6 +85,8 @@ export interface SpawnSessionOptions {
      */
     connectedServices?: unknown;
     connectedServicesUpdatedAt?: number;
+    agyAccountAssignmentV1?: AgyAccountAssignmentV1;
+    terminalAccountAssignmentV1?: TerminalAccountAssignmentV1;
     mcpSelection?: SessionMcpSelectionV1;
     /**
      * "Create this Session as a continuation of that one", with bounded Replay
@@ -137,6 +141,8 @@ export type SpawnHappySessionRpcParams = CodexBackendTransportFields & {
     windowsTerminalWindowName?: string
     connectedServices?: unknown
     connectedServicesUpdatedAt?: number
+    agyAccountAssignmentV1?: AgyAccountAssignmentV1
+    terminalAccountAssignmentV1?: TerminalAccountAssignmentV1
     mcpSelection?: SessionMcpSelectionV1
     /**
      * Typed source recipe for a Replay-seeded child. Required semantics on the
@@ -177,6 +183,8 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         windowsTerminalWindowName,
         connectedServices,
         connectedServicesUpdatedAt,
+        agyAccountAssignmentV1,
+        terminalAccountAssignmentV1,
         mcpSelection,
         sourceContext,
         accountSettingsVersionHint,
@@ -238,6 +246,8 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         ...(typeof connectedServicesUpdatedAt === 'number' && Number.isFinite(connectedServicesUpdatedAt)
             ? { connectedServicesUpdatedAt }
             : {}),
+        ...(agyAccountAssignmentV1 ? { agyAccountAssignmentV1 } : {}),
+        ...(terminalAccountAssignmentV1 ? { terminalAccountAssignmentV1 } : {}),
         ...(mcpSelection ? { mcpSelection } : {}),
         ...(sourceContext ? { sourceContext } : {}),
         ...(typeof accountSettingsVersionHint === 'number' && Number.isInteger(accountSettingsVersionHint) && accountSettingsVersionHint >= 0

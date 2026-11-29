@@ -127,18 +127,48 @@ async function readCodexProfileHookState(effectiveCodexHome: string): Promise<To
 }
 
 function mergeCodexHookState(content: string, ownState: TomlTable, sourceHome: string, effectiveHome: string): string {
+  if (!content.trim() && Object.keys(ownState).length === 0) return '';
   const config = parseConnectedServiceTomlConfig(content, join(sourceHome, 'config.toml'));
+  let changed = false;
+  // Connected OpenAI Codex subscription homes must talk directly to OpenAI rather than inheriting
+  // a local proxy/provider override (e.g. `model_provider = "cpa"` or `openai_base_url`) from `~/.codex/config.toml`.
+  if ('model_provider' in config) {
+    delete config.model_provider;
+    changed = true;
+  }
+  if ('openai_base_url' in config) {
+    delete config.openai_base_url;
+    changed = true;
+  }
+  const activeProfileName = typeof config.profile === 'string' ? config.profile.trim() : '';
+  if (activeProfileName) {
+    const profilesTable = asTomlTable(config.profiles);
+    const activeProfileTable = asTomlTable(profilesTable?.[activeProfileName]);
+    if (activeProfileTable) {
+      if ('model_provider' in activeProfileTable) {
+        delete activeProfileTable.model_provider;
+        changed = true;
+      }
+      if ('openai_base_url' in activeProfileTable) {
+        delete activeProfileTable.openai_base_url;
+        changed = true;
+      }
+    }
+  }
   const hooks = asTomlTable(config.hooks);
   const sourceState = asTomlTable(hooks?.state);
-  if (!sourceState && Object.keys(ownState).length === 0) return content;
-  const rebasedState = Object.fromEntries(Object.entries(sourceState ?? {}).map(([key, value]) => {
-    for (const entry of CODEX_HOOK_CONFIG_ENTRIES) {
-      const prefix = `${join(sourceHome, entry)}:`;
-      if (key.startsWith(prefix)) return [`${join(effectiveHome, entry)}:${key.slice(prefix.length)}`, value];
-    }
-    return [key, value];
-  }));
-  config.hooks = { ...hooks, state: { ...rebasedState, ...ownState } };
+  if (sourceState || Object.keys(ownState).length > 0) {
+    const rebasedState = Object.fromEntries(Object.entries(sourceState ?? {}).map(([key, value]) => {
+      for (const entry of CODEX_HOOK_CONFIG_ENTRIES) {
+        const prefix = `${join(sourceHome, entry)}:`;
+        if (key.startsWith(prefix)) return [`${join(effectiveHome, entry)}:${key.slice(prefix.length)}`, value];
+      }
+      return [key, value];
+    }));
+    config.hooks = { ...hooks, state: { ...rebasedState, ...ownState } };
+    changed = true;
+  }
+  if (!changed) return content;
   // Retain native trust hashes verbatim. Codex remains the authority that
   // compares them with the current hook definition and marks changes untrusted.
   return stringify(config);

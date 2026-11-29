@@ -1,5 +1,6 @@
 import { matchesCurrentQuotaObservationCredential } from './connectedServices/quotas/proof/quotaProbeFreshProof';
 import fs from 'fs/promises';
+import { existsSync } from 'node:fs';
 import os from 'os';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn as spawnChildProcess } from 'node:child_process';
@@ -435,11 +436,20 @@ import {
   type SessionContinuationRecoveryIdentityV1,
   type SessionContinuationResumePromptModeV1,
   type SessionUsageLimitRecoveryV1,
+  ConnectedServiceBindingsV1Schema,
   AGY_DEFAULT_ACCOUNT_ID,
 } from '@piggercode/protocol';
 import { resolveConnectedServiceQuotasDaemonOptions } from './connectedServices/quotas/resolveConnectedServiceQuotasDaemonOptions';
 import { resolveConnectedServicesQuotasDaemonEnabled } from './connectedServices/quotas/resolveConnectedServicesQuotasDaemonEnabled';
 import { createAgyAccountBroker } from '@/backends/agy/accounts/agyAccountBroker';
+import {
+  buildConcreteConnectedServiceBindingsForSelection,
+  createTerminalConnectedAccountBroker,
+} from './connectedServices/terminalSwitch/terminalConnectedAccountBroker';
+import { stripInheritedConnectedServiceEnvironment } from './connectedServices/connectedServiceChildEnvironment';
+import { getProjectPath as getClaudeProjectPath } from '@/backends/claude/utils/path';
+import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
+import { resolveConnectedServiceHomeDir } from './connectedServices/homes/resolveConnectedServiceHomeDir';
 import { createAgyNamespaceSupportCheck, isAgyLoginComplete } from '@/backends/agy/accounts/agyAccountNamespace';
 import { createAgyAccountUsageOwner } from '@/backends/agy/accounts/agyAccountUsageOwner';
 import { isAgyHomeAdopted, resolveAgyAccountsDir } from '@/backends/agy/accounts/agyHomeAdoption';
@@ -902,6 +912,7 @@ async function persistSessionConnectedServiceBindings(params: Readonly<{
   sessionId: string;
   normalizedBindings: ReturnType<typeof readConnectedServiceBindingsOrEmpty>;
   connectedServiceMaterializationIdentityV1?: ConnectedServiceMaterializationIdentityV1 | null;
+  updatedAt?: number;
 }>): Promise<void> {
   const rawSession = await fetchSessionByIdCompat({
     token: params.credentials.token,
@@ -925,10 +936,13 @@ async function persistSessionConnectedServiceBindings(params: Readonly<{
       );
       const nextMaterializationIdentity =
         existingMaterializationIdentity ?? params.connectedServiceMaterializationIdentityV1 ?? null;
+      const resolvedUpdatedAt = typeof params.updatedAt === 'number' && Number.isFinite(params.updatedAt)
+        ? Math.max(params.updatedAt, existingUpdatedAt + 1)
+        : Math.max(Date.now(), existingUpdatedAt + 1);
       return {
         ...metadata,
         connectedServices: params.normalizedBindings,
-        connectedServicesUpdatedAt: Math.max(Date.now(), existingUpdatedAt + 1),
+        connectedServicesUpdatedAt: resolvedUpdatedAt,
         ...(nextMaterializationIdentity
           ? { connectedServiceMaterializationIdentityV1: nextMaterializationIdentity }
           : {}),
@@ -1898,6 +1912,248 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       setProcessConnectedServiceManagement(connectedServiceManagement);
       const connectedServiceRuntimeQuotaSnapshots = new ConnectedServiceAuthGroupRuntimeQuotaSnapshotStore();
       const providerAccountUsageStore = createProviderAccountUsageStore();
+      const terminalConnectedAccountBroker = createTerminalConnectedAccountBroker({
+        listProfiles: async (serviceId) => {
+          const response = await api.listConnectedServiceProfiles({ serviceId }).catch(() => null);
+          return response?.profiles ?? [];
+        },
+        canLaunchService: async (serviceId) => (await connectedServiceManagement.decideLaunch(serviceId)).allowed,
+        readQuotaSnapshot: (serviceId, profileId) =>
+          connectedServiceRuntimeQuotaSnapshots.getSnapshotEntry({ serviceId, profileId })?.snapshot ?? null,
+        readAccountUsageSnapshot: (serviceId, profileId) =>
+          providerAccountUsageStore.resolveBySource({
+            serviceId,
+            profileId,
+            bindingKind: 'profile',
+          }),
+        probeProfileQuotas: async (serviceId, profileIds) => {
+          if (!connectedServiceQuotasCoordinator || profileIds.length === 0) return;
+          connectedServiceQuotasCoordinator.scheduleCurrentSourceRefresh(
+            profileIds.map((profileId) => ({
+              serviceId,
+              profileId,
+              bindingKind: 'profile' as const,
+            })),
+          );
+          await connectedServiceQuotasCoordinator.tickOnce().catch(() => undefined);
+        },
+        prepareTargetSwitch: async (prepInput) => {
+          if (prepInput.target.kind === 'native') {
+            return {
+              ok: true,
+              preparedEnv: {},
+              releaseHold: null,
+              cleanupOnFailure: null,
+              cleanupOnExit: null,
+              materializationIdentity: null,
+            };
+          }
+          const tracked =
+            pidToTrackedSession.get(prepInput.runnerPid)
+            ?? Array.from(pidToTrackedSession.values()).find((t) => t.happySessionId === prepInput.sessionId)
+            ?? null;
+          const existingIdentity = readConnectedServiceMaterializationIdentityV1(
+            tracked?.spawnOptions?.connectedServiceMaterializationIdentityV1,
+          );
+          const materializationIdentity = existingIdentity ?? createConnectedServiceMaterializationIdentity();
+          const targetBindings = buildConcreteConnectedServiceBindingsForSelection(
+            prepInput.agentId,
+            prepInput.target,
+          );
+          const activeSettings = getActiveAccountSettingsSnapshot();
+          const sharedStateContinuityRequested = resolveEffectiveProviderStateMode({
+            requestedStateMode: resolveConnectedServicesProviderStateSharingPolicyV1(
+              (activeSettings?.settings as { connectedServicesProviderStateSharingSettingsV1?: unknown } | null)
+                ?.connectedServicesProviderStateSharingSettingsV1,
+              prepInput.agentId,
+            ).stateMode,
+            descriptor: await getConnectedServiceStateSharingDescriptor(prepInput.agentId),
+          }) === 'shared';
+          const quotaFreshnessMs = resolvePositiveIntEnv(
+            process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
+            5 * 60_000,
+            { min: 1_000, max: 60 * 60_000 },
+          );
+          try {
+            const materialized = await resolveConnectedServiceAuthForSpawn({
+              management: connectedServiceManagement,
+              agentId: prepInput.agentId,
+              sessionDirectory: prepInput.cwd,
+              connectedServicesBindingsRaw: targetBindings,
+              materializationKey: materializationIdentity.id,
+              connectedServiceMaterializationIdentityV1: materializationIdentity,
+              activeServerDir: configuration.activeServerDir,
+              baseDir: connectedServicesMaterializationBaseDir,
+              credentials,
+              api,
+              accountUsageStore: providerAccountUsageStore,
+              runtimeQuotaSnapshots: connectedServiceRuntimeQuotaSnapshots,
+              quotaFreshnessMs,
+              nowMs: () => Date.now(),
+              sessionId: prepInput.sessionId,
+              accountSettings: activeSettings?.settings ?? null,
+              processEnv: process.env,
+              credentialRefreshService: connectedServiceRefreshCoordinator,
+              vendorResumeId: prepInput.conversationId,
+              resumeReachabilityRequired: sharedStateContinuityRequested && Boolean(prepInput.conversationId),
+            });
+            if (!materialized) {
+              return { ok: false, errorCode: 'materialization_unavailable' };
+            }
+            return {
+              ok: true,
+              preparedEnv: materialized.env,
+              releaseHold: materialized.releaseNativeCredentialLaunchHolds ?? null,
+              cleanupOnFailure: materialized.cleanupOnFailure ?? null,
+              cleanupOnExit: materialized.cleanupOnExit ?? null,
+              materializationIdentity,
+            };
+          } catch (error) {
+            return {
+              ok: false,
+              errorCode: error instanceof Error ? error.message : 'prepare_switch_failed',
+            };
+          }
+        },
+        commitTargetSwitch: async (commitInput) => {
+          const tracked =
+            pidToTrackedSession.get(commitInput.runnerPid)
+            ?? Array.from(pidToTrackedSession.values()).find((t) => t.happySessionId === commitInput.sessionId)
+            ?? null;
+          if (!tracked) {
+            return { ok: false, errorCode: 'tracked_session_not_found' };
+          }
+          const previousRuntimeTarget = connectedServiceRuntimeRegistry.getBySessionId(commitInput.sessionId) ?? null;
+          const existingIdentity = readConnectedServiceMaterializationIdentityV1(
+            tracked.spawnOptions?.connectedServiceMaterializationIdentityV1,
+          );
+          const materializationIdentity =
+            existingIdentity
+            ?? commitInput.staged.materializationIdentity
+            ?? (commitInput.target.kind === 'profile' ? createConnectedServiceMaterializationIdentity() : null);
+
+          const prevSpawnUpdatedAt =
+            typeof tracked.spawnOptions?.connectedServicesUpdatedAt === 'number'
+            && Number.isFinite(tracked.spawnOptions.connectedServicesUpdatedAt)
+              ? tracked.spawnOptions.connectedServicesUpdatedAt
+              : 0;
+          const prevWebhookUpdatedAt =
+            typeof tracked.happySessionMetadataFromLocalWebhook?.connectedServicesUpdatedAt === 'number'
+            && Number.isFinite(tracked.happySessionMetadataFromLocalWebhook.connectedServicesUpdatedAt)
+              ? tracked.happySessionMetadataFromLocalWebhook.connectedServicesUpdatedAt
+              : 0;
+          const nextUpdatedAt = Math.max(Date.now(), prevSpawnUpdatedAt + 1, prevWebhookUpdatedAt + 1);
+          const nextBindings = buildConcreteConnectedServiceBindingsForSelection(
+            commitInput.agentId,
+            commitInput.target,
+          );
+
+          const cleanedEnv = stripInheritedConnectedServiceEnvironment(
+            tracked.spawnOptions?.environmentVariables ?? {},
+          );
+          const nextEnvVars = {
+            ...cleanedEnv,
+            ...commitInput.staged.preparedEnv,
+          };
+
+          if (tracked.spawnOptions) {
+            tracked.spawnOptions = {
+              ...tracked.spawnOptions,
+              connectedServices: nextBindings,
+              connectedServicesUpdatedAt: nextUpdatedAt,
+              ...(materializationIdentity
+                ? { connectedServiceMaterializationIdentityV1: materializationIdentity }
+                : {}),
+              environmentVariables: nextEnvVars,
+            };
+          }
+          if (tracked.happySessionMetadataFromLocalWebhook) {
+            tracked.happySessionMetadataFromLocalWebhook = {
+              ...tracked.happySessionMetadataFromLocalWebhook,
+              connectedServices: nextBindings,
+              connectedServicesUpdatedAt: nextUpdatedAt,
+              ...(materializationIdentity
+                ? { connectedServiceMaterializationIdentityV1: materializationIdentity }
+                : {}),
+            };
+          }
+
+          if (commitInput.target.kind === 'profile' && materializationIdentity) {
+            registerConnectedServiceRuntimeTargetForDaemon({
+              runtimeRegistry: connectedServiceRuntimeRegistry,
+              pid: tracked.pid,
+              agentId: commitInput.agentId,
+              sessionId: commitInput.sessionId,
+              connectedServicesBindingsRaw: nextBindings,
+              materializationKey: materializationIdentity.id,
+              connectedServiceMaterializationIdentityV1: materializationIdentity,
+              sessionDirectory: tracked.spawnOptions?.directory ?? null,
+              connectedServiceSelectionsEnv: nextEnvVars,
+            });
+          } else {
+            connectedServiceRuntimeRegistry.unregisterSessionTargetByPid(tracked.pid);
+          }
+
+          const existingExitCleanup = spawnResourceCleanupByPid.get(tracked.pid) ?? null;
+          const nextExitCleanup = commitInput.staged.cleanupOnExit;
+          if (nextExitCleanup && existingExitCleanup && nextExitCleanup !== existingExitCleanup) {
+            spawnResourceCleanupByPid.set(tracked.pid, () => {
+              try {
+                existingExitCleanup();
+              } finally {
+                nextExitCleanup();
+              }
+            });
+          } else if (nextExitCleanup) {
+            spawnResourceCleanupByPid.set(tracked.pid, nextExitCleanup);
+          }
+
+          commitInput.staged.releaseHold?.();
+
+          if (previousRuntimeTarget) {
+            connectedServiceRefreshCoordinator?.notifyRuntimeTargetBindingsExited(
+              previousRuntimeTarget,
+              commitInput.target.kind === 'profile'
+                ? [{ serviceId: commitInput.target.serviceId, profileId: commitInput.target.profileId }]
+                : [],
+            );
+          }
+
+          if (tracked.spawnOptions) {
+            await refreshSessionMarkerRespawn({
+              pid: tracked.pid,
+              spawnOptions: tracked.spawnOptions,
+              encryptionMaterial: credentials.encryption ?? undefined,
+              metadataPatch: {
+                connectedServices: nextBindings,
+                connectedServicesUpdatedAt: nextUpdatedAt,
+                ...(materializationIdentity
+                  ? { connectedServiceMaterializationIdentityV1: materializationIdentity }
+                  : {}),
+              },
+            }).catch((error) => {
+              logger.debug('[DAEMON RUN] Failed to refresh session marker after terminal account switch', error);
+            });
+          }
+
+          await persistSessionConnectedServiceBindings({
+            credentials,
+            sessionId: commitInput.sessionId,
+            normalizedBindings: nextBindings,
+            connectedServiceMaterializationIdentityV1: materializationIdentity,
+            updatedAt: nextUpdatedAt,
+          }).catch((error) => {
+            logger.warn('[DAEMON RUN] Failed to persist session bindings after terminal account switch', error);
+          });
+
+          return { ok: true };
+        },
+        quotaFreshnessMs: resolvePositiveIntEnv(
+          process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
+          5 * 60_000,
+          { min: 1_000, max: 60 * 60_000 },
+        ),
+      });
       const connectedServiceContinuationApplicationCorrelation =
         createConnectedServiceContinuationApplicationCorrelation<
           Readonly<{
@@ -3611,6 +3867,39 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   (typeof sessionId === 'string' ? sessionId.trim() : '') ||
                   undefined;
 
+                if (
+                  normalizedOptions.nativeTerminal === true
+                  && (catalogAgentId === 'codex' || catalogAgentId === 'claude')
+                ) {
+                  const explicitParsed = ConnectedServiceBindingsV1Schema.safeParse(normalizedOptions.connectedServices);
+                  const launchChoice = await terminalConnectedAccountBroker.chooseLaunchSelection({
+                    agentId: catalogAgentId,
+                    sessionKey: connectedServiceAuthSessionId ?? fallbackMaterializationKey,
+                    assignment: normalizedOptions.terminalAccountAssignmentV1 ?? null,
+                    explicitBindings: explicitParsed.success ? explicitParsed.data : null,
+                  });
+                  if (launchChoice.kind === 'none') {
+                    return {
+                      type: 'error',
+                      errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
+                      errorMessage:
+                        'No usable connected account can run this session. Reconnect an account under Accounts & usage or select Local CLI login.',
+                    };
+                  }
+                  if (launchChoice.kind === 'native' || launchChoice.kind === 'profile') {
+                    const prevUpdatedAt =
+                      typeof normalizedOptions.connectedServicesUpdatedAt === 'number'
+                      && Number.isFinite(normalizedOptions.connectedServicesUpdatedAt)
+                        ? normalizedOptions.connectedServicesUpdatedAt
+                        : 0;
+                    normalizedOptions = {
+                      ...normalizedOptions,
+                      connectedServices: launchChoice.bindings,
+                      connectedServicesUpdatedAt: Math.max(Date.now(), prevUpdatedAt + 1),
+                    };
+                  }
+                }
+
                 if (shouldResolveConnectedServiceAuthForSpawn(normalizedOptions)) {
                   let repairedMissingMaterializationIdentity: Readonly<{
                     bindings: ConnectedServiceBindingsV1;
@@ -3625,7 +3914,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       const normalizedConnectedServiceBindings = readConnectedServiceBindingsOrEmpty(
                         normalizedOptions.connectedServices,
                       );
-                      const canRepairMissingIdentity = Boolean(effectiveResume) && Object.values(
+                      const canRepairMissingIdentity = (Boolean(effectiveResume) || normalizedOptions.nativeTerminal === true) && Object.values(
                         normalizedConnectedServiceBindings.bindingsByServiceId,
                       ).some((binding) => binding.source === 'connected');
                       if (!canRepairMissingIdentity) {
@@ -3708,6 +3997,45 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       ).stateMode,
                       descriptor: await getConnectedServiceStateSharingDescriptor(catalogAgentId),
                     }) === 'shared';
+                    let vendorResumeForContinuity: string | null = effectiveResume || null;
+                    if (
+                      normalizedOptions.nativeTerminal === true
+                      && catalogAgentId === 'claude'
+                      && vendorResumeForContinuity
+                    ) {
+                      // Claude pre-assigns `--session-id <uuid>` before the first turn writes a `.jsonl` transcript.
+                      // Only enforce resume-file reachability when a transcript file actually exists on disk.
+                      const ambientClaudeDir = resolveConfiguredClaudeConfigDir({ env: process.env });
+                      const existsInAmbient = existsSync(
+                        join(getClaudeProjectPath(resolvedDirectory, ambientClaudeDir), `${vendorResumeForContinuity}.jsonl`),
+                      );
+                      const boundClaudeEntry = readConnectedServiceBindingsOrEmpty(normalizedOptions.connectedServices)
+                        .bindingsByServiceId['claude-subscription'];
+                      const existsInProfile = boundClaudeEntry?.source === 'connected' && typeof boundClaudeEntry.profileId === 'string'
+                        ? existsSync(
+                            join(
+                              getClaudeProjectPath(
+                                resolvedDirectory,
+                                resolveConnectedServiceHomeDir({
+                                  activeServerDir: configuration.activeServerDir,
+                                  serviceId: 'claude-subscription',
+                                  profileId: boundClaudeEntry.profileId,
+                                  agentId: 'claude',
+                                }),
+                              ),
+                              `${vendorResumeForContinuity}.jsonl`,
+                            ),
+                          )
+                        : false;
+                      const hasPriorConversationEvidence =
+                        Boolean(existingSessionPersistedMetadata && typeof existingSessionPersistedMetadata === 'object' && (
+                          'summary' in (existingSessionPersistedMetadata as Record<string, unknown>)
+                          || 'providerSessionInfoV1' in (existingSessionPersistedMetadata as Record<string, unknown>)
+                        ));
+                      if (!existsInAmbient && !existsInProfile && !hasPriorConversationEvidence) {
+                        vendorResumeForContinuity = null;
+                      }
+                    }
                     connectedServiceAuth = await resolveConnectedServiceAuthForSpawn({
                       management: connectedServiceManagement,
                       agentId: catalogAgentId,
@@ -3729,9 +4057,9 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       accountSettings: activeAccountSettings?.settings ?? null,
                       processEnv: process.env,
                       credentialRefreshService: connectedServiceRefreshCoordinator,
-                      vendorResumeId: effectiveResume || null,
+                      vendorResumeId: vendorResumeForContinuity,
                       existingSessionMetadata: existingSessionPersistedMetadata,
-                      resumeReachabilityRequired: spawnSharedStateContinuityRequested,
+                      resumeReachabilityRequired: spawnSharedStateContinuityRequested && Boolean(vendorResumeForContinuity),
                       sessionStateMode: normalizedOptions.handoffStateTransfer,
                       candidatePersistedSessionFile: normalizedOptions.handoffStateTransfer === 'existing'
                         ? null
@@ -7531,6 +7859,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       handleAgyAccountUsageReport: agyAccountBroker.recordUsage,
       handleAgyLaunchAccount: agyAccountBroker.chooseLaunchAccount,
       handleAgyAccountSession: agyAccountBroker.handleSession,
+      handleTerminalAccountSession: terminalConnectedAccountBroker.handleSession,
       handleConnectedServiceQuotaRecoveryCreditConsume: async (input) => {
         if (!connectedServiceQuotasCoordinator) {
           return {
@@ -7677,10 +8006,17 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             pidToTrackedSession,
             restartEnabled: restartOnAuthUpdate,
             resolveLifecycleDescriptor: resolveConnectedServiceCredentialLifecycleDescriptor,
-            stopSessionForCredentialDeletion: async ({ tracked }) => {
+            stopSessionForCredentialDeletion: async ({ tracked, binding }) => {
               const sessionId = String(tracked.happySessionId ?? '').trim();
               if (!sessionId) {
                 throw new Error(`Cannot invalidate deleted connected-service credential for pid ${tracked.pid}: session id is missing`);
+              }
+              const isNativeTerminal =
+                tracked.spawnOptions?.nativeTerminal === true
+                || tracked.happySessionMetadataFromLocalWebhook?.nativeTerminal === true;
+              if (isNativeTerminal && terminalConnectedAccountBroker.hasSession(sessionId)) {
+                terminalConnectedAccountBroker.notifyProfileDeleted(binding.serviceId, binding.profileId);
+                return { status: 'stopped' };
               }
               return await stopSession(sessionId);
             },

@@ -3,6 +3,7 @@ import { SpawnSessionTerminalSchema } from '@piggercode/protocol/spawnSession';
 import {
   AcpConfigOptionOverridesV1Schema,
   AgentRuntimeDescriptorV1Schema,
+  AgyAccountAssignmentV1Schema,
   ConnectedServiceMaterializationIdentityV1Schema,
   PendingFirstInputV1Schema,
   SessionInitialGoalRequestV1Schema,
@@ -10,6 +11,7 @@ import {
   SessionMcpSelectionV1Schema,
   SessionSpawnSourceContextV1Schema,
   SpawnSessionExecutionAuthorizationSchema,
+  TerminalAccountAssignmentV1Schema,
 } from '@piggercode/protocol';
 
 import { PERMISSION_MODES } from '@/api/types';
@@ -71,6 +73,8 @@ const SpawnDaemonSessionRequestCompatSchema = z.object({
   connectedServices: z.unknown().optional(),
   connectedServicesUpdatedAt: z.number().int().optional(),
   connectedServiceMaterializationIdentityV1: ConnectedServiceMaterializationIdentityV1Schema.optional(),
+  agyAccountAssignmentV1: AgyAccountAssignmentV1Schema.optional(),
+  terminalAccountAssignmentV1: TerminalAccountAssignmentV1Schema.optional(),
   mcpSelection: SessionMcpSelectionV1Schema.optional(),
   transcriptStorage: z.enum(['persisted', 'direct']).optional(),
   /** A 「终端」 session: the provider's own terminal app in tmux, with nothing PiggerCode adds. */
@@ -152,6 +156,8 @@ const SPAWN_SESSION_OPTION_KEYS = [
   'connectedServices',
   'connectedServicesUpdatedAt',
   'connectedServiceMaterializationIdentityV1',
+  'agyAccountAssignmentV1',
+  'terminalAccountAssignmentV1',
   'materializationDiagnostics',
   'mcpSelection',
   'transcriptStorage',

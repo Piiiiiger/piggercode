@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { AgyAccountLoginRequestV1Schema, AgyAccountLoginResponseV1Schema } from './accountLogin';
 import {
+  AgyAccountAssignRequestV1Schema,
+  AgyAccountAssignmentV1Schema,
   AgyAccountDecisionV1Schema,
   AgyAccountSessionRequestV1Schema,
   AgyAccountSessionResponseV1Schema,
@@ -9,6 +11,11 @@ import {
   AgyAccountSwitchStateV1Schema,
   AgyLaunchAccountResponseV1Schema,
 } from './accountSwitch';
+import {
+  TerminalAccountAssignmentV1Schema,
+  TerminalAccountSessionRequestV1Schema,
+  TerminalAccountSwitchStateV1Schema,
+} from '../terminalAccountSwitch';
 import {
   AgyAccountUsageReportV1Schema,
   AgyAccountUsageV1Schema,
@@ -116,5 +123,66 @@ describe('agy account priority contracts', () => {
     expect(AgyAccountLoginRequestV1Schema.safeParse({ action: 'set_priority', accountId: 'a', priority: Number.MAX_SAFE_INTEGER + 1 }).success)
       .toBe(false);
     expect(AgyAccountLoginResponseV1Schema.safeParse({ ok: true, action: 'set_priority' }).success).toBe(true);
+  });
+
+  it('validates per-session agy and terminal account assignments while rejecting unsafe ids', () => {
+    expect(AgyAccountAssignmentV1Schema.parse({ v: 1, mode: 'auto', assignedAtMs: 100 }))
+      .toEqual({ v: 1, mode: 'auto', assignedAtMs: 100 });
+    expect(AgyAccountAssignRequestV1Schema.parse({
+      assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 200 },
+    })).toEqual({
+      assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 200 },
+    });
+    expect(AgyAccountAssignmentV1Schema.safeParse({
+      v: 1,
+      mode: 'account',
+      accountId: 'user@example.com',
+      assignedAtMs: 200,
+    }).success).toBe(false);
+    expect(AgyAccountAssignmentV1Schema.safeParse({
+      v: 1,
+      mode: 'account',
+      accountId: '../escape',
+      assignedAtMs: 200,
+    }).success).toBe(false);
+
+    expect(TerminalAccountAssignmentV1Schema.parse({ v: 1, mode: 'auto', assignedAtMs: 1 }))
+      .toEqual({ v: 1, mode: 'auto', assignedAtMs: 1 });
+    expect(TerminalAccountAssignmentV1Schema.parse({ v: 1, mode: 'native', assignedAtMs: 2 }))
+      .toEqual({ v: 1, mode: 'native', assignedAtMs: 2 });
+    expect(TerminalAccountAssignmentV1Schema.parse({
+      v: 1,
+      mode: 'profile',
+      serviceId: 'openai-codex',
+      profileId: 'a',
+      assignedAtMs: 3,
+    })).toEqual({
+      v: 1,
+      mode: 'profile',
+      serviceId: 'openai-codex',
+      profileId: 'a',
+      assignedAtMs: 3,
+    });
+    expect(TerminalAccountSwitchStateV1Schema.parse({
+      v: 1,
+      state: 'waiting',
+      reason: 'manual',
+      waitingFor: 'limit_dialog',
+      toAccountId: 'b',
+      handledAssignedAtMs: 3,
+      updatedAtMs: 10,
+    })).toMatchObject({ reason: 'manual', waitingFor: 'limit_dialog', handledAssignedAtMs: 3 });
+    expect(TerminalAccountSessionRequestV1Schema.safeParse({
+      kind: 'signals',
+      sessionId: 's1',
+      runnerPid: 123,
+      agentId: 'codex',
+      childEpoch: 1,
+      currentSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'a' },
+      conversationId: null,
+      transcriptExists: false,
+      limitHit: false,
+      handledAssignedAtMs: 0,
+    }).success).toBe(true);
   });
 });

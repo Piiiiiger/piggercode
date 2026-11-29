@@ -30,7 +30,13 @@ import { getProfileDisplayName } from '@/components/profiles/profileDisplay';
 import { DEFAULT_AGENT_ID, getAgentCore, resolveAgentIdFromFlavor } from '@/agents/catalog/catalog';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
 import { agyAccountLabel } from '@/sync/domains/connectedServices/agyAccountLabel';
-import { readAgyAccountId } from '@/sync/domains/connectedServices/agyAccountSwitch';
+import { readAgyAccountAssignment, readAgyAccountId } from '@/sync/domains/connectedServices/agyAccountSwitch';
+import {
+    readActiveTerminalConnectedSelection,
+    readTerminalAccountAssignment,
+    resolveTerminalConnectedProfileLabel,
+} from '@/sync/domains/connectedServices/terminalAccountSwitch';
+import { useProfile } from '@/sync/store/hooks';
 import { getAgentVendorResumeId } from '@/agents/runtime/resumeCapabilities';
 import { useSessionSharingSupport } from '@/hooks/session/useSessionSharingSupport';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
@@ -462,6 +468,75 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
         return getAgentVendorResumeId(session.metadata, agentId);
     }, [agentId, session.metadata]);
     const agyAccountId = readAgyAccountId(session.metadata);
+    const agyAssignment = readAgyAccountAssignment(session.metadata);
+    const accountProfile = useProfile();
+    const connectedServicesProfileLabelByKey = useSetting('connectedServicesProfileLabelByKey');
+    const sessionAccountRow = React.useMemo((): Readonly<{ title: string; detail: string }> | null => {
+        if (agentId === 'agy') {
+            if (agyAssignment?.mode === 'account') {
+                return {
+                    title: t('sessionInfo.agyAccount'),
+                    detail: agyAccountLabel({ accountId: agyAccountId ?? agyAssignment.accountId }),
+                };
+            }
+            if (agyAccountId) {
+                return {
+                    title: t('sessionInfo.agyAccount'),
+                    detail: agyAssignment?.mode === 'auto'
+                        ? t('sessionInfo.sessionAccountAutoPrefix', { account: agyAccountLabel({ accountId: agyAccountId }) })
+                        : agyAccountLabel({ accountId: agyAccountId }),
+                };
+            }
+            if (agyAssignment?.mode === 'auto') {
+                return {
+                    title: t('sessionInfo.agyAccount'),
+                    detail: t('sessionInfo.accountAuto'),
+                };
+            }
+            return null;
+        }
+        if (agentId === 'codex' || agentId === 'claude') {
+            const termAssign = readTerminalAccountAssignment(session.metadata);
+            const termSelection = readActiveTerminalConnectedSelection(session.metadata, agentId);
+            if (!termAssign && !termSelection) return null;
+            if (termSelection?.kind === 'profile') {
+                const label = resolveTerminalConnectedProfileLabel({
+                    connectedServicesV2: accountProfile?.connectedServicesV2,
+                    labelsByKey: connectedServicesProfileLabelByKey,
+                    serviceId: termSelection.serviceId,
+                    profileId: termSelection.profileId,
+                });
+                return {
+                    title: t('sessionInfo.sessionAccount'),
+                    detail: termAssign?.mode === 'profile'
+                        ? label
+                        : t('sessionInfo.sessionAccountAutoPrefix', { account: label }),
+                };
+            }
+            if (termAssign?.mode === 'profile') {
+                return {
+                    title: t('sessionInfo.sessionAccount'),
+                    detail: resolveTerminalConnectedProfileLabel({
+                        connectedServicesV2: accountProfile?.connectedServicesV2,
+                        labelsByKey: connectedServicesProfileLabelByKey,
+                        serviceId: termAssign.serviceId,
+                        profileId: termAssign.profileId,
+                    }),
+                };
+            }
+            if (termAssign?.mode === 'auto') {
+                return {
+                    title: t('sessionInfo.sessionAccount'),
+                    detail: t('sessionInfo.accountAuto'),
+                };
+            }
+            return {
+                title: t('sessionInfo.sessionAccount'),
+                detail: t('sessionInfo.accountNative'),
+            };
+        }
+        return null;
+    }, [accountProfile?.connectedServicesV2, agentId, agyAccountId, agyAssignment, connectedServicesProfileLabelByKey, session.metadata]);
     const providerDisplayName = React.useMemo(() => t(core.displayNameKey), [core.displayNameKey]);
     const providerSessionIdForDebug = React.useMemo(() => {
         return resolveProviderSessionIdForDebug({
@@ -889,10 +964,10 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
                             copy={vendorResumeId}
                         />
                     )}
-                    {agyAccountId ? (
+                    {sessionAccountRow ? (
                         <Item
-                            title={t('sessionInfo.agyAccount')}
-                            detail={agyAccountLabel({ accountId: agyAccountId })}
+                            title={sessionAccountRow.title}
+                            detail={sessionAccountRow.detail}
                             icon={<AgentIcon agentId={agentId} size={29} color={theme.colors.accent.blue} />}
                             showChevron={false}
                         />
