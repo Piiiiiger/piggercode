@@ -134,3 +134,43 @@ describe('structured errors', () => {
     }
   });
 });
+
+describe('logger stream error resilience', () => {
+  it('swallows async ENOSPC error events on the underlying logger stream without throwing', async () => {
+    const { EventEmitter } = await import('node:events');
+    setBunRuntime(true);
+    const { attachLoggerStreamErrorGuard } = await import('./log');
+    const emitterStream = Object.assign(new EventEmitter(), {
+      write: () => true,
+    });
+    const fakeLogger = {
+      [pino.symbols.streamSym]: emitterStream,
+    } as unknown as pino.Logger;
+
+    attachLoggerStreamErrorGuard(fakeLogger);
+    attachLoggerStreamErrorGuard(fakeLogger);
+    expect(emitterStream.listenerCount('error')).toBe(1);
+
+    const enospc = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    expect(() => emitterStream.emit('error', enospc)).not.toThrow();
+  });
+
+  it('does not throw from log helpers when the output stream throws synchronously', async () => {
+    setBunRuntime(true);
+    const { logger, log, warn, error, debug } = await import('./log');
+    const stream = Reflect.get(logger, pino.symbols.streamSym);
+    Reflect.set(logger, pino.symbols.streamSym, {
+      write: () => {
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+      },
+    });
+    try {
+      expect(() => log('info line')).not.toThrow();
+      expect(() => warn('warn line')).not.toThrow();
+      expect(() => error('error line')).not.toThrow();
+      expect(() => debug('debug line')).not.toThrow();
+    } finally {
+      Reflect.set(logger, pino.symbols.streamSym, stream);
+    }
+  });
+});

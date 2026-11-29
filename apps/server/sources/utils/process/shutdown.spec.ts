@@ -9,10 +9,12 @@ describe("shutdown", () => {
     const originalShutdownDeadlineMs = process.env.PIGGERCODE_SERVER_SHUTDOWN_DEADLINE_MS;
 
     beforeEach(() => {
+        process.exitCode = undefined;
         vi.resetModules();
     });
 
     afterEach(() => {
+        process.exitCode = undefined;
         if (originalShutdownDeadlineMs === undefined) {
             delete process.env.PIGGERCODE_SERVER_SHUTDOWN_DEADLINE_MS;
         } else {
@@ -151,5 +153,50 @@ describe("shutdown", () => {
         await initiateShutdown("test");
 
         expect(order).toEqual(["api:socket", "api:http", "db"]);
+    });
+
+    it("forces non-zero exit when fatal shutdown handlers exceed the configured deadline", async () => {
+        vi.useFakeTimers();
+        process.env.PIGGERCODE_SERVER_SHUTDOWN_DEADLINE_MS = "25";
+        const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+
+        const { initiateShutdown, onShutdown } = await loadShutdownModule();
+        onShutdown("hung", async () => {
+            await new Promise(() => {});
+        });
+
+        void initiateShutdown("fatal:uncaughtException");
+        expect(process.exitCode).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(25);
+        expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it("preserves non-zero exit code when a fatal trigger arrives during an in-flight shutdown", async () => {
+        vi.useFakeTimers();
+        process.env.PIGGERCODE_SERVER_SHUTDOWN_DEADLINE_MS = "25";
+        const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+
+        const { initiateShutdown, onShutdown } = await loadShutdownModule();
+        onShutdown("hung", async () => {
+            await new Promise(() => {});
+        });
+
+        void initiateShutdown("awaitShutdown");
+        void initiateShutdown("fatal:unhandledRejection");
+        expect(process.exitCode).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(25);
+        expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it("resolves forced shutdown exit codes from explicit exit codes and fatal triggers", async () => {
+        const { resolveForcedShutdownExitCode } = await loadShutdownModule();
+
+        expect(resolveForcedShutdownExitCode("awaitShutdown", undefined)).toBe(0);
+        expect(resolveForcedShutdownExitCode("awaitShutdown", 0)).toBe(0);
+        expect(resolveForcedShutdownExitCode("awaitShutdown", 2)).toBe(2);
+        expect(resolveForcedShutdownExitCode("fatal:uncaughtException", undefined)).toBe(1);
+        expect(resolveForcedShutdownExitCode("fatal:uncaughtException", 0)).toBe(1);
     });
 });

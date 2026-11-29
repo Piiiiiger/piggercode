@@ -3,7 +3,28 @@ import { log } from "../logging/log";
 const shutdownHandlers = new Map<string, Array<() => Promise<void>>>();
 const shutdownController = new AbortController();
 let shutdownPromise: Promise<void> | null = null;
+let fatalShutdownTriggered = false;
 const DEFAULT_SHUTDOWN_DEADLINE_MS = 5_000;
+
+export function isFatalShutdownTrigger(trigger: string): boolean {
+    return trigger.startsWith("fatal:");
+}
+
+export function resolveForcedShutdownExitCode(
+    trigger: string,
+    currentExitCode: number | string | null | undefined = process.exitCode,
+): number {
+    if (typeof currentExitCode === "number" && Number.isFinite(currentExitCode) && currentExitCode !== 0) {
+        return currentExitCode;
+    }
+    if (typeof currentExitCode === "string" && currentExitCode.trim() !== "") {
+        const parsed = Number.parseInt(currentExitCode, 10);
+        if (Number.isFinite(parsed) && parsed !== 0) {
+            return parsed;
+        }
+    }
+    return isFatalShutdownTrigger(trigger) ? 1 : 0;
+}
 
 export const shutdownSignal = shutdownController.signal;
 
@@ -52,6 +73,13 @@ function shutdownBucketPriority(name: string): number {
 }
 
 async function runShutdownHandlers(trigger: string): Promise<void> {
+    if (isFatalShutdownTrigger(trigger)) {
+        fatalShutdownTriggered = true;
+        if (process.exitCode === undefined || process.exitCode === 0) {
+            process.exitCode = 1;
+        }
+    }
+
     if (shutdownSignal.aborted && shutdownPromise) {
         return await shutdownPromise;
     }
@@ -115,11 +143,15 @@ async function runShutdownHandlers(trigger: string): Promise<void> {
 
     const deadlineMs = resolveShutdownDeadlineMs();
     const deadlineTimer = setTimeout(() => {
+        const exitCode = resolveForcedShutdownExitCode(
+            fatalShutdownTriggered ? `fatal:${trigger}` : trigger,
+            process.exitCode,
+        );
         log(
-            { module: "shutdown", level: "error", deadlineMs, trigger },
+            { module: "shutdown", level: "error", deadlineMs, trigger, exitCode },
             "Shutdown deadline exceeded; forcing process exit",
         );
-        process.exit(0);
+        process.exit(exitCode);
     }, deadlineMs);
     deadlineTimer.unref?.();
 

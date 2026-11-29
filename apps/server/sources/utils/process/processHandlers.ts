@@ -2,7 +2,36 @@ import { log } from '@/utils/logging/log';
 import { initiateShutdown } from './shutdown';
 import * as Sentry from '@sentry/node';
 
+const STDIO_ERROR_GUARD_INSTALLED = Symbol.for('piggercode.server.stdioErrorGuardInstalled');
+
+type StdioStreamLike = {
+    on?: (event: 'error', listener: (error: unknown) => void) => unknown;
+    [STDIO_ERROR_GUARD_INSTALLED]?: boolean;
+};
+
+function attachStdioErrorGuard(stream: unknown): void {
+    const candidate = stream as StdioStreamLike | undefined;
+    if (!candidate || typeof candidate.on !== 'function' || candidate[STDIO_ERROR_GUARD_INSTALLED]) {
+        return;
+    }
+    candidate[STDIO_ERROR_GUARD_INSTALLED] = true;
+    candidate.on('error', () => {
+        // Redirected stdout/stderr files or pipes can emit ENOSPC/EPIPE; ignore rather than crashing the process.
+    });
+}
+
+function safeWriteConsoleError(...args: unknown[]): void {
+    try {
+        console.error(...args);
+    } catch {
+        // Ignore stderr write errors during fatal handling so shutdown and non-zero exit still complete.
+    }
+}
+
 export function registerProcessHandlers(): void {
+    attachStdioErrorGuard(process.stdout);
+    attachStdioErrorGuard(process.stderr);
+
     if ((globalThis as any).__HAPPY_PROCESS_HANDLERS_INSTALLED) {
         return;
     }
@@ -90,9 +119,9 @@ async function handleFatal(type: 'uncaughtException' | 'unhandledRejection', rea
     }
 
     if (type === 'uncaughtException') {
-        console.error('Uncaught Exception:', reason);
+        safeWriteConsoleError('Uncaught Exception:', reason);
     } else {
-        console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+        safeWriteConsoleError('Unhandled Rejection at:', promise, 'reason:', reason);
     }
 
     process.exitCode = 1;
@@ -100,7 +129,7 @@ async function handleFatal(type: 'uncaughtException' | 'unhandledRejection', rea
     try {
         await initiateShutdown(`fatal:${type}`);
     } catch (e) {
-        console.error('Fatal shutdown handler failure:', e);
+        safeWriteConsoleError('Fatal shutdown handler failure:', e);
     }
 
     // In tests we never want to hard-exit the runner.

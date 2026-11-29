@@ -167,18 +167,53 @@ export const fileConsolidatedLogger = process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_
         timestamp: () => `,"time":${Date.now()},"localTime":"${formatLocalTime()}"`,
     }) : undefined;
 
+const STREAM_ERROR_GUARD_INSTALLED = Symbol.for('piggercode.server.loggerStreamErrorGuardInstalled');
+
+type ErrorEventEmitterLike = {
+    on?: (event: 'error', listener: (error: unknown) => void) => unknown;
+    [STREAM_ERROR_GUARD_INSTALLED]?: boolean;
+};
+
+export function attachLoggerStreamErrorGuard(targetLogger: pino.Logger | undefined): void {
+    if (!targetLogger) return;
+    const stream = Reflect.get(targetLogger, pino.symbols.streamSym) as ErrorEventEmitterLike | undefined;
+    if (!stream || typeof stream.on !== 'function' || stream[STREAM_ERROR_GUARD_INSTALLED]) {
+        return;
+    }
+    stream[STREAM_ERROR_GUARD_INSTALLED] = true;
+    stream.on('error', () => {
+        // Best-effort logging: output stream failures (e.g. ENOSPC or EPIPE on redirected log files)
+        // must not turn ordinary log writes into uncaught exceptions that crash the server.
+    });
+}
+
+attachLoggerStreamErrorGuard(logger);
+attachLoggerStreamErrorGuard(fileConsolidatedLogger);
+
+function safeInvokeLoggerMethod(
+    method: 'info' | 'warn' | 'error' | 'debug',
+    src: any,
+    ...args: any[]
+): void {
+    try {
+        logger[method](src, ...args);
+    } catch {
+        // Swallow synchronous logger write/serialization errors so logging cannot crash request or shutdown paths.
+    }
+}
+
 export function log(src: any, ...args: any[]) {
-    logger.info(src, ...args);
+    safeInvokeLoggerMethod('info', src, ...args);
 }
 
 export function warn(src: any, ...args: any[]) {
-    logger.warn(src, ...args);
+    safeInvokeLoggerMethod('warn', src, ...args);
 }
 
 export function error(src: any, ...args: any[]) {
-    logger.error(src, ...args);
+    safeInvokeLoggerMethod('error', src, ...args);
 }
 
 export function debug(src: any, ...args: any[]) {
-    logger.debug(src, ...args);
+    safeInvokeLoggerMethod('debug', src, ...args);
 }

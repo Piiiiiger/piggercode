@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { initializeServerSentry } from '@/app/monitoring/sentry';
 import { resolveServerFlavorFromEnv } from '@/config/backends';
 import { registerProcessHandlers } from '@/utils/process/processHandlers';
+import { resolveForcedShutdownExitCode } from '@/utils/process/shutdown';
 
 async function run(): Promise<void> {
     const flavor = resolveServerFlavorFromEnv(process.env, 'full');
@@ -17,10 +18,14 @@ async function run(): Promise<void> {
 }
 
 void run()
-    .catch((e) => {
-        console.error(e);
-        process.exit(1);
-    })
     .then(() => {
-        process.exit(0);
+        process.exit(resolveForcedShutdownExitCode('main', process.exitCode));
+    })
+    .catch((e) => {
+        try {
+            console.error(e);
+        } catch {
+            // ignore stderr write failures
+        }
+        process.exit(1);
     });

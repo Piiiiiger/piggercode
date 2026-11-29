@@ -130,4 +130,52 @@ describe("registerProcessHandlers", () => {
             restoreEnvValues(envSnapshot);
         }
     });
+
+    it("still initiates shutdown and exits 1 when console.error throws ENOSPC", async () => {
+        const capture = registerAndCaptureNewListeners();
+
+        const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined as never) as any);
+        const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {
+            throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+        });
+
+        const envSnapshot = snapshotEnvValues(processHandlerEnvKeys);
+        try {
+            applyEnvValues({
+                NODE_ENV: "production",
+                HAPPY_EXIT_ON_FATAL: "1",
+            });
+
+            vi.resetModules();
+            const { registerProcessHandlers } = await import("./processHandlers");
+            registerProcessHandlers();
+
+            addedListeners = capture.afterCapture();
+            const handler = addedListeners.find((v) => v.event === "uncaughtException")?.handler;
+            expect(typeof handler).toBe("function");
+
+            handler!(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
+            await new Promise((r) => setImmediate(r));
+
+            expect(initiateShutdown).toHaveBeenCalledWith("fatal:uncaughtException");
+            expect(process.exitCode).toBe(1);
+            expect(exitSpy).toHaveBeenCalledWith(1);
+        } finally {
+            consoleErrorSpy.mockRestore();
+            exitSpy.mockRestore();
+            restoreEnvValues(envSnapshot);
+        }
+    });
+
+    it("guards process.stdout and process.stderr against unhandled stream error events", async () => {
+        const capture = registerAndCaptureNewListeners();
+        vi.resetModules();
+        const { registerProcessHandlers } = await import("./processHandlers");
+        registerProcessHandlers();
+        addedListeners = capture.afterCapture();
+
+        const enospc = Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+        expect(() => process.stdout.emit("error", enospc)).not.toThrow();
+        expect(() => process.stderr.emit("error", enospc)).not.toThrow();
+    });
 });
