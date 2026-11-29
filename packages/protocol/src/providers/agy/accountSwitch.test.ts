@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
+import { AgyAccountLoginRequestV1Schema, AgyAccountLoginResponseV1Schema } from './accountLogin';
 import {
   AgyAccountDecisionV1Schema,
   AgyAccountSessionRequestV1Schema,
+  AgyAccountSessionResponseV1Schema,
   AgyAccountSwitchConfirmResponseV1Schema,
   AgyAccountSwitchStateV1Schema,
+  AgyLaunchAccountResponseV1Schema,
 } from './accountSwitch';
-import { AgyAccountUsageReportV1Schema, resolveAgyModelGroup, resolveAgyRelevantMeterIds } from './accountUsage';
+import {
+  AgyAccountUsageReportV1Schema,
+  AgyAccountUsageV1Schema,
+  resolveAgyModelGroup,
+  resolveAgyRelevantMeterIds,
+} from './accountUsage';
 
 describe('AgyAccountSwitchStateV1Schema', () => {
   it('reads every state the app shows, and ignores fields a newer CLI adds', () => {
@@ -56,10 +64,20 @@ describe('agy session decisions and reports', () => {
     expect(AgyAccountSessionRequestV1Schema.safeParse({ kind: 'ended', runnerKey: 'k' }).success).toBe(true);
   });
 
-  it('keeps accepting a usage report from a CLI that names no login', () => {
+  it('keeps accepting a usage report from a CLI that names no login, and accepts optional login entry tags', () => {
     const report = { email: null, planTier: null, observedAtMs: 1, meters: [{ meterId: 'gemini-5h', remainingFraction: 0.5, resetAtMs: null }] };
     expect(AgyAccountUsageReportV1Schema.parse(report).accountId).toBeUndefined();
-    expect(AgyAccountUsageReportV1Schema.parse({ ...report, accountId: 'b', runnerKey: 'k', childEpoch: 2 }).childEpoch).toBe(2);
+    expect(AgyAccountUsageReportV1Schema.parse({ ...report, accountId: 'b', accountEntry: '2049:10', runnerKey: 'k', childEpoch: 2 }))
+      .toMatchObject({ childEpoch: 2, accountEntry: '2049:10' });
+    expect(AgyLaunchAccountResponseV1Schema.parse({
+      ok: true,
+      accountId: 'b',
+      accountHomeDir: '/x/b',
+      accountEntry: '2049:10',
+      unavailable: [],
+    })).toMatchObject({ accountEntry: '2049:10' });
+    expect(AgyAccountSessionResponseV1Schema.parse({ ok: true, sourceRemoved: true }))
+      .toEqual({ ok: true, sourceRemoved: true });
   });
 });
 
@@ -80,5 +98,23 @@ describe('agy model groups', () => {
     expect(resolveAgyRelevantMeterIds('gemini-4-neon-high')).toEqual(['gemini-5h', 'gemini-weekly']);
     expect(resolveAgyRelevantMeterIds('gemini-4-argon')).toEqual(['gemini-5h', 'gemini-weekly', 'gemini-argon-wtu-weekly']);
     expect(resolveAgyRelevantMeterIds('claude-sonnet-5-5')).toEqual(['3p-5h', '3p-weekly']);
+  });
+});
+
+describe('agy account priority contracts', () => {
+  it('accepts optional integer priorities on usage entries and set_priority login requests', () => {
+    const base = { accountId: 'a', email: null, planTier: null, observedAtMs: null, meters: [] };
+    expect(AgyAccountUsageV1Schema.parse(base).priority).toBeUndefined();
+    expect(AgyAccountUsageV1Schema.parse({ ...base, priority: 10 }).priority).toBe(10);
+    expect(AgyAccountUsageV1Schema.parse({ ...base, priority: -0 }).priority).toBe(0);
+    expect(AgyAccountUsageV1Schema.safeParse({ ...base, priority: 1.5 }).success).toBe(false);
+
+    expect(AgyAccountLoginRequestV1Schema.parse({ action: 'set_priority', accountId: 'a', priority: -2 }))
+      .toEqual({ action: 'set_priority', accountId: 'a', priority: -2 });
+    expect(AgyAccountLoginRequestV1Schema.parse({ action: 'set_priority', accountId: 'a', priority: 100_000 }))
+      .toEqual({ action: 'set_priority', accountId: 'a', priority: 100_000 });
+    expect(AgyAccountLoginRequestV1Schema.safeParse({ action: 'set_priority', accountId: 'a', priority: Number.MAX_SAFE_INTEGER + 1 }).success)
+      .toBe(false);
+    expect(AgyAccountLoginResponseV1Schema.safeParse({ ok: true, action: 'set_priority' }).success).toBe(true);
   });
 });

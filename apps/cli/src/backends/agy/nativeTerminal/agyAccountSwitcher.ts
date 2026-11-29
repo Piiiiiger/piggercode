@@ -37,6 +37,7 @@ type ChildState = {
   readonly epoch: number;
   readonly accountId: string;
   readonly homeDir: string | null;
+  readonly accountEntry: string | null;
   started: boolean;
   /** agy showed its sign-in screen on this login: it never starts until someone signs it in. */
   needsSignIn: boolean;
@@ -64,6 +65,7 @@ export type AgyChildHooks = Readonly<{
 export type AgyChildPlan = Readonly<{
   accountId: string;
   accountHomeDir: string | null;
+  accountEntry?: string | null;
   conversationId: string | null;
   /** Typed into agy as the first prompt of the reopened conversation: the continuation after a limit. */
   firstPrompt: string | null;
@@ -99,12 +101,22 @@ export function createAgySessionSwitcher(params: Readonly<{
   runnerKey: string;
   /** The model the session was started with, until agy says which it shows. */
   launchModelId: string | null;
-  initialAccount: Readonly<{ accountId: string; homeDir: string | null }>;
+  initialAccount: Readonly<{ accountId: string; homeDir: string | null; entry?: string | null }>;
   /** What the first agy was started to open, kept for starting it again on another login. */
   initialConversationId: string | null;
   initialFirstPrompt: string | null;
-  /** Asks the daemon for a login again (the one that needs signing in is left out of its answer). */
-  chooseAccount: (modelId: string | null) => Promise<Readonly<{ accountId: string; homeDir: string | null }>>;
+  /**
+   * Asks the daemon for a login again (the one that needs signing in is left out of its answer); null when none can
+   * be had and there is nothing to fall back to.
+   */
+  chooseAccount: (modelId: string | null) => Promise<Readonly<{ accountId: string; homeDir: string | null; entry?: string | null }> | null>;
+  /**
+   * What a session falls back to when no pick starts: the real home's own login, or null once the real home joined
+   * the logins (agyHomeAdoption.ts), when falling back could run a login the person removed.
+   */
+  fallbackAccount: Readonly<{ accountId: string; homeDir: string | null; entry?: string | null }> | null;
+  /** Local check whether a source login left the list while a switch was running, even when the daemon cannot answer. */
+  isAccountGone?: (account: Readonly<{ accountId: string; entry?: string | null }>) => Promise<boolean>;
   sendToDaemon: (request: AgyAccountSessionRequestV1) => Promise<AgyAccountSessionResponseV1 | Readonly<{ error: string }>>;
   /** The terminal's own pane; null when the runner is not in tmux (then nothing is ever safe to switch). */
   pane: OwnTerminalPane | null;
@@ -124,17 +136,17 @@ export function createAgySessionSwitcher(params: Readonly<{
   let lastSignalsAt = 0;
   let signalFailure: string | null = null;
 
-  const newChild = (accountId: string, homeDir: string | null, epoch: number): ChildState => {
+  const newChild = (accountId: string, homeDir: string | null, accountEntry: string | null, epoch: number): ChildState => {
     let markSignIn: () => void = () => undefined;
     const signIn = new Promise<void>((resolve) => {
       markSignIn = resolve;
     });
     return {
-      epoch, accountId, homeDir, started: false, needsSignIn: false, signIn, markSignIn,
+      epoch, accountId, homeDir, accountEntry, started: false, needsSignIn: false, signIn, markSignIn,
       fields: null, seeded: false, seenNotices: new Set(), latch: null,
     };
   };
-  let child = newChild(params.initialAccount.accountId, params.initialAccount.homeDir, 1);
+  let child = newChild(params.initialAccount.accountId, params.initialAccount.homeDir, params.initialAccount.entry ?? null, 1);
 
   // The app's banner. Writes go one after another; the same banner is not written twice.
   let banner: BannerBase = { state: 'none' };
@@ -218,7 +230,7 @@ export function createAgySessionSwitcher(params: Readonly<{
     const fields = child.fields;
     const activity = fields?.activity;
     if (!fields || !activity || activity.kind !== 'idle') return { ok: false, waitingFor: 'idle' };
-    if (!fields.conversationId) return { ok: false, waitingFor: 'conversation' };
+    if (!fields.conversationId && pending.request.reason !== 'removed') return { ok: false, waitingFor: 'conversation' };
     const inputAt = control ? await control.readLastInputAt().catch(() => null) : null;
     if (inputAt === null) return { ok: false, waitingFor: 'unknown_input' };
     if (inputAt > 0 && now() - inputAt < INPUT_QUIET_MS) return { ok: false, waitingFor: 'input' };
@@ -243,8 +255,12 @@ export function createAgySessionSwitcher(params: Readonly<{
       : { state: 'waiting', ...common, waitingFor: verdict.waitingFor });
   };
 
-  const report = async (outcome: Extract<AgyAccountSessionRequestV1, { kind: 'result' }>['outcome'], requestId: string): Promise<void> => {
-    await params.sendToDaemon({ kind: 'result', runnerKey: params.runnerKey, requestId, outcome }).catch(() => undefined);
+  const report = async (
+    outcome: Extract<AgyAccountSessionRequestV1, { kind: 'result' }>['outcome'],
+    requestId: string,
+  ): Promise<boolean> => {
+    const reply = await params.sendToDaemon({ kind: 'result', runnerKey: params.runnerKey, requestId, outcome }).catch(() => null);
+    return Boolean(reply && 'ok' in reply && reply.ok && reply.sourceRemoved === true);
   };
 
   /** The first state of agy on a login has this long, as a read of a login's limits does (the quota fetch deadline). */
@@ -263,18 +279,19 @@ export function createAgySessionSwitcher(params: Readonly<{
    */
   const startOn = async (
     cli: NativeTerminalCliControl,
-    target: Readonly<{ accountId: string; homeDir: string | null }>,
+    target: Readonly<{ accountId: string; homeDir: string | null; entry?: string | null }>,
     conversationId: string | null,
     firstPrompt: string | null,
     epoch: number,
     bounded: boolean,
   ): Promise<Started> => {
     const previous = child;
-    const state = newChild(target.accountId, target.homeDir, epoch);
+    const state = newChild(target.accountId, target.homeDir, target.entry ?? null, epoch);
     child = state;
     const spec = await params.buildChild({
       accountId: target.accountId,
       accountHomeDir: target.homeDir,
+      ...(target.entry ? { accountEntry: target.entry } : {}),
       conversationId,
       firstPrompt,
       childEpoch: epoch,
@@ -299,14 +316,21 @@ export function createAgySessionSwitcher(params: Readonly<{
     return { kind: 'running', started, needsSignIn: state.needsSignIn, settle: result.cli.settle };
   };
 
-  const reportUnusable = async (accountId: string): Promise<void> => {
-    await params.sendToDaemon({ kind: 'login_unusable', runnerKey: params.runnerKey, accountId, reason: 'needs_sign_in' }).catch(() => undefined);
+  const reportUnusable = async (accountId: string, accountEntry?: string | null): Promise<void> => {
+    await params.sendToDaemon({
+      kind: 'login_unusable',
+      runnerKey: params.runnerKey,
+      accountId,
+      ...(accountEntry ? { accountEntry } : {}),
+      reason: 'needs_sign_in',
+    }).catch(() => undefined);
   };
 
   /**
    * The session's first agy (or one started after a failed one) landed on a login that needs signing in: the
-   * daemon leaves that login out, and agy starts again on its next pick, or the default login. A pick that fails
-   * to start for any other reason is followed by the default login too.
+   * daemon leaves that login out, and agy starts again on its next pick, or the fallback login. A pick that fails
+   * to start for any other reason is followed by the fallback login too. With no fallback login, agy stays where it
+   * is, on its own screen.
    */
   const recoverFromSignIn = async (bad: ChildState): Promise<void> => {
     const cli = control;
@@ -315,21 +339,21 @@ export function createAgySessionSwitcher(params: Readonly<{
     let settle: (() => void) | null = null;
     try {
       let failed = bad;
-      let pickDefault = false;
+      let useFallback = false;
       for (;;) {
-        if (failed.needsSignIn) await reportUnusable(failed.accountId);
+        if (failed.needsSignIn) await reportUnusable(failed.accountId, failed.accountEntry);
         if (cli.isEnding()) return;
-        const picked = pickDefault ? null : await params.chooseAccount(modelId(failed));
-        const next = !picked || picked.accountId === failed.accountId
-          ? { accountId: AGY_DEFAULT_ACCOUNT_ID, homeDir: null }
-          : picked;
-        const result = await startOn(cli, next, params.initialConversationId, params.initialFirstPrompt, failed.epoch + 1, next.accountId !== AGY_DEFAULT_ACCOUNT_ID);
+        const picked = useFallback ? null : await params.chooseAccount(modelId(failed));
+        const next = picked && picked.accountId !== failed.accountId ? picked : params.fallbackAccount;
+        if (!next) return;
+        const isFallback = next === params.fallbackAccount;
+        const result = await startOn(cli, next, params.initialConversationId, params.initialFirstPrompt, failed.epoch + 1, !isFallback);
         if (result.kind !== 'running') return;
         settle = result.settle;
-        if (result.started || next.accountId === AGY_DEFAULT_ACCOUNT_ID) return;
+        if (result.started || isFallback) return;
         if (cli.isEnding()) return;
         failed = child;
-        pickDefault = !result.needsSignIn;
+        useFallback = !result.needsSignIn;
       }
     } catch (error) {
       logger.infoFile('[agy-terminal] Starting agy on another login failed', error instanceof Error ? error.message : String(error));
@@ -344,9 +368,13 @@ export function createAgySessionSwitcher(params: Readonly<{
     const cli = control;
     if (!cli) return;
     switching = true;
-    const source = { accountId: child.accountId, homeDir: child.homeDir };
+    const source = { accountId: child.accountId, homeDir: child.homeDir, entry: child.accountEntry };
     const sourceEpoch = child.epoch;
-    const target = { accountId: pending.request.toAccountId, homeDir: pending.request.toAccountHomeDir };
+    const target = {
+      accountId: pending.request.toAccountId,
+      homeDir: pending.request.toAccountHomeDir,
+      entry: pending.request.toAccountEntry ?? null,
+    };
     const { requestId } = pending.request;
     let settle: (() => void) | null = null;
     try {
@@ -361,10 +389,10 @@ export function createAgySessionSwitcher(params: Readonly<{
         publishWaiting(pending, verdict);
         return;
       }
-      const conversationId = child.fields?.conversationId;
-      if (!conversationId) return;
+      const conversationId = child.fields?.conversationId ?? null;
+      if (!conversationId && pending.request.reason !== 'removed') return;
       // Only a turn the limit cut off, and nothing typed since, gets the continuation (judged by the look above).
-      const cutOff = child.latch !== null;
+      const cutOff = conversationId !== null && child.latch !== null;
       const first = await startOn(cli, target, conversationId, cutOff ? pending.continuationPrompt : null, sourceEpoch + 1, true);
       if (first.kind !== 'running') {
         // Stopped by the user, or the replacement could not be prepared: nothing about the target's login.
@@ -384,14 +412,33 @@ export function createAgySessionSwitcher(params: Readonly<{
         await report('switched', requestId);
         return;
       }
-      // The target did not start: its login rests for a while, and the old login starts again on the conversation.
-      await report('target_failed', requestId);
-      if (first.needsSignIn) await reportUnusable(target.accountId);
-      const back = await startOn(cli, source, conversationId, null, sourceEpoch + 2, false);
+      // The target did not start: its login rests for a while. When the source was removed (originally or while the
+      // switch ran), never start it again: ask the daemon for another usable login instead, and fail closed if none is left.
+      const daemonSaidRemoved = await report('target_failed', requestId);
+      if (first.needsSignIn) await reportUnusable(target.accountId, target.entry);
+      const removed = pending.request.reason === 'removed'
+        || daemonSaidRemoved
+        || ((await params.isAccountGone?.(source).catch(() => false)) === true);
+      const effectiveReason = removed ? 'removed' : pending.request.reason;
+      const fallback = removed ? await params.chooseAccount(modelId(child)) : source;
+      if (!fallback) {
+        request = null;
+        confirmed.clear();
+        publish({
+          state: 'failed',
+          fromAccountId: source.accountId,
+          toAccountId: target.accountId,
+          reason: effectiveReason,
+          failure: 'source_start_failed',
+        });
+        await report('source_failed', requestId);
+        return;
+      }
+      const back = await startOn(cli, fallback, conversationId, null, sourceEpoch + 2, true);
       if (back.kind === 'ended' || cli.isEnding()) return;
       if (back.kind === 'failed') {
         request = null;
-        publish({ state: 'failed', fromAccountId: source.accountId, reason: pending.request.reason, failure: 'source_start_failed' });
+        publish({ state: 'failed', fromAccountId: source.accountId, reason: effectiveReason, failure: 'source_start_failed' });
         await report('source_failed', requestId);
         return;
       }
@@ -399,15 +446,20 @@ export function createAgySessionSwitcher(params: Readonly<{
       request = null;
       confirmed.clear();
       if (back.started) {
-        publish({
-          state: 'failed',
-          fromAccountId: source.accountId,
-          toAccountId: target.accountId,
-          reason: pending.request.reason,
-          failure: 'target_start_failed',
-        });
+        if (removed) {
+          publish({ state: 'switched', fromAccountId: source.accountId, toAccountId: fallback.accountId, reason: 'removed' });
+        } else {
+          publish({
+            state: 'failed',
+            fromAccountId: source.accountId,
+            toAccountId: target.accountId,
+            reason: effectiveReason,
+            failure: 'target_start_failed',
+          });
+        }
       } else {
-        publish({ state: 'failed', fromAccountId: source.accountId, reason: pending.request.reason, failure: 'source_start_failed' });
+        if (removed && back.needsSignIn) await reportUnusable(fallback.accountId, fallback.entry ?? null);
+        publish({ state: 'failed', fromAccountId: source.accountId, reason: effectiveReason, failure: 'source_start_failed' });
         await report('source_failed', requestId);
       }
     } catch (error) {
@@ -487,6 +539,7 @@ export function createAgySessionSwitcher(params: Readonly<{
       kind: 'signals',
       runnerKey: params.runnerKey,
       accountId: state.accountId,
+      ...(state.accountEntry ? { accountEntry: state.accountEntry } : {}),
       childEpoch: state.epoch,
       modelId: modelId(state),
       conversationId: state.fields.conversationId,

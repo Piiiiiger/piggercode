@@ -120,10 +120,21 @@ function fakeLogins(overrides: Partial<NonNullable<RegisterMachineAgyAccountUsag
     submit: vi.fn(async (_loginId: string, _input: string) => ({ ok: true as const, accountId: 'a' })),
     cancel: vi.fn(async (_loginId: string) => {}),
     remove: vi.fn(async (_accountId: string) => ({ ok: true as const })),
+    adoptRealHome: vi.fn(async () => null),
     dispose: vi.fn(async () => {}),
     ...overrides,
   };
 }
+
+describe('whether a login can be added here', () => {
+  it('says so even while no login is listed, and only where the machine can add one', async () => {
+    const deps = { readAgyAccountUsage: async () => [], isMachineEndToEndEncrypted: () => true, agyAccountLogins: fakeLogins() };
+    await expect(readThrough({ ...deps, canAddAgyLogins: () => true })).resolves.toEqual({ ok: true, accounts: [], canAddLogins: true });
+    await expect(readThrough({ ...deps, canAddAgyLogins: () => false })).resolves.toEqual({ ok: true, accounts: [] });
+    await expect(readThrough({ ...deps, isMachineEndToEndEncrypted: () => false, canAddAgyLogins: () => true }))
+      .resolves.toEqual({ ok: true, accounts: [] });
+  });
+});
 
 describe('adding a Google login to agy', () => {
   it('runs the login on an end-to-end encrypted machine, and on no other', async () => {
@@ -159,5 +170,24 @@ describe('adding a Google login to agy', () => {
       .resolves.toEqual({ ok: false, errorCode: 'invalid_parameters' });
     await expect(loginThrough({ isMachineEndToEndEncrypted: () => true }, { action: 'start' }))
       .resolves.toEqual({ ok: false, errorCode: 'agy_account_login_unavailable' });
+  });
+
+  it('sets a listed login\'s priority on an encrypted machine only', async () => {
+    const setAgyAccountPriority = vi.fn(async (accountId: string, _priority: number) => accountId === 'a');
+    const encrypted = { setAgyAccountPriority, isMachineEndToEndEncrypted: () => true };
+
+    await expect(loginThrough(encrypted, { action: 'set_priority', accountId: 'a', priority: 5 }))
+      .resolves.toEqual({ ok: true, action: 'set_priority' });
+    expect(setAgyAccountPriority).toHaveBeenCalledWith('a', 5);
+
+    await expect(loginThrough(encrypted, { action: 'set_priority', accountId: 'missing', priority: 5 }))
+      .resolves.toEqual({ ok: false, errorCode: 'login_not_listed' });
+    await expect(loginThrough(encrypted, { action: 'set_priority', accountId: 'a', priority: 1.5 }))
+      .resolves.toEqual({ ok: false, errorCode: 'invalid_parameters' });
+    await expect(loginThrough({ setAgyAccountPriority, isMachineEndToEndEncrypted: () => false }, {
+      action: 'set_priority',
+      accountId: 'a',
+      priority: 5,
+    })).resolves.toEqual({ ok: false, errorCode: 'agy_account_login_requires_encryption' });
   });
 });

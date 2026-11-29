@@ -442,6 +442,7 @@ import { resolveConnectedServicesQuotasDaemonEnabled } from './connectedServices
 import { createAgyAccountBroker } from '@/backends/agy/accounts/agyAccountBroker';
 import { createAgyNamespaceSupportCheck, isAgyLoginComplete } from '@/backends/agy/accounts/agyAccountNamespace';
 import { createAgyAccountUsageOwner } from '@/backends/agy/accounts/agyAccountUsageOwner';
+import { isAgyHomeAdopted, resolveAgyAccountsDir } from '@/backends/agy/accounts/agyHomeAdoption';
 import type { AgyAccountLogins } from '@/backends/agy/accounts/agyAccountLogin';
 import { resolveProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
 import { startConnectedServiceQuotasLoop, type ConnectedServiceQuotasLoopHandle } from './connectedServices/quotas/startConnectedServiceQuotasLoop';
@@ -6901,11 +6902,16 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       }
     };
 
+    const agyAccountsDir = resolveAgyAccountsDir();
+    const isAgyInstalled = () => resolveProviderCliLaunchSpec('agy', { processEnv: process.env }) !== null;
+    // One check per daemon, shared by the choice of logins and the real home joining them.
+    const agyNamespaceSupport = createAgyNamespaceSupportCheck();
     const agyAccountUsage = createAgyAccountUsageOwner({
       storePath: join(configuration.activeServerDir, 'agy-account-usage.json'),
       defaultHomeDir: os.homedir(),
-      accountsDir: join(configuration.happyHomeDir, 'agy-accounts'),
-      isAgyInstalled: () => resolveProviderCliLaunchSpec('agy', { processEnv: process.env }) !== null,
+      accountsDir: agyAccountsDir,
+      isAgyInstalled,
+      isHomeAdopted: () => isAgyHomeAdopted(agyAccountsDir),
       probe: async (home) => (await import('@/backends/agy/accounts/probeAgyAccountUsage')).probeAgyAccountUsage({
         homeDir: home.homeDir,
         separateHome: home.accountId !== AGY_DEFAULT_ACCOUNT_ID,
@@ -6919,7 +6925,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       refreshUsage: agyAccountUsage.refresh,
       listHomes: agyAccountUsage.listHomes,
       isLoginComplete: isAgyLoginComplete,
-      namespaceSupport: createAgyNamespaceSupportCheck(),
+      namespaceSupport: agyNamespaceSupport,
+      isLoginGone: agyAccountUsage.isGone,
       quotaFreshnessMs: resolvePositiveIntEnv(
         process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
         5 * 60_000,
@@ -6930,25 +6937,32 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
     let agyAccountLoginsLoaded: Promise<AgyAccountLogins> | null = null;
     const loadAgyAccountLogins = () => (agyAccountLoginsLoaded ??= import('@/backends/agy/accounts/agyAccountLogin')
       .then(({ createAgyAccountLogins }) => createAgyAccountLogins({
-        accountsDir: join(configuration.happyHomeDir, 'agy-accounts'),
+        accountsDir: agyAccountsDir,
+        realHomeDir: os.homedir(),
+        namespaceSupport: agyNamespaceSupport,
+        onAdopted: (accountId, how) => agyAccountUsage.takeOverDefault(accountId, how),
+        inUseAccountIds: agyAccountBroker.activeAccountIds,
         resolveAgy: () => resolveProviderCliLaunchSpec('agy', { processEnv: process.env }),
         identify: async (homeDir, timeoutMs) => (await import('@/backends/agy/accounts/probeAgyAccountUsage')).probeAgyAccountUsage({
           homeDir,
           separateHome: true,
           timeoutMs,
         }),
-        listLogins: () => agyAccountUsage.read(),
-        onSignedIn: (accountId, reading) => {
+        listLogins: () => agyAccountUsage.listLoginsForMatch(),
+        onSignedIn: async (accountId, reading, placedEntry) => {
           if (!reading) {
-            void agyAccountUsage.refresh(accountId);
+            void agyAccountUsage.refresh(accountId, placedEntry);
             return;
           }
-          agyAccountUsage.recordReading(accountId, reading).catch((error: unknown) => {
+          await agyAccountUsage.recordReading(accountId, reading, placedEntry).catch((error: unknown) => {
             logger.infoFile('[agy-accounts] Could not save a new login\'s reading', error instanceof Error ? error.message : String(error));
           });
         },
-        onRemoved: (accountId) => {
-          agyAccountUsage.forget(accountId).catch((error: unknown) => {
+        onRemoved: async (accountId, removedEntry) => {
+          await agyAccountUsage.forget(accountId, {
+            ...(removedEntry ? { expectedEntry: removedEntry } : {}),
+            skipMetaDelete: true,
+          }).catch((error: unknown) => {
             logger.infoFile('[agy-accounts] Could not drop a removed login\'s reading', error instanceof Error ? error.message : String(error));
           });
         },
@@ -6962,11 +6976,19 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       start: async () => await (await loadAgyAccountLogins()).start(),
       submit: async (loginId, input) => await (await loadAgyAccountLogins()).submit(loginId, input),
       cancel: async (loginId) => await (await loadAgyAccountLogins()).cancel(loginId),
-      remove: async (accountId) => await (await loadAgyAccountLogins()).remove(accountId),
+      remove: async (accountId, expectedEntry) => await (await loadAgyAccountLogins()).remove(accountId, expectedEntry),
+      adoptRealHome: async () => await (await loadAgyAccountLogins()).adoptRealHome(),
       dispose: async () => {
         if (agyAccountLoginsLoaded) await (await agyAccountLoginsLoaded).dispose();
       },
     };
+    // Every agy login is equal (owner 2026-11-28): on Linux the real home joins the logins once, before anything can
+    // list, choose or change them (the control server and machine RPCs start below). Later starts check the marker only.
+    if (process.platform === 'linux' && isAgyInstalled() && !(await isAgyHomeAdopted(agyAccountsDir))) {
+      await agyAccountLogins.adoptRealHome().catch((error: unknown) => {
+        logger.infoFile('[agy-accounts] agy\'s real home could not join the logins', error instanceof Error ? error.message : String(error));
+      });
+    }
 
     // Start control server
     const { port: controlPort, stop: stopControlServer } = await startDaemonControlServer({
@@ -8831,9 +8853,11 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   ? await connectedServiceRefreshCoordinator.describeLoginUse(request)
                   : { status: 'unknown', reason: 'settings_unconfirmed' },
                 refreshConnectedServiceQuota: async () => await connectedServiceQuotasLoopHandle?.refreshNow() ?? false,
-                readAgyAccountUsage: agyAccountUsage.read,
+                readAgyAccountUsage: agyAccountUsage.readWithEntries,
                 refreshAgyAccountUsage: agyAccountUsage.refresh,
+                setAgyAccountPriority: agyAccountUsage.setPriority,
                 agyAccountLogins,
+                canAddAgyLogins: () => process.platform === 'linux' && isAgyInstalled(),
                 isMachineEndToEndEncrypted: () => machine.encryptionVariant !== 'plain',
                 checkRuntimeAuthUsageLimitRecovery: async (input) => await checkRuntimeAuthUsageLimitRecovery({
                   scheduler: runtimeAuthRecoveryScheduler, ...input,

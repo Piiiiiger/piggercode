@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  AGY_LOGIN_LINK_ENV_VAR,
   agyCredentialDir,
   agyTokenPath,
   createAgyNamespaceSupportCheck,
@@ -120,5 +121,11 @@ describe.runIf(process.platform === 'linux' && (() => {
     expect(seen).toBe('login-b-tokenb-scopeshared');
     // Outside the namespace the real files are as they were.
     expect(await readFile(agyTokenPath(home), 'utf8')).toBe('');
+
+    // If the login link was removed before `unshare` ran, the namespace script refuses before executing the command.
+    expect(() => execFileSync(wrapped.command, wrapped.args, {
+      env: { ...process.env, HOME: home, [AGY_LOGIN_LINK_ENV_VAR]: join(home, 'removed-link') },
+      encoding: 'utf8',
+    })).toThrow();
   });
 });

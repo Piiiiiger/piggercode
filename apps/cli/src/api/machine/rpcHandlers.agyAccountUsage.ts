@@ -17,11 +17,15 @@ import type { RpcHandlerRegistrar } from '../rpc/types';
 export type RegisterMachineAgyAccountUsageRpcHandlersDeps = Readonly<{
   readAgyAccountUsage?: () => Promise<readonly AgyAccountUsageV1[]>;
   /** The refresh button: starts agy once on this login. */
-  refreshAgyAccountUsage?: (accountId: string) => Promise<boolean>;
+  refreshAgyAccountUsage?: (accountId: string, expectedEntry?: string) => Promise<boolean>;
   /** Only an end-to-end encrypted machine may send the usage: the relay can read a plain machine's RPC. */
   isMachineEndToEndEncrypted?: () => boolean;
   /** Adding a Google login to agy from the app. */
   agyAccountLogins?: AgyAccountLogins;
+  /** Sets a listed login's priority. */
+  setAgyAccountPriority?: (accountId: string, priority: number, expectedEntry?: string) => Promise<boolean>;
+  /** Whether a Google login can be added here from the app: said even while no login is listed. */
+  canAddAgyLogins?: () => boolean;
 }>;
 
 export function registerMachineAgyAccountUsageRpcHandlers(params: Readonly<{
@@ -38,9 +42,13 @@ export function registerMachineAgyAccountUsageRpcHandlers(params: Readonly<{
       const encrypted = params.deps?.isMachineEndToEndEncrypted?.() === true;
 
       // A plain machine could not send the result, so a press starts nothing there.
-      const { refreshAccountId } = request.data;
+      const { refreshAccountId, refreshAccountEntry } = request.data;
       const refreshed = refreshAccountId && encrypted
-        ? await params.deps?.refreshAgyAccountUsage?.(refreshAccountId).catch(() => false) ?? false
+        ? await (
+          refreshAccountEntry
+            ? params.deps?.refreshAgyAccountUsage?.(refreshAccountId, refreshAccountEntry)
+            : params.deps?.refreshAgyAccountUsage?.(refreshAccountId)
+        )?.catch(() => false) ?? false
         : undefined;
 
       // By its code: the error's text names a local path, and a plain machine's RPC is readable on the relay.
@@ -51,7 +59,12 @@ export function registerMachineAgyAccountUsageRpcHandlers(params: Readonly<{
           ? { ok: false, errorCode: AGY_ACCOUNT_USAGE_REQUIRES_ENCRYPTION }
           : { ok: true, accounts: [] };
       }
-      return { ok: true, accounts: [...accounts], ...(refreshed === undefined ? {} : { refreshed }) };
+      return {
+        ok: true,
+        accounts: [...accounts],
+        ...(refreshed === undefined ? {} : { refreshed }),
+        ...(params.deps?.agyAccountLogins && params.deps.canAddAgyLogins?.() === true ? { canAddLogins: true } : {}),
+      };
     },
   );
 
@@ -60,6 +73,25 @@ export function registerMachineAgyAccountUsageRpcHandlers(params: Readonly<{
     async (raw: unknown): Promise<AgyAccountLoginResponseV1> => {
       const request = AgyAccountLoginRequestV1Schema.safeParse(raw ?? {});
       if (!request.success) return { ok: false, errorCode: 'invalid_parameters' };
+      const action = request.data;
+      if (action.action === 'set_priority') {
+        if (params.deps?.isMachineEndToEndEncrypted?.() !== true) {
+          return { ok: false, errorCode: AGY_ACCOUNT_LOGIN_REQUIRES_ENCRYPTION };
+        }
+        const setPriority = params.deps?.setAgyAccountPriority;
+        if (!setPriority) return { ok: false, errorCode: 'agy_account_login_unavailable' };
+        try {
+          const saved = action.accountEntry
+            ? await setPriority(action.accountId, action.priority, action.accountEntry)
+            : await setPriority(action.accountId, action.priority);
+          return saved
+            ? { ok: true, action: 'set_priority' }
+            : { ok: false, errorCode: 'login_not_listed' };
+        } catch (error) {
+          logger.infoFile('[agy-accounts] Setting a login\'s priority failed', error instanceof Error ? error.message : String(error));
+          return { ok: false, errorCode: 'login_failed' };
+        }
+      }
       const logins = params.deps?.agyAccountLogins;
       if (!logins) return { ok: false, errorCode: 'agy_account_login_unavailable' };
       // The code the person pastes travels in this RPC, which the relay can read on a plain machine.
@@ -67,7 +99,6 @@ export function registerMachineAgyAccountUsageRpcHandlers(params: Readonly<{
         return { ok: false, errorCode: AGY_ACCOUNT_LOGIN_REQUIRES_ENCRYPTION };
       }
       try {
-        const action = request.data;
         if (action.action === 'start') {
           const started = await logins.start();
           return started.ok
@@ -81,7 +112,9 @@ export function registerMachineAgyAccountUsageRpcHandlers(params: Readonly<{
             : submitted;
         }
         if (action.action === 'remove') {
-          const removed = await logins.remove(action.accountId);
+          const removed = action.accountEntry
+            ? await logins.remove(action.accountId, action.accountEntry)
+            : await logins.remove(action.accountId);
           return removed.ok ? { ok: true, action: 'remove' } : removed;
         }
         await logins.cancel(action.loginId);

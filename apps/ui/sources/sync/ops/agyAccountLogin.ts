@@ -14,6 +14,7 @@ export type AgyAccountLoginStep =
     | Readonly<{ kind: 'signed_in'; accountId: string; replaced: boolean }>
     | Readonly<{ kind: 'cancelled' }>
     | Readonly<{ kind: 'removed' }>
+    | Readonly<{ kind: 'priority_set' }>
     /** The machine's answer by its code, or `machine_rpc_failed` when there was none. */
     | Readonly<{ kind: 'failed'; errorCode: string }>;
 
@@ -42,6 +43,7 @@ export async function runAgyAccountLoginStep(input: Readonly<{
         } else if (parsed.data.action === 'submit') {
             return { kind: 'signed_in', accountId: parsed.data.accountId, replaced: parsed.data.replaced === true };
         } else if (parsed.data.action === 'remove') return { kind: 'removed' };
+        else if (parsed.data.action === 'set_priority') return { kind: 'priority_set' };
         else return { kind: 'cancelled' };
     } catch (error) {
         log.log(`[CONNECTED SERVICES] Gemini login step failed: ${sanitizeEndpointErrorMessage(error) ?? 'machine_rpc_failed'}`);

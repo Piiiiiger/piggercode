@@ -42,8 +42,10 @@ export type NativeTerminalCliSpec = Readonly<{
   cli: Readonly<{ command: string; args: readonly string[] }>;
   env: NodeJS.ProcessEnv;
   follow: NativeTerminalFollower;
-  /** Runs once the session is registered, right before the CLI starts. */
+  /** Runs once the session is registered, right before the CLI starts (or before stopping the old CLI on replace). */
   beforeStart?: () => Promise<void>;
+  /** Runs immediately before `spawn` (after the old CLI has exited on replace), closing any shutdown-window race. */
+  beforeSpawn?: () => Promise<void>;
 }>;
 
 /** A CLI process the runner started. */
@@ -264,6 +266,28 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
     await old.exited;
     await old.stopFollowing();
     // A stop from the app wins: nothing starts once the session is ending.
+    if (stopping || ended) {
+      mine.release();
+      if (held.hold === mine) held.hold = null;
+      return { kind: 'ended' };
+    }
+    try {
+      await spec.beforeSpawn?.();
+    } catch (error) {
+      logger.infoFile(`${params.logPrefix} Refusing to spawn replacement CLI`, error instanceof Error ? error.message : String(error));
+      return {
+        kind: 'running',
+        cli: {
+          exited: Promise.resolve(1),
+          started: Promise.resolve(false),
+          isRunning: () => false,
+          settle: () => {
+            if (held.hold === mine) held.hold = null;
+            mine.release();
+          },
+        },
+      };
+    }
     if (stopping || ended) {
       mine.release();
       if (held.hold === mine) held.hold = null;

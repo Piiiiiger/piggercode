@@ -44,7 +44,11 @@ function harness(options: Readonly<{
   /** What each replacement agy does, in order: starts, never starts, or shows its sign-in screen. */
   outcomes?: ReadonlyArray<'ok' | 'fail' | 'auth' | 'wedged' | 'prep'>;
   /** The login the daemon picks when asked again. */
-  next?: Readonly<{ accountId: string; homeDir: string | null }>;
+  next?: Readonly<{ accountId: string; homeDir: string | null }> | null;
+  /** What the session falls back to; null once the real home joined the logins. */
+  fallback?: Readonly<{ accountId: string; homeDir: string | null }> | null;
+  /** Whether the source login was removed while a quota switch target was starting. */
+  sourceRemovedDuringSwitch?: boolean;
 }> = {}) {
   const server = fakeServerSession();
   const clock = { now: 1_800_000_000_000 };
@@ -100,13 +104,19 @@ function harness(options: Readonly<{
     initialAccount: { accountId: options.account ?? 'default', homeDir: options.account && options.account !== 'default' ? `/logins/${options.account}` : null },
     initialConversationId: 'resume-1',
     initialFirstPrompt: 'first prompt',
-    chooseAccount: async () => options.next ?? { accountId: 'default', homeDir: null },
+    chooseAccount: async () => (options.next === undefined ? { accountId: 'default', homeDir: null } : options.next),
+    fallbackAccount: options.fallback === undefined ? { accountId: 'default', homeDir: null } : options.fallback,
     sendToDaemon: async (request) => {
       requests.push(request);
       if (request.kind === 'signals') return daemon.signals;
       if (request.kind === 'confirm') return { ok: true, valid: daemon.confirmValid };
       // Once told how it went, the daemon has nothing more to ask.
-      if (request.kind === 'result') daemon.signals = { ok: true, decision: { action: 'none' } };
+      if (request.kind === 'result') {
+        daemon.signals = { ok: true, decision: { action: 'none' } };
+        if (request.outcome === 'target_failed' && options.sourceRemovedDuringSwitch) {
+          return { ok: true, sourceRemoved: true };
+        }
+      }
       return { ok: true };
     },
     pane,
@@ -439,6 +449,16 @@ describe('a login that needs signing in', () => {
   });
 });
 
+describe('once the real home joined the logins', () => {
+  it('starts nothing on the real home: agy stays on the screen of the login that needs signing in', async () => {
+    const h = harness({ account: 'b', outcomes: ['auth'], next: { accountId: 'c', homeDir: '/logins/c' }, fallback: null });
+    h.firstChildHooks.onAuthenticating();
+    await vi.waitFor(() => expect(h.settles[0]).toHaveBeenCalled());
+    expect(h.requests).toContainEqual({ kind: 'login_unusable', runnerKey: 'runner-1', accountId: 'c', reason: 'needs_sign_in' });
+    expect(h.plans.map((plan) => plan.accountId)).toEqual(['c']);
+  });
+});
+
 describe('safety of the switch (review round 1)', () => {
   const HEARTBEAT = 6_000;
   async function cutOffFast(h: ReturnType<typeof harness>) {
@@ -519,5 +539,67 @@ describe('safety of the switch (review round 1)', () => {
     h.firstChildHooks.onAuthenticating();
     await vi.waitFor(() => expect(h.plans).toHaveLength(2));
     expect(h.plans.map((plan) => plan.accountId)).toEqual(['c', 'default']);
+  });
+
+  it('never restarts a removed login when its replacement target fails, trying another usable login or failing closed', async () => {
+    const moveOffRemoved: AgyAccountSessionResponseV1 = {
+      ok: true,
+      decision: {
+        action: 'switch',
+        request: { requestId: 'r-rem', toAccountId: 'b', toAccountHomeDir: '/logins/b', reason: 'removed' },
+      },
+    };
+    const noneLeft = harness({ account: 'a', outcomes: ['fail'], next: null, fallback: null });
+    noneLeft.state(IDLE);
+    noneLeft.daemon.signals = moveOffRemoved;
+    noneLeft.started();
+    await vi.waitFor(() => expect(noneLeft.banner()).toMatchObject({ state: 'failed', failure: 'source_start_failed', reason: 'removed' }));
+    expect(noneLeft.plans.map((plan) => plan.accountId)).toEqual(['b']);
+
+    const thirdLogin = harness({ account: 'a', outcomes: ['fail', 'ok'], next: { accountId: 'c', homeDir: '/logins/c' }, fallback: null });
+    thirdLogin.state(IDLE);
+    thirdLogin.daemon.signals = moveOffRemoved;
+    thirdLogin.started();
+    await vi.waitFor(() => expect(thirdLogin.banner()).toMatchObject({ state: 'switched', fromAccountId: 'a', toAccountId: 'c', reason: 'removed' }));
+    expect(thirdLogin.plans.map((plan) => plan.accountId)).toEqual(['b', 'c']);
+
+    // Even a quota switch (`low`) whose source was removed while `b` was starting never restarts `a`, and a wedged second replacement still settles.
+    const removedMidSwitch = harness({
+      account: 'a',
+      outcomes: ['fail', 'wedged'],
+      next: { accountId: 'c', homeDir: '/logins/c' },
+      fallback: null,
+      sourceRemovedDuringSwitch: true,
+    });
+    removedMidSwitch.state(IDLE);
+    removedMidSwitch.daemon.signals = {
+      ok: true,
+      decision: {
+        action: 'switch',
+        request: { requestId: 'r-low', toAccountId: 'b', toAccountHomeDir: '/logins/b', reason: 'low' },
+      },
+    };
+    removedMidSwitch.started();
+    await vi.waitFor(() => expect(removedMidSwitch.banner()).toMatchObject({
+      state: 'failed',
+      fromAccountId: 'a',
+      reason: 'removed',
+      failure: 'source_start_failed',
+    }));
+    expect(removedMidSwitch.plans.map((plan) => plan.accountId)).toEqual(['b', 'c']);
+    expect(removedMidSwitch.settles[1]).toHaveBeenCalled();
+
+    // An empty idle prompt with no `conversationId` yet still moves off a removed login immediately.
+    const emptyPromptRemoved = harness({ account: 'a', outcomes: ['ok'], fallback: null });
+    emptyPromptRemoved.state({ conversationId: null, modelId: null, activity: { kind: 'idle' }, agentState: 'idle' });
+    emptyPromptRemoved.daemon.signals = moveOffRemoved;
+    emptyPromptRemoved.started();
+    await vi.waitFor(() => expect(emptyPromptRemoved.banner()).toMatchObject({
+      state: 'switched',
+      fromAccountId: 'a',
+      toAccountId: 'b',
+      reason: 'removed',
+    }));
+    expect(emptyPromptRemoved.plans[0]).toMatchObject({ accountId: 'b', conversationId: null, firstPrompt: null });
   });
 });

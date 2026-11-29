@@ -494,6 +494,7 @@ describe('agy native terminal launch on a login', () => {
       sendUsage: vi.fn(async () => undefined),
       createPane: () => null,
       realHomeDir: () => home,
+      isHomeAdopted: async () => false,
       resolveAgy: () => ({ command: '/opt/agy', args: [] }),
       ...over,
     };
@@ -522,6 +523,29 @@ describe('agy native terminal launch on a login', () => {
     await launch.beforeStart!();
     expect(await readFile(join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'utf8')).toBe('');
     await rm(launch.env[AGY_STATE_FILE_ENV_VAR]!.replace(/state\.json$/, ''), { recursive: true, force: true });
+  });
+
+  it('starts nothing on the real home once it joined the logins, even from a rolled-back daemon or when removed before start', async () => {
+    const unreachable = await setup({ isHomeAdopted: async () => true, requestLaunchAccount: async () => ({ error: 'No daemon running' }) });
+    await expect(unreachable.provider.planLaunch(planArgs)).rejects.toThrow(/did not answer/);
+    const none = await setup({ isHomeAdopted: async () => true, requestLaunchAccount: async () => ({ ok: false as const, errorCode: 'no_usable_login' }) });
+    await expect(none.provider.planLaunch(planArgs)).rejects.toThrow(/no_usable_login/);
+    // A rolled-back daemon answering `default` after `.home-adopted` is refused too.
+    const rolledBack = await setup({
+      isHomeAdopted: async () => true,
+      requestLaunchAccount: async () => ({ ok: true as const, accountId: 'default', accountHomeDir: null, unavailable: [] }),
+    });
+    await expect(rolledBack.provider.planLaunch(planArgs)).rejects.toThrow(/no_usable_login/);
+    // Removing or replacing the chosen login between `planLaunch` and `beforeStart` aborts launch before agy spawns.
+    const removedBeforeSpawn = await setup({
+      isHomeAdopted: async () => true,
+      requestLaunchAccount: async () => ({ ok: true as const, accountId: 'a', accountHomeDir: '/real/home', accountEntry: 'u-1', unavailable: [] }),
+      verifyAccountLaunch: async () => {
+        throw new Error('The chosen Gemini account was removed or replaced before launch.');
+      },
+    });
+    const planned = await removedBeforeSpawn.provider.planLaunch(planArgs);
+    await expect(planned.beforeStart!()).rejects.toThrow(/removed or replaced/);
   });
 
   it('starts on the default login when the daemon does not answer', async () => {

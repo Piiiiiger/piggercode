@@ -6,6 +6,13 @@ export const AGY_ACCOUNT_USAGE_REQUIRES_ENCRYPTION = 'agy_account_usage_requires
 /** The login agy uses in the real home. Further logins are folders, named by their folder. */
 export const AGY_DEFAULT_ACCOUNT_ID = 'default';
 
+/** A login's priority: 0 is the default, and larger safe integers are chosen first. */
+export const AgyAccountPrioritySchema = z
+  .number()
+  .int()
+  .safe()
+  .transform((value) => (value === 0 ? 0 : value));
+
 /** One limit agy reports for the Google account it is signed in to. */
 export const AgyAccountUsageMeterV1Schema = z.object({
   meterId: z.string().trim().min(1),
@@ -26,6 +33,8 @@ export const AgyAccountUsageReportV1Schema = z.object({
   observedAtMs: z.number().int().nonnegative(),
   meters: z.array(AgyAccountUsageMeterV1Schema).min(1),
   accountId: z.string().trim().min(1).optional(),
+  /** Directory-entry identity (`dev:ino`) of `accountId` when the process started, so a replaced name never receives old reports. */
+  accountEntry: z.string().trim().min(1).optional(),
   runnerKey: z.string().trim().min(1).optional(),
   childEpoch: z.number().int().positive().optional(),
 });
@@ -39,17 +48,23 @@ export type AgyAccountUsageReportV1 = z.infer<typeof AgyAccountUsageReportV1Sche
  */
 export const AgyAccountUsageV1Schema = z.object({
   accountId: z.string().trim().min(1),
+  /** Unique token for the current login instance at `accountId`, so UI edits and merges never cross a replacement. */
+  accountEntry: z.string().trim().min(1).optional(),
   email: z.string().trim().min(1).nullable(),
   planTier: z.string().trim().min(1).nullable(),
   /** Null until agy has shown this login's limits. */
   observedAtMs: z.number().int().nonnegative().nullable(),
   meters: z.array(AgyAccountUsageMeterV1Schema),
+  /** Absent means 0; larger integers are chosen first, with ties broken by expiry_first. */
+  priority: AgyAccountPrioritySchema.optional(),
 });
 export type AgyAccountUsageV1 = z.infer<typeof AgyAccountUsageV1Schema>;
 
 export const AgyAccountUsageReadRequestV1Schema = z.object({
   /** The refresh button: starts agy once on this login to read its limits. */
   refreshAccountId: z.string().trim().min(1).optional(),
+  /** Expected login-instance token for `refreshAccountId`, so a stale card never probes a replacement login. */
+  refreshAccountEntry: z.string().trim().min(1).max(128).optional(),
 });
 export type AgyAccountUsageReadRequestV1 = z.infer<typeof AgyAccountUsageReadRequestV1Schema>;
 
@@ -59,6 +74,8 @@ export const AgyAccountUsageReadResponseV1Schema = z.discriminatedUnion('ok', [
     accounts: z.array(AgyAccountUsageV1Schema),
     /** After a refresh: whether agy reported that login's limits. */
     refreshed: z.boolean().optional(),
+    /** A Google login can be added here from the app, even while no login is listed. An older CLI never says so. */
+    canAddLogins: z.boolean().optional(),
   }),
   z.object({ ok: z.literal(false), errorCode: z.string().trim().min(1) }),
 ]);

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, symlink, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,7 +7,16 @@ import { AGY_DEFAULT_ACCOUNT_ID, type AgyAccountLoginErrorCode } from '@piggerco
 
 import { logger } from '@/ui/logger';
 
-import { AGY_LOGIN_FOLDER_NAME } from './agyAccountUsageOwner';
+import { isAgyLoginComplete, type AgyNamespaceSupport } from './agyAccountNamespace';
+import {
+  AGY_LOGIN_FOLDER_NAME,
+  deleteAgyLoginMeta,
+  deleteAgyLoginMetaIfCurrent,
+  prepareAgyLoginPlacement,
+  readAgyLoginEntry,
+  withAgyLoginMetaLock,
+} from './agyAccountUsageOwner';
+import { isAgyHomeAdopted, markAgyHomeAdopted } from './agyHomeAdoption';
 import type { AgyAccountUsageReading } from './readAgyAccountUsageFromStatus';
 import { isProcessRunning, killProcessGroup, parsePanePid, probeEnv, runTmuxCommand, type RunTmux } from './probeAgyAccountUsage';
 
@@ -44,7 +53,13 @@ export type AgyAccountLoginRemoveResult =
   | Readonly<{ ok: false; errorCode: AgyAccountLoginErrorCode }>;
 
 /** A login the machine lists, with the Google account it last showed. */
-export type AgyListedLogin = Readonly<{ accountId: string; email: string | null }>;
+export type AgyListedLogin = Readonly<{
+  accountId: string;
+  email: string | null;
+  accountEntry?: string;
+  /** False when `email` came from an untagged legacy row that could predate a rollback replacement. */
+  entryBound?: boolean;
+}>;
 
 export type AgyAccountLogins = Readonly<{
   /** Makes a new login folder and starts the official agy in it, up to Google's sign-in page. */
@@ -57,7 +72,13 @@ export type AgyAccountLogins = Readonly<{
   /** Stops that agy and removes a folder that never signed in. */
   cancel: (loginId: string) => Promise<void>;
   /** Removes an added login: its folder (a link to one loses only the link). The main login stays. */
-  remove: (accountId: string) => Promise<AgyAccountLoginRemoveResult>;
+  remove: (accountId: string, expectedEntry?: string) => Promise<AgyAccountLoginRemoveResult>;
+  /**
+   * Once, on Linux where the namespace works: agy's real home joins the logins as one of them, a link named like
+   * any other, and the real home's own login is never listed or used again. Answers the joined login's name, or
+   * null when nothing joined (already done, not possible here, or the real home had no login).
+   */
+  adoptRealHome: () => Promise<string | null>;
   /** Ends every open attempt (the daemon is stopping). */
   dispose: () => Promise<void>;
 }>;
@@ -126,9 +147,19 @@ export function createAgyAccountLogins(params: Readonly<{
   /** The machine's logins, the main one included, with the Google account each last showed. */
   listLogins: () => Promise<readonly AgyListedLogin[]>;
   /** A login has signed in and joined the list, with what agy showed for it when it was identified. */
-  onSignedIn: (accountId: string, reading: AgyAccountUsageReading | null) => void;
+  onSignedIn: (accountId: string, reading: AgyAccountUsageReading | null, placedEntry?: string) => unknown;
   /** A login has left the list. */
-  onRemoved: (accountId: string) => void;
+  onRemoved: (accountId: string, removedEntry?: string) => unknown;
+  /** agy's own home, whose login joins the list once (`adoptRealHome`). */
+  realHomeDir: string;
+  namespaceSupport: () => Promise<AgyNamespaceSupport>;
+  /**
+   * The real home's login joined the list under this name: what was known of it goes with it. `linkedNow`: linked
+   * by this call (the name was free), not found linked by a daemon that stopped before the marker.
+   */
+  onAdopted: (accountId: string, how: Readonly<{ linkedNow: boolean }>) => Promise<void>;
+  /** Login names a running session still uses after removal, so a new login never reuses one before that session moves. */
+  inUseAccountIds?: () => Iterable<string>;
   runTmux?: RunTmux;
   isRunning?: (pid: number) => boolean;
   killGroup?: (pid: number) => void;
@@ -175,6 +206,19 @@ export function createAgyAccountLogins(params: Readonly<{
    * a signed-in login joining or replacing another, a removal. A start never sees a replacement half done.
    */
   let folderTurn: Promise<unknown> = Promise.resolve();
+  /**
+   * Deletes a login's folder, or only the link when it is one: a link can lead to agy's real home (`adoptRealHome`),
+   * so nothing here may follow it, whatever the runtime's recursive delete does with links.
+   */
+  const deleteEntry = async (path: string): Promise<void> => {
+    const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!info) return;
+    if (info.isSymbolicLink()) await unlink(path);
+    else await rm(path, { recursive: true, force: true });
+  };
   const inFolderTurn = <T>(work: () => Promise<T>): Promise<T> => {
     const result = folderTurn.then(work);
     folderTurn = result.catch(() => undefined);
@@ -185,7 +229,7 @@ export function createAgyAccountLogins(params: Readonly<{
   const discard = async (path: string, name: string): Promise<void> => {
     const trash = join(params.accountsDir, `${REMOVING_PREFIX}${name}-${randomUUID()}`);
     await rename(path, trash);
-    await rm(trash, { recursive: true, force: true }).catch((error: unknown) => {
+    await deleteEntry(trash).catch((error: unknown) => {
       // Out of the list already; the next start clears what is left.
       logger.infoFile('[agy-accounts] Could not delete a removed login', error instanceof Error ? error.message : String(error));
     });
@@ -207,21 +251,64 @@ export function createAgyAccountLogins(params: Readonly<{
       return { ok: false, errorCode: 'account_is_main_login' };
     }
     if (same) {
-      const target = join(params.accountsDir, same.accountId);
-      const old = join(params.accountsDir, `${REMOVING_PREFIX}${same.accountId}-${randomUUID()}`);
-      await rename(target, old);
+      let verifiedSame = same.entryBound !== false;
+      if (!verifiedSame && email) {
+        const remainingMs = attempt.stepDeadline - Date.now();
+        const probed = remainingMs > 0
+          ? await params.identify(join(params.accountsDir, same.accountId), remainingMs).catch(() => null)
+          : null;
+        verifiedSame = probed?.email?.trim().toLowerCase() === email;
+      }
+      const expectedSameEntry = same.accountEntry ?? await readAgyLoginEntry(params.accountsDir, same.accountId);
+      const replaced = verifiedSame ? await withAgyLoginMetaLock(params.accountsDir, same.accountId, async () => {
+        const currentSameEntry = await readAgyLoginEntry(params.accountsDir, same.accountId);
+        // If another relay removed or replaced `same.accountId` before we took the lock, do not overwrite that login.
+        if (!currentSameEntry || (expectedSameEntry && currentSameEntry !== expectedSameEntry)) {
+          return null;
+        }
+        const staged = await prepareAgyLoginPlacement(params.accountsDir, {
+          accountId: same.accountId,
+          pendingPath: attempt.pendingHome,
+          mode: 'reauth',
+        });
+        const target = join(params.accountsDir, same.accountId);
+        const trash = join(params.accountsDir, `${REMOVING_PREFIX}${same.accountId}-${randomUUID()}`);
+        try {
+          await rename(target, trash);
+          try {
+            await rename(attempt.pendingHome, target);
+          } catch (error) {
+            await rename(trash, target).catch(() => undefined);
+            throw error;
+          }
+          await staged.commit();
+        } catch (error) {
+          await staged.restore();
+          throw error;
+        }
+        return { trash, loginUid: staged.loginUid };
+      }) : null;
+      if (replaced !== null) {
+        await deleteEntry(replaced.trash).catch(() => undefined);
+        await params.onSignedIn(same.accountId, reading, replaced.loginUid);
+        return { ok: true, accountId: same.accountId, replaced: true };
+      }
+    }
+    const placedUid = await withAgyLoginMetaLock(params.accountsDir, attempt.accountId, async () => {
+      const prepared = await prepareAgyLoginPlacement(params.accountsDir, {
+        accountId: attempt.accountId,
+        pendingPath: attempt.pendingHome,
+        mode: 'new',
+      });
       try {
-        await rename(attempt.pendingHome, target);
+        await rename(attempt.pendingHome, join(params.accountsDir, attempt.accountId));
       } catch (error) {
-        await rename(old, target).catch(() => undefined);
+        await prepared.restore();
         throw error;
       }
-      await rm(old, { recursive: true, force: true }).catch(() => undefined);
-      params.onSignedIn(same.accountId, reading);
-      return { ok: true, accountId: same.accountId, replaced: true };
-    }
-    await rename(attempt.pendingHome, join(params.accountsDir, attempt.accountId));
-    params.onSignedIn(attempt.accountId, reading);
+      return prepared.loginUid;
+    });
+    await params.onSignedIn(attempt.accountId, reading, placedUid);
     return { ok: true, accountId: attempt.accountId };
   };
 
@@ -261,28 +348,70 @@ export function createAgyAccountLogins(params: Readonly<{
     const open = new Set([...attempts.values()].map((attempt) => attempt.pendingHome));
     await Promise.all(names
       .filter((name) => name.startsWith(REMOVING_PREFIX))
-      .map((name) => rm(join(params.accountsDir, name), { recursive: true, force: true }).catch(() => undefined)));
+      .map((name) => deleteEntry(join(params.accountsDir, name)).catch(() => undefined)));
     await Promise.all(names
       .filter((name) => name.startsWith(PENDING_PREFIX))
       .map((name) => join(params.accountsDir, name))
       .filter((path) => !open.has(path))
       .map(async (path) => {
         if (await signedIn(path)) return;
-        await rm(path, { recursive: true, force: true }).catch(() => undefined);
+        await deleteEntry(path).catch(() => undefined);
       }));
   };
+
+  /** The next login name nothing uses: no listed login, no login being added, no draining session, and never `default`. */
+  const freeName = (names: readonly string[]): string => nextAgyLoginName([
+    AGY_DEFAULT_ACCOUNT_ID,
+    ...names.filter((name) => AGY_LOGIN_FOLDER_NAME.test(name) || name.startsWith(PENDING_PREFIX))
+      .map((name) => (name.startsWith(PENDING_PREFIX) ? name.slice(PENDING_PREFIX.length) : name)),
+    ...[...attempts.values()].map((attempt) => attempt.accountId),
+    ...(params.inUseAccountIds ? [...params.inUseAccountIds()] : []),
+  ]);
+
+  /**
+   * agy's real home joins the logins as a link named like any other login (owner 2026-11-28: every login is equal).
+   * Nothing moves: a session already running on the real home keeps its files, and the new login is those same files,
+   * run in the namespace like every other. The marker then keeps the real home's own login out of every list and
+   * choice for good, so removing this login (its link) removes it. Only where the namespace works, since every
+   * session will need it; elsewhere the real home stays the machine's one login.
+   */
+  const adoptRealHome = (): Promise<string | null> => inFolderTurn(async () => {
+    if ((params.platform ?? process.platform) !== 'linux') return null;
+    if (await isAgyHomeAdopted(params.accountsDir)) return null;
+    const namespace = await params.namespaceSupport();
+    if (!namespace.ok) return null;
+    return await withAgyLoginMetaLock(params.accountsDir, '.home-adoption', async () => {
+      if (await isAgyHomeAdopted(params.accountsDir)) return null;
+      await mkdir(params.accountsDir, { recursive: true, mode: 0o700 });
+      const names = await readdir(params.accountsDir);
+      const realHome = await realpath(params.realHomeDir);
+      // A daemon that stopped between the link and the marker made the link already.
+      let adopted: string | null = null;
+      let linkedNow = false;
+      for (const name of names.filter((candidate) => AGY_LOGIN_FOLDER_NAME.test(candidate) && candidate !== AGY_DEFAULT_ACCOUNT_ID)) {
+        if ((await realpath(join(params.accountsDir, name)).catch(() => null)) === realHome) {
+          adopted = name;
+          break;
+        }
+      }
+      if (!adopted && (await isAgyLoginComplete(realHome))) {
+        adopted = freeName(names);
+        await symlink(realHome, join(params.accountsDir, adopted));
+        linkedNow = true;
+      }
+      if (adopted) await params.onAdopted(adopted, { linkedNow });
+      await markAgyHomeAdopted(params.accountsDir);
+      logger.infoFile('[agy-accounts] agy\'s real home joined the logins', { accountId: adopted });
+      return adopted;
+    });
+  });
 
   /** Picks the new login's name and makes its hidden folder: the part two starts must not do at once. */
   const reserve = async (): Promise<Attempt> => {
     await mkdir(params.accountsDir, { recursive: true, mode: 0o700 });
     const names = await readdir(params.accountsDir);
     await removeLeftovers(names);
-    const accountId = nextAgyLoginName([
-      AGY_DEFAULT_ACCOUNT_ID,
-      ...names.filter((name) => AGY_LOGIN_FOLDER_NAME.test(name) || name.startsWith(PENDING_PREFIX))
-        .map((name) => (name.startsWith(PENDING_PREFIX) ? name.slice(PENDING_PREFIX.length) : name)),
-      ...[...attempts.values()].map((attempt) => attempt.accountId),
-    ]);
+    const accountId = freeName(names);
     const pendingHome = join(params.accountsDir, `${PENDING_PREFIX}${accountId}`);
     await mkdir(pendingHome, { mode: 0o700 });
     let dir: string;
@@ -392,19 +521,43 @@ export function createAgyAccountLogins(params: Readonly<{
       const attempt = attempts.get(loginId);
       if (attempt) await inTurn(attempt, () => abandon(attempt));
     },
-    remove: (accountId) => inFolderTurn(async (): Promise<AgyAccountLoginRemoveResult> => {
+    remove: (accountId, expectedEntry) => inFolderTurn(async (): Promise<AgyAccountLoginRemoveResult> => {
       if (accountId === AGY_DEFAULT_ACCOUNT_ID) return { ok: false, errorCode: 'login_not_removable' };
       if (!AGY_LOGIN_FOLDER_NAME.test(accountId)) return { ok: false, errorCode: 'invalid_parameters' };
-      const path = join(params.accountsDir, accountId);
-      // Already gone counts as removed: the person sees the same list either way.
-      const present = await lstat(path).then(() => true, (error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return false;
-        throw error;
+      const outcome = await withAgyLoginMetaLock(params.accountsDir, accountId, async () => {
+        const path = join(params.accountsDir, accountId);
+        // Already gone counts as removed: the person sees the same list either way.
+        const present = await lstat(path).then(() => true, (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return false;
+          throw error;
+        });
+        const currentEntry = present ? await readAgyLoginEntry(params.accountsDir, accountId) : null;
+        if (present && expectedEntry && currentEntry !== null && currentEntry !== expectedEntry) {
+          return { kind: 'mismatch' as const };
+        }
+        if (present) {
+          await discard(path, accountId);
+          // We just verified and removed the live folder under the lock; drop any sidecar (including an older-CLI leftover).
+          await deleteAgyLoginMeta(params.accountsDir, accountId).catch((error: unknown) => {
+            logger.infoFile('[agy-accounts] Could not remove a login\'s metadata', error instanceof Error ? error.message : String(error));
+          });
+          return { kind: 'removed' as const, removedEntry: currentEntry ?? expectedEntry };
+        }
+        const metaOutcome = await deleteAgyLoginMetaIfCurrent(params.accountsDir, accountId, {
+          ...(expectedEntry ? { expectedEntry } : {}),
+          pendingDirName: `${PENDING_PREFIX}${accountId}`,
+        }).catch((error: unknown) => {
+          logger.infoFile('[agy-accounts] Could not remove a login\'s metadata', error instanceof Error ? error.message : String(error));
+          return 'deleted' as const;
+        });
+        if (metaOutcome === 'mismatch') return { kind: 'mismatch' as const };
+        return { kind: 'removed' as const, removedEntry: expectedEntry };
       });
-      if (present) await discard(path, accountId);
-      params.onRemoved(accountId);
+      if (outcome.kind === 'mismatch') return { ok: false, errorCode: 'login_not_listed' };
+      await params.onRemoved(accountId, outcome.removedEntry ?? undefined);
       return { ok: true };
     }),
+    adoptRealHome,
     dispose: async () => {
       await Promise.all([...attempts.values()].map((attempt) => inTurn(attempt, () => abandon(attempt))));
     },

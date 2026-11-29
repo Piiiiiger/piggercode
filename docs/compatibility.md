@@ -135,6 +135,29 @@ Before adding dual writers, parallel persisted formats, rollout modes, operator 
   older CLI never writes them. The session RPC `agy.accountSwitch.confirm` is registered by the new runner
   only; an older runner has no handler, and the app shows that the machine needs the update.
 
+### Every agy login equal (2026-11-28)
+
+- The agy usage read answer gains optional `canAddLogins`, and each `AgyAccountUsageV1` entry gains optional
+  `accountEntry` (instance UUID) and integer `priority` (stored per login in `.agy-accounts-meta/<id>.json` with a
+  unique `loginUid` and directory-entry `dev:ino`, `priority` omitted when `0`; set via `daemon.agyAccountLogin`
+  `set_priority`). An older app ignores these fields and offers "add Gemini" only on a machine that lists a login;
+  the priority editor is offered only when the CLI reports `canAddLogins`, and an older CLI fails closed
+  (`invalid_parameters`) if sent `set_priority`, while leaving `.agy-accounts-meta/<id>.json` files untouched on
+  rollback. Because each login mints a fresh `loginUid` and checks `dev:ino`, removing an adopted link by hand during
+  a rollback never passes its priority or stored quota to a later login of the same name.
+- The switch reason gains `removed` (`AgyAccountSwitchRequestV1`, `AgyAccountSwitchStateV1`). Runners do not
+  validate the daemon's answers, so a runner started before the update still moves its session when the target
+  starts (if that replacement target fails to start in a pre-update runner, the pre-update runner still falls back
+  to its original source login until the session is restarted on the updated CLI); an older app does not parse a
+  banner state with the new reason and shows no banner for it.
+- The launch choice may answer `ok: false` (`no_usable_login`, `namespace_unavailable`) once the real home
+  has joined the logins, and an updated runner also refuses a `default` launch choice from a rolled-back daemon while
+  `.home-adopted` is present. A runner started before the update asks again only after a sign-in screen and
+  then falls back to the real home's login, as it always did.
+- `agy-accounts/.home-adopted` and the link it goes with stay on disk. An older CLI ignores the marker and
+  lists the real home's login next to the link (the same Google account twice): a rollback removes the
+  link and the marker by hand.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.

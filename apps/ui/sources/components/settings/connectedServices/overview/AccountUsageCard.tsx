@@ -46,6 +46,9 @@ export type AccountUsageCardProps = Readonly<{
     onRemove?: () => void;
     isRemoving?: boolean;
     onManage?: () => void;
+    /** Priority tier (0 default, larger integers chosen first); shown when editable or non-zero. */
+    priority?: number;
+    onEditPriority?: () => void;
 }>;
 
 const stylesheet = StyleSheet.create((theme) => ({
@@ -86,6 +89,24 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
     headSpacer: {
         flex: 1,
+    },
+    priorityPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 3,
+        paddingHorizontal: 8,
+        borderRadius: 7,
+        backgroundColor: theme.colors.surface.inset,
+    },
+    priorityText: {
+        ...Typography.mono('semiBold'),
+        fontSize: 11,
+        lineHeight: 14,
+        fontVariant: ['tabular-nums'],
+        color: theme.colors.text.tertiary,
+    },
+    priorityTextActive: {
+        color: theme.colors.text.primary,
     },
     title: {
         ...Typography.mono('semiBold'),
@@ -252,6 +273,9 @@ export const AccountUsageCard = React.memo(function AccountUsageCard(props: Acco
     const refreshGlyph = props.isRefreshing
         ? <ActivitySpinner size={13} />
         : <Icon name="arrow-clockwise" size={13} color={theme.colors.text.secondary} />;
+    const priorityValue = props.priority ?? 0;
+    const showPriority = props.onEditPriority !== undefined || (props.priority !== undefined && priorityValue !== 0);
+    const priorityLabel = t('connectedServices.overview.priorityBadge', { priority: String(priorityValue) });
     return (
         <View testID={testID} style={styles.card}>
             <View style={styles.head}>
@@ -263,6 +287,31 @@ export const AccountUsageCard = React.memo(function AccountUsageCard(props: Acco
                         <Text style={styles.providerText} numberOfLines={1}>{props.providerLabel}</Text>
                     </View>
                     <View style={styles.headSpacer} />
+                    {showPriority ? (
+                        props.onEditPriority ? (
+                            <Pressable
+                                testID={`${testID}:priority`}
+                                hitSlop={7}
+                                style={({ pressed }) => [styles.priorityPill, pressed && styles.actionPressed]}
+                                onPress={props.onEditPriority}
+                                accessibilityRole="button"
+                                accessibilityLabel={t('connectedServices.overview.editPriorityAccount', {
+                                    account: props.title,
+                                    priority: String(priorityValue),
+                                })}
+                            >
+                                <Text style={[styles.priorityText, priorityValue !== 0 && styles.priorityTextActive]} numberOfLines={1}>
+                                    {priorityLabel}
+                                </Text>
+                            </Pressable>
+                        ) : (
+                            <View testID={`${testID}:priority`} style={styles.priorityPill}>
+                                <Text style={[styles.priorityText, styles.priorityTextActive]} numberOfLines={1}>
+                                    {priorityLabel}
+                                </Text>
+                            </View>
+                        )
+                    ) : null}
                     {props.attentionLabel ? (
                         <StatusPill testID={`${testID}:attention`} variant={props.attentionVariant ?? 'danger'} label={props.attentionLabel} />
                     ) : null}

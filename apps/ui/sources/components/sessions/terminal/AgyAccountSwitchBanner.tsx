@@ -45,14 +45,18 @@ function stateMessage(state: AgyAccountSwitchStateV1): string | null {
             const to = accountName(state.toAccountId);
             const base = state.reason === 'low'
                 ? t('terminalEmbedded.agyAccount.waitingLow', { to })
-                : t('terminalEmbedded.agyAccount.waitingExhausted', { to });
+                : state.reason === 'removed'
+                    ? t('terminalEmbedded.agyAccount.waitingRemoved', { to })
+                    : t('terminalEmbedded.agyAccount.waitingExhausted', { to });
             const detail = waitingDetail(state.waitingFor);
             return detail ? `${base} ${detail}` : base;
         }
         case 'needs_confirmation':
             return state.reason === 'low'
                 ? t('terminalEmbedded.agyAccount.needsConfirmationLow')
-                : t('terminalEmbedded.agyAccount.needsConfirmationExhausted');
+                : state.reason === 'removed'
+                    ? t('terminalEmbedded.agyAccount.needsConfirmationRemoved')
+                    : t('terminalEmbedded.agyAccount.needsConfirmationExhausted');
         case 'switched':
             return t('terminalEmbedded.agyAccount.switched', {
                 from: accountName(state.fromAccountId),

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,7 +16,14 @@ import {
 
 import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
-import { prepareAgyLoginMountPoints, wrapAgyLaunchInLoginNamespace } from '@/backends/agy/accounts/agyAccountNamespace';
+import {
+  AGY_LOGIN_LINK_ENV_VAR,
+  AGY_LOGIN_UID_ENV_VAR,
+  prepareAgyLoginMountPoints,
+  wrapAgyLaunchInLoginNamespace,
+} from '@/backends/agy/accounts/agyAccountNamespace';
+import { readAgyLoginEntry } from '@/backends/agy/accounts/agyAccountUsageOwner';
+import { isAgyHomeAdopted, resolveAgyAccountsDir } from '@/backends/agy/accounts/agyHomeAdoption';
 import { createAgyAccountUsageReporter } from '@/backends/agy/accounts/agyAccountUsageReporter';
 import {
   readAgyAccountUsageFromStatus,
@@ -80,6 +87,13 @@ export type AgyNativeTerminalDeps = Readonly<{
   createPane: () => OwnTerminalPane | null;
   /** agy's real home: where its conversations live and a login's files are bound over. */
   realHomeDir: () => string;
+  /** Whether the real home joined the logins, so that no session falls back to its own login (agyHomeAdoption.ts). */
+  isHomeAdopted: () => Promise<boolean>;
+  /** Directory-entry identity (`loginUid`) of an added login when a child starts, and whether that login is still current. */
+  readAccountEntry?: (accountId: string) => Promise<string | null>;
+  isAccountGone?: (account: Readonly<{ accountId: string; entry?: string | null }>) => Promise<boolean>;
+  verifyAccountLaunch?: (target: Readonly<{ accountId: string; accountHomeDir: string | null; accountEntry: string | null }>) => Promise<void>;
+  resolveAccountLinkPath?: (accountId: string) => string;
   /** The agy command to run (the managed or installed one). */
   resolveAgy: () => Readonly<{ command: string; args: readonly string[] }>;
 }>;
@@ -90,6 +104,22 @@ const DEFAULT_DEPS: AgyNativeTerminalDeps = {
   sendUsage: notifyDaemonAgyAccountUsage,
   createPane: () => createOwnTerminalPane(),
   realHomeDir: () => homedir(),
+  isHomeAdopted: () => isAgyHomeAdopted(resolveAgyAccountsDir()),
+  readAccountEntry: (accountId) => readAgyLoginEntry(resolveAgyAccountsDir(), accountId),
+  isAccountGone: async ({ accountId, entry }) => {
+    if (accountId === AGY_DEFAULT_ACCOUNT_ID) return await isAgyHomeAdopted(resolveAgyAccountsDir());
+    const current = await readAgyLoginEntry(resolveAgyAccountsDir(), accountId);
+    return current === null || Boolean(entry && current !== entry);
+  },
+  verifyAccountLaunch: async ({ accountId, accountHomeDir, accountEntry }) => {
+    const accountsDir = resolveAgyAccountsDir();
+    const currentHome = await realpath(join(accountsDir, accountId)).catch(() => null);
+    const currentEntry = await readAgyLoginEntry(accountsDir, accountId);
+    if (!currentHome || currentHome !== accountHomeDir || !currentEntry || (accountEntry && currentEntry !== accountEntry)) {
+      throw new Error('The chosen Gemini account was removed or replaced before launch.');
+    }
+  },
+  resolveAccountLinkPath: (accountId) => join(resolveAgyAccountsDir(), accountId),
   resolveAgy: () => requireProviderCliLaunchSpec('agy', { processEnv: process.env }),
 };
 
@@ -106,18 +136,34 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
     planLaunch: async ({ resumeId, firstPrompt, controls }) => {
       const runnerKey = randomUUID();
       const resume = resumeId?.trim() || null;
-      const chooseAccount = async (modelId: string | null): Promise<Readonly<{ accountId: string; homeDir: string | null }>> => {
+      // Once the real home joined the logins, its own login is no fallback: it may be one the person removed.
+      const homeAdopted = await deps.isHomeAdopted();
+      const fallbackAccount = homeAdopted ? null : { accountId: AGY_DEFAULT_ACCOUNT_ID, homeDir: null };
+      let refusal: string | null = null;
+      const chooseAccount = async (
+        modelId: string | null,
+      ): Promise<Readonly<{ accountId: string; homeDir: string | null; entry?: string | null }> | null> => {
         const choice = await deps.requestLaunchAccount({ runnerKey, modelId });
         if ('ok' in choice && choice.ok) {
+          if (choice.accountId === AGY_DEFAULT_ACCOUNT_ID && (homeAdopted || await deps.isHomeAdopted())) {
+            refusal = 'no_usable_login';
+            logger.infoFile('[agy-terminal] Refused default agy login after the real home joined the logins');
+            return null;
+          }
           for (const login of choice.unavailable) {
             logger.infoFile('[agy-terminal] An agy login was left out of the choice', { accountId: login.accountId, reason: login.reason });
           }
-          return { accountId: choice.accountId, homeDir: choice.accountHomeDir };
+          const entry = choice.accountEntry ?? (await deps.readAccountEntry?.(choice.accountId).catch(() => null)) ?? null;
+          return { accountId: choice.accountId, homeDir: choice.accountHomeDir, ...(entry ? { entry } : {}) };
         }
-        logger.infoFile('[agy-terminal] The daemon did not choose an agy login: starting on the default login');
-        return { accountId: AGY_DEFAULT_ACCOUNT_ID, homeDir: null };
+        refusal = 'ok' in choice ? choice.errorCode : 'daemon_unreachable';
+        logger.infoFile(fallbackAccount
+          ? '[agy-terminal] The daemon did not choose an agy login: starting on the default login'
+          : '[agy-terminal] No agy login can be chosen', { reason: 'ok' in choice ? choice.errorCode : choice.error });
+        return fallbackAccount;
       };
       const account = await chooseAccount(controls.modelId?.trim() || null);
+      if (!account) throw new Error(noLoginMessage(refusal));
       const buildChild = (plan: AgyChildPlan): NativeTerminalCliSpec => {
         const launch = planAgyNativeTerminalLaunch({
           resumeConversationId: plan.conversationId,
@@ -129,13 +175,39 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         // Made right before agy starts, private to the user: the state names the account and the folder.
         const stateDir = join(tmpdir(), `piggercode-agy-${randomUUID()}`);
         const statePath = join(stateDir, 'state.json');
+        const env = agyLaunchEnv(statePath);
+        if (plan.accountHomeDir && deps.resolveAccountLinkPath) {
+          env[AGY_LOGIN_LINK_ENV_VAR] = deps.resolveAccountLinkPath(plan.accountId);
+        } else {
+          delete env[AGY_LOGIN_LINK_ENV_VAR];
+        }
+        if (plan.accountHomeDir && plan.accountEntry) {
+          env[AGY_LOGIN_UID_ENV_VAR] = plan.accountEntry;
+        } else {
+          delete env[AGY_LOGIN_UID_ENV_VAR];
+        }
+        const checkTargetCurrent = async () => {
+          if (plan.accountId === AGY_DEFAULT_ACCOUNT_ID) {
+            if (homeAdopted || await deps.isHomeAdopted()) {
+              throw new Error(noLoginMessage('no_usable_login'));
+            }
+            return;
+          }
+          await deps.verifyAccountLaunch?.({
+            accountId: plan.accountId,
+            accountHomeDir: plan.accountHomeDir,
+            accountEntry: plan.accountEntry ?? null,
+          });
+        };
         return {
           cli: plan.accountHomeDir ? wrapAgyLaunchInLoginNamespace({ accountHomeDir: plan.accountHomeDir, cli }) : cli,
-          env: agyLaunchEnv(statePath),
+          env,
           beforeStart: async () => {
+            await checkTargetCurrent();
             await mkdir(stateDir, { mode: 0o700 });
             if (plan.accountHomeDir) await prepareAgyLoginMountPoints(deps.realHomeDir());
           },
+          beforeSpawn: checkTargetCurrent,
           follow: ({ session, reportActivity, reportStarted }) => {
             const stop = followAgyConversation({
               session,
@@ -144,7 +216,13 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
               initialConversationId: launch.conversationId,
               reportActivity,
               reportAccountUsage: createAgyAccountUsageReporter({
-                send: (report) => deps.sendUsage({ ...report, accountId: plan.accountId, runnerKey, childEpoch: plan.childEpoch }),
+                send: (report) => deps.sendUsage({
+                  ...report,
+                  accountId: plan.accountId,
+                  ...(plan.accountEntry ? { accountEntry: plan.accountEntry } : {}),
+                  runnerKey,
+                  childEpoch: plan.childEpoch,
+                }),
               }),
               onState: plan.hooks.onState,
               onAuthenticating: plan.hooks.onAuthenticating,
@@ -169,6 +247,8 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         initialConversationId: resume,
         initialFirstPrompt: firstPrompt,
         chooseAccount,
+        fallbackAccount,
+        ...(deps.isAccountGone ? { isAccountGone: deps.isAccountGone } : {}),
         sendToDaemon: deps.sendAccountSession,
         pane: deps.createPane(),
         buildChild,
@@ -176,6 +256,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
       const first = buildChild({
         accountId: account.accountId,
         accountHomeDir: account.homeDir,
+        ...(account.entry ? { accountEntry: account.entry } : {}),
         conversationId: resume,
         firstPrompt,
         childEpoch: 1,
@@ -191,6 +272,17 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
 }
 
 export const agyNativeTerminal: NativeTerminalProvider = createAgyNativeTerminal();
+
+/** Why a session could not start on any login, once the real home joined the logins (nothing to fall back to). */
+function noLoginMessage(refusal: string | null): string {
+  if (refusal === 'daemon_unreachable') {
+    return 'The PiggerCode daemon did not answer, so no Gemini account could be chosen for this session.';
+  }
+  if (refusal === 'namespace_unavailable') {
+    return 'Gemini accounts cannot run on this machine any more: it no longer allows the user namespace they run in.';
+  }
+  return `No Gemini account can run this session (${refusal ?? 'no_usable_login'}). Add or sign in an account under Accounts & usage.`;
+}
 
 export function planAgyNativeTerminalLaunch(params: Readonly<{
   resumeConversationId: string | null;

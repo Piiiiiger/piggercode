@@ -10,6 +10,7 @@ import {
     filterAccountEntries,
     groupAccountEntriesIntoSections,
     orderAccountEntries,
+    parseAgyAccountPriorityInput,
     resolveAccountGridItemWidth,
     resolveVisibleAccountTabs,
 } from './accountsOverviewModel';
@@ -19,6 +20,7 @@ const MACHINE: AgyMachineUsage = {
     machineName: 'build box',
     platform: 'linux',
     status: 'ok',
+    canAddLogins: true,
     accounts: [
         { accountId: 'default', email: 'main@example.com', planTier: null, observedAtMs: 1, meters: [] },
         { accountId: 'b', email: null, planTier: null, observedAtMs: null, meters: [] },
@@ -135,5 +137,36 @@ describe('resolveAccountGridItemWidth', () => {
         expect(resolveAccountGridItemWidth(600)).toBe(294);
         expect(resolveAccountGridItemWidth(1000)).toBe(325);
         expect(resolveAccountGridItemWidth(1600)).toBe(525);
+    });
+});
+
+describe('Gemini priority ordering and input parsing', () => {
+    it('orders higher-priority Gemini logins first and keeps listed order within equal priority', () => {
+        const prioritized: AgyMachineUsage = {
+            ...MACHINE,
+            accounts: [
+                { accountId: 'a', email: 'backup@example.com', planTier: null, observedAtMs: 1, meters: [], priority: -1 },
+                { accountId: 'b', email: 'normal-1@example.com', planTier: null, observedAtMs: 1, meters: [] },
+                { accountId: 'c', email: 'top@example.com', planTier: null, observedAtMs: 1, meters: [], priority: 10 },
+                { accountId: 'd', email: 'normal-2@example.com', planTier: null, observedAtMs: 1, meters: [], priority: 0 },
+            ],
+        };
+        expect(entries([], [prioritized]).map((entry) => entry.title)).toEqual([
+            'top@example.com',
+            'normal-1@example.com',
+            'normal-2@example.com',
+            'backup@example.com',
+        ]);
+    });
+
+    it('parses integer priorities, treats empty input as 0, and rejects invalid values', () => {
+        expect(parseAgyAccountPriorityInput('10')).toBe(10);
+        expect(parseAgyAccountPriorityInput(' -2 ')).toBe(-2);
+        expect(parseAgyAccountPriorityInput('10000')).toBe(10000);
+        expect(parseAgyAccountPriorityInput('')).toBe(0);
+        expect(parseAgyAccountPriorityInput('-0')).toBe(0);
+        expect(parseAgyAccountPriorityInput('1.5')).toBeNull();
+        expect(parseAgyAccountPriorityInput('abc')).toBeNull();
+        expect(parseAgyAccountPriorityInput('99999999999999999999')).toBeNull();
     });
 });

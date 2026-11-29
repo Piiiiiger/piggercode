@@ -11,8 +11,11 @@ import { sanitizeEndpointErrorMessage } from '@/sync/runtime/connectivity/saniti
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
 
 export type AgyAccountUsageRead =
-    /** `refreshed`: after a press of refresh, whether agy reported that login's limits. */
-    | Readonly<{ kind: 'ok'; accounts: readonly AgyAccountUsageV1[]; refreshed?: boolean }>
+    /**
+     * `refreshed`: after a press of refresh, whether agy reported that login's limits. `canAddLogins`: a login can be
+     * added here even while none is listed (an older CLI never says so).
+     */
+    | Readonly<{ kind: 'ok'; accounts: readonly AgyAccountUsageV1[]; refreshed?: boolean; canAddLogins: boolean }>
     /** The machine has readings but no end-to-end encryption to send them with. */
     | Readonly<{ kind: 'view_on_machine' }>
     /** An older CLI, or the request failed. */
@@ -25,13 +28,19 @@ export type AgyAccountUsageRead =
 export async function readAgyAccountUsage(input: Readonly<{
     machineId: string;
     refreshAccountId?: string;
+    refreshAccountEntry?: string;
 }>): Promise<AgyAccountUsageRead> {
     let failure: string;
     try {
         const response = await machineRpcWithServerScope<unknown, AgyAccountUsageReadRequestV1>({
             machineId: input.machineId,
             method: RPC_METHODS.DAEMON_AGY_ACCOUNT_USAGE_READ,
-            payload: input.refreshAccountId ? { refreshAccountId: input.refreshAccountId } : {},
+            payload: input.refreshAccountId
+                ? {
+                    refreshAccountId: input.refreshAccountId,
+                    ...(input.refreshAccountEntry ? { refreshAccountEntry: input.refreshAccountEntry } : {}),
+                }
+                : {},
             // Sent once, with no fallback: a press must not start agy twice, the next read is the retry,
             // and an older CLI costs one call.
             onIssued: () => {},
@@ -42,6 +51,7 @@ export async function readAgyAccountUsage(input: Readonly<{
             return {
                 kind: 'ok',
                 accounts: parsed.data.accounts,
+                canAddLogins: parsed.data.canAddLogins === true,
                 ...(parsed.data.refreshed === undefined ? {} : { refreshed: parsed.data.refreshed }),
             };
         } else if (parsed.data.errorCode === AGY_ACCOUNT_USAGE_REQUIRES_ENCRYPTION) return { kind: 'view_on_machine' };

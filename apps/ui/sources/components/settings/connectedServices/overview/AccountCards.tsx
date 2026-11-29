@@ -161,11 +161,12 @@ export const AgyAccountCard = React.memo(function AgyAccountCard(props: Readonly
     /** Present for a login the app can sign in again and remove: an added one, on a machine that answers. */
     onReauth?: (entry: AgyAccountEntry) => void;
     onRemove?: (entry: AgyAccountEntry) => void;
+    onEditPriority?: (entry: AgyAccountEntry) => void;
     isRemoving: boolean;
     registerRefresh: RegisterAccountRefresh;
 }>) {
     const { theme } = useUnistyles();
-    const { entry, onReauth, onRemove, refreshAccount, registerRefresh } = props;
+    const { entry, onEditPriority, onReauth, onRemove, refreshAccount, registerRefresh } = props;
     const { machineId } = entry.machine;
     const { accountId } = entry.account;
     const canRefresh = entry.machine.status === 'ok';
@@ -183,7 +184,8 @@ export const AgyAccountCard = React.memo(function AgyAccountCard(props: Readonly
     }, [refresh]);
     const handleReauth = React.useCallback(() => onReauth?.(entry), [entry, onReauth]);
     const handleRemove = React.useCallback(() => onRemove?.(entry), [entry, onRemove]);
-    const { planTier, observedAtMs, meters } = entry.account;
+    const handleEditPriority = React.useCallback(() => onEditPriority?.(entry), [entry, onEditPriority]);
+    const { planTier, observedAtMs, meters, priority } = entry.account;
     const label = seenLabel(entry);
 
     return (
@@ -202,6 +204,8 @@ export const AgyAccountCard = React.memo(function AgyAccountCard(props: Readonly
             onRefresh={handleRefresh}
             onReauth={onReauth ? handleReauth : undefined}
             onRemove={onRemove ? handleRemove : undefined}
+            priority={priority ?? 0}
+            onEditPriority={onEditPriority ? handleEditPriority : undefined}
             isRemoving={props.isRemoving}
         />
     );

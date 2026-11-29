@@ -2313,6 +2313,9 @@ export const en = {
             reauth: 'Sign in again',
             remove: 'Remove',
             manageAccount: ({ account }: { account: string }) => `Manage ${account}`,
+            priorityBadge: ({ priority }: { priority: string }) => `Priority ${priority}`,
+            editPriorityAccount: ({ account, priority }: { account: string; priority: string }) =>
+                `Set priority for ${account} (currently ${priority})`,
             tabAll: 'All',
             tabGemini: 'Gemini',
             tabOther: 'Other',
@@ -2479,6 +2482,12 @@ export const en = {
             removeConfirmBody: ({ account, machine }: { account: string; machine: string }) =>
                 `${account} will be removed from ${machine}, together with its agy sign-in. You can add it again later.`,
             removeFailed: 'The account could not be removed. The computer may be offline, or its CLI too old: update it and try again.',
+            priorityPromptTitle: 'Set priority',
+            priorityPromptBody: ({ account }: { account: string }) =>
+                `Enter an integer priority for ${account} (default 0; higher numbers are used first, and equal priorities follow the 5-hour earliest-reset rule).`,
+            priorityInvalidTitle: 'Invalid priority',
+            priorityInvalidBody: 'Enter a whole number (leave blank for 0).',
+            prioritySaveFailed: 'Could not save the priority. The computer may be offline, or its CLI too old: update it and try again.',
         },
         oauthLoopback: {
             title: ({ service }: { service: string }) => `Sign in to ${service} in your browser`,
@@ -9536,6 +9545,7 @@ settingsSession: {
             otherAccount: 'another account',
             waitingExhausted: ({ to }: { to: string }) => `This account's quota is used up. Switching to ${to} once agy is free.`,
             waitingLow: ({ to }: { to: string }) => `This account's quota is almost used up. Switching to ${to} once agy is free.`,
+            waitingRemoved: ({ to }: { to: string }) => `This account was removed. Switching to ${to} once agy is free.`,
             waitingFor: {
                 idle: 'agy is still working.',
                 input: 'Waiting for you to stop typing.',
@@ -9545,6 +9555,7 @@ settingsSession: {
             },
             needsConfirmationExhausted: 'This account is used up, and background tasks may be running; switching would interrupt them.',
             needsConfirmationLow: 'This account is almost used up, and background tasks may be running; switching would interrupt them.',
+            needsConfirmationRemoved: 'This account was removed, and background tasks may be running; switching would interrupt them.',
             confirm: 'Switch anyway',
             confirmFailed: 'It was not sent, try again.',
             needsUpdate: 'PiggerCode on this machine needs an update.',

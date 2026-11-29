@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -94,6 +94,9 @@ function create(agy: ReturnType<typeof fakeAgy>, overrides: Partial<Parameters<t
       readings.push(signedInReading);
     },
     onRemoved: (accountId) => removed.push(accountId),
+    realHomeDir: join(dirname(accountsDir), 'home'),
+    namespaceSupport: async () => ({ ok: true }),
+    onAdopted: async () => {},
     runTmux: agy.runTmux,
     isRunning: agy.isRunning,
     pollMs: 5,
@@ -333,6 +336,9 @@ describe('removing a login', () => {
     await symlink(outside, join(accountsDir, 'b'));
     const { logins, removed } = create(fakeAgy());
 
+    // A remove dialog opened for an earlier login under `a` refuses to delete a replacement login now occupying `a`.
+    await expect(logins.remove('a', 'stale-instance-uid')).resolves.toEqual({ ok: false, errorCode: 'login_not_listed' });
+    expect((await stat(join(accountsDir, 'a'))).isDirectory()).toBe(true);
     await expect(logins.remove('a')).resolves.toEqual({ ok: true });
     await expect(logins.remove('b')).resolves.toEqual({ ok: true });
     await expect(logins.remove('default')).resolves.toEqual({ ok: false, errorCode: 'login_not_removable' });
@@ -355,6 +361,93 @@ describe('removing a login', () => {
     expect(await folders()).toEqual(['.adding-a']);
     expect((await stat(outside)).isDirectory()).toBe(true);
     await logins.dispose();
+  });
+});
+
+describe("agy's real home joining the logins", () => {
+  let realHome = '';
+  const signInRealHome = async () => {
+    await mkdir(join(realHome, ...TOKEN.slice(0, -1)), { recursive: true });
+    await writeFile(join(realHome, ...TOKEN), 'token');
+    await mkdir(join(realHome, '.config', 'antigravity'), { recursive: true });
+  };
+
+  beforeEach(async () => {
+    realHome = join(dirname(accountsDir), 'home');
+    await signInRealHome();
+  });
+
+  it('joins once, as a link named like any login, and hands over what was known of it', async () => {
+    const adopted: string[] = [];
+    const { logins } = create(fakeAgy(), { onAdopted: async (accountId, how) => { adopted.push(`${accountId}:${how.linkedNow}`); } });
+    // `a` is taken by a login already there.
+    await mkdir(join(accountsDir, 'a'), { recursive: true });
+
+    await expect(logins.adoptRealHome()).resolves.toBe('b');
+    await expect(logins.adoptRealHome()).resolves.toBeNull();
+
+    expect((await lstat(join(accountsDir, 'b'))).isSymbolicLink()).toBe(true);
+    expect(await realpath(join(accountsDir, 'b'))).toBe(await realpath(realHome));
+    expect(adopted).toEqual(['b:true']);
+    expect(await folders()).toEqual(['.home-adopted', 'a', 'b']);
+  });
+
+  it('removes the joined login by its link alone, and a new sign-in of its account replaces only the link', async () => {
+    const agy = fakeAgy({ acceptCode: '4/0Abc-123' });
+    const { logins } = create(agy, {
+      listLogins: async () => [{ accountId: 'a', email: 'main@example.com' }],
+      identify: async () => reading('main@example.com'),
+    });
+    await expect(logins.adoptRealHome()).resolves.toBe('a');
+
+    await expect(signInWith(logins)).resolves.toEqual({ ok: true, accountId: 'a', replaced: true });
+    expect((await lstat(join(accountsDir, 'a'))).isDirectory()).toBe(true);
+    expect((await stat(join(realHome, ...TOKEN))).isFile()).toBe(true);
+
+    await symlink(realHome, join(accountsDir, 'c'));
+    await expect(logins.remove('c')).resolves.toEqual({ ok: true });
+    expect((await stat(join(realHome, ...TOKEN))).isFile()).toBe(true);
+    expect((await stat(join(realHome, '.config', 'antigravity'))).isDirectory()).toBe(true);
+  });
+
+  it('only marks the machine when its real home has no login, so a later sign-in there never joins', async () => {
+    await rm(join(realHome, ...TOKEN));
+    const { logins } = create(fakeAgy());
+
+    await expect(logins.adoptRealHome()).resolves.toBeNull();
+    await signInRealHome();
+    await expect(logins.adoptRealHome()).resolves.toBeNull();
+
+    expect(await folders()).toEqual(['.home-adopted']);
+  });
+
+  it("leaves the real home the machine's one login where the namespace does not work, or off Linux", async () => {
+    const noNamespace = create(fakeAgy(), { namespaceSupport: async () => ({ ok: false, reason: 'userns off' }) });
+    await expect(noNamespace.logins.adoptRealHome()).resolves.toBeNull();
+    const onMac = create(fakeAgy(), { platform: 'darwin' });
+    await expect(onMac.logins.adoptRealHome()).resolves.toBeNull();
+
+    expect(await folders()).toEqual([]);
+  });
+
+  it('finishes a join that a stopped daemon left between the link and the mark', async () => {
+    await mkdir(accountsDir, { recursive: true });
+    await symlink(realHome, join(accountsDir, 'c'));
+    const adopted: string[] = [];
+    const { logins } = create(fakeAgy(), { onAdopted: async (accountId, how) => { adopted.push(`${accountId}:${how.linkedNow}`); } });
+
+    await expect(logins.adoptRealHome()).resolves.toBe('c');
+
+    expect(adopted).toEqual(['c:false']);
+    expect(await folders()).toEqual(['.home-adopted', 'c']);
+  });
+
+  it('skips a login name that a running session has not moved off yet', async () => {
+    const agy = fakeAgy({ acceptCode: '4/0Ok' });
+    const { logins } = create(agy, { inUseAccountIds: () => ['a'] });
+    const started = await logins.start();
+    expect(started).toMatchObject({ ok: true, accountId: 'b' });
+    if (started.ok) await logins.cancel(started.loginId);
   });
 });
 

@@ -891,6 +891,7 @@ export {
 export {
   AGY_ACCOUNT_USAGE_REQUIRES_ENCRYPTION,
   AGY_DEFAULT_ACCOUNT_ID,
+  AgyAccountPrioritySchema,
   AgyAccountUsageMeterV1Schema,
   AgyAccountUsageReadRequestV1Schema,
   AgyAccountUsageReadResponseV1Schema,
@@ -915,6 +916,7 @@ export {
   AgyAccountSessionResponseV1Schema,
   AgyAccountSwitchConfirmRequestV1Schema,
   AgyAccountSwitchConfirmResponseV1Schema,
+  AgyAccountSwitchReasonSchema,
   AgyAccountSwitchRequestV1Schema,
   AgyAccountSwitchStateV1Schema,
   AgyLaunchAccountRequestV1Schema,
@@ -925,6 +927,7 @@ export {
   type AgyAccountSessionResponseV1,
   type AgyAccountSwitchConfirmRequestV1,
   type AgyAccountSwitchConfirmResponseV1,
+  type AgyAccountSwitchReason,
   type AgyAccountSwitchRequestV1,
   type AgyAccountSwitchStateV1,
   type AgyLaunchAccountRequestV1,

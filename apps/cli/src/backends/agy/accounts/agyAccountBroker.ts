@@ -7,6 +7,7 @@ import {
   type AgyAccountDecisionV1,
   type AgyAccountSessionRequestV1,
   type AgyAccountSessionResponseV1,
+  type AgyAccountSwitchReason,
   type AgyAccountUsageMeterV1,
   type AgyAccountUsageReportV1,
   type AgyAccountUsageV1,
@@ -46,16 +47,24 @@ export const AGY_ACCOUNT_POLICY: ConnectedServiceAuthGroupPolicyV1 = {
   softSwitchRemainingPercent: AGY_QUOTA_FLOOR_PERCENT,
 };
 
-type Login = Readonly<{ accountId: string; homeDir: string | null; unavailable: AgyLoginUnavailableReason | null }>;
+type Login = Readonly<{
+  accountId: string;
+  homeDir: string | null;
+  entry: string | null;
+  unavailable: AgyLoginUnavailableReason | null;
+}>;
 
 type PendingSwitch = Readonly<{
   requestId: string;
   toAccountId: string;
-  reason: 'exhausted' | 'low';
+  toAccountHomeDir: string | null;
+  toAccountEntry: string | null;
+  reason: AgyAccountSwitchReason;
 }>;
 
 type SessionRecord = {
   accountId: string | null;
+  accountEntry: string | null;
   childEpoch: number;
   modelId: string | null;
   /** When the runner's limit line was first seen with no later reading of the login's own quota yet. */
@@ -76,6 +85,8 @@ export type AgyAccountBroker = Readonly<{
   handleSession: (request: AgyAccountSessionRequestV1) => Promise<AgyAccountSessionResponseV1>;
   /** A running agy's usage report: filed under the login it runs on, unless a newer process of that runner reported. */
   recordUsage: (report: AgyAccountUsageReportV1) => Promise<void>;
+  /** Login ids currently held by running sessions or in-flight launches, so a new login never reuses one still draining. */
+  activeAccountIds: () => readonly string[];
 }>;
 
 /**
@@ -94,6 +105,11 @@ export function createAgyAccountBroker(params: Readonly<{
   listHomes: () => Promise<readonly AgyAccountHome[]>;
   isLoginComplete: (homeDir: string) => Promise<boolean>;
   namespaceSupport: () => Promise<AgyNamespaceSupport>;
+  /**
+   * Whether a login has left this machine's list (agyAccountUsageOwner `isGone`). The default login is gone once
+   * the real home joined the list: then nothing falls back to it.
+   */
+  isLoginGone: (accountId: string, accountEntry?: string) => Promise<boolean>;
   /** How old a reading may be and still stand for the login (the pool's quota freshness). */
   quotaFreshnessMs: number;
   now?: () => number;
@@ -106,6 +122,7 @@ export function createAgyAccountBroker(params: Readonly<{
   const sessions = new Map<string, SessionRecord>();
   /** Launches that chose a login and have not reported from it yet. */
   const claims = new Map<string, Readonly<{ accountId: string; atMs: number }>>();
+  const instanceKey = (accountId: string, entry: string | null): string => `${accountId}\0${entry ?? ''}`;
   const cooldownStartedAtMs = new Map<string, number>();
   /** Logins whose agy showed its sign-in screen, and when: left out until a reading taken after that is stored. */
   const needsSignIn = new Map<string, number>();
@@ -122,7 +139,7 @@ export function createAgyAccountBroker(params: Readonly<{
     let record = sessions.get(runnerKey);
     if (!record) {
       record = {
-        accountId: null, childEpoch: 0, modelId: null, limitHitSinceMs: null, hitMetersKey: null, switchTimes: [], pending: null, allExhausted: false, earliestResetAtMs: null,
+        accountId: null, accountEntry: null, childEpoch: 0, modelId: null, limitHitSinceMs: null, hitMetersKey: null, switchTimes: [], pending: null, allExhausted: false, earliestResetAtMs: null,
       };
       sessions.set(runnerKey, record);
     }
@@ -131,26 +148,34 @@ export function createAgyAccountBroker(params: Readonly<{
 
   const resolveLogins = async (): Promise<readonly Login[]> => {
     const readings = await params.readUsage();
-    const homes = new Map((await params.listHomes()).map((home) => [home.accountId, home.homeDir]));
+    const homes = new Map((await params.listHomes()).map((home) => [home.accountId, home]));
     const added = readings.filter((reading) => reading.accountId !== AGY_DEFAULT_ACCOUNT_ID);
     const namespace = added.length > 0 ? await params.namespaceSupport() : null;
     return await Promise.all(readings.map(async (reading): Promise<Login> => {
-      if (reading.accountId === AGY_DEFAULT_ACCOUNT_ID) return { accountId: reading.accountId, homeDir: null, unavailable: null };
-      const homeDir = homes.get(reading.accountId) ?? null;
-      if (!homeDir) return { accountId: reading.accountId, homeDir, unavailable: 'login_incomplete' };
-      const markedAt = needsSignIn.get(reading.accountId);
+      if (reading.accountId === AGY_DEFAULT_ACCOUNT_ID) {
+        return { accountId: reading.accountId, homeDir: null, entry: null, unavailable: null };
+      }
+      const home = homes.get(reading.accountId) ?? null;
+      const homeDir = home?.homeDir ?? null;
+      const entry = home?.entry ?? null;
+      if (!homeDir) return { accountId: reading.accountId, homeDir, entry, unavailable: 'login_incomplete' };
+      const exactKey = instanceKey(reading.accountId, entry);
+      const untaggedKey = instanceKey(reading.accountId, null);
+      const legacyEntry = entry === null;
+      const markedAt = needsSignIn.get(exactKey) ?? (legacyEntry ? needsSignIn.get(untaggedKey) : undefined);
       if (markedAt !== undefined) {
         if (reading.observedAtMs === null || reading.observedAtMs <= markedAt) {
-          return { accountId: reading.accountId, homeDir, unavailable: 'needs_sign_in' };
+          return { accountId: reading.accountId, homeDir, entry, unavailable: 'needs_sign_in' };
         }
         // Read again since: agy reported limits for it, so it is signed in.
-        needsSignIn.delete(reading.accountId);
+        needsSignIn.delete(exactKey);
+        if (legacyEntry) needsSignIn.delete(untaggedKey);
       }
       if (namespace && !namespace.ok) {
         logger.infoFile('[agy-accounts] A login cannot be used: the namespace is unavailable', { accountId: reading.accountId, reason: namespace.reason });
-        return { accountId: reading.accountId, homeDir, unavailable: 'namespace_unavailable' };
+        return { accountId: reading.accountId, homeDir, entry, unavailable: 'namespace_unavailable' };
       }
-      return { accountId: reading.accountId, homeDir, unavailable: (await params.isLoginComplete(homeDir)) ? null : 'login_incomplete' };
+      return { accountId: reading.accountId, homeDir, entry, unavailable: (await params.isLoginComplete(homeDir)) ? null : 'login_incomplete' };
     }));
   };
 
@@ -265,14 +290,39 @@ export function createAgyAccountBroker(params: Readonly<{
     const logins = await resolveLogins();
     // A login that needs signing in is never read on its own: it returns through signing in or the refresh button.
     const usable = logins.filter((login) => login.unavailable === null);
+    const didProbe = input.probeStale && usable.length > 1;
     // With one login to choose from, nothing a read could show changes the choice, so nothing waits for one.
-    const readings = input.probeStale && usable.length > 1
+    const readings = didProbe
       ? await readFresh(input.modelId, usable.map((login) => login.accountId))
       : await params.readUsage();
+    // A login removed or replaced under the same name between `resolveLogins` and `readings` must neither be chosen nor
+    // pair its old path/instance with a replacement's quota.
+    const afterHomes = new Map((await params.listHomes()).map((home) => [home.accountId, home]));
+    const defaultGone = logins.some((login) => login.accountId === AGY_DEFAULT_ACCOUNT_ID)
+      ? await params.isLoginGone(AGY_DEFAULT_ACCOUNT_ID)
+      : false;
+    const listedIds = new Set(readings.map((reading) => reading.accountId));
+    const stillSameLogin = (login: Login): boolean => {
+      if (!listedIds.has(login.accountId)) return false;
+      if (login.accountId === AGY_DEFAULT_ACCOUNT_ID) return !defaultGone;
+      const after = afterHomes.get(login.accountId);
+      return Boolean(after && after.homeDir === login.homeDir && (after.entry ?? null) === login.entry);
+    };
     // From here to the claim there is no wait.
-    const members = usable.map((login, index) => ({ profileId: login.accountId, priority: index, createdAtMs: 0, enabled: true }));
+    const currentUsable = usable.filter(stillSameLogin);
+    const currentLogins = logins.filter((login) => login.unavailable !== null || stillSameLogin(login));
+    const priorityById = new Map(readings.map((reading) => [reading.accountId, reading.priority ?? 0]));
+    const members = currentUsable.map((login, index) => {
+      const priority = priorityById.get(login.accountId) ?? 0;
+      return {
+        profileId: login.accountId,
+        priority: priority === 0 ? 0 : -priority,
+        createdAtMs: index,
+        enabled: true,
+      };
+    });
     const states = new Map(readings
-      .filter((reading) => usable.some((login) => login.accountId === reading.accountId))
+      .filter((reading) => currentUsable.some((login) => login.accountId === reading.accountId))
       .map((reading) => [reading.accountId, toMemberState(reading, input.modelId, claimsOn(reading.accountId, input.exceptRunnerKey))]));
     const selection = selectConnectedServiceAuthGroupCandidate({
       nowMs: now(),
@@ -282,15 +332,24 @@ export function createAgyAccountBroker(params: Readonly<{
       members,
       memberStatesByProfileId: states,
       preferenceWindow: 'shortest',
+      orderByPriorityFirst: true,
       // A login that failed to start rests for the pool's cooldown (kept out here: fresh quota evidence would clear
-      // a cooldown in the member state).
-      unavailableProfileIds: new Set([...cooldownStartedAtMs].filter(([, at]) => now() - at < policy.cooldownMs).map(([id]) => id)),
+      // a cooldown in the member state). Cooldown belongs to that login instance, not a replacement under the same name.
+      unavailableProfileIds: new Set(
+        currentUsable
+          .filter((login) => {
+            const at = cooldownStartedAtMs.get(instanceKey(login.accountId, login.entry))
+              ?? cooldownStartedAtMs.get(instanceKey(login.accountId, null));
+            return at !== undefined && now() - at < policy.cooldownMs;
+          })
+          .map((login) => login.accountId),
+      ),
     });
     const selected = selection.selected;
     if (selected && input.claimFor) claims.set(input.claimFor, { accountId: selected.profileId, atMs: now() });
     return {
       selected: selected ? { accountId: selected.profileId, remainingPercent: selected.leastLimitedScore } : null,
-      logins,
+      logins: currentLogins,
       readings,
     };
   };
@@ -300,15 +359,20 @@ export function createAgyAccountBroker(params: Readonly<{
     logins: readonly Login[],
     readings: readonly AgyAccountUsageV1[],
     modelId: string | null,
-  ): ReadonlyArray<Readonly<{ accountId: string; atMs: number }>> => readings.flatMap((reading) => {
-    if (logins.some((login) => login.accountId === reading.accountId && login.unavailable !== null)) return [];
+  ): ReadonlyArray<Readonly<{ accountId: string; atMs: number; priority: number }>> => readings.flatMap((reading) => {
+    // Only a login that can be chosen: one that joined after the logins were listed has no folder here yet.
+    if (!logins.some((login) => login.accountId === reading.accountId && login.unavailable === null)) return [];
     const exhausted = relevantMeters(reading, modelId).filter((meter) => meter.remainingFraction <= 0);
     if (exhausted.length === 0 || exhausted.some((meter) => meter.resetAtMs === null)) return [];
-    return [{ accountId: reading.accountId, atMs: Math.max(...exhausted.map((meter) => meter.resetAtMs ?? 0)) }];
+    return [{
+      accountId: reading.accountId,
+      atMs: Math.max(...exhausted.map((meter) => meter.resetAtMs ?? 0)),
+      priority: reading.priority ?? 0,
+    }];
   });
 
-  const earliest = (found: ReturnType<typeof recoveries>): Readonly<{ accountId: string; atMs: number }> | null => (
-    found.length === 0 ? null : found.reduce((a, b) => (b.atMs < a.atMs ? b : a))
+  const earliest = (found: ReturnType<typeof recoveries>): Readonly<{ accountId: string; atMs: number; priority: number }> | null => (
+    found.length === 0 ? null : found.reduce((a, b) => (b.atMs < a.atMs || (b.atMs === a.atMs && b.priority > a.priority) ? b : a))
   );
 
   const chooseLaunchAccount = async (request: AgyLaunchAccountRequestV1): Promise<AgyLaunchAccountResponseV1> => {
@@ -323,32 +387,61 @@ export function createAgyAccountBroker(params: Readonly<{
       .filter((login) => login.unavailable !== null)
       .map((login) => ({ accountId: login.accountId, reason: login.unavailable! }));
     // Nothing can run the model right now: the login that recovers first (a session there waits at agy's limit
-    // screen and the banner says when), else the default login.
+    // screen and the banner says when), else the default login, while the real home has a login of its own.
     const accountId = ranking.selected?.accountId
       ?? earliest(recoveries(ranking.logins, ranking.readings, request.modelId))?.accountId
-      ?? AGY_DEFAULT_ACCOUNT_ID;
+      ?? (await params.isLoginGone(AGY_DEFAULT_ACCOUNT_ID) ? null : AGY_DEFAULT_ACCOUNT_ID);
+    if (accountId === null) {
+      // Starting agy on the real home now would run a login the person may have removed.
+      const namespaceBroken = unavailable.some((login) => login.reason === 'namespace_unavailable');
+      return { ok: false, errorCode: namespaceBroken ? 'namespace_unavailable' : 'no_usable_login' };
+    }
     claims.set(request.runnerKey, { accountId, atMs: now() });
+    const chosenLogin = ranking.logins.find((login) => login.accountId === accountId);
     return {
       ok: true,
       accountId,
-      accountHomeDir: ranking.logins.find((login) => login.accountId === accountId)?.homeDir ?? null,
+      accountHomeDir: chosenLogin?.homeDir ?? null,
+      ...(chosenLogin?.entry ? { accountEntry: chosenLogin.entry } : {}),
       unavailable,
     };
   };
 
   type Assessment = Readonly<{
-    /** `unknown`: the login's quota for the model is not known (no reading yet, or one that could not be renewed). */
-    status: 'ok' | 'low' | 'exhausted' | 'unknown';
+    /**
+     * `unknown`: the login's quota for the model is not known (no reading yet, or one that could not be renewed).
+     * `removed`: the login left the machine's list, so the session moves whatever its quota.
+     */
+    status: 'ok' | 'low' | 'exhausted' | 'unknown' | 'removed';
     ranking: Ranking | null;
-    target: Readonly<{ accountId: string; homeDir: string | null }> | null;
+    target: Readonly<{ accountId: string; homeDir: string | null; entry: string | null }> | null;
   }>;
 
   /** How the session's login stands and, when it should leave it, where to. */
   const assess = async (
     record: SessionRecord,
-    input: Readonly<{ limitHit: boolean; probeStale: boolean; claimFor?: string }>,
+    input: Readonly<{ runnerKey: string; limitHit: boolean; probeStale: boolean; claimFor?: string }>,
   ): Promise<Assessment> => {
     const accountId = record.accountId ?? AGY_DEFAULT_ACCOUNT_ID;
+    if (await params.isLoginGone(accountId, record.accountEntry ?? undefined)) {
+      // Removed, or the real home's own login after the real home joined the list: the session moves at idle to the
+      // best login there is, and stays where it is while there is none. The hourly cap does not hold it there: once
+      // it moved, its login is a listed one, and a target that fails to start rests for the cooldown.
+      // From what is known: a session waiting to leave starts no read of agy (D8: no timed starts).
+      const ranking = await rank({
+        modelId: record.modelId,
+        currentAccountId: null,
+        probeStale: false,
+        exceptRunnerKey: input.runnerKey,
+        ...(input.claimFor ? { claimFor: input.claimFor } : {}),
+      });
+      const login = ranking.selected ? ranking.logins.find((candidate) => candidate.accountId === ranking.selected!.accountId) : null;
+      return {
+        status: 'removed',
+        ranking,
+        target: login ? { accountId: login.accountId, homeDir: login.homeDir, entry: login.entry } : null,
+      };
+    }
     let readings = await params.readUsage();
     let reading = readings.find((candidate) => candidate.accountId === accountId) ?? null;
     // The session's own login is read with agy only to confirm a limit (the line, or a window at 0) or to find
@@ -384,6 +477,8 @@ export function createAgyAccountBroker(params: Readonly<{
       modelId: record.modelId,
       currentAccountId: accountId,
       probeStale: input.probeStale,
+      // A runner asking again or reporting a heartbeat does not count its own claim against the target it claimed.
+      exceptRunnerKey: input.runnerKey,
       ...(input.claimFor ? { claimFor: input.claimFor } : {}),
     });
     const adequate = ranking.selected !== null
@@ -392,14 +487,19 @@ export function createAgyAccountBroker(params: Readonly<{
     return {
       status: exhausted ? 'exhausted' : 'low',
       ranking,
-      target: login ? { accountId: login.accountId, homeDir: login.homeDir } : null,
+      target: login ? { accountId: login.accountId, homeDir: login.homeDir, entry: login.entry } : null,
     };
   };
+
+  const reasonForStatus = (status: Assessment['status']): AgyAccountSwitchReason => (
+    status === 'exhausted' || status === 'removed' ? status : 'low'
+  );
 
   const handleSignals = async (request: Extract<AgyAccountSessionRequestV1, { kind: 'signals' }>): Promise<AgyAccountDecisionV1> => {
     const record = session(request.runnerKey);
     if (request.childEpoch < record.childEpoch) return { action: 'none' };
     record.childEpoch = request.childEpoch;
+    record.accountEntry = request.accountEntry ?? (record.accountId === request.accountId ? record.accountEntry : null);
     record.accountId = request.accountId;
     record.modelId = request.modelId;
     releaseClaim(request.runnerKey, request.accountId);
@@ -409,7 +509,7 @@ export function createAgyAccountBroker(params: Readonly<{
       record.hitMetersKey = null;
     }
 
-    const assessment = await assess(record, { limitHit: request.limitHit, probeStale: true });
+    const assessment = await assess(record, { runnerKey: request.runnerKey, limitHit: request.limitHit, probeStale: true });
     if (assessment.status === 'unknown') {
       // Nothing new is known: what was said stays said.
       return record.allExhausted ? { action: 'all_exhausted', earliestResetAtMs: record.earliestResetAtMs } : { action: 'none' };
@@ -427,11 +527,20 @@ export function createAgyAccountBroker(params: Readonly<{
     if (assessment.target) {
       record.allExhausted = false;
       record.earliestResetAtMs = null;
-      const reason = assessment.status === 'exhausted' ? 'exhausted' : 'low';
-      // The same request while its target and reason stand, so a runner that waits keeps one id to confirm.
-      const pending: PendingSwitch = record.pending?.toAccountId === assessment.target.accountId && record.pending.reason === reason
+      const reason = reasonForStatus(assessment.status);
+      // The same request while its target (id, path and instance) and reason stand, so a runner that waits keeps one id to confirm.
+      const pending: PendingSwitch = record.pending?.toAccountId === assessment.target.accountId
+        && record.pending.toAccountHomeDir === assessment.target.homeDir
+        && record.pending.toAccountEntry === assessment.target.entry
+        && record.pending.reason === reason
         ? record.pending
-        : { requestId: newRequestId(), toAccountId: assessment.target.accountId, reason };
+        : {
+          requestId: newRequestId(),
+          toAccountId: assessment.target.accountId,
+          toAccountHomeDir: assessment.target.homeDir,
+          toAccountEntry: assessment.target.entry,
+          reason,
+        };
       record.pending = pending;
       return {
         action: 'switch',
@@ -439,9 +548,13 @@ export function createAgyAccountBroker(params: Readonly<{
           requestId: pending.requestId,
           toAccountId: pending.toAccountId,
           toAccountHomeDir: assessment.target.homeDir,
+          ...(assessment.target.entry ? { toAccountEntry: assessment.target.entry } : {}),
           reason,
         },
-        continuationPrompt: buildContinuationResumePrompt({ resumePromptMode: 'standard', recoveryKind: 'usage_limit' }),
+        // A removed login cut nothing off: its session moves with nothing to continue.
+        ...(reason === 'removed'
+          ? {}
+          : { continuationPrompt: buildContinuationResumePrompt({ resumePromptMode: 'standard', recoveryKind: 'usage_limit' }) }),
       };
     }
     record.pending = null;
@@ -458,9 +571,19 @@ export function createAgyAccountBroker(params: Readonly<{
     const record = sessions.get(runnerKey);
     const pending = record?.pending;
     if (!record || !pending || pending.requestId !== requestId) return false;
-    // Decided again from what is known now (no new reads): the source may have recovered, or the target run out.
-    const assessment = await assess(record, { limitHit: record.limitHitSinceMs !== null, probeStale: false, claimFor: runnerKey });
-    if (assessment.target?.accountId !== pending.toAccountId) {
+    // Decided again from what is known now (no new reads): the source may have recovered or been removed, or the target run out.
+    const assessment = await assess(record, {
+      runnerKey,
+      limitHit: record.limitHitSinceMs !== null,
+      probeStale: false,
+      claimFor: runnerKey,
+    });
+    if (
+      assessment.target?.accountId !== pending.toAccountId
+      || assessment.target.homeDir !== pending.toAccountHomeDir
+      || assessment.target.entry !== pending.toAccountEntry
+      || reasonForStatus(assessment.status) !== pending.reason
+    ) {
       record.pending = null;
       claims.delete(runnerKey);
       return false;
@@ -468,24 +591,38 @@ export function createAgyAccountBroker(params: Readonly<{
     return true;
   };
 
-  const handleResult = (request: Extract<AgyAccountSessionRequestV1, { kind: 'result' }>): void => {
+  const handleResult = async (request: Extract<AgyAccountSessionRequestV1, { kind: 'result' }>): Promise<boolean> => {
     const record = sessions.get(request.runnerKey);
-    if (!record) return;
+    if (!record) return false;
     const pending = record.pending;
     if (pending?.requestId === request.requestId) {
       if (request.outcome === 'switched') {
         record.switchTimes = [...record.switchTimes.filter((at) => now() - at < HOUR_MS), now()];
         record.accountId = pending.toAccountId;
+        record.accountEntry = null;
       } else if (request.outcome === 'target_failed') {
-        cooldownStartedAtMs.set(pending.toAccountId, now());
+        cooldownStartedAtMs.set(instanceKey(pending.toAccountId, pending.toAccountEntry), now());
       }
       record.pending = null;
     }
     if (request.outcome !== 'switched') claims.delete(request.runnerKey);
+    if (request.outcome !== 'target_failed') return false;
+    return await params.isLoginGone(record.accountId ?? AGY_DEFAULT_ACCOUNT_ID, record.accountEntry ?? undefined);
   };
 
   return {
     chooseLaunchAccount,
+    activeAccountIds: () => {
+      const active = new Set<string>();
+      for (const record of sessions.values()) {
+        if (record.accountId) active.add(record.accountId);
+      }
+      for (const [runnerKey, claim] of claims) {
+        if (now() - claim.atMs >= params.quotaFreshnessMs) claims.delete(runnerKey);
+        else active.add(claim.accountId);
+      }
+      return [...active];
+    },
     recordUsage: async (report) => {
       if (report.runnerKey && report.childEpoch) {
         // Only a runner the daemon already heard from has an epoch to compare: a report after `ended` starts nothing.
@@ -507,12 +644,16 @@ export function createAgyAccountBroker(params: Readonly<{
           return { ok: true, decision: await handleSignals(request) };
         case 'confirm':
           return { ok: true, valid: await handleConfirm(request.runnerKey, request.requestId) };
-        case 'result':
-          handleResult(request);
+        case 'result': {
+          const sourceRemoved = await handleResult(request);
+          return { ok: true, ...(sourceRemoved ? { sourceRemoved: true } : {}) };
+        }
+        case 'login_unusable': {
+          // Never bind an untagged report from an older runner to whichever replacement currently occupies `accountId`.
+          const entry = request.accountEntry ?? sessions.get(request.runnerKey)?.accountEntry ?? null;
+          needsSignIn.set(instanceKey(request.accountId, entry), now());
           return { ok: true };
-        case 'login_unusable':
-          needsSignIn.set(request.accountId, now());
-          return { ok: true };
+        }
         case 'ended':
           sessions.delete(request.runnerKey);
           claims.delete(request.runnerKey);

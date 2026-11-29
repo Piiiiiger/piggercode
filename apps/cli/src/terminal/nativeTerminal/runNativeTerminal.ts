@@ -112,6 +112,7 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
   });
 
   await launch.beforeStart?.();
+  await launch.beforeSpawn?.();
   await runNativeTerminalSession({
     session,
     cli: launch.cli,

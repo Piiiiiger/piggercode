@@ -1,4 +1,5 @@
 import {
+    AgyAccountPrioritySchema,
     isConnectedServiceSubscriptionLogin,
     type AgyAccountUsageV1,
     type ConnectedServiceId,
@@ -28,6 +29,8 @@ type AccountEntryBase = Readonly<{
     title: string;
     health: AccountHealth;
     searchText: string;
+    /** Larger integers come first; 0 is the default. */
+    priority: number;
     /** Where the account's owner listed it; agy lists the real home's login first. */
     order: number;
 }>;
@@ -98,6 +101,7 @@ export function buildConnectedAccountEntries(params: Readonly<{
                     capacityPct: null,
                 }),
                 showsUsage: params.usageEnabled && isConnectedServiceSubscriptionLogin(service.serviceId),
+                priority: 0,
                 order: 0,
                 searchText: searchTextOf([
                     identity.primaryLabel,
@@ -127,13 +131,14 @@ export function buildAgyAccountEntries(params: Readonly<{
                 title,
                 health: 'healthy',
                 searchText: searchTextOf([title, account.email, machine.machineName, params.agyServiceLabel]),
+                priority: account.priority ?? 0,
                 order,
             };
         });
 }
 
 /**
- * Every account on the page: what needs attention first, then by service, then as listed, then by name.
+ * Every account on the page: what needs attention first, then by service, then by priority, then as listed, then by name.
  * Entries keep their identity, so a card whose account did not change need not draw again.
  */
 export function orderAccountEntries(
@@ -143,6 +148,7 @@ export function orderAccountEntries(
     return [...connected, ...agy].sort((a, b) => (
         HEALTH_RANK[a.health] - HEALTH_RANK[b.health]
         || TAB_ORDER.indexOf(a.tab) - TAB_ORDER.indexOf(b.tab)
+        || b.priority - a.priority
         || a.order - b.order
         || a.title.localeCompare(b.title)
     ));
@@ -204,4 +210,13 @@ export function resolveAccountGridItemWidth(containerWidthPx: number): number {
         Math.max(1, Math.floor((containerWidthPx + ACCOUNT_GRID_GAP_PX) / (GRID_MIN_ITEM_WIDTH_PX + ACCOUNT_GRID_GAP_PX))),
     );
     return Math.max(0, Math.floor((containerWidthPx - ACCOUNT_GRID_GAP_PX * (columns - 1)) / columns));
+}
+
+/** Parses a typed priority integer; empty input resets to 0, and non-integers or out-of-range values return null. */
+export function parseAgyAccountPriorityInput(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (trimmed === '') return 0;
+    if (!/^[+-]?\d+$/u.test(trimmed)) return null;
+    const parsed = AgyAccountPrioritySchema.safeParse(Number(trimmed));
+    return parsed.success ? parsed.data : null;
 }

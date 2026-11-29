@@ -282,8 +282,10 @@ export type MachineRpcHandlerDeps = Readonly<{
   refreshConnectedServiceQuota?: RegisterMachineConnectedServiceQuotaRpcHandlersDeps['refreshConnectedServiceQuota'];
   readAgyAccountUsage?: RegisterMachineAgyAccountUsageRpcHandlersDeps['readAgyAccountUsage'];
   refreshAgyAccountUsage?: RegisterMachineAgyAccountUsageRpcHandlersDeps['refreshAgyAccountUsage'];
+  setAgyAccountPriority?: RegisterMachineAgyAccountUsageRpcHandlersDeps['setAgyAccountPriority'];
   isMachineEndToEndEncrypted?: RegisterMachineAgyAccountUsageRpcHandlersDeps['isMachineEndToEndEncrypted'];
   agyAccountLogins?: RegisterMachineAgyAccountUsageRpcHandlersDeps['agyAccountLogins'];
+  canAddAgyLogins?: RegisterMachineAgyAccountUsageRpcHandlersDeps['canAddAgyLogins'];
   checkRuntimeAuthUsageLimitRecovery?: (input: Readonly<{ sessionId: string; attemptId: string; resumePromptMode?: 'standard' | 'off' | 'custom' }>) => Promise<unknown>;
   scheduleInactiveSessionUsageLimitRecoveryCheck?: ScheduleInactiveSessionUsageLimitRecoveryCheck;
   cancelInactiveSessionUsageLimitRecoveryCheck?: CancelInactiveSessionUsageLimitRecoveryCheck;

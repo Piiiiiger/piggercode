@@ -21,14 +21,22 @@ import { formatLastSeen } from '@/utils/sessions/sessionUtils';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { modalConfirmSpy } = vi.hoisted(() => ({
+const { modalConfirmSpy, modalPromptSpy, modalAlertSpy } = vi.hoisted(() => ({
   modalConfirmSpy: vi.fn(async () => true),
+  modalPromptSpy: vi.fn<(...args: unknown[]) => Promise<string | null>>(async () => null),
+  modalAlertSpy: vi.fn(),
 }));
 
 installConnectedServicesCommonModuleMocks({
   modal: async () => {
     const { createModalModuleMock } = await import('@/dev/testkit/mocks/modal');
-    return createModalModuleMock({ spies: { confirm: modalConfirmSpy } }).module;
+    return createModalModuleMock({
+      spies: {
+        confirm: modalConfirmSpy,
+        prompt: modalPromptSpy,
+        alert: modalAlertSpy,
+      },
+    }).module;
   },
 });
 
@@ -83,7 +91,7 @@ const { machineState, machineRpcSpy } = vi.hoisted(() => {
         listeners.forEach((listener) => listener());
       },
     },
-    machineRpcSpy: vi.fn(async (_input: { machineId: string; method: string }): Promise<unknown> => ({
+    machineRpcSpy: vi.fn(async (_input: { machineId: string; method: string; payload?: unknown }): Promise<unknown> => ({
       ok: true,
       accounts: [],
     })),
@@ -588,6 +596,15 @@ describe('ConnectedServicesSettingsView quotas', () => {
       });
     });
 
+    it('offers a Gemini account on a Linux machine that lists none but says one can be added there', async () => {
+      // Every login was removed after the real home joined the logins: nothing is listed, and adding must stay possible.
+      machineRpcSpy.mockResolvedValue({ ok: true, accounts: [], canAddLogins: true });
+      machineState.current = [{ id: 'vm', active: true, metadata: { displayName: 'vm', platform: 'linux' } }];
+      const root = await renderPage();
+
+      expect(byTestId(root, 'connected-services-index:add:agy').find((node) => typeof node.props.onPress === 'function')).toBeDefined();
+    });
+
     it('adds no Gemini section while no machine has a reading', async () => {
       machineState.current = [MACHINE, OFFLINE_MACHINE];
       const root = await renderPage();
@@ -595,6 +612,90 @@ describe('ConnectedServicesSettingsView quotas', () => {
       expect(root.findAll((node) => (
         typeof node.props?.testID === 'string' && node.props.testID.startsWith('connected-services-index:usage:agy')
       ))).toHaveLength(0);
+    });
+
+    it('lets a Linux Gemini card set its priority and re-reads usage in priority order', async () => {
+      modalPromptSpy.mockReset();
+      modalAlertSpy.mockReset();
+      machineState.current = [{ id: 'vm', active: true, metadata: { displayName: 'vm', platform: 'linux' } }];
+      let listed = [
+        { ...account('a', 'first@example.com', 0.8), accountEntry: 'u-first' },
+        { ...account('b', 'second@example.com', 0.9), accountEntry: 'u-second', priority: 5 },
+      ];
+      machineRpcSpy.mockImplementation(async ({ method, payload }) => {
+        if (method === RPC_METHODS.DAEMON_AGY_ACCOUNT_LOGIN) {
+          const req = payload as { action: string; accountId: string; priority: number };
+          listed = listed.map((item) => (item.accountId === req.accountId ? { ...item, priority: req.priority } : item));
+          return { ok: true, action: 'set_priority' };
+        }
+        return { ok: true, accounts: listed, canAddLogins: true };
+      });
+
+      const root = await renderPage();
+      const orderedCells = () => root.findAll((node) => (
+        typeof node.props?.testID === 'string' && node.props.testID.startsWith('connected-services-index:cell:agy:vm:')
+      )).map((node) => String(node.props.testID).split(':').pop());
+
+      // `b` (priority 5) starts ahead of `a` (default 0).
+      expect(orderedCells()).toEqual(['b', 'a']);
+
+      // Invalid input shows an alert and sends no RPC.
+      modalPromptSpy.mockResolvedValueOnce('1.5');
+      const buttonA = byTestId(root, 'connected-services-index:usage:agy:vm:a:priority')
+        .find((node) => typeof node.props.onPress === 'function');
+      expect(buttonA).toBeDefined();
+      await renderer.act(async () => {
+        buttonA!.props.onPress();
+      });
+      await flushHookEffects({ cycles: 4, turns: 1 });
+      expect(modalAlertSpy).toHaveBeenCalledTimes(1);
+      expect(machineRpcSpy.mock.calls.some(([call]) => call.method === RPC_METHODS.DAEMON_AGY_ACCOUNT_LOGIN)).toBe(false);
+
+      // Setting `a` to priority 10 sends `set_priority` and moves `a` ahead of `b`.
+      modalPromptSpy.mockResolvedValueOnce('10');
+      const buttonAAgain = byTestId(root, 'connected-services-index:usage:agy:vm:a:priority')
+        .find((node) => typeof node.props.onPress === 'function');
+      await renderer.act(async () => {
+        buttonAAgain!.props.onPress();
+      });
+      await flushHookEffects({ cycles: 4, turns: 1 });
+
+      expect(machineRpcSpy).toHaveBeenCalledWith(expect.objectContaining({
+        machineId: 'vm',
+        method: RPC_METHODS.DAEMON_AGY_ACCOUNT_LOGIN,
+        payload: { action: 'set_priority', accountId: 'a', accountEntry: 'u-first', priority: 10 },
+      }));
+      expect(orderedCells()).toEqual(['a', 'b']);
+
+      // While a priority save RPC is in flight on `a`, `a`'s priority pill is disabled so an earlier save cannot race a later one.
+      let finishSave!: (value: unknown) => void;
+      machineRpcSpy.mockImplementation(({ method }) => {
+        if (method === RPC_METHODS.DAEMON_AGY_ACCOUNT_LOGIN) {
+          return new Promise((resolve) => {
+            finishSave = resolve;
+          });
+        }
+        return Promise.resolve({ ok: true, accounts: listed, canAddLogins: true });
+      });
+      modalPromptSpy.mockResolvedValueOnce('20');
+      const buttonInFlight = byTestId(root, 'connected-services-index:usage:agy:vm:a:priority')
+        .find((node) => typeof node.props.onPress === 'function');
+      await renderer.act(async () => {
+        buttonInFlight!.props.onPress();
+      });
+      await flushHookEffects({ cycles: 2, turns: 1 });
+      expect(byTestId(root, 'connected-services-index:usage:agy:vm:a:priority')
+        .find((node) => typeof node.props.onPress === 'function')).toBeUndefined();
+      await renderer.act(async () => {
+        finishSave({ ok: true, action: 'set_priority' });
+      });
+      await flushHookEffects({ cycles: 4, turns: 1 });
+
+      // An older CLI (`canAddLogins` absent) does not offer the priority editor.
+      machineRpcSpy.mockResolvedValue({ ok: true, accounts: listed });
+      const oldCliRoot = await renderPage();
+      expect(byTestId(oldCliRoot, 'connected-services-index:usage:agy:vm:a:priority')
+        .find((node) => typeof node.props.onPress === 'function')).toBeUndefined();
     });
   });
 

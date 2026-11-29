@@ -24,7 +24,13 @@ export const agyCredentialDir = (homeDir: string): string => join(homeDir, ...AG
  * arguments of `sh`, never part of its script. `setpriv` drops the namespace's capabilities before agy runs.
  * Linux only. `sudo` cannot work inside it (a setuid program in a user namespace).
  */
+export const AGY_LOGIN_LINK_ENV_VAR = 'PIGGERCODE_AGY_LOGIN_LINK';
+export const AGY_LOGIN_UID_ENV_VAR = 'PIGGERCODE_AGY_LOGIN_UID';
+
 const NAMESPACE_SCRIPT = [
+  `{ [ -z "\${${AGY_LOGIN_LINK_ENV_VAR}:-}" ] || [ "$(readlink -f -- "$${AGY_LOGIN_LINK_ENV_VAR}")" = "$1" ]; }`,
+  `{ [ -z "\${${AGY_LOGIN_UID_ENV_VAR}:-}" ] || [ ! -f "$1/.piggercode-uid" ] || [ "$(tr -d '\\r\\n' < "$1/.piggercode-uid")" = "$${AGY_LOGIN_UID_ENV_VAR}" ]; }`,
+  `unset ${AGY_LOGIN_LINK_ENV_VAR} ${AGY_LOGIN_UID_ENV_VAR}`,
   `mount --bind "$1/${AGY_TOKEN_PATH_PARTS.join('/')}" "$HOME/${AGY_TOKEN_PATH_PARTS.join('/')}"`,
   `mount --bind "$1/${AGY_CREDENTIAL_DIR_PARTS.join('/')}" "$HOME/${AGY_CREDENTIAL_DIR_PARTS.join('/')}"`,
   'shift',

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { AgyAccountPrioritySchema } from './accountUsage.js';
+
 /**
  * Adding a Google login to agy from the app happens only on an end-to-end encrypted machine: the code the person
  * pastes travels to the machine in this RPC, and the relay could read a plain machine's RPC.
@@ -30,6 +32,8 @@ export const AgyAccountLoginErrorCodeSchema = z.enum([
   'account_is_main_login',
   /** The main login is the real home's own agy login: the app does not remove it. */
   'login_not_removable',
+  /** The named login is not in this machine's list. */
+  'login_not_listed',
   /** Something on the machine failed (named only by this code: its details would name local paths). */
   'login_failed',
 ]);
@@ -47,7 +51,18 @@ export const AgyAccountLoginRequestV1Schema = z.discriminatedUnion('action', [
   /** Stops that agy; a folder that never signed in is removed. */
   z.object({ action: z.literal('cancel'), loginId: LoginIdSchema }).strict(),
   /** Removes an added login and its folder from the machine. The main login cannot be removed. */
-  z.object({ action: z.literal('remove'), accountId: AccountIdSchema }).strict(),
+  z.object({
+    action: z.literal('remove'),
+    accountId: AccountIdSchema,
+    accountEntry: z.string().trim().min(1).max(128).optional(),
+  }).strict(),
+  /** Sets a login's priority (0 is the default; larger integers are chosen first). */
+  z.object({
+    action: z.literal('set_priority'),
+    accountId: AccountIdSchema,
+    accountEntry: z.string().trim().min(1).max(128).optional(),
+    priority: AgyAccountPrioritySchema,
+  }).strict(),
 ]);
 export type AgyAccountLoginRequestV1 = z.infer<typeof AgyAccountLoginRequestV1Schema>;
 
@@ -74,6 +89,7 @@ export const AgyAccountLoginResponseV1Schema = z.union([
   }),
   z.object({ ok: z.literal(true), action: z.literal('cancel') }),
   z.object({ ok: z.literal(true), action: z.literal('remove') }),
+  z.object({ ok: z.literal(true), action: z.literal('set_priority') }),
   z.object({ ok: z.literal(false), errorCode: z.string().trim().min(1) }),
 ]);
 export type AgyAccountLoginResponseV1 = z.infer<typeof AgyAccountLoginResponseV1Schema>;

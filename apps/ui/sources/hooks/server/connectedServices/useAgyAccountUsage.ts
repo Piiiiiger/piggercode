@@ -21,6 +21,10 @@ export function requestAgyAccountUsageRead(): void {
 type MachineReading = Readonly<{
     status: AgyAccountUsageRead['kind'];
     accounts: readonly AgyAccountUsageV1[];
+    /** A Google login can be added on this machine from here, even while it lists none. */
+    canAddLogins: boolean;
+    /** Monotonic start order of the newest RPC that produced this machine's list and priorities. */
+    landedSeq?: number;
 }>;
 
 export type AgyMachineUsage = MachineReading & Readonly<{
@@ -30,12 +34,17 @@ export type AgyMachineUsage = MachineReading & Readonly<{
     platform: string | null;
 }>;
 
+type RefreshFailure = Readonly<{
+    observedAtMs: number | null;
+    accountEntry: string | undefined;
+}>;
+
 type UsageState = Readonly<{
     byMachine: ReadonlyMap<string, MachineReading>;
     nowMs: number;
     refreshing: ReadonlySet<string>;
-    /** Logins whose last press got no reading, with the reading they still showed then. */
-    refreshFailed: ReadonlyMap<string, number | null>;
+    /** Logins whose last press got no reading, bound to the instance and reading shown then. */
+    refreshFailed: ReadonlyMap<string, RefreshFailure>;
 }>;
 
 export type AgyAccountUsageView = Pick<UsageState, 'nowMs' | 'refreshing'> & Readonly<{
@@ -49,24 +58,78 @@ export function agyAccountKey(machineId: string, accountId: string): string {
     return `${machineId}:${accountId}`;
 }
 
-function nextReading(previous: MachineReading | undefined, read: AgyAccountUsageRead): MachineReading {
-    if (read.kind === 'view_on_machine') return { status: 'view_on_machine', accounts: [] };
+function withMetadataFrom(
+    quotaSource: AgyAccountUsageV1,
+    metadataSource: AgyAccountUsageV1,
+): AgyAccountUsageV1 {
+    const { priority: _p, accountEntry: _e, ...rest } = quotaSource;
+    const priority = metadataSource.priority;
+    const accountEntry = metadataSource.accountEntry ?? quotaSource.accountEntry;
+    return {
+        ...rest,
+        ...(accountEntry ? { accountEntry } : {}),
+        ...(priority !== undefined && priority !== 0 ? { priority } : {}),
+    };
+}
+
+function sameAccountInstance(left: AgyAccountUsageV1, right: AgyAccountUsageV1): boolean {
+    if (left.accountEntry && right.accountEntry) return left.accountEntry === right.accountEntry;
+    if (left.accountEntry !== right.accountEntry) return false;
+    return !(left.email && right.email && left.email !== right.email);
+}
+
+function nextReading(previous: MachineReading | undefined, read: AgyAccountUsageRead, callSeq: number): MachineReading {
+    const previousSeq = previous?.landedSeq ?? 0;
+    // An RPC started before an already-landed read (e.g. a manual refresh begun before a priority save or removal)
+    // may contribute strictly newer quota numbers for the same login instance, never an authoritative status, list or priority.
+    if (previous && callSeq < previousSeq) {
+        if (read.kind !== 'ok') return previous;
+        const incoming = new Map(read.accounts.map((account) => [account.accountId, account]));
+        return {
+            ...previous,
+            accounts: previous.accounts.map((before) => {
+                const candidate = incoming.get(before.accountId);
+                return candidate
+                    && sameAccountInstance(before, candidate)
+                    && candidate.observedAtMs !== null
+                    && candidate.observedAtMs > (before.observedAtMs ?? 0)
+                    ? withMetadataFrom(candidate, before)
+                    : before;
+            }),
+        };
+    }
+    if (read.kind === 'view_on_machine') return { status: 'view_on_machine', accounts: [], canAddLogins: false, landedSeq: callSeq };
     // A machine that stopped answering keeps what this screen last saw from it.
-    if (read.kind !== 'ok') return { status: 'unavailable', accounts: previous?.accounts ?? [] };
-    // A read that started before a press can land after it: the numbers on screen never go back in time.
+    if (read.kind !== 'ok') {
+        return {
+            status: 'unavailable',
+            accounts: previous?.accounts ?? [],
+            canAddLogins: false,
+            landedSeq: callSeq,
+        };
+    }
+    // Chronologically newer RPC: its list, instance tokens and priorities are current; quota numbers never go back in time
+    // for the same login instance, while an unprobed replacement (`observedAtMs === null`) starts clean.
     const shown = new Map((previous?.accounts ?? []).map((account) => [account.accountId, account]));
     return {
         status: 'ok',
+        canAddLogins: read.canAddLogins,
+        landedSeq: callSeq,
         accounts: read.accounts.map((account) => {
             const before = shown.get(account.accountId);
-            return before && (before.observedAtMs ?? 0) > (account.observedAtMs ?? 0) ? before : account;
+            return before
+                && account.observedAtMs !== null
+                && sameAccountInstance(before, account)
+                && (before.observedAtMs ?? 0) > account.observedAtMs
+                ? withMetadataFrom(before, account)
+                : account;
         }),
     };
 }
 
-function land(state: UsageState, machineId: string, read: AgyAccountUsageRead): UsageState {
+function land(state: UsageState, machineId: string, read: AgyAccountUsageRead, callSeq: number): UsageState {
     const byMachine = new Map(state.byMachine);
-    byMachine.set(machineId, nextReading(byMachine.get(machineId), read));
+    byMachine.set(machineId, nextReading(byMachine.get(machineId), read, callSeq));
     return { ...state, byMachine, nowMs: Date.now() };
 }
 
@@ -88,6 +151,9 @@ export function useAgyAccountUsage(): AgyAccountUsageView {
         refreshFailed: new Map(),
     }));
     const pressing = React.useRef(new Set<string>());
+    const callSeqRef = React.useRef(0);
+    const byMachineRef = React.useRef(state.byMachine);
+    byMachineRef.current = state.byMachine;
 
     React.useEffect(() => {
         let cancelled = false;
@@ -97,12 +163,13 @@ export function useAgyAccountUsage(): AgyAccountUsageView {
         const readAgain = new Set<string>();
         const readMachine = async (target: (typeof targets)[number]) => {
             reading.add(target.machineId);
+            const callSeq = (callSeqRef.current += 1);
             const result: AgyAccountUsageRead = target.online
                 ? await readAgyAccountUsage({ machineId: target.machineId })
                 : { kind: 'unavailable' };
             reading.delete(target.machineId);
             if (cancelled) return;
-            setState((previous) => land(previous, target.machineId, result));
+            setState((previous) => land(previous, target.machineId, result, callSeq));
             if (readAgain.delete(target.machineId)) void readMachine(target);
         };
         const readAll = (requested: boolean) => {
@@ -135,28 +202,52 @@ export function useAgyAccountUsage(): AgyAccountUsageView {
         const key = agyAccountKey(machineId, accountId);
         if (pressing.current.has(key)) return;
         pressing.current.add(key);
+        const targetAccount = byMachineRef.current.get(machineId)?.accounts
+            .find((account) => account.accountId === accountId);
+        const startedEntry = targetAccount?.accountEntry;
+        const startedObservedAtMs = targetAccount?.observedAtMs ?? null;
         setState((previous) => {
             const refreshFailed = new Map(previous.refreshFailed);
             refreshFailed.delete(key);
             return { ...previous, refreshing: new Set(previous.refreshing).add(key), refreshFailed };
         });
-        const result = await readAgyAccountUsage({ machineId, refreshAccountId: accountId });
+        const callSeq = (callSeqRef.current += 1);
+        const result = await readAgyAccountUsage({
+            machineId,
+            refreshAccountId: accountId,
+            ...(startedEntry ? { refreshAccountEntry: startedEntry } : {}),
+        });
         pressing.current.delete(key);
         setState((previous) => {
-            const landed = land(previous, machineId, result);
+            const landed = land(previous, machineId, result, callSeq);
             const refreshing = new Set(landed.refreshing);
             refreshing.delete(key);
             if (result.kind === 'ok' && result.refreshed === true) return { ...landed, refreshing };
-            const shown = landed.byMachine.get(machineId)?.accounts
-                .find((account) => account.accountId === accountId)?.observedAtMs ?? null;
-            return { ...landed, refreshing, refreshFailed: new Map(landed.refreshFailed).set(key, shown) };
+            const current = landed.byMachine.get(machineId)?.accounts
+                .find((account) => account.accountId === accountId);
+            if (
+                !current
+                || (startedEntry !== undefined && current.accountEntry !== startedEntry)
+                || (current.observedAtMs !== null && current.observedAtMs > (startedObservedAtMs ?? 0))
+            ) {
+                return { ...landed, refreshing };
+            }
+            return {
+                ...landed,
+                refreshing,
+                refreshFailed: new Map(landed.refreshFailed).set(key, {
+                    observedAtMs: current.observedAtMs,
+                    accountEntry: current.accountEntry,
+                }),
+            };
         });
     }, []);
 
     const { refreshFailed } = state;
     const didRefreshFail = React.useCallback((machineId: string, account: AgyAccountUsageV1) => {
         const key = agyAccountKey(machineId, account.accountId);
-        return refreshFailed.has(key) && refreshFailed.get(key) === account.observedAtMs;
+        const failed = refreshFailed.get(key);
+        return Boolean(failed && failed.observedAtMs === account.observedAtMs && failed.accountEntry === account.accountEntry);
     }, [refreshFailed]);
 
     const machines = React.useMemo(() => targets.flatMap((target) => {

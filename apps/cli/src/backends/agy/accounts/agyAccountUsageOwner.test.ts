@@ -6,7 +6,10 @@ import type { AgyAccountUsageReportV1 } from '@piggercode/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  agyAccountMetaFilePath,
   createAgyAccountUsageOwner,
+  prepareAgyLoginPlacement,
+  readAgyLoginEntry,
   type AgyAccountHome,
 } from './agyAccountUsageOwner';
 import type { AgyAccountUsageReading } from './readAgyAccountUsageFromStatus';
@@ -29,12 +32,14 @@ function ownerAt(paths: Paths, options: Readonly<{
   probe?: (home: AgyAccountHome) => Promise<AgyAccountUsageReading | null>;
   now?: () => number;
   platform?: NodeJS.Platform;
+  isHomeAdopted?: () => Promise<boolean>;
 }> = {}) {
   return createAgyAccountUsageOwner({
     storePath: paths.storePath,
     defaultHomeDir: paths.defaultHomeDir,
     accountsDir: paths.accountsDir,
     isAgyInstalled: () => options.installed ?? true,
+    isHomeAdopted: options.isHomeAdopted ?? (async () => false),
     platform: options.platform ?? 'linux',
     probe: options.probe ?? (async () => null),
     ...(options.now ? { now: options.now } : {}),
@@ -271,6 +276,58 @@ describe('createAgyAccountUsageOwner', () => {
   });
 });
 
+describe('the real home joined the logins', () => {
+  it("stops listing the real home's own login, and gives its reading to the login it joined as", async () => {
+    const paths = await tempPaths();
+    let adopted = false;
+    const owner = ownerAt(paths, { isHomeAdopted: async () => adopted });
+    await owner.record(report('main@example.com', 0.4, 1_000));
+    await mkdir(paths.accountsDir);
+    await symlink(paths.defaultHomeDir, join(paths.accountsDir, 'a'));
+    // Left by an earlier login named `a` that was removed by hand, with its reading still saved.
+    await owner.record({ ...report('old@example.com', 0.9, 500, null), accountId: 'a' });
+
+    await owner.takeOverDefault('a', { linkedNow: true });
+    adopted = true;
+
+    expect(await owner.read()).toEqual([{ accountId: 'a', ...report('main@example.com', 0.4, 1_000) }]);
+    // A late report from a session still on the real home's own login brings nothing back.
+    await owner.record(report('main@example.com', 0.1, 2_000));
+    expect((await owner.read()).map((account) => account.accountId)).toEqual(['a']);
+    expect(await owner.isGone('default')).toBe(true);
+  });
+
+  it('tells a login whose folder is gone from one that is there', async () => {
+    const paths = await tempPaths();
+    const owner = ownerAt(paths);
+    await mkdir(join(paths.accountsDir, 'a'), { recursive: true });
+
+    expect(await owner.isGone('a')).toBe(false);
+    expect(await owner.isGone('default')).toBe(false);
+    await rm(join(paths.accountsDir, 'a'), { recursive: true });
+    expect(await owner.isGone('a')).toBe(true);
+    expect(await owner.isGone('../a')).toBe(true);
+    // A link whose folder is gone is not listed, so it is gone too.
+    await symlink(join(paths.dir, 'missing'), join(paths.accountsDir, 'b'));
+    expect(await owner.isGone('b')).toBe(true);
+  });
+
+  it('drops a leftover reading under a name the real home just took, and keeps the reading of a join finished after a restart', async () => {
+    const paths = await tempPaths();
+    const owner = ownerAt(paths, { isHomeAdopted: async () => true });
+    await mkdir(paths.accountsDir);
+    await symlink(paths.defaultHomeDir, join(paths.accountsDir, 'a'));
+    await owner.record({ ...report('main@example.com', 0.9, 500, null), accountId: 'a' });
+
+    // Nothing of the real home was known: a restart that finds the link keeps what `a` has.
+    await owner.takeOverDefault('a', { linkedNow: false });
+    expect((await owner.read())[0]?.email).toBe('main@example.com');
+    // A name that was free when it was linked holds only a removed login's leftover.
+    await owner.takeOverDefault('a', { linkedNow: true });
+    expect(await owner.read()).toEqual([{ accountId: 'a', email: null, planTier: null, observedAtMs: null, meters: [] }]);
+  });
+});
+
 describe('a removed login', () => {
   it('leaves no reading behind for a later login of the same name', async () => {
     const paths = await tempPaths();
@@ -305,5 +362,199 @@ describe('a removed login', () => {
 
     expect((await ownerAt(paths).read()).find((account) => account.accountId === 'a'))
       .toEqual({ accountId: 'a', email: null, planTier: null, observedAtMs: null, meters: [] });
+  });
+});
+
+describe('login priority', () => {
+  it('stores a listed login\'s priority, keeps it across new readings and restarts, and omits default 0 on disk', async () => {
+    const paths = await tempPaths();
+    await mkdir(join(paths.accountsDir, 'a'), { recursive: true });
+    await mkdir(join(paths.accountsDir, 'b'), { recursive: true });
+    const owner = ownerAt(paths, {
+      isHomeAdopted: async () => true,
+      probe: async (home) => reading(`${home.accountId}@example.com`, 0.7),
+      now: () => 2_000,
+    });
+
+    // Priority can be set before any reading exists, and survives readings, refreshes and restarts.
+    await expect(owner.setPriority('a', 10)).resolves.toBe(true);
+    await expect(owner.setPriority('b', -2)).resolves.toBe(true);
+    await expect(owner.setPriority('missing', 5)).resolves.toBe(false);
+    await expect(owner.setPriority('../a', 5)).resolves.toBe(false);
+    await expect(owner.setPriority('default', 5)).resolves.toBe(false);
+
+    await owner.refresh('a');
+    await owner.record({ ...report('b@example.com', 0.5, 3_000), accountId: 'b' });
+
+    expect(await ownerAt(paths, { isHomeAdopted: async () => true }).read()).toEqual([
+      expect.objectContaining({ accountId: 'a', email: 'a@example.com', priority: 10 }),
+      expect.objectContaining({ accountId: 'b', email: 'b@example.com', priority: -2 }),
+    ]);
+
+    // Resetting to 0 omits `priority` in the per-login metadata while keeping its `loginUid` stable; removing clears metadata too.
+    const uidBeforeReset = await readAgyLoginEntry(paths.accountsDir, 'a');
+    await expect(owner.setPriority('a', 0)).resolves.toBe(true);
+    const savedA = JSON.parse(await readFile(agyAccountMetaFilePath(paths.accountsDir, 'a'), 'utf8'));
+    expect(savedA.priority).toBeUndefined();
+    expect(await readAgyLoginEntry(paths.accountsDir, 'a')).toBe(uidBeforeReset);
+    const savedB = JSON.parse(await readFile(agyAccountMetaFilePath(paths.accountsDir, 'b'), 'utf8'));
+    expect(savedB.priority).toBe(-2);
+
+    await rm(join(paths.accountsDir, 'b'), { recursive: true });
+    await owner.forget('b');
+    await mkdir(join(paths.accountsDir, 'b'), { recursive: true });
+    expect((await ownerAt(paths, { isHomeAdopted: async () => true }).read()).find((entry) => entry.accountId === 'b')?.priority)
+      .toBeUndefined();
+  });
+
+  it('isolates replacements across relays and recycled inodes, preserves priority across reauth, and fails closed on write failure', async () => {
+    const paths = await tempPaths();
+    await mkdir(join(paths.accountsDir, 'a'), { recursive: true });
+    await mkdir(join(paths.accountsDir, 'b'), { recursive: true });
+    const relayOne = ownerAt(paths, { isHomeAdopted: async () => true });
+    const relayTwo = createAgyAccountUsageOwner({
+      storePath: join(paths.dir, 'relay-two-usage.json'),
+      defaultHomeDir: paths.defaultHomeDir,
+      accountsDir: paths.accountsDir,
+      isAgyInstalled: () => true,
+      isHomeAdopted: async () => true,
+      platform: 'linux',
+      probe: async () => null,
+    });
+
+    // Concurrent first reads across relays are purely read-only and return the exact same deterministic `accountEntry`.
+    const [firstEntriesOne, firstEntriesTwo] = await Promise.all([relayOne.readWithEntries(), relayTwo.readWithEntries()]);
+    const aliceInitialEntry = firstEntriesOne.find((entry) => entry.accountId === 'a')?.accountEntry;
+    expect(aliceInitialEntry).toBeTruthy();
+    expect(firstEntriesTwo.find((entry) => entry.accountId === 'a')?.accountEntry).toBe(aliceInitialEntry);
+
+    // Concurrent edits from two relays touch distinct per-login files, so neither overwrites the other.
+    await expect(Promise.all([relayOne.setPriority('a', 10, aliceInitialEntry), relayTwo.setPriority('b', 5)])).resolves.toEqual([true, true]);
+    await relayOne.recordReading('a', reading('alice@example.com', 0.9));
+    expect(await relayOne.read()).toEqual([
+      expect.objectContaining({ accountId: 'a', email: 'alice@example.com', priority: 10 }),
+      expect.objectContaining({ accountId: 'b', priority: 5 }),
+    ]);
+
+    // An older CLI rewriting agy-account-usage.json without `priority` (or with a stray `priority` field) never overrides `.agy-accounts-meta`.
+    await writeFile(paths.storePath, JSON.stringify({
+      v: 1,
+      accounts: [
+        { accountId: 'a', email: 'alice@example.com', planTier: null, observedAtMs: 1_000, meters: [] },
+        { accountId: 'b', email: 'b@example.com', planTier: null, observedAtMs: 1_000, meters: [], priority: 99 },
+      ],
+    }));
+    await expect(relayTwo.setPriority('b', 0)).resolves.toBe(true);
+    expect(await ownerAt(paths, { isHomeAdopted: async () => true }).read()).toEqual([
+      expect.objectContaining({ accountId: 'a', email: 'alice@example.com', priority: 10 }),
+      { accountId: 'b', email: 'b@example.com', planTier: null, observedAtMs: 1_000, meters: [] },
+    ]);
+
+    // In-place re-authentication writes metadata BEFORE rename AND survives concurrent reads BEFORE and AFTER rename.
+    const aliceEntry = (await relayOne.readWithEntries()).find((entry) => entry.accountId === 'a')?.accountEntry;
+    expect(aliceEntry).toBe(aliceInitialEntry);
+    const reauthPending = join(paths.accountsDir, '.adding-reauth');
+    await mkdir(reauthPending, { recursive: true });
+    const reauthStaged = await prepareAgyLoginPlacement(paths.accountsDir, {
+      accountId: 'a',
+      pendingPath: reauthPending,
+      mode: 'reauth',
+    });
+    // Concurrent read BEFORE `rename` still sees `a`'s old directory, keeps priority 10 and `aliceEntry`, and overwrites nothing.
+    expect((await relayTwo.readWithEntries()).find((entry) => entry.accountId === 'a'))
+      .toMatchObject({ accountId: 'a', accountEntry: aliceEntry, priority: 10 });
+    // A priority edit saved while reauth is staged (`commit()` has not run yet) survives `commit()`.
+    await expect(relayOne.setPriority('a', 15, aliceEntry)).resolves.toBe(true);
+    await rm(join(paths.accountsDir, 'a'), { recursive: true });
+    const { rename } = await import('node:fs/promises');
+    await rename(reauthPending, join(paths.accountsDir, 'a'));
+    await reauthStaged.commit();
+    expect((await relayTwo.readWithEntries()).find((entry) => entry.accountId === 'a'))
+      .toMatchObject({ accountId: 'a', accountEntry: aliceEntry, priority: 15 });
+    expect(await readAgyLoginEntry(paths.accountsDir, 'a')).toBe(aliceEntry);
+    // Manual refresh bound to a stale `accountEntry` returns `false` without probing.
+    await expect(relayOne.refresh('a', 'stale-uid')).resolves.toBe(false);
+
+    // Long symlink targets produce bounded `accountEntry` tokens (`<= 128` chars), and a second relay whose usage file still holds
+    // a pre-adoption `default` reading surfaces it under the adopted symlink without needing another migration.
+    await mkdir(paths.defaultHomeDir, { recursive: true });
+    const longLinkName = 'l';
+    await symlink(paths.defaultHomeDir, join(paths.accountsDir, longLinkName));
+    await writeFile(join(paths.dir, 'relay-two-usage.json'), JSON.stringify({
+      v: 1,
+      accounts: [{ accountId: 'default', email: 'adopted@example.com', planTier: 'pro', observedAtMs: 500, meters: [] }],
+    }));
+    const relayTwoAfterAdoption = createAgyAccountUsageOwner({
+      storePath: join(paths.dir, 'relay-two-usage.json'),
+      defaultHomeDir: paths.defaultHomeDir,
+      accountsDir: paths.accountsDir,
+      isAgyInstalled: () => true,
+      isHomeAdopted: async () => true,
+      platform: 'linux',
+      probe: async () => null,
+    });
+    const adoptedEntry = (await relayTwoAfterAdoption.readWithEntries()).find((entry) => entry.accountId === longLinkName);
+    expect(adoptedEntry).toMatchObject({ accountId: longLinkName, email: 'adopted@example.com', planTier: 'pro' });
+    expect((adoptedEntry?.accountEntry ?? '').length).toBeLessThanOrEqual(128);
+    await rm(join(paths.accountsDir, longLinkName), { force: true });
+
+    // Even when a replacement reuses the EXACT SAME directory inode (`pendingPath` = `accountsDir/a` itself), `mode: 'new'`
+    // mints a fresh `loginUid` so Relay A drops Alice's stored email/quota, rejects untagged or Alice-tagged reports, and never borrows Alice's email on an email-less report.
+    await writeFile(paths.storePath, JSON.stringify({
+      v: 1,
+      accounts: [{ accountId: 'a', email: 'alice@example.com', planTier: 'pro', observedAtMs: 1_000, meters: [] }],
+    }));
+    const freshRelayOne = ownerAt(paths, { isHomeAdopted: async () => true });
+    const bobPrepared = await prepareAgyLoginPlacement(paths.accountsDir, {
+      accountId: 'a',
+      pendingPath: join(paths.accountsDir, 'a'),
+      mode: 'new',
+    });
+    expect(bobPrepared.loginUid).not.toBe(aliceEntry);
+    // Untagged report from an older runner is rejected on a `fresh` replacement.
+    await freshRelayOne.record({ ...report('alice@example.com', 0.2, 8_000), accountId: 'a' });
+    expect((await freshRelayOne.read()).find((entry) => entry.accountId === 'a')).toEqual({
+      accountId: 'a',
+      email: null,
+      planTier: null,
+      observedAtMs: null,
+      meters: [],
+    });
+    // Email-less report from Bob (`accountEntry: bobPrepared.loginUid`) never borrows Alice's email or plan from the legacy row.
+    await freshRelayOne.record({ ...report(null, 0.6, 8_500, null), accountId: 'a', accountEntry: bobPrepared.loginUid });
+    expect((await freshRelayOne.read()).find((entry) => entry.accountId === 'a')).toMatchObject({
+      accountId: 'a',
+      email: null,
+      planTier: null,
+      observedAtMs: 8_500,
+    });
+    await expect(freshRelayOne.setPriority('a', 99, aliceEntry)).resolves.toBe(false);
+    expect(await freshRelayOne.isGone('a', aliceEntry)).toBe(true);
+    expect(await freshRelayOne.isGone('a', bobPrepared.loginUid)).toBe(false);
+    await freshRelayOne.record({ ...report('alice@example.com', 0.1, 9_000), accountId: 'a', accountEntry: aliceEntry });
+    expect((await freshRelayOne.read()).find((entry) => entry.accountId === 'a')?.email).toBeNull();
+
+    // A delayed `forget('a', { skipMetaDelete: true })` from an earlier removal never deletes a live replacement's metadata or priority.
+    await expect(freshRelayOne.setPriority('a', 12, bobPrepared.loginUid)).resolves.toBe(true);
+    await freshRelayOne.forget('a', { skipMetaDelete: true });
+    expect((await freshRelayOne.readWithEntries()).find((entry) => entry.accountId === 'a'))
+      .toMatchObject({ accountId: 'a', accountEntry: bobPrepared.loginUid, priority: 12 });
+
+    // A write failure rejects without poisoning memory or resetting a reauth; and if an older CLI recreates `a` with the same inode
+    // (no `.piggercode-uid` marker inside `a`), leftover priority 7 is not inherited.
+    const metaFile = agyAccountMetaFilePath(paths.accountsDir, 'a');
+    await rm(metaFile, { force: true });
+    await mkdir(metaFile, { recursive: true });
+    await expect(freshRelayOne.setPriority('a', 7)).rejects.toThrow();
+    await expect(prepareAgyLoginPlacement(paths.accountsDir, {
+      accountId: 'a',
+      pendingPath: join(paths.accountsDir, 'a'),
+      mode: 'reauth',
+    })).rejects.toThrow();
+    await rm(metaFile, { recursive: true });
+    await expect(freshRelayOne.setPriority('a', 7)).resolves.toBe(true);
+    expect((await freshRelayOne.read()).find((entry) => entry.accountId === 'a')?.priority).toBe(7);
+    await rm(join(paths.accountsDir, 'a', '.piggercode-uid'), { force: true });
+    expect((await freshRelayOne.read()).find((entry) => entry.accountId === 'a')?.priority).toBeUndefined();
   });
 });

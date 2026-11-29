@@ -2359,6 +2359,9 @@ export const zhHans: TranslationStructure = {
       reauth: "重新登录",
       remove: "删除",
       manageAccount: ({ account }: { account: string }) => `管理 ${account}`,
+      priorityBadge: ({ priority }: { priority: string }) => `优先级 ${priority}`,
+      editPriorityAccount: ({ account, priority }: { account: string; priority: string }) =>
+        `设置 ${account} 的优先级（当前 ${priority}）`,
       tabAll: "全部",
       tabGemini: "Gemini",
       tabOther: "其他",
@@ -2529,6 +2532,12 @@ export const zhHans: TranslationStructure = {
       removeConfirmBody: ({ account, machine }: { account: string; machine: string }) =>
         `${account} 会从 ${machine} 上移除，它在 agy 里的登录也会一起删掉。以后可以重新添加。`,
       removeFailed: "没能删除这个账号。这台电脑可能离线，或者 CLI 太旧，请更新后再试。",
+      priorityPromptTitle: "设置优先级",
+      priorityPromptBody: ({ account }: { account: string }) =>
+        `为 ${account} 设置整数优先级（默认 0，数字越大越优先使用；同优先级按 5 小时额度最早重置优先分配）。`,
+      priorityInvalidTitle: "优先级无效",
+      priorityInvalidBody: "请输入整数（留空按 0 处理）。",
+      prioritySaveFailed: "没能保存优先级。这台电脑可能离线，或者 CLI 太旧，请更新后再试。",
     },
     oauthLoopback: {
       title: ({ service }: { service: string }) => `在浏览器登录 ${service}`,
@@ -9710,6 +9719,7 @@ settingsSession: {
       otherAccount: "另一个账号",
       waitingExhausted: ({ to }: { to: string }) => `额度已用完，等 agy 空闲后换到 ${to}。`,
       waitingLow: ({ to }: { to: string }) => `额度快用完，等 agy 空闲后换到 ${to}。`,
+      waitingRemoved: ({ to }: { to: string }) => `这个账号已删除，等 agy 空闲后换到 ${to}。`,
       waitingFor: {
         idle: "agy 还在工作。",
         input: "等你停止输入。",
@@ -9719,6 +9729,7 @@ settingsSession: {
       },
       needsConfirmationExhausted: "账号已用完，可能有后台任务在跑，换号会打断它们。",
       needsConfirmationLow: "账号快用完了，可能有后台任务在跑，换号会打断它们。",
+      needsConfirmationRemoved: "这个账号已删除，可能有后台任务在跑，换号会打断它们。",
       confirm: "确认换号",
       confirmFailed: "没有发出，请再试一次。",
       needsUpdate: "需要更新这台机器上的 PiggerCode。",

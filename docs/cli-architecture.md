@@ -1252,7 +1252,8 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   30 s). One Google account is listed once: an account that is already an added login replaces that
   login's folder under its name (signing it in again, `replaced: true`); the main login's own account
   is refused (`account_is_main_login`, nothing kept), since agy signs that one in itself; a new
-  account, or one agy did not show in time, takes the new name. The reading is stored as that
+  account, or one agy did not show in time, takes the new name. (Once the real home has joined the logins,
+  below, its account is an ordinary added login, so signing it in again replaces that login.) The reading is stored as that
   login's. Starts pick their names one at a time, and one attempt's submit,
   cancel and lifetime run in turn. A paste with no code types nothing and leaves the attempt open; a
   code agy does not sign in with, a cancel, an attempt left open for 15 minutes, or the daemon stopping
@@ -1260,13 +1261,32 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   unsigned `.adding-*` folders go at the next start.
 - **Removing an agy login** (`daemon.agyAccountLogin` `remove`). An added login's folder is renamed to
   `.removing-<name>-<id>` (it leaves the list at once) and deleted; a login that is a link loses only
-  the link. Its stored reading goes too. The main login (the real home's) cannot be removed. Adding,
-  replacing and removing run one at a time; leftovers of a removal go at the next start.
+  the link (removal never follows a link: a link is `unlink`ed, only a real folder is deleted
+  recursively). Its stored reading goes too. The main login (the real home's) cannot be removed while
+  it is listed. Adding, replacing and removing run one at a time; leftovers of a removal go at the next
+  start.
+- **The real home joining the logins** (owner 2026-11-28: every login is equal). Once, at daemon start on
+  Linux with agy installed and the namespace working, the real home's login joins the list as an
+  ordinary login: `agy-accounts/<next free name>` becomes a link to the real home, its stored reading
+  moves to that name, and the empty marker `agy-accounts/.home-adopted` is written (also when the real
+  home has no login). Nothing is moved, so a session already running on the real home keeps its files.
+  From then on the real home's own login (`default`) is never listed, read, chosen or fallen back to:
+  every session runs in the namespace on a listed login (binding the real home's own files over
+  themselves for the joined login), and removing that login removes its link only, so it stays
+  removed; a later sign-in made by hand in the real home is ignored. A daemon that stopped between the
+  link and the marker finds the link at its next start and only writes the marker. Off Linux, or where
+  the namespace does not work, nothing joins and the real home stays the machine's one login. The
+  usage read answers `canAddLogins: true` on a Linux machine with agy, so the app offers "add" even when
+  no login is listed.
 - **Choosing an agy login for a new session** (Linux for any login but the default). The daemon is the
   only decider (`agyAccountBroker.ts`). Before agy starts, the runner asks it (`POST /agy-account/launch`,
-  with the session's model) which login to use. The daemon ranks the machine's logins with the pool's
-  `selectConnectedServiceAuthGroupCandidate`, policy `expiry_first` with a 5 % floor, ordered by the
-  shortest window (`preferenceWindow: 'shortest'`; Codex and Claude keep the longest). Each login is a
+  with the session's model) which login to use. Each login has its own metadata file in
+  `.agy-accounts-meta/<id>.json` holding a unique `loginUid` instance token, its directory-entry `dev:ino`, and its
+  integer `priority` (`daemon.agyAccountLogin` `set_priority`, default `0`, omitted on disk when `0`; larger integers
+  are higher priority). The daemon ranks the machine's logins with the pool's
+  `selectConnectedServiceAuthGroupCandidate`, policy `expiry_first` with a 5 % floor: healthy (`> 5%`)
+  logins come first, ordered by higher `priority`, and within the same `priority` by the shortest window
+  (`preferenceWindow: 'shortest'`, `orderByPriorityFirst: true`; Codex and Claude keep the longest). Each login is a
   synthetic pool member and its stored agy reading a quota snapshot for the session's model group: Gemini
   models (and no model, agy's default) count `gemini-5h`, `gemini-weekly` and, for an Argon model,
   `gemini-argon-wtu-weekly`; Claude and GPT-OSS models count `3p-5h`, `3p-weekly`. A login under 5 % in a
@@ -1278,7 +1298,10 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   reading (the follower reports at least once a minute), so it is not read again. A launch that has
   chosen but not reported yet counts against its login (the floor's worth each), so launches that start
   together do not pile onto one login. If nothing can run the model, the login that recovers first is
-  chosen. A daemon that does not answer means the default login, as before.
+  chosen. A daemon that does not answer means the default login, as before, until the real home has
+  joined the logins. After that nothing falls back to the real home: with no login to choose the daemon
+  answers `ok: false` (`no_usable_login`, or `namespace_unavailable` when the namespace stopped
+  working), and the session does not start, saying why (also when the daemon does not answer).
 - **Running agy on another login.** The default login is agy as before. Another login runs in a private
   user and mount namespace: `unshare --user --map-current-user --keep-caps --mount sh -c <script> sh
   <login folder> agy …`, where the script bind-mounts the login's token file over
@@ -1307,7 +1330,10 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   daemon. When no login can run the model it answers `all_exhausted` with the earliest reset; the logins
   are read again after that reset (plus 30 s) with the same backoff, and the first to recover decides: the
   session's own login recovering clears the banner (and the runner types the continuation once if the turn
-  was cut off and nothing was typed since), another one gives a switch request.
+  was cut off and nothing was typed since), another one gives a switch request. A session whose login
+  left the list (removed, or the real home's own login after the real home joined the logins; a folder
+  that cannot be read just now does not count) is moved the same way, to the best login known without
+  reading any (reason `removed`, no continuation), and stays where it is while there is none.
 - **When the runner moves it.** Only when agy is idle (`agent_state` idle, no confirmation pending), the
   conversation id is known, nobody typed for 5 s (tmux's client activity; unreadable means no), and
   agy's input box (read from the pane with its colours: the grey placeholder is empty, other text is a draft)

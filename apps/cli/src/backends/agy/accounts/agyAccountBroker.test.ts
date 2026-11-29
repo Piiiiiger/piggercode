@@ -9,13 +9,19 @@ const FRESHNESS = 300_000;
 
 type MeterRow = readonly [meterId: string, remaining: number, resetAtMs: number | null];
 
-function usage(accountId: string, meters: readonly MeterRow[], observedAtMs: number | null = NOW): AgyAccountUsageV1 {
+function usage(
+  accountId: string,
+  meters: readonly MeterRow[],
+  observedAtMs: number | null = NOW,
+  priority?: number,
+): AgyAccountUsageV1 {
   return {
     accountId,
     email: null,
     planTier: null,
     observedAtMs,
     meters: meters.map(([meterId, remainingFraction, resetAtMs]) => ({ meterId, remainingFraction, resetAtMs })),
+    ...(priority !== undefined ? { priority } : {}),
   };
 }
 
@@ -24,6 +30,10 @@ function machine(initial: readonly AgyAccountUsageV1[], options: Readonly<{
   probeReads?: Readonly<Record<string, readonly MeterRow[] | null>>;
   namespace?: { ok: true } | { ok: false; reason: string };
   incomplete?: readonly string[];
+  /** Logins that left the machine's list; `default` once the real home joined the logins. */
+  gone?: readonly string[];
+  /** A login that joins the machine while the first read of agy runs. */
+  joinOnProbe?: AgyAccountUsageV1;
 }> = {}) {
   let clock = NOW;
   let readings = [...initial];
@@ -33,11 +43,16 @@ function machine(initial: readonly AgyAccountUsageV1[], options: Readonly<{
   const broker: AgyAccountBroker = createAgyAccountBroker({
     readUsage: async () => readings,
     recordUsage: async (report) => { recorded.push(report); },
-    refreshUsage: async (accountId) => {
+      refreshUsage: async (accountId) => {
       probed.push(accountId);
       const read = options.probeReads?.[accountId];
       if (!read) return false;
-      readings = readings.map((reading) => (reading.accountId === accountId ? usage(accountId, read, clock) : reading));
+      readings = readings.map((reading) => (
+        reading.accountId === accountId ? usage(accountId, read, clock, reading.priority) : reading
+      ));
+      if (options.joinOnProbe && !readings.some((reading) => reading.accountId === options.joinOnProbe!.accountId)) {
+        readings = [...readings, options.joinOnProbe];
+      }
       return true;
     },
     listHomes: async () => readings.filter((reading) => reading.accountId !== 'default').map((reading) => ({
@@ -46,6 +61,7 @@ function machine(initial: readonly AgyAccountUsageV1[], options: Readonly<{
     })),
     isLoginComplete: async (homeDir) => !(options.incomplete ?? []).some((id) => homeDir.endsWith(`/${id}`)),
     namespaceSupport: async () => options.namespace ?? { ok: true },
+    isLoginGone: async (accountId) => (options.gone ?? []).includes(accountId),
     quotaFreshnessMs: FRESHNESS,
     now: () => clock,
     newRequestId: () => `req-${(counter.n += 1)}`,
@@ -386,6 +402,18 @@ describe('agy login switch decisions (UA3)', () => {
     expect(await decide(broker)).toEqual({ action: 'none' });
   });
 
+  it('keeps confirming a request the runner asks about again, not counting its own claim against the target', async () => {
+    const nearFloor: MeterRow[] = [['gemini-5h', 0.08, NOW + 1 * H], ['gemini-weekly', 0.6, NOW + 6 * 24 * H]];
+    const { broker } = machine([usage('default', OUT), usage('b', nearFloor), usage('c', GEMINI_OK(NOW + 4 * H))]);
+    const request = (await decide(broker)).request!;
+    expect(request.toAccountId).toBe('b');
+    // The runner asks again when agy turned busy between the first confirmation and the stop.
+    for (let n = 0; n < 2; n += 1) {
+      expect(await broker.handleSession({ kind: 'confirm', runnerKey: 'runner-1', requestId: request.requestId }))
+        .toEqual({ ok: true, valid: true });
+    }
+  });
+
   it('confirms a request while it still stands and refuses an old id, or one whose target ran out meanwhile', async () => {
     const { broker, set } = machine([usage('default', OUT), usage('b', GEMINI_OK(NOW + 3 * H))]);
     const request = (await decide(broker)).request!;
@@ -409,6 +437,61 @@ describe('agy login switch decisions (UA3)', () => {
     const { broker } = machine([usage('default', OUT), usage('b', GEMINI_OK(NOW + 3 * H))]);
     await decide(broker, { accountId: 'b', childEpoch: 2 });
     expect(await decide(broker, { accountId: 'default', childEpoch: 1 })).toEqual({ action: 'none' });
+  });
+});
+
+describe('every login equal: the real home joined the logins', () => {
+  const out = (reset: number | null): MeterRow[] => [['gemini-5h', 0, reset], ['gemini-weekly', 0.5, null]];
+
+  it('never starts a session on the real home\'s own login once it joined, and says why nothing can start', async () => {
+    // Out with no known reset: before, the real home's own login took the session.
+    expect(await launch(machine([usage('a', out(null))], { gone: ['default'] }).broker))
+      .toEqual({ ok: false, errorCode: 'no_usable_login' });
+    expect(await launch(machine([], { gone: ['default'] }).broker)).toEqual({ ok: false, errorCode: 'no_usable_login' });
+    expect(await launch(machine([usage('a', GEMINI_OK(NOW + H))], { gone: ['default'], namespace: { ok: false, reason: 'userns off' } }).broker))
+      .toEqual({ ok: false, errorCode: 'namespace_unavailable' });
+    // Before it joined, the real home's own login is still the last resort.
+    expect(await launch(machine([usage('a', out(null))]).broker)).toMatchObject({ ok: true, accountId: 'default' });
+  });
+
+  it('moves a session off a removed login at idle, whatever its quota, with nothing to continue', async () => {
+    const { broker, probed } = machine([usage('b', GEMINI_OK(NOW + 3 * H)), usage('c', GEMINI_OK(NOW + 4 * H, NOW - 1))], { gone: ['a'] });
+    const decision = await decide(broker, { accountId: 'a' });
+    expect(decision).toMatchObject({
+      action: 'switch',
+      request: { requestId: 'req-1', toAccountId: 'b', toAccountHomeDir: '/logins/b', reason: 'removed' },
+    });
+    expect(decision.continuationPrompt).toBeUndefined();
+    expect(probed).toEqual([]);
+    await expect(broker.handleSession({ kind: 'confirm', runnerKey: 'runner-1', requestId: 'req-1' }))
+      .resolves.toEqual({ ok: true, valid: true });
+  });
+
+  it('moves a session still on the real home\'s own login once the real home joined the logins', async () => {
+    const { broker } = machine([usage('a', GEMINI_OK(NOW + 3 * H))], { gone: ['default'] });
+    expect(await decide(broker)).toMatchObject({ action: 'switch', request: { toAccountId: 'a', reason: 'removed' } });
+  });
+
+  it('moves a session off a removed login even after the hour\'s switches are used up', async () => {
+    const { broker } = machine([usage('default', out(NOW + 2 * H)), usage('b', GEMINI_OK(NOW + 3 * H))], { gone: ['x'] });
+    for (let n = 0; n < 3; n += 1) {
+      const decision = await decide(broker, { childEpoch: n + 1 });
+      await broker.handleSession({ kind: 'result', runnerKey: 'runner-1', requestId: decision.request!.requestId, outcome: 'switched' });
+    }
+    expect(await decide(broker, { accountId: 'x', childEpoch: 4 })).toMatchObject({ action: 'switch', request: { reason: 'removed' } });
+  });
+
+  it('never picks a login that joined while the others were being read, so no session lands on the real home under its name', async () => {
+    const out = (reset: number): MeterRow[] => [['gemini-5h', 0, reset], ['gemini-weekly', 0.5, null]];
+    const { broker } = machine([usage('default', out(NOW + 3 * H)), usage('b', out(NOW + 2 * H), null)], {
+      probeReads: { b: out(NOW + 2 * H) },
+      joinOnProbe: usage('c', out(NOW + 1 * H)),
+    });
+    expect(await launch(broker)).toMatchObject({ ok: true, accountId: 'b', accountHomeDir: '/logins/b' });
+  });
+
+  it('leaves a session on a removed login where it is while no other login can take it', async () => {
+    expect(await decide(machine([], { gone: ['a'] }).broker, { accountId: 'a' })).toEqual({ action: 'none' });
   });
 });
 
@@ -463,3 +546,151 @@ describe('agy usage attribution', () => {
   });
 });
 
+describe('agy login priority', () => {
+  const OUT: MeterRow[] = [['gemini-5h', 0, NOW + 2 * H], ['gemini-weekly', 0.5, null]];
+  const LOW: MeterRow[] = [['gemini-5h', 0.03, NOW + 1 * H], ['gemini-weekly', 0.9, null]];
+
+  it('picks a higher-priority healthy login first, and uses expiry_first among logins of the same priority', async () => {
+    // `a` (priority 0) resets in 1 h; `b` and `c` (both priority 5) reset in 4 h and 2 h: `c` wins (priority 5, earlier 5 h reset).
+    const { broker } = machine([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW, 0),
+      usage('b', GEMINI_OK(NOW + 4 * H), NOW, 5),
+      usage('c', GEMINI_OK(NOW + 2 * H), NOW, 5),
+    ], { gone: ['default'] });
+    expect(await launch(broker)).toMatchObject({ ok: true, accountId: 'c' });
+
+    // Negative priority sits behind default 0 as a backup.
+    const withBackup = machine([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW, -1),
+      usage('b', GEMINI_OK(NOW + 4 * H), NOW),
+    ], { gone: ['default'] });
+    expect(await launch(withBackup.broker)).toMatchObject({ ok: true, accountId: 'b' });
+  });
+
+  it('falls back to the next priority tier when higher-priority logins are exhausted or under 5 %, both at launch and on switch', async () => {
+    const { broker, set } = machine([
+      usage('a', OUT, NOW, 10),
+      usage('b', LOW, NOW, 5),
+      usage('c', GEMINI_OK(NOW + 4 * H), NOW, 0),
+      usage('d', GEMINI_OK(NOW + 1 * H), NOW, -1),
+    ], { gone: ['default'] });
+    expect(await launch(broker)).toMatchObject({ ok: true, accountId: 'c' });
+
+    // Running session on `b` (3 % < 5 %) moves at idle to `c` (priority 0, healthy) ahead of `d` (priority -1).
+    expect(await decide(broker, { accountId: 'b' })).toMatchObject({
+      action: 'switch',
+      request: { toAccountId: 'c', reason: 'low' },
+    });
+
+    // Once `c` also runs out, `d` (priority -1, healthy) takes over.
+    set([
+      usage('a', OUT, NOW, 10),
+      usage('b', OUT, NOW, 5),
+      usage('c', OUT, NOW, 0),
+      usage('d', GEMINI_OK(NOW + 1 * H), NOW, -1),
+    ]);
+    expect(await decide(broker, { accountId: 'c' })).toMatchObject({
+      action: 'switch',
+      request: { toAccountId: 'd', reason: 'exhausted' },
+    });
+  });
+
+  it('drops a login removed or replaced during a probe, invalidates a low switch when its source is removed, and reports active ids', async () => {
+    let readings = [usage('a', [], null, 10), usage('b', GEMINI_OK(NOW + 2 * H), NOW, 0)];
+    let homes = [
+      { accountId: 'a', homeDir: '/real/home', entry: '1:1' },
+      { accountId: 'b', homeDir: '/logins/b', entry: '1:2' },
+    ];
+    const replacedDuringProbe = createAgyAccountBroker({
+      readUsage: async () => readings,
+      recordUsage: async () => {},
+      refreshUsage: async (accountId) => {
+        if (accountId === 'a') {
+          // `a` (adopted real home) was removed and a brand-new login reused `a` during the probe.
+          readings = [usage('a', GEMINI_OK(NOW + 1 * H), NOW, 10), usage('b', GEMINI_OK(NOW + 2 * H), NOW, 0)];
+          homes = [
+            { accountId: 'a', homeDir: '/logins/a', entry: '1:99' },
+            { accountId: 'b', homeDir: '/logins/b', entry: '1:2' },
+          ];
+          return true;
+        }
+        return false;
+      },
+      listHomes: async () => homes,
+      isLoginComplete: async () => true,
+      namespaceSupport: async () => ({ ok: true }),
+      isLoginGone: async (accountId, accountEntry) => {
+        if (accountId === 'default') return true;
+        const found = homes.find((home) => home.accountId === accountId);
+        return !found || Boolean(accountEntry && found.entry !== accountEntry);
+      },
+      quotaFreshnessMs: FRESHNESS,
+      now: () => NOW,
+    });
+    // Never pairs the old `/real/home` path with the replacement's quota: picks `b`.
+    expect(await launch(replacedDuringProbe)).toMatchObject({ ok: true, accountId: 'b', accountHomeDir: '/logins/b', accountEntry: '1:2' });
+    // An old runner still on `a` (`1:1`) is moved off with `reason: 'removed'` even though a replacement `a` (`1:99`) exists.
+    expect(await replacedDuringProbe.handleSession({
+      kind: 'signals',
+      runnerKey: 'old-a',
+      accountId: 'a',
+      accountEntry: '1:1',
+      childEpoch: 1,
+      modelId: 'gemini-4-neon-high',
+      conversationId: 'c1',
+      limitHit: false,
+    })).toMatchObject({
+      ok: true,
+      decision: { action: 'switch', request: { toAccountId: 'a', toAccountHomeDir: '/logins/a', toAccountEntry: '1:99', reason: 'removed' } },
+    });
+
+    // Replacing `a` under the same name clears an earlier instance's `needs_sign_in` and target-failure cooldown.
+    await replacedDuringProbe.handleSession({ kind: 'login_unusable', runnerKey: 'old-a', accountId: 'a', accountEntry: '1:1', reason: 'needs_sign_in' });
+    expect(await launch(replacedDuringProbe)).toMatchObject({ ok: true, accountId: 'a', accountHomeDir: '/logins/a', accountEntry: '1:99' });
+
+    // Confirming an 8 % target claims 5 % against it for other runners, never for the runner itself on its next heartbeat.
+    const nearFloor: MeterRow[] = [['gemini-5h', 0.08, NOW + 1 * H], ['gemini-weekly', 0.6, NOW + 6 * 24 * H]];
+    const gone = new Set<string>(['default']);
+    let bHome = { accountId: 'b', homeDir: '/real/home', entry: 'u-old-b' };
+    const lowMachine = createAgyAccountBroker({
+      readUsage: async () => [usage('a', LOW, NOW, 0), usage('b', nearFloor, NOW, 10), usage('c', GEMINI_OK(NOW + 4 * H), NOW, 0)],
+      recordUsage: async () => {},
+      refreshUsage: async () => false,
+      listHomes: async () => [
+        ...(gone.has('a') ? [] : [{ accountId: 'a', homeDir: '/logins/a', entry: 'u-a' }]),
+        ...(gone.has('b') ? [] : [bHome]),
+        ...(gone.has('c') ? [] : [{ accountId: 'c', homeDir: '/logins/c', entry: 'u-c' }]),
+      ],
+      isLoginComplete: async () => true,
+      namespaceSupport: async () => ({ ok: true }),
+      isLoginGone: async (accountId) => gone.has(accountId),
+      quotaFreshnessMs: FRESHNESS,
+      now: () => NOW,
+    });
+    const first = await decide(lowMachine, { accountId: 'a' });
+    expect(first.request).toMatchObject({ toAccountId: 'b', toAccountHomeDir: '/real/home', toAccountEntry: 'u-old-b', reason: 'low' });
+    expect(await lowMachine.handleSession({ kind: 'confirm', runnerKey: 'runner-1', requestId: first.request!.requestId }))
+      .toEqual({ ok: true, valid: true });
+    expect([...lowMachine.activeAccountIds()].sort()).toEqual(['a', 'b']);
+    const afterHeartbeat = await decide(lowMachine, { accountId: 'a' });
+    expect(afterHeartbeat.request).toMatchObject({ requestId: first.request!.requestId, toAccountId: 'b', reason: 'low' });
+
+    // Replacing target `b` under the same name invalidates `confirm`, so the runner never starts the old `/real/home` path.
+    bHome = { accountId: 'b', homeDir: '/logins/b', entry: 'u-new-b' };
+    expect(await lowMachine.handleSession({ kind: 'confirm', runnerKey: 'runner-1', requestId: first.request!.requestId }))
+      .toEqual({ ok: true, valid: false });
+    const retargeted = await decide(lowMachine, { accountId: 'a' });
+    expect(retargeted.request).toMatchObject({ toAccountId: 'b', toAccountHomeDir: '/logins/b', toAccountEntry: 'u-new-b', reason: 'low' });
+
+    // Removing source `a` while the `low` switch is pending invalidates `confirm`, and re-issues as `removed`.
+    gone.add('a');
+    expect(await lowMachine.handleSession({ kind: 'confirm', runnerKey: 'runner-1', requestId: retargeted.request!.requestId }))
+      .toEqual({ ok: true, valid: false });
+    const reissued = await decide(lowMachine, { accountId: 'a' });
+    expect(reissued.request).toMatchObject({ toAccountId: 'b', reason: 'removed' });
+    expect(await lowMachine.handleSession({ kind: 'result', runnerKey: 'runner-1', requestId: reissued.request!.requestId, outcome: 'target_failed' }))
+      .toEqual({ ok: true, sourceRemoved: true });
+    await lowMachine.handleSession({ kind: 'ended', runnerKey: 'runner-1' });
+    expect(lowMachine.activeAccountIds()).toEqual([]);
+  });
+});

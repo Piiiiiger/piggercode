@@ -4,12 +4,19 @@ import { z } from 'zod';
  * What the app shows about an agy session's login: written by the session's runner into the session metadata
  * (`agyAccountSwitchV1`), read by the app. An older app ignores it; an older CLI never writes it.
  */
+/**
+ * Why a session moves to another login: its own is used up (`exhausted`) or nearly (`low`), or it was removed from
+ * the machine (`removed`; an older app shows no banner for it, an older runner still moves).
+ */
+export const AgyAccountSwitchReasonSchema = z.enum(['exhausted', 'low', 'removed']);
+export type AgyAccountSwitchReason = z.infer<typeof AgyAccountSwitchReasonSchema>;
+
 export const AgyAccountSwitchStateV1Schema = z.object({
   v: z.literal(1),
   state: z.enum(['none', 'waiting', 'needs_confirmation', 'switched', 'all_exhausted', 'failed']),
   fromAccountId: z.string().trim().min(1).optional(),
   toAccountId: z.string().trim().min(1).optional(),
-  reason: z.enum(['exhausted', 'low']).optional(),
+  reason: AgyAccountSwitchReasonSchema.optional(),
   /** What a waiting switch still waits for. */
   waitingFor: z.enum(['idle', 'input', 'draft', 'conversation', 'unknown_input']).optional(),
   earliestResetAtMs: z.number().int().nonnegative().nullable().optional(),
@@ -51,6 +58,8 @@ export const AgyLaunchAccountResponseV1Schema = z.discriminatedUnion('ok', [
     accountId: z.string().trim().min(1),
     /** The chosen login's folder on this machine; null for the default login (agy's own home). */
     accountHomeDir: z.string().trim().min(1).nullable(),
+    /** Directory-entry identity (`dev:ino`) of an added login when chosen. */
+    accountEntry: z.string().trim().min(1).optional(),
     unavailable: z.array(z.object({ accountId: z.string().trim().min(1), reason: AgyLoginUnavailableReasonSchema })),
   }),
   z.object({ ok: z.literal(false), errorCode: z.string().trim().min(1) }),
@@ -62,7 +71,8 @@ export const AgyAccountSwitchRequestV1Schema = z.object({
   requestId: z.string().trim().min(1),
   toAccountId: z.string().trim().min(1),
   toAccountHomeDir: z.string().trim().min(1).nullable(),
-  reason: z.enum(['exhausted', 'low']),
+  toAccountEntry: z.string().trim().min(1).optional(),
+  reason: AgyAccountSwitchReasonSchema,
 });
 export type AgyAccountSwitchRequestV1 = z.infer<typeof AgyAccountSwitchRequestV1Schema>;
 
@@ -85,6 +95,8 @@ export const AgyAccountSessionRequestV1Schema = z.discriminatedUnion('kind', [
     kind: z.literal('signals'),
     runnerKey: z.string().trim().min(1),
     accountId: z.string().trim().min(1),
+    /** Directory-entry identity (`dev:ino`) of `accountId` when the process started. */
+    accountEntry: z.string().trim().min(1).optional(),
     childEpoch: z.number().int().positive(),
     /** The model agy shows now; null when unknown. */
     modelId: z.string().trim().min(1).nullable(),
@@ -105,6 +117,7 @@ export const AgyAccountSessionRequestV1Schema = z.discriminatedUnion('kind', [
     kind: z.literal('login_unusable'),
     runnerKey: z.string().trim().min(1),
     accountId: z.string().trim().min(1),
+    accountEntry: z.string().trim().min(1).optional(),
     reason: z.literal('needs_sign_in'),
   }),
   z.object({ kind: z.literal('ended'), runnerKey: z.string().trim().min(1) }),
@@ -118,6 +131,8 @@ export const AgyAccountSessionResponseV1Schema = z.discriminatedUnion('ok', [
     decision: AgyAccountDecisionV1Schema.optional(),
     /** Answer to `confirm`. */
     valid: z.boolean().optional(),
+    /** Answer to `result` (`target_failed`): the session's source login left the list meanwhile, so do not restart it. */
+    sourceRemoved: z.boolean().optional(),
   }),
   z.object({ ok: z.literal(false), errorCode: z.string().trim().min(1) }),
 ]);

@@ -32,6 +32,7 @@ import {
     filterAccountEntries,
     groupAccountEntriesIntoSections,
     orderAccountEntries,
+    parseAgyAccountPriorityInput,
     resolveAccountGridItemWidth,
     resolveVisibleAccountTabs,
     type AccountEntry,
@@ -367,10 +368,11 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
         setRefreshingAll(false);
     }, []);
 
-    // A Google login can be added to agy on a Linux machine whose agy answers this page: a machine with agy
-    // installed always lists at least its main login.
+    // A Google login can be added to agy on a Linux machine whose agy answers this page: one that says so, which it
+    // does even with no login left, or (an older CLI) one that lists a login, as it always lists its main one.
     const geminiMachines = React.useMemo(
-        () => agy.machines.filter((machine) => machine.status === 'ok' && machine.platform === 'linux' && machine.accounts.length > 0),
+        () => agy.machines.filter((machine) => machine.status === 'ok' && machine.platform === 'linux'
+            && (machine.canAddLogins || machine.accounts.length > 0)),
         [agy.machines],
     );
     const { onAddGeminiLogin } = props;
@@ -408,7 +410,11 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
             markRemoving(entry.key, true);
             const step = await runAgyAccountLoginStep({
                 machineId: entry.machine.machineId,
-                request: { action: 'remove', accountId: entry.account.accountId },
+                request: {
+                    action: 'remove',
+                    accountId: entry.account.accountId,
+                    ...(entry.account.accountEntry ? { accountEntry: entry.account.accountEntry } : {}),
+                },
             });
             // The list comes from the machine: read it again either way, so the page shows what is there.
             requestAgyAccountUsageRead();
@@ -416,6 +422,58 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
             if (step.kind !== 'removed') await Modal.alert(t('common.error'), t('connectedServices.agyLogin.removeFailed'));
         })();
     }, [markRemoving]);
+    const [savingPriorityKeys, setSavingPriorityKeys] = React.useState<ReadonlySet<string>>(() => new Set());
+    const savingPriorityRef = React.useRef(new Set<string>());
+    const editAgyPriority = React.useCallback((entry: AgyAccountEntry) => {
+        if (savingPriorityRef.current.has(entry.key)) return;
+        void (async () => {
+            const current = entry.account.priority ?? 0;
+            const raw = await Modal.prompt(
+                t('connectedServices.agyLogin.priorityPromptTitle'),
+                t('connectedServices.agyLogin.priorityPromptBody', { account: entry.title }),
+                {
+                    placeholder: '0',
+                    defaultValue: String(current),
+                    confirmText: t('common.save'),
+                    cancelText: t('common.cancel'),
+                },
+            );
+            if (typeof raw !== 'string') return;
+            const next = parseAgyAccountPriorityInput(raw);
+            if (next === null) {
+                await Modal.alert(
+                    t('connectedServices.agyLogin.priorityInvalidTitle'),
+                    t('connectedServices.agyLogin.priorityInvalidBody'),
+                );
+                return;
+            }
+            if (savingPriorityRef.current.has(entry.key)) return;
+            savingPriorityRef.current.add(entry.key);
+            setSavingPriorityKeys((previous) => new Set(previous).add(entry.key));
+            try {
+                const step = await runAgyAccountLoginStep({
+                    machineId: entry.machine.machineId,
+                    request: {
+                        action: 'set_priority',
+                        accountId: entry.account.accountId,
+                        ...(entry.account.accountEntry ? { accountEntry: entry.account.accountEntry } : {}),
+                        priority: next,
+                    },
+                });
+                requestAgyAccountUsageRead();
+                if (step.kind !== 'priority_set') {
+                    await Modal.alert(t('common.error'), t('connectedServices.agyLogin.prioritySaveFailed'));
+                }
+            } finally {
+                savingPriorityRef.current.delete(entry.key);
+                setSavingPriorityKeys((previous) => {
+                    const copy = new Set(previous);
+                    copy.delete(entry.key);
+                    return copy;
+                });
+            }
+        })();
+    }, []);
     const { onRemoveAccount } = props;
     const removeConnected = React.useCallback<ConnectedAccountAction>((serviceId, profileId) => {
         const key = `${serviceId}:${profileId}`;
@@ -455,6 +513,14 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
                     refreshAccount={agy.refreshAccount}
                     onReauth={agyManageable(entry) ? reauthAgy : undefined}
                     onRemove={agyManageable(entry) ? removeAgy : undefined}
+                    onEditPriority={
+                        agyManageable(entry)
+                        && entry.machine.canAddLogins
+                        && !savingPriorityKeys.has(entry.key)
+                        && !removing.has(entry.key)
+                            ? editAgyPriority
+                            : undefined
+                    }
                     isRemoving={removing.has(entry.key)}
                     registerRefresh={registerRefresh}
                 />

@@ -671,6 +671,8 @@ export function selectConnectedServiceAuthGroupCandidate(params: Readonly<{
   providerLimitId?: string | null;
   /** `expiry_first` only; absent: the longest window, as before. */
   preferenceWindow?: ConnectedServiceAuthGroupPreferenceWindow;
+  /** `expiry_first` only: compare member priority before window reset time; equal priorities still order by `expiry_first`. */
+  orderByPriorityFirst?: boolean;
 }>): ConnectedServiceAuthGroupCandidateSelection {
   if (params.policy.strategy === 'manual') {
     return {
@@ -881,6 +883,9 @@ export function selectConnectedServiceAuthGroupCandidate(params: Readonly<{
       const rightAdequate = right.leastLimitedScore !== null && right.leastLimitedScore > params.policy.softSwitchRemainingPercent;
       if (leftAdequate !== rightAdequate) return leftAdequate ? -1 : 1;
       if (leftAdequate && rightAdequate) {
+        if (params.orderByPriorityFirst && left.priority !== right.priority) {
+          return left.priority - right.priority;
+        }
         const deadlineDifference = (left.preferenceDeadlineMs ?? Infinity) - (right.preferenceDeadlineMs ?? Infinity);
         if (deadlineDifference < 0 || deadlineDifference > 0) return deadlineDifference;
       }

@@ -1424,4 +1424,91 @@ describe('expiry_first preference window', () => {
   it('orders by the shortest window when asked', () => {
     expect(select('shortest')).toBe('soonShort');
   });
+
+  it('orders by member priority before expiry_first when orderByPriorityFirst is enabled, and uses expiry_first within equal priority', () => {
+    // Different priorities: `laterResetHighPrio` (priority 1) wins over `soonResetLowPrio` (priority 2) despite resetting later.
+    const different = selectConnectedServiceAuthGroupCandidate({
+      nowMs: NOW,
+      quotaFreshnessMs: 60_000,
+      activeProfileId: null,
+      policy: { ...basePolicy, softSwitchRemainingPercent: 5 },
+      members: [member('soonResetLowPrio', 2, 1), member('laterResetHighPrio', 1, 2)],
+      memberStatesByProfileId: new Map([
+        ['soonResetLowPrio', account(1 * HOUR, 6 * DAY)],
+        ['laterResetHighPrio', account(4 * HOUR, 6 * DAY)],
+      ]),
+      preferenceWindow: 'shortest',
+      orderByPriorityFirst: true,
+    });
+    expect(different.selected?.profileId).toBe('laterResetHighPrio');
+
+    // Equal priorities: falls back to `expiry_first` (shortest window resets soonest).
+    const equal = selectConnectedServiceAuthGroupCandidate({
+      nowMs: NOW,
+      quotaFreshnessMs: 60_000,
+      activeProfileId: null,
+      policy: { ...basePolicy, softSwitchRemainingPercent: 5 },
+      members: [member('laterReset', 0, 1), member('soonReset', 0, 2)],
+      memberStatesByProfileId: new Map([
+        ['laterReset', account(4 * HOUR, 6 * DAY)],
+        ['soonReset', account(1 * HOUR, 6 * DAY)],
+      ]),
+      preferenceWindow: 'shortest',
+      orderByPriorityFirst: true,
+    });
+    expect(equal.selected?.profileId).toBe('soonReset');
+
+    // A healthy (> 5%) lower-priority member still beats a < 5% higher-priority member.
+    const lowHighPrio: ConnectedServiceAuthGroupMemberRuntimeState = {
+      quotaSnapshot: {
+        capturedAtMs: NOW,
+        effectiveRemainingPercent: 3,
+        meters: [{ meterId: '5h', limitCategory: 'usage_limit', remainingPct: 3, resetAtMs: NOW + 1 * HOUR, providerLimitId: null, windowDurationMs: 5 * HOUR }],
+      },
+    };
+    const healthyWins = selectConnectedServiceAuthGroupCandidate({
+      nowMs: NOW,
+      quotaFreshnessMs: 60_000,
+      activeProfileId: null,
+      policy: { ...basePolicy, softSwitchRemainingPercent: 5 },
+      members: [member('lowHigh', 1, 1), member('healthyLow', 2, 2)],
+      memberStatesByProfileId: new Map([
+        ['lowHigh', lowHighPrio],
+        ['healthyLow', account(4 * HOUR, 6 * DAY)],
+      ]),
+      preferenceWindow: 'shortest',
+      orderByPriorityFirst: true,
+    });
+    expect(healthyWins.selected?.profileId).toBe('healthyLow');
+
+    // When no member clears 5 %, the fallback still chooses the member with the most quota left.
+    const fivePctLowPrio: ConnectedServiceAuthGroupMemberRuntimeState = {
+      quotaSnapshot: {
+        capturedAtMs: NOW,
+        effectiveRemainingPercent: 5,
+        meters: [{ meterId: '5h', limitCategory: 'usage_limit', remainingPct: 5, resetAtMs: NOW + 1 * HOUR, providerLimitId: null, windowDurationMs: 5 * HOUR }],
+      },
+    };
+    const onePctHighPrio: ConnectedServiceAuthGroupMemberRuntimeState = {
+      quotaSnapshot: {
+        capturedAtMs: NOW,
+        effectiveRemainingPercent: 1,
+        meters: [{ meterId: '5h', limitCategory: 'usage_limit', remainingPct: 1, resetAtMs: NOW + 1 * HOUR, providerLimitId: null, windowDurationMs: 5 * HOUR }],
+      },
+    };
+    const mostLeftUnderFloor = selectConnectedServiceAuthGroupCandidate({
+      nowMs: NOW,
+      quotaFreshnessMs: 60_000,
+      activeProfileId: null,
+      policy: { ...basePolicy, softSwitchRemainingPercent: 5 },
+      members: [member('onePctHigh', 1, 1), member('fivePctLow', 2, 2)],
+      memberStatesByProfileId: new Map([
+        ['onePctHigh', onePctHighPrio],
+        ['fivePctLow', fivePctLowPrio],
+      ]),
+      preferenceWindow: 'shortest',
+      orderByPriorityFirst: true,
+    });
+    expect(mostLeftUnderFloor.selected?.profileId).toBe('fivePctLow');
+  });
 });
