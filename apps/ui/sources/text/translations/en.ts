@@ -6218,6 +6218,7 @@ export const en = {
         happySessionId: 'Happier Session ID',
         agyAccount: 'Gemini login',
         sessionAccount: 'Conversation account',
+        switchAccountMenuTitle: 'Switch conversation account',
         sessionAccountAutoPrefix: ({ account }: { account: string }) => `Auto · ${account}`,
         accountAuto: 'Auto assign',
         accountAutoSubtitle: 'Pick a healthy account and switch automatically under 5%',

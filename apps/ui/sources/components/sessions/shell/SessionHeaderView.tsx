@@ -215,7 +215,11 @@ export const SessionHeaderView = React.memo(function SessionHeaderView({
                                 </View>
                             ))
                         ) : null}
-                        {titleRowAccessory ?? null}
+                        {titleRowAccessory ? (
+                            <View style={styles.titleRowAccessory}>
+                                {titleRowAccessory}
+                            </View>
+                        ) : null}
                     </View>
                     {subtitle && (
                         <Text
@@ -315,6 +319,13 @@ const styles = StyleSheet.create(() => ({
         alignItems: 'center',
         gap: 6,
         width: '100%',
+        minWidth: 0,
+        overflow: 'hidden',
+    },
+    titleRowAccessory: {
+        flexShrink: 0,
+        maxWidth: '50%',
+        minWidth: 0,
     },
     title: {
         fontSize: Platform.select({
@@ -324,6 +335,7 @@ const styles = StyleSheet.create(() => ({
         }),
         fontWeight: '600',
         flexShrink: 1,
+        minWidth: 0,
     },
     subtitle: {
         fontSize: 12,
@@ -347,6 +359,7 @@ const styles = StyleSheet.create(() => ({
         borderRadius: 8,
         paddingHorizontal: 8,
         paddingVertical: 2,
+        flexShrink: 0,
     },
     badgeText: {
         fontSize: 10,

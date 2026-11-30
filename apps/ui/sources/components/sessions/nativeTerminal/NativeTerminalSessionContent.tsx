@@ -5,6 +5,8 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 
 import { getAgentCore } from '@/agents/catalog/catalog';
+import { SessionHeaderAccountMenu } from '@/components/sessions/actions/SessionHeaderAccountMenu';
+import { AgyAccountSwitchBanner } from '@/components/sessions/terminal/AgyAccountSwitchBanner';
 import type { EmbeddedTerminalRendererHandle } from '@/components/sessions/terminal/embeddedTerminalRendererHandle';
 import { useSessionEmbeddedTerminalPty } from '@/components/sessions/terminal/useSessionEmbeddedTerminalPty';
 import { EmbeddedTerminalPane } from '@/components/terminal/embedded/EmbeddedTerminalPane';
@@ -75,18 +77,27 @@ const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(
 
     return (
         <View style={styles.fill}>
+            <AgyAccountSwitchBanner sessionId={props.sessionId} testIdPrefix="session-native-terminal" />
             <EmbeddedTerminalPane
                 title={t('sessionNativeTerminal.title', { agent: agentName })}
                 controller={controller}
                 terminalRef={terminalRef}
                 testIdPrefix="session-native-terminal"
                 toolbarActionsStart={(
-                    <EmbeddedTerminalToolbarIconButton
-                        icon="info"
-                        testID="session-native-terminal-about"
-                        accessibilityLabel={t('sessionNativeTerminal.aboutTitle')}
-                        onPress={explain}
-                    />
+                    <View style={styles.toolbarActionsRow}>
+                        <SessionHeaderAccountMenu
+                            sessionId={props.sessionId}
+                            variant="toolbar"
+                            testID="session-terminal-account-menu-trigger"
+                            labelTestID="session-terminal-account-menu-label"
+                        />
+                        <EmbeddedTerminalToolbarIconButton
+                            icon="info"
+                            testID="session-native-terminal-about"
+                            accessibilityLabel={t('sessionNativeTerminal.aboutTitle')}
+                            onPress={explain}
+                        />
+                    </View>
                 )}
             />
         </View>
@@ -101,6 +112,14 @@ const NativeTerminalSessionEnded = React.memo(function NativeTerminalSessionEnde
             testID="session-native-terminal-ended"
             title={t('sessionNativeTerminal.endedTitle')}
             body={t('sessionNativeTerminal.endedBody')}
+            accessory={(
+                <SessionHeaderAccountMenu
+                    sessionId={sessionId}
+                    variant="ended"
+                    testID="session-ended-account-menu-trigger"
+                    labelTestID="session-ended-account-menu-label"
+                />
+            )}
             actionTitle={t('sessionNativeTerminal.reopen')}
             actionTestID="session-native-terminal-reopen"
             onAction={reopen}
@@ -130,6 +149,7 @@ const NativeTerminalSessionNotice = React.memo(function NativeTerminalSessionNot
     testID: string;
     title: string;
     body: string;
+    accessory?: React.ReactNode;
     actionTitle: string;
     actionTestID: string;
     onAction: () => Promise<unknown>;
@@ -149,6 +169,7 @@ const NativeTerminalSessionNotice = React.memo(function NativeTerminalSessionNot
         <View style={styles.ended} testID={props.testID}>
             <Text style={styles.endedTitle}>{props.title}</Text>
             <Text style={styles.endedBody}>{props.body}</Text>
+            {props.accessory ?? null}
             <RoundButton
                 size="normal"
                 title={props.actionTitle}
@@ -164,6 +185,12 @@ const styles = StyleSheet.create((theme) => ({
     fill: {
         flex: 1,
         minHeight: 0,
+        minWidth: 0,
+    },
+    toolbarActionsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
         minWidth: 0,
     },
     ended: {

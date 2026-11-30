@@ -6365,6 +6365,7 @@ export const zhHans: TranslationStructure = {
     happySessionId: "Happier 会话 ID",
     agyAccount: "Gemini 登录",
     sessionAccount: "对话账号",
+    switchAccountMenuTitle: "切换对话账号",
     sessionAccountAutoPrefix: ({ account }: { account: string }) => `自动 · ${account}`,
     accountAuto: "自动分配",
     accountAutoSubtitle: "自动挑额度充足的账号，低于 5% 自动切换",

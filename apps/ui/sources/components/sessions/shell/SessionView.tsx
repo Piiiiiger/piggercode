@@ -631,7 +631,9 @@ export const SessionView = React.memo((props: SessionViewProps) => {
                 ?? resolveAgentIdFromFlavor(headerSession.metadata?.flavor ?? null),
 	            rightElement,
 	            badges: providerBadge ? [storageBadge, providerBadge] : [storageBadge],
-	            titleRowAccessory: <SessionHeaderAccountMenu sessionId={sessionId} session={headerSession} />,
+	            titleRowAccessory: shouldFoldHeaderIconActions
+	                ? undefined
+	                : <SessionHeaderAccountMenu sessionId={sessionId} session={headerSession} />,
 	            isConnected: isConnected,
 	            flavor: headerSession.metadata?.flavor || null,
 	        };

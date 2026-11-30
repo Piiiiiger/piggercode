@@ -45,6 +45,10 @@ vi.mock('@/components/ui/text/Text', () => ({
     Text: (props: any) => React.createElement('Text', props, props.children),
 }));
 
+vi.mock('@/components/ui/lists/Item', () => ({
+    Item: (props: any) => React.createElement('Item', props, props.children),
+}));
+
 vi.mock('@/components/ui/icons/Icon', () => ({
     ICON_SIZE: { xs: 14, sm: 16, md: 20, lg: 24, xl: 29 },
     Icon: (props: any) => React.createElement('Icon', props),
@@ -58,15 +62,21 @@ vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
     DropdownMenu: (props: any) => React.createElement(
         'DropdownMenu',
         props,
-        typeof props.trigger === 'function'
-            ? props.trigger({
-                open: props.open,
-                toggle: () => props.onOpenChange(!props.open),
-                openMenu: () => props.onOpenChange(true),
-                closeMenu: () => props.onOpenChange(false),
-                selectedItem: null,
+        props.itemTrigger
+            ? React.createElement('ItemTrigger', {
+                title: props.itemTrigger.title,
+                detail: props.itemTrigger.detailFormatter ? props.itemTrigger.detailFormatter(null) : null,
+                testID: props.itemTrigger.itemProps?.testID,
             })
-            : props.trigger,
+            : typeof props.trigger === 'function'
+                ? props.trigger({
+                    open: props.open,
+                    toggle: () => props.onOpenChange(!props.open),
+                    openMenu: () => props.onOpenChange(true),
+                    closeMenu: () => props.onOpenChange(false),
+                    selectedItem: null,
+                })
+                : props.trigger,
     ),
 }));
 
@@ -107,7 +117,7 @@ vi.mock('@/modal', () => ({
     Modal: { alert: modalAlertSpy },
 }));
 
-import { SessionHeaderAccountMenu } from './SessionHeaderAccountMenu';
+import { SessionHeaderAccountMenu, SessionInfoAccountItem } from './SessionHeaderAccountMenu';
 
 describe('SessionHeaderAccountMenu', () => {
     beforeEach(() => {
@@ -149,6 +159,40 @@ describe('SessionHeaderAccountMenu', () => {
             active: true,
             assignment: expect.objectContaining({ v: 1, mode: 'account', accountId: 'b' }),
         }));
+    });
+
+    it('renders toolbar and ended variants with custom testIDs', async () => {
+        mockState.agyAccounts = [
+            { accountId: 'a', email: 'alice@x.com', meters: [] },
+        ];
+        const base = createSessionFixture({ id: 's-toolbar', active: true });
+        mockState.session = {
+            ...base,
+            active: true,
+            metadata: { ...base.metadata!, nativeTerminal: true, flavor: 'agy', machineId: 'm1', agyAccountId: 'a' },
+        };
+
+        const toolbarScreen = await renderScreen(
+            <SessionHeaderAccountMenu
+                sessionId="s-toolbar"
+                variant="toolbar"
+                testID="session-terminal-account-menu-trigger"
+                labelTestID="session-terminal-account-menu-label"
+            />,
+        );
+        expect(toolbarScreen.findByTestId('session-terminal-account-menu-trigger')).not.toBeNull();
+        expect(toolbarScreen.findByTestId('session-terminal-account-menu-label')?.props.children).toContain('a · alice@x.com');
+
+        mockState.session = { ...mockState.session, active: false };
+        const endedScreen = await renderScreen(
+            <SessionHeaderAccountMenu
+                sessionId="s-toolbar"
+                variant="ended"
+                testID="session-ended-account-menu-trigger"
+                labelTestID="session-ended-account-menu-label"
+            />,
+        );
+        expect(endedScreen.findByTestId('session-ended-account-menu-trigger')).not.toBeNull();
     });
 
     it('persists stopped codex session assignment and supports profile, native, and auto choices', async () => {
@@ -201,6 +245,53 @@ describe('SessionHeaderAccountMenu', () => {
             agentId: 'codex',
             assignment: expect.objectContaining({ v: 1, mode: 'native' }),
         }));
+    });
+
+    it('renders SessionInfoAccountItem as an interactive dropdown when mutable and read-only Item when view-only', async () => {
+        mockState.agyAccounts = [{ accountId: 'a', email: 'alice@x.com', meters: [] }];
+        const base = createSessionFixture({ id: 's-info', active: true });
+        mockState.session = {
+            ...base,
+            active: true,
+            metadata: { ...base.metadata!, nativeTerminal: true, flavor: 'agy', machineId: 'm1', agyAccountId: 'a' },
+        };
+
+        const editableScreen = await renderScreen(
+            <SessionInfoAccountItem
+                sessionId="s-info"
+                session={mockState.session}
+                agentIcon={null}
+                fallbackRow={{ title: 'sessionInfo.sessionAccount', detail: 'a' }}
+                showDivider={false}
+            />,
+        );
+        expect(editableScreen.findByTestId('session-info-account-trigger')).not.toBeNull();
+        const dropdown = editableScreen.root.findByType('DropdownMenu' as any);
+        expect(dropdown.props.itemTrigger.itemProps.showDivider).toBe(false);
+        await act(async () => {
+            dropdown.props.onSelect('agy:a');
+        });
+        expect(assignAgySpy).toHaveBeenCalledWith(expect.objectContaining({
+            sessionId: 's-info',
+            active: true,
+            assignment: expect.objectContaining({ mode: 'account', accountId: 'a' }),
+        }));
+
+        mockState.session = { ...mockState.session, accessLevel: 'view' };
+        const readOnlyScreen = await renderScreen(
+            <SessionInfoAccountItem
+                sessionId="s-info"
+                session={mockState.session}
+                agentIcon={null}
+                fallbackRow={{ title: 'sessionInfo.sessionAccount', detail: 'a' }}
+                showDivider={false}
+            />,
+        );
+        expect(readOnlyScreen.findByTestId('session-info-account-trigger')).toBeNull();
+        const item = readOnlyScreen.root.findByType('Item' as any);
+        expect(item.props.detail).toBe('a');
+        expect(item.props.showChevron).toBe(false);
+        expect(item.props.showDivider).toBe(false);
     });
 
     it('hides the switcher for read-only shared sessions', async () => {

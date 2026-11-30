@@ -31,12 +31,15 @@ export const embeddedTerminalPaneStyles = StyleSheet.create((theme) => ({
     toolbarTitle: {
         fontSize: 13,
         color: theme.colors.text.secondary,
+        flexShrink: 1,
+        minWidth: 0,
         ...Typography.default('semiBold'),
     },
     toolbarRight: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
+        flexShrink: 0,
     },
     banner: {
         paddingHorizontal: 12,

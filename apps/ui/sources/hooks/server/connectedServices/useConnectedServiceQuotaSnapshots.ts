@@ -79,8 +79,12 @@ export function useConnectedServiceQuotaSnapshots(
   profiles: ReadonlyArray<ConnectedServiceQuotaProfileRef>,
   options: Readonly<{ fetchPolicy?: ConnectedServiceQuotaSnapshotsFetchPolicy }> = {},
 ): ConnectedServiceQuotaSnapshotsResult {
-  const auth = useAuth();
-  const credentials = auth.credentials;
+  let credentials: ReturnType<typeof useAuth>['credentials'] = null;
+  try {
+    credentials = useAuth()?.credentials ?? null;
+  } catch {
+    credentials = null;
+  }
   const quotasEnabled = useFeatureEnabled('connectedServices.quotas');
   const credentialScope = quotasEnabled && credentials ? resolveAuthCredentialsScopeKey(credentials) : '';
   const fetchPolicy = options.fetchPolicy ?? 'poll';

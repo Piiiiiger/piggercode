@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useSessionArchivePending } from '@/hooks/session/useSessionArchivePending';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import { useUnistyles } from 'react-native-unistyles';
 import { useRouter } from 'expo-router';
 
@@ -38,6 +38,7 @@ import {
 import { buildSessionMetadataStabilitySignature } from '@/sync/domains/session/metadata/sessionMetadataStability';
 import { getSessionName } from '@/utils/sessions/sessionUtils';
 import { resolveSessionHeaderActionTargetPx, SESSION_HEADER_ICON_SIZE_PX } from '@/components/sessions/actions/sessionHeaderIconMetrics';
+import { useSessionAccountMenuModel } from '@/components/sessions/actions/SessionHeaderAccountMenu';
 import { Icon } from '@/components/ui/icons/Icon';
 import { emitSessionResumeRequest } from '@/components/sessions/model/sessionResumeRequests';
 
@@ -146,6 +147,8 @@ function didSessionHeaderActionMenuPropsChange(
 
 function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
   const { theme } = useUnistyles();
+  const { width: windowWidth } = useWindowDimensions();
+  const accountSubmenuPlacement = windowWidth > 0 && windowWidth < 520 ? 'bottom' : 'auto-horizontal';
   const router = useRouter();
   const navigateToSession = useNavigateToSession();
   const settings = useSettings();
@@ -159,6 +162,10 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
     () => open ? readCurrentSessionForOpenMenu(props.sessionId, props.session) : props.session,
     [open, props.session, props.sessionId],
   );
+  const accountMenu = useSessionAccountMenuModel({
+    sessionId: props.sessionId,
+    session,
+  });
   const organizationProjection = useSessionOrganizationProjection(sessionServerId ?? null);
   const organizationListViewState = React.useMemo(() => buildSessionOrganizationListViewState({
     serverId: sessionServerId ?? '',
@@ -193,6 +200,22 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
       out.push(...props.extraItems);
     }
 
+    if (accountMenu.available) {
+      out.push({
+        id: 'header.sessionAccount',
+        testID: 'session-header-action-menu-account',
+        title: t('sessionInfo.switchAccountMenuTitle'),
+        subtitle: accountMenu.pillLabel,
+        disabled: accountMenu.saving,
+        icon: <Icon name="key" size={16} color={theme.colors.chrome.header.foreground} />,
+        submenu: {
+          items: accountMenu.items,
+          placement: accountSubmenuPlacement,
+          maxWidthCap: 320,
+        },
+      });
+    }
+
     const existingActionIds = new Set(out.map((item) => item.id));
     for (const actionId of listVisibleSessionActionIds({
       target: sessionActionTarget,
@@ -213,6 +236,11 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
 
     return out;
   }, [
+    accountMenu.available,
+    accountMenu.items,
+    accountMenu.pillLabel,
+    accountMenu.saving,
+    accountSubmenuPlacement,
     props.extraItems,
     archivePending,
     sessionActionTarget,
@@ -229,6 +257,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
       onSelect={(actionId) => {
         setOpen(false);
         if (props.onSelectExtraItem?.(actionId) === true) return;
+        if (accountMenu.onSelectItem(actionId)) return;
         const manualReadState = resolveManualReadStateFromSessionActionId(actionId);
         if (manualReadState) {
           const sessionActionId = manualReadState === 'read'

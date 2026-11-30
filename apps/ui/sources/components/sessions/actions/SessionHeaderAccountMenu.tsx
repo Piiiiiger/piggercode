@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
@@ -15,6 +15,7 @@ import { getAgentCore, resolveAgentIdFromFlavor } from '@/agents/catalog/catalog
 import { ConnectedServiceQuotaBadgesView } from '@/components/settings/connectedServices/ConnectedServiceQuotaBadgesView';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { Icon, ICON_SIZE } from '@/components/ui/icons/Icon';
+import { Item } from '@/components/ui/lists/Item';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { useConnectedServiceQuotaBadges } from '@/hooks/server/connectedServices/useConnectedServiceQuotaBadges';
@@ -47,34 +48,47 @@ import { useProfile } from '@/sync/store/hooks';
 import { t } from '@/text';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
-export type SessionHeaderAccountMenuProps = Readonly<{
-    sessionId: string;
-    session: Session;
+const EMPTY_ITEMS: readonly DropdownMenuItem[] = [];
+const NOOP_SELECT = (): boolean => false;
+
+export type SessionAccountMenuModel = Readonly<{
+    available: boolean;
+    pillLabel: string;
+    selectedId: string;
+    items: readonly DropdownMenuItem[];
+    saving: boolean;
+    onSelectItem: (itemId: string) => boolean;
 }>;
 
-export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccountMenu(
-    props: SessionHeaderAccountMenuProps,
-): React.ReactElement | null {
+export function useSessionAccountMenuModel(params: Readonly<{
+    sessionId: string;
+    session?: Session | null;
+}>): SessionAccountMenuModel {
     const { theme } = useUnistyles();
     const router = useRouter();
-    const liveSession = useSession(props.sessionId) ?? props.session;
-    const [open, setOpen] = React.useState(false);
+    const storedSession = useSession(params.sessionId);
+    const liveSession = storedSession ?? params.session ?? null;
     const [saving, setSaving] = React.useState(false);
 
-    const canMutateSession = !liveSession.accessLevel
+    const canMutateSession = liveSession !== null && (
+        !liveSession.accessLevel
         || liveSession.accessLevel === 'edit'
-        || liveSession.accessLevel === 'admin';
-    const isDirectLinkedSession = getSessionStorageKind(liveSession) === 'direct';
-    const isLegacyRunningChatSession = liveSession.active === true && liveSession.metadata?.nativeTerminal !== true;
+        || liveSession.accessLevel === 'admin'
+    );
+    const isDirectLinkedSession = liveSession ? getSessionStorageKind(liveSession) === 'direct' : false;
+    const isLegacyRunningChatSession = liveSession?.active === true && liveSession.metadata?.nativeTerminal !== true;
 
-    const resolvedAgentId = resolveAgentIdFromSessionMetadata(liveSession.metadata)
-        ?? resolveAgentIdFromFlavor(liveSession.metadata?.flavor ?? null);
+    const resolvedAgentId = liveSession
+        ? (resolveAgentIdFromSessionMetadata(liveSession.metadata)
+            ?? resolveAgentIdFromFlavor(liveSession.metadata?.flavor ?? null))
+        : null;
     const isAgy = resolvedAgentId === 'agy';
     const isTerminalConnectedAgent = resolvedAgentId === 'codex' || resolvedAgentId === 'claude';
 
     const machineId = React.useMemo(() => {
+        if (!liveSession) return null;
         const displayMachineId = readDisplayMachineTargetForSession({
-            sessionId: props.sessionId,
+            sessionId: params.sessionId,
             metadata: liveSession.metadata,
         })?.machineId;
         if (typeof displayMachineId === 'string' && displayMachineId.trim()) {
@@ -84,9 +98,12 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
         return typeof rawMetaMachineId === 'string' && rawMetaMachineId.trim()
             ? rawMetaMachineId.trim()
             : null;
-    }, [liveSession.metadata, props.sessionId]);
+    }, [liveSession, params.sessionId]);
 
-    const agyAccounts = useMachineAgyAccounts(machineId, canMutateSession && !isDirectLinkedSession && isAgy);
+    const agyAccounts = useMachineAgyAccounts(
+        machineId,
+        canMutateSession && !isDirectLinkedSession && !isLegacyRunningChatSession && isAgy,
+    );
     const accountProfile = useProfile();
     const connectedServicesProfileLabelByKey = useSetting('connectedServicesProfileLabelByKey');
 
@@ -97,7 +114,7 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
     }, [resolvedAgentId]);
 
     const selectableTerminalProfiles = React.useMemo(() => {
-        if (!isTerminalConnectedAgent) return [];
+        if (!isTerminalConnectedAgent || !resolvedAgentId) return [];
         const byService = buildConnectedServiceProfileOptionsByServiceId({
             accountProfileConnectedServicesV2: accountProfile?.connectedServicesV2 ?? [],
             agentCore: getAgentCore(resolvedAgentId),
@@ -113,7 +130,7 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
             }
         }
         return list;
-    }, [accountProfile?.connectedServicesV2, connectedServicesProfileLabelByKey, isTerminalConnectedAgent, terminalServices]);
+    }, [accountProfile?.connectedServicesV2, connectedServicesProfileLabelByKey, isTerminalConnectedAgent, resolvedAgentId, terminalServices]);
 
     const quotaRequestProfiles = React.useMemo(
         () => selectableTerminalProfiles.map(({ serviceId, option }) => ({
@@ -125,18 +142,18 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
     );
     const quotaBadgesByKey = useConnectedServiceQuotaBadges(quotaRequestProfiles);
 
-    const activeAgyAccountId = React.useMemo(() => readAgyAccountId(liveSession.metadata), [liveSession.metadata]);
-    const agyAssignment = React.useMemo(() => readAgyAccountAssignment(liveSession.metadata), [liveSession.metadata]);
+    const activeAgyAccountId = React.useMemo(() => readAgyAccountId(liveSession?.metadata), [liveSession?.metadata]);
+    const agyAssignment = React.useMemo(() => readAgyAccountAssignment(liveSession?.metadata), [liveSession?.metadata]);
 
     const terminalAssignment = React.useMemo(
-        () => readTerminalAccountAssignment(liveSession.metadata),
-        [liveSession.metadata],
+        () => readTerminalAccountAssignment(liveSession?.metadata),
+        [liveSession?.metadata],
     );
     const activeTerminalSelection = React.useMemo(
-        () => (isTerminalConnectedAgent
-            ? readActiveTerminalConnectedSelection(liveSession.metadata, resolvedAgentId)
+        () => (isTerminalConnectedAgent && resolvedAgentId
+            ? readActiveTerminalConnectedSelection(liveSession?.metadata, resolvedAgentId)
             : null),
-        [isTerminalConnectedAgent, liveSession.metadata, resolvedAgentId],
+        [isTerminalConnectedAgent, liveSession?.metadata, resolvedAgentId],
     );
 
     const labelForAgyId = React.useCallback((id: string): string => {
@@ -161,205 +178,11 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
         }
     }, []);
 
-    if (!canMutateSession || isDirectLinkedSession || isLegacyRunningChatSession || (!isAgy && !isTerminalConnectedAgent)) {
-        return null;
-    }
-
-    if (isAgy && agyAccounts.length === 0 && !activeAgyAccountId && !agyAssignment) {
-        return null;
-    }
-
-    let pillLabel: string;
-    let selectedId: string;
-    const items: DropdownMenuItem[] = [];
-
-    if (isAgy) {
-        const isAutoAssigned = agyAssignment?.mode !== 'account';
-        if (liveSession.active) {
-            const displayId = activeAgyAccountId ?? (agyAssignment?.mode === 'account' ? agyAssignment.accountId : null);
-            pillLabel = isAutoAssigned
-                ? (displayId ? t('sessionInfo.sessionAccountAutoPrefix', { account: labelForAgyId(displayId) }) : t('sessionInfo.accountAuto'))
-                : labelForAgyId(displayId ?? agyAssignment.accountId);
-        } else if (agyAssignment?.mode === 'account') {
-            pillLabel = labelForAgyId(agyAssignment.accountId);
-        } else if (agyAssignment?.mode === 'auto') {
-            pillLabel = t('sessionInfo.accountAuto');
-        } else {
-            pillLabel = activeAgyAccountId
-                ? t('sessionInfo.sessionAccountAutoPrefix', { account: labelForAgyId(activeAgyAccountId) })
-                : t('sessionInfo.accountAuto');
-        }
-
-        selectedId = agyAssignment?.mode === 'account' ? `agy:${agyAssignment.accountId}` : 'agy:auto';
-
-        items.push({
-            id: 'agy:auto',
-            testID: 'session-header-account-item:auto',
-            title: t('sessionInfo.accountAuto'),
-            subtitle: t('sessionInfo.accountAutoSubtitle'),
-            icon: (
-                <Icon
-                    name={isAutoAssigned ? 'check-circle' : 'circle'}
-                    size={ICON_SIZE.sm}
-                    color={theme.colors.accent.blue}
-                />
-            ),
-        });
-
-        for (const account of agyAccounts) {
-            const isSelected = agyAssignment?.mode === 'account' && agyAssignment.accountId === account.accountId;
-            const pct = formatAgyLowestRemainingPercent(account);
-            items.push({
-                id: `agy:${account.accountId}`,
-                testID: `session-header-account-item:${account.accountId}`,
-                title: formatAgyAccountWithSlot(account),
-                subtitle: pct ? `${pct} remaining` : undefined,
-                icon: (
-                    <Icon
-                        name={isSelected ? 'check-circle' : 'circle'}
-                        size={ICON_SIZE.sm}
-                        color={theme.colors.accent.blue}
-                    />
-                ),
-            });
-        }
-
-        if (agyAccounts.length === 0) {
-            const fallbackId = agyAssignment?.mode === 'account' ? agyAssignment.accountId : activeAgyAccountId;
-            if (fallbackId) {
-                items.push({
-                    id: `agy:${fallbackId}`,
-                    testID: `session-header-account-item:${fallbackId}`,
-                    title: agyAccountLabel({ accountId: fallbackId }),
-                    disabled: true,
-                    icon: (
-                        <Icon
-                            name={agyAssignment?.mode === 'account' ? 'check-circle' : 'circle'}
-                            size={ICON_SIZE.sm}
-                            color={theme.colors.text.tertiary}
-                        />
-                    ),
-                });
-            }
-        }
-
-        items.push({
-            id: 'agy:manage',
-            testID: 'session-header-account-item:manage',
-            title: t('sessionInfo.accountManage'),
-            icon: <Icon name="sliders-horizontal" size={ICON_SIZE.sm} color={theme.colors.text.tertiary} />,
-        });
-    } else {
-        const agent = resolvedAgentId;
-        const primaryServiceId = resolvePrimaryServiceIdForTerminalAgent(agent);
-        const isApiKeyProfileSelection = activeTerminalSelection?.kind === 'profile'
-            && activeTerminalSelection.serviceId !== primaryServiceId;
-        const selectedMode = terminalAssignment
-            ? terminalAssignment.mode
-            : activeTerminalSelection?.kind === 'native'
-                ? 'native'
-                : isApiKeyProfileSelection
-                    ? 'profile'
-                    : activeTerminalSelection?.kind === 'profile' || selectableTerminalProfiles.length > 0
-                        ? 'auto'
-                        : 'native';
-
-        if (liveSession.active) {
-            if (activeTerminalSelection?.kind === 'profile') {
-                const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
-                pillLabel = (terminalAssignment?.mode === 'profile' || isApiKeyProfileSelection)
-                    ? profileLabel
-                    : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
-            } else {
-                pillLabel = t('sessionInfo.accountNative');
-            }
-        } else if (terminalAssignment?.mode === 'profile') {
-            pillLabel = labelForTerminalProfile(terminalAssignment.serviceId, terminalAssignment.profileId);
-        } else if (terminalAssignment?.mode === 'native') {
-            pillLabel = t('sessionInfo.accountNative');
-        } else if (terminalAssignment?.mode === 'auto') {
-            pillLabel = t('sessionInfo.accountAuto');
-        } else if (activeTerminalSelection?.kind === 'profile') {
-            const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
-            pillLabel = isApiKeyProfileSelection
-                ? profileLabel
-                : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
-        } else if (selectableTerminalProfiles.length > 0 && !activeTerminalSelection) {
-            pillLabel = t('sessionInfo.accountAuto');
-        } else {
-            pillLabel = t('sessionInfo.accountNative');
-        }
-
-        selectedId = terminalAssignment?.mode === 'profile'
-            ? `terminal:profile:${terminalAssignment.serviceId}:${terminalAssignment.profileId}`
-            : selectedMode === 'native'
-                ? 'terminal:native'
-                : 'terminal:auto';
-
-        if (selectableTerminalProfiles.length > 0) {
-            items.push({
-                id: 'terminal:auto',
-                testID: 'session-header-account-item:auto',
-                title: t('sessionInfo.accountAuto'),
-                subtitle: t('sessionInfo.accountAutoSubtitle'),
-                icon: (
-                    <Icon
-                        name={selectedMode === 'auto' ? 'check-circle' : 'circle'}
-                        size={ICON_SIZE.sm}
-                        color={theme.colors.accent.blue}
-                    />
-                ),
-            });
-        }
-
-        for (const { serviceId, option } of selectableTerminalProfiles) {
-            const isSelected = terminalAssignment?.mode === 'profile'
-                && terminalAssignment.serviceId === serviceId
-                && terminalAssignment.profileId === option.profileId;
-            const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
-            items.push({
-                id: `terminal:profile:${serviceId}:${option.profileId}`,
-                testID: `session-header-account-item:${serviceId}:${option.profileId}`,
-                title: formatConnectedProfileOptionLabel(option),
-                subtitle: option.profileId,
-                rightElement: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
-                icon: (
-                    <Icon
-                        name={isSelected ? 'check-circle' : 'circle'}
-                        size={ICON_SIZE.sm}
-                        color={theme.colors.accent.blue}
-                    />
-                ),
-            });
-        }
-
-        items.push({
-            id: 'terminal:native',
-            testID: 'session-header-account-item:native',
-            title: t('sessionInfo.accountNative'),
-            subtitle: t('sessionInfo.accountNativeSubtitle'),
-            icon: (
-                <Icon
-                    name={selectedMode === 'native' ? 'check-circle' : 'circle'}
-                    size={ICON_SIZE.sm}
-                    color={theme.colors.accent.blue}
-                />
-            ),
-        });
-
-        items.push({
-            id: `terminal:manage:${agent}`,
-            testID: 'session-header-account-item:manage',
-            title: t('sessionInfo.accountManage'),
-            icon: <Icon name="sliders-horizontal" size={ICON_SIZE.sm} color={theme.colors.text.tertiary} />,
-        });
-    }
-
-    const onSelectItem = (itemId: string) => {
-        setOpen(false);
+    const onSelectItem = React.useCallback((itemId: string): boolean => {
+        if (!liveSession) return false;
         if (itemId === 'agy:manage') {
             router.push('/settings/connected-services');
-            return;
+            return true;
         }
         if (itemId.startsWith('terminal:manage:')) {
             const agent = itemId.slice('terminal:manage:'.length) as 'codex' | 'claude';
@@ -367,10 +190,10 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
                 pathname: '/settings/connected-services/[serviceId]',
                 params: { serviceId: resolvePrimaryServiceIdForTerminalAgent(agent) },
             } as any);
-            return;
+            return true;
         }
 
-        if (isAgy) {
+        if (isAgy && itemId.startsWith('agy:')) {
             const nextAssignment = itemId === 'agy:auto'
                 ? ({ v: 1, mode: 'auto', assignedAtMs: Date.now() } as const)
                 : ({ v: 1, mode: 'account', accountId: itemId.slice('agy:'.length), assignedAtMs: Date.now() } as const);
@@ -378,7 +201,7 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
             fireAndForget((async () => {
                 try {
                     const result = await assignAgySessionAccount({
-                        sessionId: props.sessionId,
+                        sessionId: params.sessionId,
                         active: liveSession.active === true,
                         assignment: nextAssignment,
                     });
@@ -387,10 +210,10 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
                     setSaving(false);
                 }
             })(), { tag: 'SessionHeaderAccountMenu.assignAgy' });
-            return;
+            return true;
         }
 
-        if (isTerminalConnectedAgent) {
+        if (isTerminalConnectedAgent && resolvedAgentId && itemId.startsWith('terminal:')) {
             let nextAssignment:
                 | { v: 1; mode: 'auto'; assignedAtMs: number }
                 | { v: 1; mode: 'native'; assignedAtMs: number }
@@ -403,19 +226,19 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
             } else if (itemId.startsWith('terminal:profile:')) {
                 const rest = itemId.slice('terminal:profile:'.length);
                 const sep = rest.indexOf(':');
-                if (sep <= 0) return;
+                if (sep <= 0) return false;
                 const serviceId = rest.slice(0, sep) as ConnectedServiceId;
                 const profileId = rest.slice(sep + 1);
                 nextAssignment = { v: 1, mode: 'profile', serviceId, profileId, assignedAtMs: Date.now() };
             } else {
-                return;
+                return false;
             }
 
             setSaving(true);
             fireAndForget((async () => {
                 try {
                     const result = await assignTerminalSessionAccount({
-                        sessionId: props.sessionId,
+                        sessionId: params.sessionId,
                         active: liveSession.active === true,
                         agentId: resolvedAgentId,
                         assignment: nextAssignment,
@@ -425,17 +248,305 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
                     setSaving(false);
                 }
             })(), { tag: 'SessionHeaderAccountMenu.assignTerminal' });
+            return true;
         }
-    };
 
-    return (
+        return false;
+    }, [handleAssignResult, isAgy, isTerminalConnectedAgent, liveSession, params.sessionId, resolvedAgentId, router]);
+
+    return React.useMemo<SessionAccountMenuModel>(() => {
+        if (
+            !liveSession
+            || !canMutateSession
+            || isDirectLinkedSession
+            || isLegacyRunningChatSession
+            || (!isAgy && !isTerminalConnectedAgent)
+        ) {
+            return {
+                available: false,
+                pillLabel: '',
+                selectedId: '',
+                items: EMPTY_ITEMS,
+                saving: false,
+                onSelectItem: NOOP_SELECT,
+            };
+        }
+
+        if (isAgy && agyAccounts.length === 0 && !activeAgyAccountId && !agyAssignment) {
+            return {
+                available: false,
+                pillLabel: '',
+                selectedId: '',
+                items: EMPTY_ITEMS,
+                saving: false,
+                onSelectItem: NOOP_SELECT,
+            };
+        }
+
+        let pillLabel: string;
+        let selectedId: string;
+        const items: DropdownMenuItem[] = [];
+
+        if (isAgy) {
+            const isAutoAssigned = agyAssignment?.mode !== 'account';
+            if (liveSession.active) {
+                const displayId = activeAgyAccountId ?? (agyAssignment?.mode === 'account' ? agyAssignment.accountId : null);
+                pillLabel = isAutoAssigned
+                    ? (displayId ? t('sessionInfo.sessionAccountAutoPrefix', { account: labelForAgyId(displayId) }) : t('sessionInfo.accountAuto'))
+                    : labelForAgyId(displayId ?? agyAssignment.accountId);
+            } else if (agyAssignment?.mode === 'account') {
+                pillLabel = labelForAgyId(agyAssignment.accountId);
+            } else if (agyAssignment?.mode === 'auto') {
+                pillLabel = t('sessionInfo.accountAuto');
+            } else {
+                pillLabel = activeAgyAccountId
+                    ? t('sessionInfo.sessionAccountAutoPrefix', { account: labelForAgyId(activeAgyAccountId) })
+                    : t('sessionInfo.accountAuto');
+            }
+
+            selectedId = agyAssignment?.mode === 'account' ? `agy:${agyAssignment.accountId}` : 'agy:auto';
+
+            items.push({
+                id: 'agy:auto',
+                testID: 'session-header-account-item:auto',
+                title: t('sessionInfo.accountAuto'),
+                subtitle: t('sessionInfo.accountAutoSubtitle'),
+                icon: (
+                    <Icon
+                        name={isAutoAssigned ? 'check-circle' : 'circle'}
+                        size={ICON_SIZE.sm}
+                        color={theme.colors.accent.blue}
+                    />
+                ),
+            });
+
+            for (const account of agyAccounts) {
+                const isSelected = agyAssignment?.mode === 'account' && agyAssignment.accountId === account.accountId;
+                const pct = formatAgyLowestRemainingPercent(account);
+                items.push({
+                    id: `agy:${account.accountId}`,
+                    testID: `session-header-account-item:${account.accountId}`,
+                    title: formatAgyAccountWithSlot(account),
+                    subtitle: pct ? `${pct} remaining` : undefined,
+                    icon: (
+                        <Icon
+                            name={isSelected ? 'check-circle' : 'circle'}
+                            size={ICON_SIZE.sm}
+                            color={theme.colors.accent.blue}
+                        />
+                    ),
+                });
+            }
+
+            if (agyAccounts.length === 0) {
+                const fallbackId = agyAssignment?.mode === 'account' ? agyAssignment.accountId : activeAgyAccountId;
+                if (fallbackId) {
+                    items.push({
+                        id: `agy:${fallbackId}`,
+                        testID: `session-header-account-item:${fallbackId}`,
+                        title: agyAccountLabel({ accountId: fallbackId }),
+                        disabled: true,
+                        icon: (
+                            <Icon
+                                name={agyAssignment?.mode === 'account' ? 'check-circle' : 'circle'}
+                                size={ICON_SIZE.sm}
+                                color={theme.colors.text.tertiary}
+                            />
+                        ),
+                    });
+                }
+            }
+
+            items.push({
+                id: 'agy:manage',
+                testID: 'session-header-account-item:manage',
+                title: t('sessionInfo.accountManage'),
+                icon: <Icon name="sliders-horizontal" size={ICON_SIZE.sm} color={theme.colors.text.tertiary} />,
+            });
+        } else {
+            const agent = resolvedAgentId as 'codex' | 'claude';
+            const primaryServiceId = resolvePrimaryServiceIdForTerminalAgent(agent);
+            const isApiKeyProfileSelection = activeTerminalSelection?.kind === 'profile'
+                && activeTerminalSelection.serviceId !== primaryServiceId;
+            const selectedMode = terminalAssignment
+                ? terminalAssignment.mode
+                : activeTerminalSelection?.kind === 'native'
+                    ? 'native'
+                    : isApiKeyProfileSelection
+                        ? 'profile'
+                        : activeTerminalSelection?.kind === 'profile' || selectableTerminalProfiles.length > 0
+                            ? 'auto'
+                            : 'native';
+
+            if (liveSession.active) {
+                if (activeTerminalSelection?.kind === 'profile') {
+                    const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
+                    pillLabel = (terminalAssignment?.mode === 'profile' || isApiKeyProfileSelection)
+                        ? profileLabel
+                        : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
+                } else {
+                    pillLabel = t('sessionInfo.accountNative');
+                }
+            } else if (terminalAssignment?.mode === 'profile') {
+                pillLabel = labelForTerminalProfile(terminalAssignment.serviceId, terminalAssignment.profileId);
+            } else if (terminalAssignment?.mode === 'native') {
+                pillLabel = t('sessionInfo.accountNative');
+            } else if (terminalAssignment?.mode === 'auto') {
+                pillLabel = t('sessionInfo.accountAuto');
+            } else if (activeTerminalSelection?.kind === 'profile') {
+                const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
+                pillLabel = isApiKeyProfileSelection
+                    ? profileLabel
+                    : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
+            } else if (selectableTerminalProfiles.length > 0 && !activeTerminalSelection) {
+                pillLabel = t('sessionInfo.accountAuto');
+            } else {
+                pillLabel = t('sessionInfo.accountNative');
+            }
+
+            selectedId = terminalAssignment?.mode === 'profile'
+                ? `terminal:profile:${terminalAssignment.serviceId}:${terminalAssignment.profileId}`
+                : selectedMode === 'native'
+                    ? 'terminal:native'
+                    : 'terminal:auto';
+
+            if (selectableTerminalProfiles.length > 0) {
+                items.push({
+                    id: 'terminal:auto',
+                    testID: 'session-header-account-item:auto',
+                    title: t('sessionInfo.accountAuto'),
+                    subtitle: t('sessionInfo.accountAutoSubtitle'),
+                    icon: (
+                        <Icon
+                            name={selectedMode === 'auto' ? 'check-circle' : 'circle'}
+                            size={ICON_SIZE.sm}
+                            color={theme.colors.accent.blue}
+                        />
+                    ),
+                });
+            }
+
+            for (const { serviceId, option } of selectableTerminalProfiles) {
+                const isSelected = terminalAssignment?.mode === 'profile'
+                    && terminalAssignment.serviceId === serviceId
+                    && terminalAssignment.profileId === option.profileId;
+                const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
+                items.push({
+                    id: `terminal:profile:${serviceId}:${option.profileId}`,
+                    testID: `session-header-account-item:${serviceId}:${option.profileId}`,
+                    title: formatConnectedProfileOptionLabel(option),
+                    subtitle: option.profileId,
+                    rightElement: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
+                    icon: (
+                        <Icon
+                            name={isSelected ? 'check-circle' : 'circle'}
+                            size={ICON_SIZE.sm}
+                            color={theme.colors.accent.blue}
+                        />
+                    ),
+                });
+            }
+
+            items.push({
+                id: 'terminal:native',
+                testID: 'session-header-account-item:native',
+                title: t('sessionInfo.accountNative'),
+                subtitle: t('sessionInfo.accountNativeSubtitle'),
+                icon: (
+                    <Icon
+                        name={selectedMode === 'native' ? 'check-circle' : 'circle'}
+                        size={ICON_SIZE.sm}
+                        color={theme.colors.accent.blue}
+                    />
+                ),
+            });
+
+            items.push({
+                id: `terminal:manage:${agent}`,
+                testID: 'session-header-account-item:manage',
+                title: t('sessionInfo.accountManage'),
+                icon: <Icon name="sliders-horizontal" size={ICON_SIZE.sm} color={theme.colors.text.tertiary} />,
+            });
+        }
+
+        return {
+            available: true,
+            pillLabel,
+            selectedId,
+            items,
+            saving,
+            onSelectItem,
+        };
+    }, [
+        activeAgyAccountId,
+        activeTerminalSelection,
+        agyAccounts,
+        agyAssignment,
+        canMutateSession,
+        isAgy,
+        isDirectLinkedSession,
+        isLegacyRunningChatSession,
+        isTerminalConnectedAgent,
+        labelForAgyId,
+        labelForTerminalProfile,
+        liveSession,
+        onSelectItem,
+        quotaBadgesByKey,
+        resolvedAgentId,
+        saving,
+        selectableTerminalProfiles,
+        terminalAssignment,
+        theme.colors.accent.blue,
+        theme.colors.text.tertiary,
+    ]);
+}
+
+export type SessionHeaderAccountMenuProps = Readonly<{
+    sessionId: string;
+    session?: Session | null;
+    variant?: 'header' | 'toolbar' | 'ended';
+    testID?: string;
+    labelTestID?: string;
+}>;
+
+export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccountMenu(
+    props: SessionHeaderAccountMenuProps,
+): React.ReactElement | null {
+    const { theme } = useUnistyles();
+    const { width: windowWidth } = useWindowDimensions();
+    const [open, setOpen] = React.useState(false);
+    const variant = props.variant ?? 'header';
+    const model = useSessionAccountMenuModel({
+        sessionId: props.sessionId,
+        session: props.session,
+    });
+
+    if (!model.available) {
+        return null;
+    }
+
+    const triggerTestID = props.testID ?? 'session-header-account-menu-trigger';
+    const labelTestID = props.labelTestID ?? 'session-header-account-menu-label';
+    const isToolbar = variant === 'toolbar';
+    const isEnded = variant === 'ended';
+    const compactToolbar = isToolbar && windowWidth > 0 && windowWidth < 520;
+    const pillMaxWidth = isToolbar
+        ? (compactToolbar ? 124 : 220)
+        : isEnded
+            ? 260
+            : 168;
+
+    const dropdown = (
         <DropdownMenu
             open={open}
             onOpenChange={setOpen}
-            items={items}
-            selectedId={selectedId}
-            onSelect={onSelectItem}
-            placement="bottom"
+            items={model.items}
+            selectedId={model.selectedId}
+            onSelect={(itemId) => {
+                setOpen(false);
+                model.onSelectItem(itemId);
+            }}
+            placement="auto-vertical"
             variant="slim"
             rowKind="selectableRow"
             search={false}
@@ -444,61 +555,168 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
             trigger={({ toggle }) => (
                 <Pressable
                     onPress={toggle}
-                    disabled={saving}
-                    testID="session-header-account-menu-trigger"
+                    disabled={model.saving}
+                    testID={triggerTestID}
                     accessibilityRole="button"
-                    accessibilityLabel={`${t('sessionInfo.sessionAccount')}: ${pillLabel}`}
+                    accessibilityLabel={`${t('sessionInfo.sessionAccount')}: ${model.pillLabel}`}
                     style={({ pressed }) => [
-                        styles.pill,
+                        isToolbar || isEnded ? styles.toolbarPill : styles.headerPill,
                         {
-                            backgroundColor: theme.colors.state.neutral.background,
-                            opacity: saving ? 0.6 : pressed ? 0.75 : 1,
+                            maxWidth: pillMaxWidth,
+                            backgroundColor: isToolbar || isEnded
+                                ? theme.colors.surface.base
+                                : theme.colors.state.neutral.background,
+                            borderColor: theme.colors.border.default,
+                            opacity: model.saving ? 0.6 : pressed ? 0.75 : 1,
                         },
                     ]}
                 >
                     <View style={styles.pillInner}>
+                        <Icon
+                            name="key"
+                            size={isToolbar || isEnded ? 13 : 11}
+                            color={theme.colors.accent.blue}
+                        />
                         <Text
                             numberOfLines={1}
                             ellipsizeMode="tail"
-                            testID="session-header-account-menu-label"
+                            testID={labelTestID}
                             style={[
-                                styles.pillText,
+                                isToolbar || isEnded ? styles.toolbarPillText : styles.headerPillText,
                                 {
-                                    color: theme.colors.state.neutral.foreground,
+                                    color: isToolbar || isEnded
+                                        ? theme.colors.text.primary
+                                        : theme.colors.state.neutral.foreground,
                                     ...Typography.default('semiBold'),
                                 },
                             ]}
                         >
-                            {pillLabel}
+                            {model.pillLabel}
                         </Text>
                         <Icon
                             name="caret-down"
-                            size={12}
-                            color={theme.colors.state.neutral.foreground}
+                            size={isToolbar || isEnded ? 12 : 11}
+                            color={isToolbar || isEnded
+                                ? theme.colors.text.secondary
+                                : theme.colors.state.neutral.foreground}
                         />
                     </View>
                 </Pressable>
             )}
         />
     );
+
+    if (isEnded) {
+        return (
+            <View style={styles.endedRow}>
+                <Text style={[styles.endedLabel, { color: theme.colors.text.secondary, ...Typography.default() }]}>
+                    {`${t('sessionInfo.sessionAccount')}:`}
+                </Text>
+                {dropdown}
+            </View>
+        );
+    }
+
+    return dropdown;
+});
+
+export const SessionInfoAccountItem = React.memo(function SessionInfoAccountItem(props: Readonly<{
+    sessionId: string;
+    session: Session;
+    agentIcon: React.ReactNode;
+    fallbackRow: Readonly<{ title: string; detail: string }> | null;
+    showDivider?: boolean;
+}>): React.ReactElement {
+    const [open, setOpen] = React.useState(false);
+    const model = useSessionAccountMenuModel({
+        sessionId: props.sessionId,
+        session: props.session,
+    });
+
+    if (model.available) {
+        return (
+            <DropdownMenu
+                open={open}
+                onOpenChange={setOpen}
+                items={model.items}
+                selectedId={model.selectedId}
+                onSelect={(itemId) => {
+                    setOpen(false);
+                    model.onSelectItem(itemId);
+                }}
+                placement="auto-vertical"
+                variant="slim"
+                rowKind="selectableRow"
+                search={false}
+                matchTriggerWidth={false}
+                maxWidthCap={320}
+                itemTrigger={{
+                    title: props.fallbackRow?.title ?? t('sessionInfo.sessionAccount'),
+                    icon: props.agentIcon,
+                    showSelectedSubtitle: false,
+                    detailFormatter: () => model.pillLabel,
+                    itemProps: {
+                        testID: 'session-info-account-trigger',
+                        loading: model.saving,
+                        ...(props.showDivider !== undefined ? { showDivider: props.showDivider } : {}),
+                    },
+                }}
+            />
+        );
+    }
+
+    return (
+        <Item
+            title={props.fallbackRow?.title ?? t('sessionInfo.sessionAccount')}
+            detail={props.fallbackRow?.detail ?? t('sessionInfo.accountAuto')}
+            icon={props.agentIcon}
+            showChevron={false}
+            showDivider={props.showDivider}
+        />
+    );
 });
 
 const styles = StyleSheet.create(() => ({
-    pill: {
+    headerPill: {
         borderRadius: 8,
+        borderWidth: 1,
         paddingHorizontal: 8,
         paddingVertical: 2,
-        maxWidth: 190,
+        flexShrink: 1,
+    },
+    toolbarPill: {
+        borderRadius: 8,
+        borderWidth: 1,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
         flexShrink: 1,
     },
     pillInner: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
+        minWidth: 0,
     },
-    pillText: {
-        fontSize: 10,
+    headerPillText: {
+        fontSize: 11,
         lineHeight: 14,
         flexShrink: 1,
+        minWidth: 0,
+    },
+    toolbarPillText: {
+        fontSize: 12,
+        lineHeight: 16,
+        flexShrink: 1,
+        minWidth: 0,
+    },
+    endedRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        flexWrap: 'wrap',
+    },
+    endedLabel: {
+        fontSize: 13,
     },
 }));

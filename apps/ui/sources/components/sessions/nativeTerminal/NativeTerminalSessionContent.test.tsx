@@ -22,10 +22,16 @@ vi.mock('@/modal', async () => {
 });
 // The attached pane draws xterm and opens a PTY on the machine; this view only decides whether to mount it.
 vi.mock('@/components/terminal/embedded/EmbeddedTerminalPane', () => ({
-    EmbeddedTerminalPane: (props: Record<string, unknown>) => React.createElement('EmbeddedTerminalPane', props),
+    EmbeddedTerminalPane: (props: Record<string, unknown>) => React.createElement('EmbeddedTerminalPane', props, props.toolbarActionsStart as React.ReactNode),
 }));
 vi.mock('@/components/terminal/embedded/EmbeddedTerminalToolbarIconButton', () => ({
     EmbeddedTerminalToolbarIconButton: (props: Record<string, unknown>) => React.createElement('EmbeddedTerminalToolbarIconButton', props),
+}));
+vi.mock('@/components/sessions/actions/SessionHeaderAccountMenu', () => ({
+    SessionHeaderAccountMenu: (props: Record<string, unknown>) => React.createElement('SessionHeaderAccountMenu', props),
+}));
+vi.mock('@/components/sessions/terminal/AgyAccountSwitchBanner', () => ({
+    AgyAccountSwitchBanner: (props: Record<string, unknown>) => React.createElement('AgyAccountSwitchBanner', props),
 }));
 vi.mock('@/components/sessions/terminal/useSessionEmbeddedTerminalPty', () => ({
     useSessionEmbeddedTerminalPty: () => ({ status: 'connecting' }),
@@ -63,11 +69,25 @@ describe('NativeTerminalSessionContent', () => {
         expect(screen.findByTestId('session-native-terminal-switch')).not.toBeNull();
     });
 
-    it('attaches to the CLI of a running terminal session', async () => {
+    it('attaches to the CLI of a running terminal session with switch banner and toolbar account menu', async () => {
         const base = createSessionFixture({ active: true });
         const screen = await renderSession({ ...base, metadata: { ...base.metadata!, nativeTerminal: true } });
 
         expect(screen.tree.root.findAllByType('EmbeddedTerminalPane' as never)).toHaveLength(1);
+        expect(screen.tree.root.findAllByType('AgyAccountSwitchBanner' as never)).toHaveLength(1);
+        const menus = screen.tree.root.findAllByType('SessionHeaderAccountMenu' as never);
+        expect(menus).toHaveLength(1);
+        expect(menus[0]!.props.variant).toBe('toolbar');
         expect(screen.findByTestId('session-native-terminal-chat-running')).toBeNull();
+    });
+
+    it('renders the ended-session account selector above the reopen button when stopped', async () => {
+        const stopped = createSessionFixture({ active: false });
+        const screen = await renderSession(stopped);
+
+        expect(screen.findByTestId('session-native-terminal-ended')).not.toBeNull();
+        const menus = screen.tree.root.findAllByType('SessionHeaderAccountMenu' as never);
+        expect(menus).toHaveLength(1);
+        expect(menus[0]!.props.variant).toBe('ended');
     });
 });

@@ -29,6 +29,8 @@ import { resolveProfileById } from '@/sync/domains/profiles/profileUtils';
 import { getProfileDisplayName } from '@/components/profiles/profileDisplay';
 import { DEFAULT_AGENT_ID, getAgentCore, resolveAgentIdFromFlavor } from '@/agents/catalog/catalog';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
+import { SessionInfoAccountItem } from '@/components/sessions/actions/SessionHeaderAccountMenu';
+import { getSessionStorageKind } from '@/sync/domains/session/sessionStorageKind';
 import { agyAccountLabel } from '@/sync/domains/connectedServices/agyAccountLabel';
 import { readAgyAccountAssignment, readAgyAccountId } from '@/sync/domains/connectedServices/agyAccountSwitch';
 import {
@@ -537,6 +539,15 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
         }
         return null;
     }, [accountProfile?.connectedServicesV2, agentId, agyAccountId, agyAssignment, connectedServicesProfileLabelByKey, session.metadata]);
+    const canMutateSessionAccount = !session.accessLevel
+        || session.accessLevel === 'edit'
+        || session.accessLevel === 'admin';
+    const showSessionAccountItem = Boolean(sessionAccountRow) || (
+        session.metadata?.nativeTerminal === true
+        && canMutateSessionAccount
+        && getSessionStorageKind(session) !== 'direct'
+        && (agentId === 'agy' || agentId === 'codex' || agentId === 'claude')
+    );
     const providerDisplayName = React.useMemo(() => t(core.displayNameKey), [core.displayNameKey]);
     const providerSessionIdForDebug = React.useMemo(() => {
         return resolveProviderSessionIdForDebug({
@@ -964,12 +975,12 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
                             copy={vendorResumeId}
                         />
                     )}
-                    {sessionAccountRow ? (
-                        <Item
-                            title={sessionAccountRow.title}
-                            detail={sessionAccountRow.detail}
-                            icon={<AgentIcon agentId={agentId} size={29} color={theme.colors.accent.blue} />}
-                            showChevron={false}
+                    {showSessionAccountItem ? (
+                        <SessionInfoAccountItem
+                            sessionId={session.id}
+                            session={session}
+                            agentIcon={<AgentIcon agentId={agentId} size={29} color={theme.colors.accent.blue} />}
+                            fallbackRow={sessionAccountRow}
                         />
                     ) : null}
                     <Item
