@@ -15,4 +15,10 @@ describe('readDaemonTerminalPtyConfig', () => {
     expect(readDaemonTerminalPtyConfig({ PIGGERCODE_DAEMON_TERMINAL_ENABLED: 'y' }).enabled).toBe(true);
     expect(readDaemonTerminalPtyConfig({ PIGGERCODE_DAEMON_TERMINAL_ENABLED: 'n' }).enabled).toBe(false);
   });
+
+  it('sizes the default buffer and read batch for full-screen truecolor terminal bursts', () => {
+    const config = readDaemonTerminalPtyConfig({});
+    expect(config.sessionManager.bufferMaxBytes).toBe(4_000_000);
+    expect(config.readDefaults.maxBytes).toBe(256 * 1024);
+  });
 });

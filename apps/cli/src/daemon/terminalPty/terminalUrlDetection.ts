@@ -6,7 +6,7 @@ export type DetectedTerminalUrl = Readonly<{
 
 function stripOscSequences(input: string): string {
   // OSC: ESC ] ... BEL  or  ESC ] ... ESC \
-  return input.replace(/\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g, '');
+  return input.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '');
 }
 
 function stripCsiSequences(input: string): string {

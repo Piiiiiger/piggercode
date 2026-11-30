@@ -104,5 +104,10 @@ function trimTerminalSurfaceOutput(output: string): string {
     if (output.length <= TERMINAL_SURFACE_CACHE_MAX_OUTPUT_CHARS) {
         return output;
     }
-    return output.slice(output.length - TERMINAL_SURFACE_CACHE_MAX_OUTPUT_CHARS);
+    let start = output.length - TERMINAL_SURFACE_CACHE_MAX_OUTPUT_CHARS;
+    const firstUnit = output.charCodeAt(start);
+    if (firstUnit >= 0xdc00 && firstUnit <= 0xdfff) {
+        start += 1;
+    }
+    return output.slice(start);
 }

@@ -24,6 +24,7 @@ export type XtermWebViewSurfaceProps = Readonly<{
     onInput: (data: string) => void;
     onResize: (cols: number, rows: number) => void;
     onReady: (cols: number, rows: number) => void;
+    inputEnabled?: boolean;
     fontSize: number;
     lineHeightPx: number;
     bridgeMaxChunkBytes?: number;
@@ -37,6 +38,9 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
         const readyRef = React.useRef(false);
         const pendingWriteRef = React.useRef('');
         const bootRetryCountRef = React.useRef(0);
+        const inputEnabled = props.inputEnabled !== false;
+        const inputEnabledRef = React.useRef(inputEnabled);
+        inputEnabledRef.current = inputEnabled;
         const [reloadNonce, setReloadNonce] = React.useState(0);
         const maxChunkBytes = typeof props.bridgeMaxChunkBytes === 'number' ? props.bridgeMaxChunkBytes : 64_000;
 
@@ -56,6 +60,7 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
                     lineHeightPx: Math.max(10, Math.round(props.lineHeightPx)),
                     maxChunkBytes,
                     allowCdnFallback,
+                    inputEnabled: inputEnabledRef.current,
                 }),
             [
                 allowCdnFallback,
@@ -158,6 +163,15 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
             theme.dark,
         ]);
 
+        React.useEffect(() => {
+            if (!readyRef.current) return;
+            postEnvelope({
+                v: 1,
+                type: 'setInputEnabled',
+                payload: { inputEnabled },
+            });
+        }, [inputEnabled, postEnvelope]);
+
         return (
             <View
                 testID={props.testID}
@@ -206,6 +220,11 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
                                     lineHeight: Math.max(1, Math.min(2.5, props.lineHeightPx / Math.max(1, props.fontSize))),
                                 },
                             });
+                            postEnvelope({
+                                v: 1,
+                                type: 'setInputEnabled',
+                                payload: { inputEnabled: inputEnabledRef.current },
+                            });
                             flushPendingWrite();
                             return;
                         }
@@ -220,6 +239,7 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
                         }
 
                         if (decoded.type === 'input') {
+                            if (!inputEnabledRef.current) return;
                             const payload: any = decoded.payload;
                             const data = payload && typeof payload.data === 'string' ? payload.data : '';
                             if (!data) return;

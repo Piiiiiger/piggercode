@@ -34,7 +34,10 @@ async function tempDir(): Promise<string> {
 }
 
 /** The `--settings=` value of a launch, parsed. */
-function sessionSettings(args: readonly string[]): { title?: { type?: string; enabled?: boolean; command?: string } } {
+function sessionSettings(args: readonly string[]): {
+  altScreenMode?: string;
+  title?: { type?: string; enabled?: boolean; command?: string };
+} {
   const flag = args.find((arg) => arg.startsWith('--settings='));
   if (!flag) throw new Error('no --settings flag');
   return JSON.parse(flag.slice('--settings='.length));
@@ -97,6 +100,7 @@ describe('planAgyNativeTerminalLaunch', () => {
       statusLineCommand: "'/opt/piggercode/node' '/opt/piggercode/cliStatuslineEntrypoint.mjs' 'agy'",
     });
     const parsed = sessionSettings(withStatusline.args) as Record<string, unknown>;
+    expect(parsed.altScreenMode).toBe('always');
     expect(parsed.title).toBeDefined();
     expect(parsed.statusLine).toEqual({
       type: 'command',
@@ -188,9 +192,10 @@ describe('planAgyNativeTerminalLaunch', () => {
     expect(argsFor('bypassPermissions')).toEqual(['--dangerously-skip-permissions']);
   });
 
-  it('gives agy, new or reopened, a title command that keeps the state it shows in the session\'s file', async () => {
+  it('gives agy, new or reopened, alt-screen rendering and a title command that keeps the state it shows in the session\'s file', async () => {
     for (const resumeConversationId of [null, FIRST]) {
       const settings = sessionSettings(planAgyNativeTerminalLaunch({ resumeConversationId, firstPrompt: 'hi', controls: NO_CONTROLS }).args);
+      expect(settings.altScreenMode).toBe('always');
       expect(settings.title?.type).toBe('command');
       expect(settings.title?.enabled).toBe(true);
       const command = settings.title?.command;

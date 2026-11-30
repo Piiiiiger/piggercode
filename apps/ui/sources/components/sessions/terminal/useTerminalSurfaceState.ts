@@ -11,15 +11,19 @@ import {
     updateTerminalSurfaceState,
 } from './terminalSurfaceStateCache';
 
+const HISTORICAL_TERMINAL_SIDE_EFFECT_SEQUENCES_REGEX =
+    /\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\](?:4;\d+|1[012]);\?(?:\x07|\x1b\\)|\x1b\[(?:[=>?]?\d*c|>0?q|\??[56]n)/g;
+
 /**
- * The output a view is given, `text` ending at `end` in the terminal's output, without the copies (OSC 52) made before
- * `liveFrom`: those went to the clipboard when they happened, before this view showed the terminal, and must not
- * overwrite a newer copy now (a view reopened later replays them). Copies from `liveFrom` on are this view's to make.
+ * The output a view is given, `text` ending at `end` in the terminal's output, without the copies (OSC 52) or
+ * terminal capability/color/cursor queries made before `liveFrom`: those ran when they happened, before this view
+ * showed the terminal, and replaying them later would overwrite a newer clipboard copy or type phantom replies into
+ * the live prompt. Output from `liveFrom` on is this view's to handle.
  */
-function shownOutput(text: string, end: number, liveFrom: number): string {
+export function formatTerminalOutputForView(text: string, end: number, liveFrom: number): string {
     const split = Math.min(text.length, Math.max(0, liveFrom - (end - text.length)));
     if (split === 0) return text;
-    return text.slice(0, split).replace(/\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '') + text.slice(split);
+    return text.slice(0, split).replace(HISTORICAL_TERMINAL_SIDE_EFFECT_SEQUENCES_REGEX, '') + text.slice(split);
 }
 
 export function useTerminalSurfaceState(params: Readonly<{
@@ -134,7 +138,7 @@ export function useTerminalSurfaceState(params: Readonly<{
             return;
         }
         if (unseen > 0 && unseen <= state.output.length) {
-            const shown = shownOutput(state.output.slice(state.output.length - unseen), state.outputEnd, liveFromRef.current);
+            const shown = formatTerminalOutputForView(state.output.slice(state.output.length - unseen), state.outputEnd, liveFromRef.current);
             if (shown) renderer.write(shown);
         } else {
             // Cleared, or further behind than the kept output: show the kept output from the start, unless it
@@ -142,7 +146,7 @@ export function useTerminalSurfaceState(params: Readonly<{
             renderer.clear();
             const fromStart = state.outputEnd === state.output.length;
             const shown = state.output && (fromStart || !wholeScreenOnly)
-                ? shownOutput(state.output, state.outputEnd, liveFromRef.current)
+                ? formatTerminalOutputForView(state.output, state.outputEnd, liveFromRef.current)
                 : '';
             if (shown) renderer.write(shown);
             screenWholeRef.current = fromStart;

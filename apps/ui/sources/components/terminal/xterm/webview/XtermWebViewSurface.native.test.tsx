@@ -120,6 +120,51 @@ describe('XtermWebViewSurface (native)', () => {
         expect(onInput).toHaveBeenCalledWith('ls');
     });
 
+    it('gates terminal input when inputEnabled is false and syncs setInputEnabled to the WebView', async () => {
+        postMessageSpy.mockClear();
+        lastWebViewProps = null;
+        webViewRenderCount = 0;
+
+        const onInput = vi.fn();
+        let tree!: renderer.ReactTestRenderer;
+        tree = (await renderScreen(React.createElement(XtermWebViewSurface, {
+            fontSize: 12,
+            lineHeightPx: 18,
+            inputEnabled: false,
+            onInput,
+            onResize: vi.fn(),
+            onReady: vi.fn(),
+            bridgeMaxChunkBytes: 64_000,
+        }))).tree;
+
+        emitEnvelope({ v: 1, type: 'ready', payload: { cols: 80, rows: 24 } });
+        emitEnvelope({ v: 1, type: 'input', payload: { data: 'dropped' } });
+        expect(onInput).not.toHaveBeenCalled();
+
+        postMessageSpy.mockClear();
+        await act(async () => {
+            tree.update(React.createElement(XtermWebViewSurface, {
+                fontSize: 12,
+                lineHeightPx: 18,
+                inputEnabled: true,
+                onInput,
+                onResize: vi.fn(),
+                onReady: vi.fn(),
+                bridgeMaxChunkBytes: 64_000,
+            }));
+        });
+
+        expect(findPostedEnvelopeByType('setInputEnabled')).toEqual(
+            expect.objectContaining({
+                v: 1,
+                type: 'setInputEnabled',
+                payload: { inputEnabled: true },
+            }),
+        );
+        emitEnvelope({ v: 1, type: 'input', payload: { data: 'accepted' } });
+        expect(onInput).toHaveBeenCalledWith('accepted');
+    });
+
     it('opts into native keyboard focus and requests WebView focus for ready and focus transitions', async () => {
         postMessageSpy.mockClear();
         requestFocusSpy.mockClear();

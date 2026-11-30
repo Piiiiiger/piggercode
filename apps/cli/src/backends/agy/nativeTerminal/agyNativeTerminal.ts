@@ -57,8 +57,10 @@ export const AGY_STATE_FILE_ENV_VAR = 'PIGGERCODE_AGY_STATE_FILE';
  * stdin (the status line payload: `conversation_id`, `conversation_title`, `agent_state`,
  * `tool_confirmation_pending`, `task_count`, …; agy 1.5.14), and sets the window title from what the
  * command prints. This one prints nothing, so the title stays, and replaces the session's state file
- * whole. `--settings` adds it for this session only, over the user's own settings, and never saves
- * it. `sh`, like the tmux every 「终端」 session runs in, makes this macOS and Linux only.
+ * whole. `altScreenMode: 'always'` runs agy in the alternate screen (like Claude Code's `tui: 'fullscreen'`)
+ * so resizing across desktop and phone clients redraws cleanly instead of rewrapping inline output or getting
+ * stuck in tmux `copy-mode`. `--settings` adds both for this session only, over the user's own settings, and
+ * never saves them. `sh`, like the tmux every 「终端」 session runs in, makes this macOS and Linux only.
  */
 export const AGY_STATE_TITLE_SETTING = {
   type: 'command',
@@ -66,7 +68,11 @@ export const AGY_STATE_TITLE_SETTING = {
   enabled: true,
   command: `cat > "$${AGY_STATE_FILE_ENV_VAR}.tmp" && mv -f "$${AGY_STATE_FILE_ENV_VAR}.tmp" "$${AGY_STATE_FILE_ENV_VAR}"`,
 };
-const AGY_SESSION_SETTINGS = JSON.stringify({ title: AGY_STATE_TITLE_SETTING });
+const BASE_AGY_SESSION_SETTINGS = {
+  altScreenMode: 'always',
+  title: AGY_STATE_TITLE_SETTING,
+} as const;
+const AGY_SESSION_SETTINGS = JSON.stringify(BASE_AGY_SESSION_SETTINGS);
 
 /** How often the state file is read: how late a notification can be, for one small read a second. */
 const STATE_READ_INTERVAL_MS = 1_000;
@@ -318,7 +324,7 @@ export function planAgyNativeTerminalLaunch(params: Readonly<{
   const resume = params.resumeConversationId?.trim() ?? '';
   const sessionSettings = params.statusLineCommand
     ? JSON.stringify({
-        title: AGY_STATE_TITLE_SETTING,
+        ...BASE_AGY_SESSION_SETTINGS,
         statusLine: {
           type: 'command',
           enabled: true,

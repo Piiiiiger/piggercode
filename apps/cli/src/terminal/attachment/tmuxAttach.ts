@@ -13,9 +13,13 @@ function spawnTmux(params: {
   args: string[];
   env: NodeJS.ProcessEnv;
   stdio: 'inherit' | 'ignore';
+  spawnProcess?: typeof spawn;
 }): Promise<number> {
+  const spawnProcess = params.spawnProcess ?? spawn;
   return new Promise((resolve) => {
-    const child = spawn('tmux', params.args, {
+    // Match `TmuxUtilities.clientArgs`: `-u` keeps tmux in UTF-8 mode even when the daemon
+    // started under systemd/launchd/cron with `LANG=C` or no locale environment.
+    const child = spawnProcess('tmux', ['-u', ...params.args], {
       stdio: params.stdio,
       env: params.env,
       shell: false,
@@ -26,7 +30,11 @@ function spawnTmux(params: {
   });
 }
 
-type SpawnTmuxFn = typeof spawnTmux;
+type SpawnTmuxFn = (params: {
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  stdio: 'inherit' | 'ignore';
+}) => Promise<number>;
 
 export async function runTmuxAttach(params: {
   sessionId: string;
@@ -35,6 +43,7 @@ export async function runTmuxAttach(params: {
 }, deps?: Readonly<{
   isTmuxAvailableFn?: typeof isTmuxAvailable;
   spawnTmuxFn?: SpawnTmuxFn;
+  spawnProcessFn?: typeof spawn;
   insideTmux?: boolean;
   currentTmuxSocketPath?: string | null;
   processId?: number;
@@ -72,7 +81,8 @@ export async function runTmuxAttach(params: {
     delete env.TMUX;
     delete env.TMUX_PANE;
   }
-  const spawnTmuxFn = deps?.spawnTmuxFn ?? spawnTmux;
+  const spawnTmuxFn: SpawnTmuxFn =
+    deps?.spawnTmuxFn ?? ((call) => spawnTmux({ ...call, spawnProcess: deps?.spawnProcessFn }));
 
   const selectExit = await spawnTmuxFn({
     args: plan.selectWindowArgs,

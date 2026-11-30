@@ -67,6 +67,7 @@ describe('runTmuxAttach', () => {
       {
         args: [
           'set-option', '-q', '-w', '-t', '=happy:window-1', 'allow-passthrough', 'on',
+          ';', 'set-option', '-q', '-w', '-t', '=happy:window-1', 'fill-character', ' ',
           ';', 'set-hook', '-w', '-t', '=happy:window-1', 'pane-mode-changed',
           "if-shell -F '#{&&:#{==:#{pane_mode},copy-mode},#{&&:#{==:#{history_size},0},#{?selection_present,0,1}}}' 'send-keys -X cancel'",
           ';', 'bind-key', '-T', 'copy-mode', 'WheelUpPane', 'send-keys', '-X', 'scroll-up',
@@ -90,6 +91,38 @@ describe('runTmuxAttach', () => {
         env: expect.any(Object),
         stdio: 'ignore',
       },
+    ]);
+  });
+
+  it('passes -u to tmux so attached sessions keep UTF-8 when the daemon inherits no locale', async () => {
+    const spawned: Array<{ command: string; args: readonly string[] }> = [];
+    await runTmuxAttach({
+      sessionId: 'sid-utf8',
+      terminal: {
+        mode: 'tmux',
+        requested: 'tmux',
+        tmux: { target: 'happy:window-1' },
+      },
+    }, {
+      isTmuxAvailableFn: async () => true,
+      insideTmux: true,
+      spawnProcessFn: ((command: string, args?: readonly string[]) => {
+        spawned.push({ command, args: Array.isArray(args) ? [...args] : [] });
+        const listeners: Record<string, Array<(code: number) => void>> = {};
+        queueMicrotask(() => {
+          for (const listener of listeners.exit ?? []) listener(0);
+        });
+        return {
+          once(event: string, listener: (code: number) => void) {
+            (listeners[event] ??= []).push(listener);
+            return this;
+          },
+        } as unknown as ReturnType<typeof import('node:child_process').spawn>;
+      }) as typeof import('node:child_process').spawn,
+    });
+
+    expect(spawned).toEqual([
+      { command: 'tmux', args: ['-u', 'select-window', '-t', '=happy:window-1'] },
     ]);
   });
 });

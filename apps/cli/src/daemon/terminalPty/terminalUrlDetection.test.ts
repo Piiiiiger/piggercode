@@ -33,4 +33,12 @@ describe('TerminalUrlDetector', () => {
     expect(detector.ingest('https://example.com\n')).toHaveLength(1);
     expect(detector.ingest('again https://example.com\n')).toHaveLength(0);
   });
+
+  it('preserves URLs printed between ST-terminated OSC sequences', () => {
+    const detector = createTerminalUrlDetector({ bufferLimit: 2048 });
+    const events = detector.ingest('\u001b]8;;\u001b\\Open https://example.com/oauth/authorize now \u001b]8;;\u001b\\\n');
+    expect(events).toEqual([
+      expect.objectContaining({ url: 'https://example.com/oauth/authorize', kind: 'auth', suggestOpen: true }),
+    ]);
+  });
 });

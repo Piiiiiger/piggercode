@@ -156,9 +156,13 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
     const onReadyRef = React.useRef(props.onReady);
     const onPasteImagesRef = React.useRef(props.onPasteImages);
     const inputEnabledRef = React.useRef(props.inputEnabled !== false);
+    const initialFontSizeRef = React.useRef(props.fontSize);
+    const initialThemeRef = React.useRef(theme);
     const wheelSpeed = props.wheelSpeed ?? 1;
     const wheelSpeedRef = React.useRef(wheelSpeed);
     wheelSpeedRef.current = wheelSpeed;
+    initialFontSizeRef.current = props.fontSize;
+    initialThemeRef.current = theme;
     onInputRef.current = props.onInput;
     onResizeRef.current = props.onResize;
     onReadyRef.current = props.onReady;
@@ -167,12 +171,15 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
 
     const pendingWriteRef = React.useRef('');
     const writeRafRef = React.useRef<number | null>(null);
+    const writeTimerRef = React.useRef<number | null>(null);
+    const writeGenerationRef = React.useRef(0);
     const isWritingRef = React.useRef(false);
 
     const outputPreviewRef = React.useRef('');
     const outputPreviewDirtyRef = React.useRef(false);
 
     const resetWriteState = React.useCallback(() => {
+        writeGenerationRef.current += 1;
         pendingWriteRef.current = '';
         outputPreviewRef.current = '';
         outputPreviewDirtyRef.current = false;
@@ -182,7 +189,11 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
         if (writeRafRef.current !== null && typeof window !== 'undefined') {
             window.cancelAnimationFrame(writeRafRef.current);
         }
+        if (writeTimerRef.current !== null && typeof window !== 'undefined') {
+            window.clearTimeout(writeTimerRef.current);
+        }
         writeRafRef.current = null;
+        writeTimerRef.current = null;
         isWritingRef.current = false;
     }, []);
 
@@ -198,6 +209,35 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
         container.setAttribute('data-happier-terminal-text', outputPreviewRef.current);
     }, []);
 
+    const flushWritesRef = React.useRef<() => void>(() => {});
+
+    const scheduleFlushWrites = React.useCallback(() => {
+        if (writeRafRef.current !== null || writeTimerRef.current !== null) {
+            return;
+        }
+        const runFlush = () => {
+            applyOutputPreviewAttribute();
+            flushWritesRef.current();
+        };
+        if (typeof window !== 'undefined') {
+            // Browsers pause requestAnimationFrame in hidden tabs; draining on a light timer keeps
+            // pendingWriteRef from accumulating megabytes of unparsed output while the tab is hidden.
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+                writeTimerRef.current = window.setTimeout(() => {
+                    writeTimerRef.current = null;
+                    runFlush();
+                }, 64);
+            } else {
+                writeRafRef.current = window.requestAnimationFrame(() => {
+                    writeRafRef.current = null;
+                    runFlush();
+                });
+            }
+        } else {
+            runFlush();
+        }
+    }, [applyOutputPreviewAttribute]);
+
     const flushWrites = React.useCallback(() => {
         if (isWritingRef.current) {
             return;
@@ -211,42 +251,22 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
         }
 
         const chunk = pendingWriteRef.current;
+        const generation = writeGenerationRef.current;
         pendingWriteRef.current = '';
 
         isWritingRef.current = true;
         term.write(chunk, () => {
+            if (writeGenerationRef.current !== generation) {
+                return;
+            }
             isWritingRef.current = false;
             if (!pendingWriteRef.current) {
                 return;
             }
-            if (typeof window !== 'undefined') {
-                writeRafRef.current = window.requestAnimationFrame(() => {
-                    writeRafRef.current = null;
-                    applyOutputPreviewAttribute();
-                    flushWrites();
-                });
-            } else {
-                applyOutputPreviewAttribute();
-                flushWrites();
-            }
+            scheduleFlushWrites();
         });
-    }, [applyOutputPreviewAttribute]);
-
-    const scheduleFlushWrites = React.useCallback(() => {
-        if (writeRafRef.current !== null) {
-            return;
-        }
-        if (typeof window !== 'undefined') {
-            writeRafRef.current = window.requestAnimationFrame(() => {
-                writeRafRef.current = null;
-                applyOutputPreviewAttribute();
-                flushWrites();
-            });
-        } else {
-            applyOutputPreviewAttribute();
-            flushWrites();
-        }
-    }, [applyOutputPreviewAttribute, flushWrites]);
+    }, [scheduleFlushWrites]);
+    flushWritesRef.current = flushWrites;
 
     const enqueueWrite = React.useCallback((data: string) => {
         if (!data) {
@@ -254,10 +274,16 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
         }
         pendingWriteRef.current += data;
         const nextPreview = outputPreviewRef.current + data;
-        outputPreviewRef.current =
-            nextPreview.length > OUTPUT_PREVIEW_MAX_CHARS
-                ? nextPreview.slice(nextPreview.length - OUTPUT_PREVIEW_MAX_CHARS)
-                : nextPreview;
+        if (nextPreview.length > OUTPUT_PREVIEW_MAX_CHARS) {
+            let previewStart = nextPreview.length - OUTPUT_PREVIEW_MAX_CHARS;
+            const firstUnit = nextPreview.charCodeAt(previewStart);
+            if (firstUnit >= 0xdc00 && firstUnit <= 0xdfff) {
+                previewStart += 1;
+            }
+            outputPreviewRef.current = nextPreview.slice(previewStart);
+        } else {
+            outputPreviewRef.current = nextPreview;
+        }
         outputPreviewDirtyRef.current = true;
         scheduleFlushWrites();
     }, [scheduleFlushWrites]);
@@ -329,7 +355,9 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             }
             resetWriteState();
             term.clear();
-            term.write('\x1b[2J\x1b[H');
+            // Terminate any interrupted OSC/DCS string (`ESC \`) and restore ASCII G0/GL + default SGR
+            // without touching the running program's DEC private modes (`?1049h`, mouse, focus, paste).
+            term.write('\x1b\\\x1b(B\x0f\x1b[m\x1b[2J\x1b[H');
         },
         reset: () => {
             resetWriteState();
@@ -349,12 +377,13 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             return;
         }
 
+        const initialTheme = initialThemeRef.current;
         const term = new Terminal({
             // The Unicode 11 width table below is a proposed xterm API.
             allowProposedApi: true,
             cursorBlink: true,
             fontFamily: DEFAULT_FONT_FAMILY,
-            fontSize: Math.max(8, Math.round(props.fontSize)),
+            fontSize: Math.max(8, Math.round(initialFontSizeRef.current)),
             scrollback: 5000,
             scrollSensitivity: wheelSpeedRef.current,
             screenReaderMode: false,
@@ -362,10 +391,10 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             // A program holding the mouse (tmux, a full-screen CLI) still lets Option+drag select natively on a Mac.
             macOptionClickForcesSelection: true,
             theme: {
-                background: theme.colors.surface.base,
-                foreground: theme.colors.text.primary,
-                cursor: theme.colors.text.primary,
-                selectionBackground: theme.colors.surface.selected,
+                background: initialTheme.colors.surface.base,
+                foreground: initialTheme.colors.text.primary,
+                cursor: initialTheme.colors.text.primary,
+                selectionBackground: initialTheme.colors.surface.selected,
             },
         });
         terminalRef.current = term;
@@ -509,6 +538,23 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             })
             : null;
 
+        const onVisibilityChange = () => {
+            if (typeof document === 'undefined' || document.visibilityState !== 'visible') {
+                return;
+            }
+            if (writeTimerRef.current !== null && typeof window !== 'undefined') {
+                window.clearTimeout(writeTimerRef.current);
+                writeTimerRef.current = null;
+            }
+            if (pendingWriteRef.current) {
+                applyOutputPreviewAttribute();
+                flushWritesRef.current();
+            }
+        };
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', onVisibilityChange);
+        }
+
         resizeObserver?.observe(container);
 
         return () => {
@@ -516,6 +562,9 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             osc52Disposable.dispose();
             textarea?.removeEventListener('input', onTextareaInput);
             container.removeEventListener('paste', onPaste, true);
+            if (typeof document !== 'undefined') {
+                document.removeEventListener('visibilitychange', onVisibilityChange);
+            }
 
             if (initTimer !== null && typeof window !== 'undefined') {
                 window.clearTimeout(initTimer);
@@ -534,7 +583,7 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             resetWriteState();
             disposeTerminalAfterPendingViewportSync(term);
         };
-    }, [fitTerminal, pasteFromClipboard, pasteImages, props.fontSize, resetWriteState, scheduleFlushWrites, theme.colors.surface.base, theme.colors.surface.selected, theme.colors.text.primary]);
+    }, [applyOutputPreviewAttribute, fitTerminal, pasteFromClipboard, pasteImages, resetWriteState, scheduleFlushWrites]);
 
     React.useEffect(() => {
         const term = terminalRef.current;

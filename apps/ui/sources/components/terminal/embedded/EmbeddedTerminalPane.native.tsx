@@ -39,11 +39,14 @@ export const EmbeddedTerminalPane = React.memo(function EmbeddedTerminalPaneNati
     const keyboardBottomInset = useKeyboardHeight();
     const webViewRef = props.terminalRef as React.MutableRefObject<XtermWebViewSurfaceHandle | null>;
 
+    const inputEnabled = props.controller.status === 'connected';
+
     const onPaste = React.useCallback(async () => {
+        if (!inputEnabled) return;
         const text = await getClipboardStringTrimmedSafe();
         if (!text) return;
         props.controller.onInput(text);
-    }, [props.controller]);
+    }, [inputEnabled, props.controller]);
 
     const footer = props.showQuickKeys ? (
         <ScrollView
@@ -56,7 +59,9 @@ export const EmbeddedTerminalPane = React.memo(function EmbeddedTerminalPaneNati
                 <Pressable
                     key={key.id}
                     accessibilityRole="button"
+                    disabled={!inputEnabled}
                     onPress={() => {
+                        if (!inputEnabled) return;
                         props.controller.onInput(key.data);
                         webViewRef.current?.focus();
                     }}
@@ -86,6 +91,7 @@ export const EmbeddedTerminalPane = React.memo(function EmbeddedTerminalPaneNati
                         testID={props.testIdPrefix ? `${props.testIdPrefix}-xterm` : undefined}
                         fontSize={fontMetrics.fontSize}
                         lineHeightPx={fontMetrics.lineHeight}
+                        inputEnabled={inputEnabled}
                         onInput={props.controller.onInput}
                         onResize={props.controller.onResize}
                         onReady={props.controller.onReady}

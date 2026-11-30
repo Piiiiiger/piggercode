@@ -493,11 +493,12 @@ export function useMachineTerminalSession(params: Readonly<{
                 }
 
                 let sawExit = false;
+                let bufferedOutput = '';
                 for (const event of read.events) {
                     if (event.t === 'data') {
-                        writeTerminalOutput(event.data);
+                        bufferedOutput += event.data;
                     } else if (event.t === 'gap') {
-                        writeTerminalOutput('\r\n[Output truncated]\r\n');
+                        bufferedOutput += '\r\n[Output truncated]\r\n';
                     } else if (event.t === 'url') {
                         if (!isAgentTerminal || event.kind === 'auth') {
                             syncDetectedUrl(event);
@@ -505,6 +506,9 @@ export function useMachineTerminalSession(params: Readonly<{
                     } else if (event.t === 'exit') {
                         sawExit = true;
                     }
+                }
+                if (bufferedOutput) {
+                    writeTerminalOutput(bufferedOutput);
                 }
 
                 if (sawExit || read.done) {

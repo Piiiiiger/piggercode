@@ -166,21 +166,50 @@ function wakeOutputWaiters(session: PtySession): void {
 }
 
 function splitByApproxBytesUtf8(input: string, maxBytes: number): string[] {
+  if (input.length === 0) return [];
   const safeMaxBytes = Math.max(1, Math.trunc(maxBytes));
+  if (input.length * 3 <= safeMaxBytes) return [input];
+  if (input.length <= safeMaxBytes && Buffer.byteLength(input, 'utf8') <= safeMaxBytes) {
+    return [input];
+  }
+
   const out: string[] = [];
-  let cursor = 0;
-  while (cursor < input.length) {
-    let end = Math.min(input.length, cursor + safeMaxBytes);
-    // Back off until the slice fits into maxBytes (UTF-8 byte length).
-    while (end > cursor && Buffer.byteLength(input.slice(cursor, end), 'utf8') > safeMaxBytes) {
-      end -= 1;
+  let chunkStart = 0;
+  let chunkBytes = 0;
+  let index = 0;
+
+  while (index < input.length) {
+    const first = input.charCodeAt(index);
+    let unitLen = 1;
+    let byteLen = 1;
+    if (first >= 0x80) {
+      if (first < 0x800) {
+        byteLen = 2;
+      } else if (first >= 0xd800 && first <= 0xdbff && index + 1 < input.length) {
+        const second = input.charCodeAt(index + 1);
+        if (second >= 0xdc00 && second <= 0xdfff) {
+          unitLen = 2;
+          byteLen = 4;
+        } else {
+          byteLen = 3;
+        }
+      } else {
+        byteLen = 3;
+      }
     }
-    if (end <= cursor) {
-      // Fallback: progress at least one code unit.
-      end = Math.min(input.length, cursor + 1);
+
+    if (chunkBytes > 0 && chunkBytes + byteLen > safeMaxBytes) {
+      out.push(input.slice(chunkStart, index));
+      chunkStart = index;
+      chunkBytes = 0;
     }
-    out.push(input.slice(cursor, end));
-    cursor = end;
+
+    chunkBytes += byteLen;
+    index += unitLen;
+  }
+
+  if (chunkStart < input.length) {
+    out.push(input.slice(chunkStart));
   }
   return out;
 }

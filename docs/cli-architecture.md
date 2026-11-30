@@ -2089,7 +2089,9 @@ is unavailable; yolo `--dangerously-skip-permissions`), `--conversation=<id>` to
 1.5.14 takes the two together, and for a conversation it cannot find it warns and starts a new one with the prompt).
 agy cannot be told a conversation id either, but it runs a `title` command with its state as JSON on stdin whenever that
 state changes (the status line payload of https://antigravity.google/docs/cli/statusline.md, agy 1.5.14). The runner adds
-one with `--settings=` (this session only, layered over the user's own settings and never saved, checked on agy 1.5.14):
+one with `--settings=` (alongside `altScreenMode: "always"` so agy draws on the alternate screen like Claude Code's
+fullscreen TUI instead of rewrapping inline output across device sizes or holding the pane in tmux `copy-mode`; this
+session only, layered over the user's own settings and never saved, checked on agy 1.5.14 and 1.5.20):
 it writes the state whole into the session's file (`PIGGERCODE_AGY_STATE_FILE`, in a private folder made right before
 agy starts and removed when the session ends) and prints nothing, so the window title stays. Read once a second, the
 file gives `conversation_id` (`agySessionId`; agy opens a conversation as it starts, before any prompt, so the id is
@@ -2111,7 +2113,8 @@ terminal, reopens a stopped session as its terminal (resuming the same conversat
 offers 「切到终端」 on a chat that still runs (stop, wait until it ended, reopen). A daemon from CLI 0.3.16–0.3.17
 starts Claude terminals only and refuses Codex ones ("codex has no terminal sessions").
 The app's view of a terminal is one `piggercode attach` (`terminal/attachment/tmuxAttach.ts`, planned in
-`tmuxSingleWindowAttachPlan.ts`): a temporary tmux session holding just the agent's window, with no status line,
+`tmuxSingleWindowAttachPlan.ts`, running `tmux -u` like `TmuxUtilities.clientArgs` so UTF-8 box-drawing and CJK stay intact
+even when the daemon started without a UTF-8 locale): a temporary tmux session holding just the agent's window, with no status line,
 destroyed with its client. The daemon runs it in a PTY (`daemon.terminal.*`, `api/machine/rpcHandlers.terminal.ts`) keyed
 by the session and, since CLI 0.3.35 and app 0.3.40, by the app install asking (`viewerId` in the `session_attach`
 launch, from `getAppInstallId`): each device is then its own tmux client, and tmux (`window-size latest`) gives the
@@ -2154,10 +2157,12 @@ own lines on a swipe only when no program takes the mouse); a tap, not a swipe, 
 selection included) to the clipboard of the computer the view is on, never answers a clipboard query, and keeps a
 copy WebKit refused outside a key press for the next Cmd+C (Ctrl+Shift+C off a Mac), until the user copies a selection
 of their own; plain Ctrl+C still goes to the program. A view given output from before it started showing the terminal
-(on reopening; `useTerminalSurfaceState`) gets it without its copies, which already happened. A new stream (a re-attach, or another
+(on reopening; `useTerminalSurfaceState`) gets it without its copies or terminal capability/cursor/color queries, which
+already happened. A new stream (a re-attach, or another
 terminal in the same view) starts on a fully reset terminal (RIS through xterm's write queue, also in the native WebView),
 so mouse and focus reporting left on by the previous attach do not type mouse moves into the next one before tmux runs
-again; the pane's Clear button only erases the screen, keeping the running program's modes. WebKit (the desktop app on
+again; the pane's Clear button (and a `gap` redraw) closes any interrupted OSC/DCS escape or line-drawing charset while
+erasing the screen and keeping the running program's modes. WebKit (the desktop app on
 macOS, Safari) with a Chinese or Japanese input method inserts a shifted key's character (the "(" of Shift+9) before the
 key's keydown, which xterm.js 5.5 drops and then types the key's own "9"; `webkitImeInput.ts` sends such an insertion and
 cancels that keydown (xtermjs/xterm.js#5887, open). Both terminals count character widths with Unicode 11

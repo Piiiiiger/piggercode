@@ -364,4 +364,32 @@ describe('TerminalPtySessionManager', () => {
     expect(read1.events).toEqual([{ t: 'exit', exitCode: 0, signal: 0 }]);
     expect(read1.done).toBe(true);
   });
+
+  it('keeps astral Unicode code points whole across maxWriteChunkBytes boundaries instead of splitting surrogate pairs', async () => {
+    const provider = new FakePtyProvider();
+    const manager = createTerminalPtySessionManager({
+      ptyProvider: provider,
+      config: defaultConfig({ maxWriteChunkBytes: 16_384 }),
+      now: () => 0,
+      env: { SHELL: '/bin/bash' },
+      platform: 'linux',
+    });
+
+    const ensured = manager.ensure({ terminalKey: 'k-surrogate', cwd: '/tmp' });
+    if (!ensured.ok) throw new Error('expected ok');
+    const pty = provider.spawned[0]!.pty;
+
+    const payload = `${'a'.repeat(16_381)}🚀中文正常显示`;
+    pty.emitData(payload);
+
+    const read = await manager.read({ terminalId: ensured.terminalId, cursor: 0, maxBytes: 256_000, maxEvents: 10 });
+    if (!read.ok) throw new Error('expected ok');
+    const wireDecoded = read.events
+      .filter((event): event is Extract<(typeof read.events)[number], { t: 'data' }> => event.t === 'data')
+      .map((event) => Buffer.from(event.data, 'utf8').toString('utf8'))
+      .join('');
+
+    expect(wireDecoded).not.toContain('\uFFFD');
+    expect(wireDecoded).toBe(payload);
+  });
 });

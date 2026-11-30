@@ -915,4 +915,36 @@ describe('useMachineTerminalSession', () => {
             await hook.unmount();
         }
     });
+
+    it('coalesces multiple data chunks from a single stream read into one renderer write', async () => {
+        const terminalRef = { current: null };
+        machineTerminalStreamReadMock.mockResolvedValueOnce({
+            ok: true,
+            terminalId: 'terminal-1',
+            events: [
+                { t: 'data', data: '╭──╮\r\n' },
+                { t: 'data', data: '│中文│\r\n' },
+                { t: 'data', data: '╰──╯\r\n' },
+            ],
+            nextCursor: 3,
+            done: false,
+        });
+        const hook = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: null,
+            launch: agentLaunch,
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'session-attach:coalesced-read',
+            terminalRef,
+        }));
+        try {
+            await flushHookEffects();
+            await flushHookEffects();
+            expect(writeTerminalOutputMock).toHaveBeenCalledTimes(1);
+            expect(writeTerminalOutputMock).toHaveBeenCalledWith('╭──╮\r\n│中文│\r\n╰──╯\r\n');
+        } finally {
+            await hook.unmount();
+        }
+    });
 });

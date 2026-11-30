@@ -19,11 +19,13 @@ export function buildXtermWebViewHtml(params: Readonly<{
     lineHeightPx: number;
     maxChunkBytes: number;
     allowCdnFallback: boolean;
+    inputEnabled?: boolean;
 }>): string {
     const maxChunkBytes = clampNumber(params.maxChunkBytes, 64_000, 8_000, 256_000);
     const fontSizePx = clampNumber(params.fontSizePx, 13, 8, 40);
     const lineHeightPx = clampNumber(params.lineHeightPx, Math.round(fontSizePx * 1.35), 10, 80);
     const lineHeight = clampNumber(lineHeightPx / Math.max(1, fontSizePx), 1.35, 1, 2.5);
+    const inputEnabled = params.inputEnabled !== false;
 
     const themeJson = JSON.stringify(params.theme);
 
@@ -72,6 +74,7 @@ export function buildXtermWebViewHtml(params: Readonly<{
         theme: ${themeJson},
         fontSizePx: ${Math.round(fontSizePx)},
         lineHeight: ${lineHeight},
+        inputEnabled: ${inputEnabled},
       };
       const INITIAL_READY_FIT_DELAY_MS = 20;
       const READY_FIT_RETRY_INTERVAL_MS = 50;
@@ -252,6 +255,7 @@ export function buildXtermWebViewHtml(params: Readonly<{
       let lastRows = 0;
       let pendingWrite = '';
       let isWriting = false;
+      let writeGen = 0;
       let readyFitAttemptCount = 0;
 
       function scheduleWriteFlush() {
@@ -260,12 +264,16 @@ export function buildXtermWebViewHtml(params: Readonly<{
         if (isWriting) return;
 
         const chunk = pendingWrite;
+        const gen = writeGen;
         pendingWrite = '';
         isWriting = true;
         term.write(chunk, () => {
+          if (gen !== writeGen) return;
           isWriting = false;
           if (pendingWrite) {
-            if (typeof requestAnimationFrame === 'function') {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+              setTimeout(() => scheduleWriteFlush(), 64);
+            } else if (typeof requestAnimationFrame === 'function') {
               requestAnimationFrame(() => scheduleWriteFlush());
             } else {
               setTimeout(() => scheduleWriteFlush(), 0);
@@ -394,13 +402,23 @@ export function buildXtermWebViewHtml(params: Readonly<{
         }, delayMs);
       }
 
+      function applyInputEnabled(enabled) {
+        if (!term) return;
+        try {
+          term.options.disableStdin = !enabled;
+        } catch (e) {
+          // ignore
+        }
+      }
+
       function clearTerminal() {
         if (!term) return;
+        writeGen += 1;
         pendingWrite = '';
         isWriting = false;
         try {
           term.clear();
-          term.write('\\x1b[2J\\x1b[H');
+          term.write('\\x1b\\\\\\x1b(B\\x0f\\x1b[m\\x1b[2J\\x1b[H');
         } catch (e) {
           // ignore
         }
@@ -408,6 +426,7 @@ export function buildXtermWebViewHtml(params: Readonly<{
 
       function resetTerminal() {
         if (!term) return;
+        writeGen += 1;
         pendingWrite = '';
         isWriting = false;
         try {
@@ -451,6 +470,10 @@ export function buildXtermWebViewHtml(params: Readonly<{
           }
           return;
         }
+        if (message.type === 'setInputEnabled') {
+          applyInputEnabled(payload.inputEnabled !== false);
+          return;
+        }
       }
 
       async function boot() {
@@ -472,6 +495,7 @@ export function buildXtermWebViewHtml(params: Readonly<{
           lineHeight: DEFAULT_CONFIG.lineHeight,
           scrollback: 5000,
           screenReaderMode: false,
+          disableStdin: !DEFAULT_CONFIG.inputEnabled,
           theme: {
             background: DEFAULT_CONFIG.theme.backgroundColor,
             foreground: DEFAULT_CONFIG.theme.textColor,

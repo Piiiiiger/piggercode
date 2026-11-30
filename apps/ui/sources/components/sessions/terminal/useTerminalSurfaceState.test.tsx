@@ -66,16 +66,17 @@ describe('useTerminalSurfaceState', () => {
         expect(writer.clear).not.toHaveBeenCalled();
         expect(writer.write.mock.calls).toEqual([[chunk]]);
     });
-    it('shows a reopened view its history without the clipboard copies in it, which already happened', async () => {
+    it('shows a reopened view its history without the clipboard copies or terminal queries in it, which already happened', async () => {
         const key = 'session-attach:copies';
         const writer = fakeRenderer();
         const writerHook = await mountSurface(key, writer, { wholeScreenOnly: true });
-        const output = 'before \x1b]52;c;QUFB\x07after';
+        const output = 'before \x1b[>c\x1b[>q\x1b[c\x1b[6n\x1b]11;?\x07\x1b]52;c;QUFB\x07after';
         writerHook.getCurrent().writeTerminalOutput(output);
         // The view the copy happens in writes it as it arrives.
         expect(writer.write.mock.calls).toContainEqual([output]);
 
-        // Reopened later (after the user copied something else): replaying copy A must not overwrite the clipboard.
+        // Reopened later (after the user copied something else): replaying copy A must not overwrite the clipboard,
+        // and historical terminal queries must not type phantom device-attribute/cursor replies into the live prompt.
         const reopened = fakeRenderer();
         const reopenedHook = await mountSurface(key, reopened, { wholeScreenOnly: true });
         reopened.write.mockClear();

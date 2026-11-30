@@ -78,7 +78,7 @@ describe('buildXtermWebViewHtml', () => {
             allowCdnFallback: false,
         });
 
-        for (const token of ['ready', 'resize', 'input', 'write', 'clear', 'setTheme', 'setFontSize', 'focus']) {
+        for (const token of ['ready', 'resize', 'input', 'write', 'clear', 'setTheme', 'setFontSize', 'setInputEnabled', 'focus']) {
             expect(html).toContain(token);
         }
     });

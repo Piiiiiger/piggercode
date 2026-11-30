@@ -420,10 +420,29 @@ describe('XtermTerminalView.web', () => {
         const term = terminalInstances[0]!;
         term.write('\x1b[?1003h\x1b[?1004h');
 
-        // The pane's Clear button: tmux keeps running and still expects the modes it turned on.
+        // The pane's Clear button: tmux keeps running and still expects the modes it turned on, while an
+        // interrupted OSC/DCS sequence or line-drawing charset from before a gap is closed cleanly.
         act(() => ref.current!.clear());
 
         expect(term.modes).toEqual({ mouseTrackingMode: 'any', sendFocusMode: true });
+        expect(term.write).toHaveBeenLastCalledWith('\x1b\\\x1b(B\x0f\x1b[m\x1b[2J\x1b[H');
+    });
+
+    it('updates fontSize in place without disposing and recreating the Terminal instance', async () => {
+        const { XtermTerminalView } = await import('./XtermTerminalView.web');
+        await act(async () => {
+            root.render(<XtermTerminalView fontSize={14} onInput={() => {}} onResize={() => {}} onReady={() => {}} />);
+        });
+        expect(terminalInstances).toHaveLength(1);
+        const firstTerm = terminalInstances[0]!;
+
+        await act(async () => {
+            root.render(<XtermTerminalView fontSize={16} onInput={() => {}} onResize={() => {}} onReady={() => {}} />);
+        });
+
+        expect(terminalInstances).toHaveLength(1);
+        expect(firstTerm.disposed).toBe(false);
+        expect(firstTerm.options.fontSize).toBe(16);
     });
 
     it('drops a refused program copy once the user copies their own selection', async () => {
