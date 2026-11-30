@@ -193,6 +193,7 @@ export function createStorageModuleStub<TOverrides extends object>(overrides: TO
         useSessionListViewDataByServerId: () => sessionListViewDataByServerId,
         useSessionOrganizationProjection: () => sessionOrganizationProjection,
         useMachine: () => null,
+        useSession: () => null,
         useIsDataReady: () => true,
         useSocketStatus: () => socketStatus,
         useEndpointConnectivity: () => endpointConnectivity,

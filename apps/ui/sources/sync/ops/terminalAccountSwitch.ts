@@ -40,13 +40,14 @@ export async function confirmTerminalAccountSwitch(input: Readonly<{
 
 export async function assignTerminalSessionAccount(input: Readonly<{
     sessionId: string;
+    serverId?: string | null;
     active: boolean;
     agentId: 'codex' | 'claude';
     assignment: TerminalAccountAssignmentV1;
 }>): Promise<SessionAccountAssignResult> {
     const saveToMetadata = async (): Promise<SessionAccountAssignResult> => {
         try {
-            await sync.patchSessionMetadataWithRetry(input.sessionId, (metadata) => {
+            const updater = (metadata: Parameters<Parameters<typeof sync.patchSessionMetadataWithRetry>[1]>[0]) => {
                 const record = (metadata as unknown as Record<string, unknown>) ?? {};
                 const prev = TerminalAccountAssignmentV1Schema.safeParse(record.terminalAccountAssignmentV1);
                 if (prev.success && prev.data.assignedAtMs > input.assignment.assignedAtMs) {
@@ -82,7 +83,12 @@ export async function assignTerminalSessionAccount(input: Readonly<{
                         ? { connectedServices: nextBindings, connectedServicesUpdatedAt: nextUpdatedAt }
                         : {}),
                 } as typeof metadata;
-            });
+            };
+            if (input.serverId) {
+                await sync.patchSessionMetadataWithRetry(input.sessionId, updater, { serverId: input.serverId });
+            } else {
+                await sync.patchSessionMetadataWithRetry(input.sessionId, updater);
+            }
             return 'saved_for_reopen';
         } catch {
             return 'failed';
@@ -96,6 +102,7 @@ export async function assignTerminalSessionAccount(input: Readonly<{
     try {
         const response = await sessionRpcWithPreferredSessionScope<unknown, { assignment: TerminalAccountAssignmentV1 }>({
             sessionId: input.sessionId,
+            ...(input.serverId ? { serverId: input.serverId } : {}),
             method: TERMINAL_ACCOUNT_ASSIGN_METHOD,
             payload: { assignment: input.assignment },
         });

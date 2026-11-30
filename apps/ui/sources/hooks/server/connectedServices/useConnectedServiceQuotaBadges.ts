@@ -4,12 +4,15 @@ import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { computeConnectedServiceQuotaSummaryBadges } from '@/sync/domains/connectedServices/connectedServiceQuotaBadges';
 import { connectedServiceProfileKey } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { shouldHideQuotaForCredentialStatus } from '@/sync/domains/connectedServices/shouldHideQuotaForCredentialStatus';
-import { useSettings } from '@/sync/store/hooks';
+import { useSettings } from '@/sync/domains/state/storage';
 
 import {
     ConnectedServiceIdSchema,
     type ConnectedServiceId,
 } from '@piggercode/protocol';
+
+const EMPTY_PINNED_BY_KEY: Readonly<Record<string, ReadonlyArray<string>>> = {};
+const EMPTY_STRATEGY_BY_KEY: Readonly<Record<string, 'primary' | 'min_remaining'>> = {};
 
 import {
     useConnectedServiceQuotaSnapshots,
@@ -63,8 +66,8 @@ export function useConnectedServiceQuotaBadges(
     const settings = useSettings();
     const quotasEnabled = useFeatureEnabled('connectedServices.quotas');
 
-    const pinnedByKey = settings.connectedServicesQuotaPinnedMeterIdsByKey;
-    const strategyByKey = settings.connectedServicesQuotaSummaryStrategyByKey;
+    const pinnedByKey = settings?.connectedServicesQuotaPinnedMeterIdsByKey ?? EMPTY_PINNED_BY_KEY;
+    const strategyByKey = settings?.connectedServicesQuotaSummaryStrategyByKey ?? EMPTY_STRATEGY_BY_KEY;
 
     const normalizedProfiles = React.useMemo(() => normalizeProfileRefs(profiles), [profiles]);
 

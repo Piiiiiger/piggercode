@@ -55,6 +55,8 @@ import {
 import { planSessionTagDisplay, SESSION_ROW_TITLE_MIN_WIDTH } from './sessionTagPlacement';
 import { useIsTablet } from '@/utils/platform/responsive';
 import type { SessionStatus } from '@/utils/sessions/sessionUtils';
+import { useSessionAccountMenuModel } from '@/components/sessions/actions/SessionHeaderAccountMenu';
+import { insertSessionRowAccountMenuItem } from './row/actionMenu/buildSessionRowActionMenuItems';
 import { useSessionRowActionMenu } from './row/actionMenu/useSessionRowActionMenu';
 import { formatSessionAttentionReminderDateTime } from './row/actionMenu/sessionAttentionReminderAction';
 import { createSessionActionTarget } from '@/components/sessions/actions/sessionActionContext';
@@ -667,6 +669,124 @@ const stylesheet = StyleSheet.create((theme) => ({
         ...Typography.default('semiBold'),
     },
 }));
+
+const SessionRowMoreDropdownMenu = React.memo(function SessionRowMoreDropdownMenu(props: Readonly<{
+    sessionId: string;
+    session: Session | SessionListRenderableSession;
+    serverId: string | null;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    baseItems: readonly DropdownMenuItem[];
+    onSelect: (itemId: string) => void | Promise<void>;
+    iconColor: string;
+    stopRowPressPropagation: (event?: GestureResponderEvent) => void;
+}>) {
+    const accountMenu = useSessionAccountMenuModel({
+        sessionId: props.sessionId,
+        session: props.session,
+        serverId: props.serverId,
+        enabled: props.open,
+    });
+    const items = React.useMemo(
+        () => (props.open && accountMenu.available
+            ? insertSessionRowAccountMenuItem({
+                items: props.baseItems,
+                accountMenu,
+                iconColor: props.iconColor,
+            })
+            : props.baseItems),
+        [accountMenu, props.baseItems, props.iconColor, props.open],
+    );
+    const handleSelect = React.useCallback((itemId: string) => {
+        if (accountMenu.onSelectItem(itemId)) {
+            return;
+        }
+        void props.onSelect(itemId);
+    }, [accountMenu, props]);
+
+    return (
+        <DropdownMenu
+            open={props.open}
+            onOpenChange={props.onOpenChange}
+            items={items}
+            onSelect={handleSelect}
+            placement="left"
+            variant="slim"
+            matchTriggerWidth={false}
+            maxWidthCap={240}
+            showCategoryTitles={false}
+            popoverPortalWebTarget="body"
+            trigger={({ toggle }) => (
+                <Pressable
+                    testID="session-item-more-menu"
+                    style={stylesheet.rowActionButton}
+                    onPress={(e) => {
+                        props.stopRowPressPropagation(e);
+                        toggle();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('common.moreActions')}
+                    hitSlop={8}
+                >
+                    <Icon name="dots-three" size={14} color={props.iconColor} />
+                </Pressable>
+            )}
+        />
+    );
+});
+
+const SessionRowNativeContextMenu = React.memo(function SessionRowNativeContextMenu(props: Readonly<{
+    sessionId: string;
+    session: Session | SessionListRenderableSession;
+    serverId: string | null;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    anchorRef: React.RefObject<unknown>;
+    baseItems: readonly DropdownMenuItem[];
+    onSelect: (itemId: string) => void;
+    iconColor: string;
+}>) {
+    const accountMenu = useSessionAccountMenuModel({
+        sessionId: props.sessionId,
+        session: props.session,
+        serverId: props.serverId,
+        enabled: props.open,
+    });
+    const items = React.useMemo(
+        () => (props.open && accountMenu.available
+            ? insertSessionRowAccountMenuItem({
+                items: props.baseItems,
+                accountMenu: {
+                    ...accountMenu,
+                    submenuPlacement: 'bottom',
+                },
+                iconColor: props.iconColor,
+            })
+            : props.baseItems),
+        [accountMenu, props.baseItems, props.iconColor, props.open],
+    );
+    const handleSelect = React.useCallback((itemId: string) => {
+        if (accountMenu.onSelectItem(itemId)) {
+            props.onOpenChange(false);
+            return;
+        }
+        props.onSelect(itemId);
+    }, [accountMenu, props]);
+
+    return (
+        <ContextMenu
+            open={props.open}
+            onOpenChange={props.onOpenChange}
+            anchorRef={props.anchorRef}
+            items={items}
+            onSelect={handleSelect}
+            placement="auto"
+            variant="slim"
+            showCategoryTitles={false}
+            maxWidthCap={260}
+        />
+    );
+});
 
 const SessionItemContent = React.memo(
     ({
@@ -1639,32 +1759,16 @@ const SessionItemContent = React.memo(
                                 </Pressable>
                             ) : null}
                             {moreMenuItems.length > 0 ? (
-                                <DropdownMenu
+                                <SessionRowMoreDropdownMenu
+                                    sessionId={resolvedSession.id}
+                                    session={resolvedSession}
+                                    serverId={serverId ?? null}
                                     open={moreMenuOpen}
                                     onOpenChange={setMoreMenuOpen}
-                                    items={moreMenuItems}
+                                    baseItems={moreMenuItems}
                                     onSelect={handleMoreMenuSelect}
-                                    placement="left"
-                                    variant="slim"
-                                    matchTriggerWidth={false}
-                                    maxWidthCap={220}
-                                    showCategoryTitles={false}
-                                    popoverPortalWebTarget="body"
-                                    trigger={({ toggle }) => (
-                                        <Pressable
-                                            testID="session-item-more-menu"
-                                            style={styles.rowActionButton}
-                                            onPress={(e) => {
-                                                stopRowPressPropagation(e);
-                                                toggle();
-                                            }}
-                                            accessibilityRole="button"
-                                            accessibilityLabel={t('common.moreActions')}
-                                            hitSlop={8}
-                                        >
-                                            <Icon name="dots-three" size={14} color={rowActionIconColor} />
-                                        </Pressable>
-                                    )}
+                                    iconColor={rowActionIconColor}
+                                    stopRowPressPropagation={stopRowPressPropagation}
                                 />
                             ) : null}
                         </View>
@@ -1725,16 +1829,16 @@ const SessionItemContent = React.memo(
         const menuNodes = shouldRenderNativeContextMenu || shouldRenderNativeTagMenu ? (
             <>
                 {shouldRenderNativeContextMenu ? (
-                    <ContextMenu
+                    <SessionRowNativeContextMenu
+                        sessionId={resolvedSession.id}
+                        session={resolvedSession}
+                        serverId={serverId ?? null}
                         open={contextMenuOpen}
                         onOpenChange={setContextMenuOpen}
                         anchorRef={contextMenuAnchorRef}
-                        items={contextMenuItems}
+                        baseItems={contextMenuItems}
                         onSelect={handleContextMenuSelect}
-                        placement="auto"
-                        variant="slim"
-                        showCategoryTitles={false}
-                        maxWidthCap={260}
+                        iconColor={rowActionIconColor}
                     />
                 ) : null}
                 {shouldRenderNativeTagMenu ? (

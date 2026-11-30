@@ -38,18 +38,33 @@ import {
     resolvePrimaryServiceIdForTerminalAgent,
     resolveTerminalConnectedProfileLabel,
 } from '@/sync/domains/connectedServices/terminalAccountSwitch';
+import type { SessionListRenderableSession } from '@/sync/domains/session/listing/sessionListRenderable';
 import { getSessionStorageKind } from '@/sync/domains/session/sessionStorageKind';
-import { useSession, useSetting } from '@/sync/domains/state/storage';
+import { useProfile, useSession, useSetting } from '@/sync/domains/state/storage';
 import type { Session } from '@/sync/domains/state/storageTypes';
 import { assignAgySessionAccount, type SessionAccountAssignResult } from '@/sync/ops/agyAccountSwitch';
 import { readDisplayMachineTargetForSession } from '@/sync/ops/sessionMachineTarget';
 import { assignTerminalSessionAccount } from '@/sync/ops/terminalAccountSwitch';
-import { useProfile } from '@/sync/store/hooks';
+import { getSyncSingleton } from '@/sync/runtime/getSyncSingleton';
 import { t } from '@/text';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
 const EMPTY_ITEMS: readonly DropdownMenuItem[] = [];
+const EMPTY_TERMINAL_PROFILES: ReadonlyArray<{ serviceId: ConnectedServiceId; option: ConnectedServicesProfileOption }> = [];
+const EMPTY_QUOTA_REQUEST_PROFILES: ReadonlyArray<{
+    serviceId: ConnectedServiceId;
+    profileId: string;
+    credentialHealthStatus?: unknown;
+}> = [];
 const NOOP_SELECT = (): boolean => false;
+const UNAVAILABLE_ACCOUNT_MENU_MODEL: SessionAccountMenuModel = Object.freeze({
+    available: false,
+    pillLabel: '',
+    selectedId: '',
+    items: EMPTY_ITEMS,
+    saving: false,
+    onSelectItem: NOOP_SELECT,
+});
 
 export type SessionAccountMenuModel = Readonly<{
     available: boolean;
@@ -62,13 +77,38 @@ export type SessionAccountMenuModel = Readonly<{
 
 export function useSessionAccountMenuModel(params: Readonly<{
     sessionId: string;
-    session?: Session | null;
+    session?: Session | SessionListRenderableSession | null;
+    serverId?: string | null;
+    enabled?: boolean;
 }>): SessionAccountMenuModel {
+    const enabled = params.enabled !== false;
     const { theme } = useUnistyles();
     const router = useRouter();
-    const storedSession = useSession(params.sessionId);
-    const liveSession = storedSession ?? params.session ?? null;
+    const storedSession = useSession(enabled ? params.sessionId : '');
+    const liveSession = enabled ? (storedSession ?? params.session ?? null) : null;
     const [saving, setSaving] = React.useState(false);
+
+    React.useEffect(() => {
+        if (!enabled || storedSession !== null || !params.sessionId) return;
+        try {
+            const syncInstance = getSyncSingleton() as {
+                ensureSessionVisibleForMessageRoute?: (
+                    sessionId: string,
+                    options?: { serverId?: string },
+                ) => Promise<unknown>;
+            } | null;
+            if (typeof syncInstance?.ensureSessionVisibleForMessageRoute !== 'function') return;
+            fireAndForget(
+                syncInstance.ensureSessionVisibleForMessageRoute(
+                    params.sessionId,
+                    params.serverId ? { serverId: params.serverId } : undefined,
+                ),
+                { tag: 'useSessionAccountMenuModel.hydrateSession' },
+            );
+        } catch {
+            // Ignore in isolated unit tests without an initialized sync singleton.
+        }
+    }, [enabled, params.serverId, params.sessionId, storedSession]);
 
     const canMutateSession = liveSession !== null && (
         !liveSession.accessLevel
@@ -76,7 +116,6 @@ export function useSessionAccountMenuModel(params: Readonly<{
         || liveSession.accessLevel === 'admin'
     );
     const isDirectLinkedSession = liveSession ? getSessionStorageKind(liveSession) === 'direct' : false;
-    const isLegacyRunningChatSession = liveSession?.active === true && liveSession.metadata?.nativeTerminal !== true;
 
     const resolvedAgentId = liveSession
         ? (resolveAgentIdFromSessionMetadata(liveSession.metadata)
@@ -84,9 +123,12 @@ export function useSessionAccountMenuModel(params: Readonly<{
         : null;
     const isAgy = resolvedAgentId === 'agy';
     const isTerminalConnectedAgent = resolvedAgentId === 'codex' || resolvedAgentId === 'claude';
+    const isLegacyRunningChatSession = !isAgy
+        && liveSession?.active === true
+        && (liveSession.metadata as { nativeTerminal?: boolean } | null | undefined)?.nativeTerminal !== true;
 
     const machineId = React.useMemo(() => {
-        if (!liveSession) return null;
+        if (!enabled || !liveSession) return null;
         const displayMachineId = readDisplayMachineTargetForSession({
             sessionId: params.sessionId,
             metadata: liveSession.metadata,
@@ -98,23 +140,24 @@ export function useSessionAccountMenuModel(params: Readonly<{
         return typeof rawMetaMachineId === 'string' && rawMetaMachineId.trim()
             ? rawMetaMachineId.trim()
             : null;
-    }, [liveSession, params.sessionId]);
+    }, [enabled, liveSession, params.sessionId]);
 
     const agyAccounts = useMachineAgyAccounts(
         machineId,
-        canMutateSession && !isDirectLinkedSession && !isLegacyRunningChatSession && isAgy,
+        enabled && canMutateSession && !isDirectLinkedSession && !isLegacyRunningChatSession && isAgy,
     );
     const accountProfile = useProfile();
     const connectedServicesProfileLabelByKey = useSetting('connectedServicesProfileLabelByKey');
 
     const terminalServices = React.useMemo<readonly ConnectedServiceId[]>(() => {
+        if (!enabled) return [];
         if (resolvedAgentId === 'codex') return ['openai-codex', 'openai'];
         if (resolvedAgentId === 'claude') return ['claude-subscription', 'anthropic'];
         return [];
-    }, [resolvedAgentId]);
+    }, [enabled, resolvedAgentId]);
 
     const selectableTerminalProfiles = React.useMemo(() => {
-        if (!isTerminalConnectedAgent || !resolvedAgentId) return [];
+        if (!enabled || !isTerminalConnectedAgent || !resolvedAgentId) return EMPTY_TERMINAL_PROFILES;
         const byService = buildConnectedServiceProfileOptionsByServiceId({
             accountProfileConnectedServicesV2: accountProfile?.connectedServicesV2 ?? [],
             agentCore: getAgentCore(resolvedAgentId),
@@ -130,14 +173,16 @@ export function useSessionAccountMenuModel(params: Readonly<{
             }
         }
         return list;
-    }, [accountProfile?.connectedServicesV2, connectedServicesProfileLabelByKey, isTerminalConnectedAgent, resolvedAgentId, terminalServices]);
+    }, [accountProfile?.connectedServicesV2, connectedServicesProfileLabelByKey, enabled, isTerminalConnectedAgent, resolvedAgentId, terminalServices]);
 
     const quotaRequestProfiles = React.useMemo(
-        () => selectableTerminalProfiles.map(({ serviceId, option }) => ({
-            serviceId,
-            profileId: option.profileId,
-            credentialHealthStatus: option.status,
-        })),
+        () => (selectableTerminalProfiles.length === 0
+            ? EMPTY_QUOTA_REQUEST_PROFILES
+            : selectableTerminalProfiles.map(({ serviceId, option }) => ({
+                serviceId,
+                profileId: option.profileId,
+                credentialHealthStatus: option.status,
+            }))),
         [selectableTerminalProfiles],
     );
     const quotaBadgesByKey = useConnectedServiceQuotaBadges(quotaRequestProfiles);
@@ -202,6 +247,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 try {
                     const result = await assignAgySessionAccount({
                         sessionId: params.sessionId,
+                        ...(params.serverId ? { serverId: params.serverId } : {}),
                         active: liveSession.active === true,
                         assignment: nextAssignment,
                     });
@@ -239,6 +285,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 try {
                     const result = await assignTerminalSessionAccount({
                         sessionId: params.sessionId,
+                        ...(params.serverId ? { serverId: params.serverId } : {}),
                         active: liveSession.active === true,
                         agentId: resolvedAgentId,
                         assignment: nextAssignment,
@@ -252,35 +299,22 @@ export function useSessionAccountMenuModel(params: Readonly<{
         }
 
         return false;
-    }, [handleAssignResult, isAgy, isTerminalConnectedAgent, liveSession, params.sessionId, resolvedAgentId, router]);
+    }, [handleAssignResult, isAgy, isTerminalConnectedAgent, liveSession, params.serverId, params.sessionId, resolvedAgentId, router]);
 
     return React.useMemo<SessionAccountMenuModel>(() => {
         if (
-            !liveSession
+            !enabled
+            || !liveSession
             || !canMutateSession
             || isDirectLinkedSession
             || isLegacyRunningChatSession
             || (!isAgy && !isTerminalConnectedAgent)
         ) {
-            return {
-                available: false,
-                pillLabel: '',
-                selectedId: '',
-                items: EMPTY_ITEMS,
-                saving: false,
-                onSelectItem: NOOP_SELECT,
-            };
+            return UNAVAILABLE_ACCOUNT_MENU_MODEL;
         }
 
         if (isAgy && agyAccounts.length === 0 && !activeAgyAccountId && !agyAssignment) {
-            return {
-                available: false,
-                pillLabel: '',
-                selectedId: '',
-                items: EMPTY_ITEMS,
-                saving: false,
-                onSelectItem: NOOP_SELECT,
-            };
+            return UNAVAILABLE_ACCOUNT_MENU_MODEL;
         }
 
         let pillLabel: string;
@@ -483,6 +517,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
         agyAccounts,
         agyAssignment,
         canMutateSession,
+        enabled,
         isAgy,
         isDirectLinkedSession,
         isLegacyRunningChatSession,

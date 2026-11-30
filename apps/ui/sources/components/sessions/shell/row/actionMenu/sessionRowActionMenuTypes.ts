@@ -3,6 +3,14 @@ import type { SessionActionTarget } from '@/components/sessions/actions/sessionA
 import type { SessionReminderPresetV1 } from '@/sync/domains/session/organization/sessionReminderPreset';
 import type { SessionReminderPresentation } from '@/sync/domains/session/organization/attentionStanding';
 
+export type SessionRowAccountMenuInput = Readonly<{
+    available: boolean;
+    pillLabel: string;
+    items: readonly DropdownMenuItem[];
+    saving?: boolean;
+    submenuPlacement?: 'bottom' | 'auto-horizontal';
+}>;
+
 export type SessionRowMoreMenuBuildParams = Readonly<{
     target: SessionActionTarget;
     iconColor: string;
@@ -13,6 +21,7 @@ export type SessionRowMoreMenuBuildParams = Readonly<{
     reminderPresets?: readonly SessionReminderPresetV1[];
     reminder?: SessionReminderPresentation | null;
     reminderNowMs?: number;
+    accountMenu?: SessionRowAccountMenuInput | null;
 }>;
 
 export type SessionRowActionMenuState = Readonly<{

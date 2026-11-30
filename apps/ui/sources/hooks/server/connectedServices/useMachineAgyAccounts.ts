@@ -10,6 +10,7 @@ import { isRuntimeActive, subscribeToRuntimeActiveChange } from '@/utils/runtime
 
 const MACHINE_AGY_POLL_MS = 30_000;
 const MACHINE_AGY_FRESH_MS = 5_000;
+const EMPTY_AGY_ACCOUNTS: readonly AgyAccountUsageV1[] = [];
 
 type MachineAgyCacheEntry = {
     accounts: readonly AgyAccountUsageV1[];
@@ -149,12 +150,12 @@ export function useMachineAgyAccounts(machineId: string | null | undefined, enab
     const scopePrefix = resolveMachineScopePrefix();
     const scopedKey = normalizedMachineId ? buildScopedMachineKey(scopePrefix, normalizedMachineId) : null;
     const [accounts, setAccounts] = React.useState<readonly AgyAccountUsageV1[]>(() => (
-        enabled && scopedKey ? getOrCreateEntry(scopedKey).accounts : []
+        enabled && scopedKey ? getOrCreateEntry(scopedKey).accounts : EMPTY_AGY_ACCOUNTS
     ));
 
     React.useEffect(() => {
         if (!enabled || !normalizedMachineId || !scopedKey) {
-            setAccounts([]);
+            setAccounts((prev) => (prev.length === 0 ? prev : EMPTY_AGY_ACCOUNTS));
             return;
         }
         const entry = getOrCreateEntry(scopedKey);

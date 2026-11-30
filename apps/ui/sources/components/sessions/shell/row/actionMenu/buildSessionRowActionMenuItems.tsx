@@ -14,7 +14,10 @@ import {
 import { listVisibleSessionActionIds } from '@/components/sessions/actions/sessionActionAvailability';
 import { t } from '@/text';
 
-import type { SessionRowMoreMenuBuildParams } from './sessionRowActionMenuTypes';
+import type {
+    SessionRowAccountMenuInput,
+    SessionRowMoreMenuBuildParams,
+} from './sessionRowActionMenuTypes';
 import { Icon } from '@/components/ui/icons/Icon';
 import {
     SESSION_ATTENTION_REMINDER_CUSTOM_ID,
@@ -94,6 +97,68 @@ function createReminderPresetItem(
     };
 }
 
+export const SESSION_ROW_ACCOUNT_MENU_ITEM_ID = 'session-account';
+
+const ACCOUNT_INSERT_AFTER_IDS = new Set([
+    SESSION_ACTION_RENAME_ID,
+    SESSION_ACTION_MARK_READ_ID,
+    SESSION_ACTION_MARK_UNREAD_ID,
+    SESSION_ACTION_SET_ATTENTION_STANDING_ID,
+    SESSION_ACTION_CLEAR_ATTENTION_STANDING_ID,
+    SESSION_ATTENTION_REMINDER_MENU_ID,
+]);
+
+export function createSessionRowAccountMenuItem(params: Readonly<{
+    accountMenu: SessionRowAccountMenuInput | null | undefined;
+    iconColor: string;
+}>): DropdownMenuItem | null {
+    const accountMenu = params.accountMenu;
+    if (!accountMenu?.available || accountMenu.items.length === 0) return null;
+    return {
+        id: SESSION_ROW_ACCOUNT_MENU_ITEM_ID,
+        testID: 'session-row-action-menu-account',
+        title: t('sessionInfo.sessionAccount'),
+        subtitle: accountMenu.pillLabel || undefined,
+        disabled: accountMenu.saving === true,
+        icon: <Icon name="key" size={16} color={params.iconColor} />,
+        submenu: {
+            items: accountMenu.items,
+            placement: accountMenu.submenuPlacement ?? 'auto-horizontal',
+            maxWidthCap: 320,
+        },
+    };
+}
+
+export function insertSessionRowAccountMenuItem(params: Readonly<{
+    items: readonly DropdownMenuItem[];
+    accountMenu: SessionRowAccountMenuInput | null | undefined;
+    iconColor: string;
+}>): DropdownMenuItem[] {
+    const accountItem = createSessionRowAccountMenuItem({
+        accountMenu: params.accountMenu,
+        iconColor: params.iconColor,
+    });
+    if (!accountItem) return [...params.items];
+    if (params.items.some((item) => item.id === SESSION_ROW_ACCOUNT_MENU_ITEM_ID)) {
+        return params.items.map((item) => (item.id === SESSION_ROW_ACCOUNT_MENU_ITEM_ID ? accountItem : item));
+    }
+
+    let insertAfterIndex = -1;
+    for (let index = 0; index < params.items.length; index++) {
+        if (ACCOUNT_INSERT_AFTER_IDS.has(params.items[index]!.id)) {
+            insertAfterIndex = index;
+        }
+    }
+    if (insertAfterIndex >= 0) {
+        return [
+            ...params.items.slice(0, insertAfterIndex + 1),
+            accountItem,
+            ...params.items.slice(insertAfterIndex + 1),
+        ];
+    }
+    return [accountItem, ...params.items];
+}
+
 export function buildSessionRowMoreMenuItems(params: SessionRowMoreMenuBuildParams): DropdownMenuItem[] {
     const primaryActionIds = new Set([
         SESSION_ACTION_RENAME_ID,
@@ -144,7 +209,7 @@ export function buildSessionRowMoreMenuItems(params: SessionRowMoreMenuBuildPara
         return priority(left.id) - priority(right.id);
     });
 
-    return [
+    const baseItems: DropdownMenuItem[] = [
         ...primaryItems,
         ...(params.target.attentionStandingAction.visible ? [createReminderPresetItem(
             params.iconColor,
@@ -157,4 +222,11 @@ export function buildSessionRowMoreMenuItems(params: SessionRowMoreMenuBuildPara
         ...(moveToFolderItem ? [moveToFolderItem] : []),
         ...(deleteItem ? [deleteItem] : []),
     ];
+    return params.accountMenu
+        ? insertSessionRowAccountMenuItem({
+            items: baseItems,
+            accountMenu: params.accountMenu,
+            iconColor: params.iconColor,
+        })
+        : baseItems;
 }

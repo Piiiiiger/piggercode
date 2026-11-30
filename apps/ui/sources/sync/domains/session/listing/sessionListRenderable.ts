@@ -52,6 +52,7 @@ export interface SessionListRenderableMetadata {
     machineId?: string | null;
     /** Canonical Agent identity resolved before discarding full metadata evidence. */
     flavor?: string | null;
+    nativeTerminal?: boolean;
     directSessionV1?: {
         v: 1;
         providerId?: string;
@@ -280,6 +281,7 @@ export function buildSessionListRenderableMetadata(metadata: Metadata | null | u
         host: typeof metadata.host === 'string' ? metadata.host : null,
         machineId: typeof metadata.machineId === 'string' ? metadata.machineId : null,
         flavor: resolveAgentIdFromSessionMetadata(metadata),
+        ...(metadata.nativeTerminal === true ? { nativeTerminal: true } : {}),
         directSessionV1,
         readStateV1,
         agentActivityCounts: deriveAgentActivityCounts(agentActivityEntries.map(toAgentActivityCountable)),
@@ -547,6 +549,7 @@ function areSessionListRenderableMetadataEqual(
         && (previous.host ?? null) === (next.host ?? null)
         && (previous.machineId ?? null) === (next.machineId ?? null)
         && (previous.flavor ?? null) === (next.flavor ?? null)
+        && (previous.nativeTerminal === true) === (next.nativeTerminal === true)
         && (previous.directSessionV1?.v ?? null) === (next.directSessionV1?.v ?? null)
         && (previous.directSessionV1?.providerId ?? null) === (next.directSessionV1?.providerId ?? null)
         && (previous.readStateV1?.v ?? null) === (next.readStateV1?.v ?? null)
@@ -785,6 +788,7 @@ function areSessionListRenderableEmbeddedRowMetadataEqual(
         && (previous.host ?? null) === (next.host ?? null)
         && (previous.machineId ?? null) === (next.machineId ?? null)
         && (previous.flavor ?? null) === (next.flavor ?? null)
+        && (previous.nativeTerminal === true) === (next.nativeTerminal === true)
         && (previous.directSessionV1?.v ?? null) === (next.directSessionV1?.v ?? null)
         && (previous.directSessionV1?.providerId ?? null) === (next.directSessionV1?.providerId ?? null)
         && (previous.readStateV1?.v ?? null) === (next.readStateV1?.v ?? null)

@@ -2,7 +2,8 @@ import * as React from 'react';
 import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createSessionFixture, renderScreen } from '@/dev/testkit';
+import { createSessionFixture, renderHook, renderScreen } from '@/dev/testkit';
+import { buildSessionListRenderableFromSession } from '@/sync/domains/session/listing/sessionListRenderable';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -10,6 +11,10 @@ const routerPushSpy = vi.hoisted(() => vi.fn());
 const assignAgySpy = vi.hoisted(() => vi.fn(async () => 'done' as const));
 const assignTerminalSpy = vi.hoisted(() => vi.fn(async () => 'done' as const));
 const modalAlertSpy = vi.hoisted(() => vi.fn());
+const useMachineAgyAccountsSpy = vi.hoisted(() => vi.fn((_machineId?: string | null, enabled = true) => (
+    enabled ? mockState.agyAccounts : []
+)));
+const ensureSessionVisibleSpy = vi.hoisted(() => vi.fn(async () => ({ kind: 'available' })));
 
 const mockState = vi.hoisted(() => ({
     session: null as any,
@@ -81,19 +86,26 @@ vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
 }));
 
 vi.mock('@/sync/domains/state/storage', () => ({
-    useSession: () => mockState.session,
+    useSession: (sessionId: string) => (sessionId ? mockState.session : null),
     useSetting: (key: string) => (key === 'connectedServicesProfileLabelByKey' ? mockState.labelsByKey : null),
+    useProfile: () => mockState.profile,
 }));
 
 vi.mock('@/sync/store/hooks', () => ({
     useProfile: () => mockState.profile,
 }));
 
+vi.mock('@/sync/runtime/getSyncSingleton', () => ({
+    getSyncSingleton: () => ({
+        ensureSessionVisibleForMessageRoute: ensureSessionVisibleSpy,
+    }),
+}));
+
 vi.mock('@/hooks/server/connectedServices/useMachineAgyAccounts', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/hooks/server/connectedServices/useMachineAgyAccounts')>();
     return {
         ...actual,
-        useMachineAgyAccounts: () => mockState.agyAccounts,
+        useMachineAgyAccounts: (machineId?: string | null, enabled?: boolean) => useMachineAgyAccountsSpy(machineId, enabled),
     };
 });
 
@@ -117,7 +129,11 @@ vi.mock('@/modal', () => ({
     Modal: { alert: modalAlertSpy },
 }));
 
-import { SessionHeaderAccountMenu, SessionInfoAccountItem } from './SessionHeaderAccountMenu';
+import {
+    SessionHeaderAccountMenu,
+    SessionInfoAccountItem,
+    useSessionAccountMenuModel,
+} from './SessionHeaderAccountMenu';
 
 describe('SessionHeaderAccountMenu', () => {
     beforeEach(() => {
@@ -127,6 +143,8 @@ describe('SessionHeaderAccountMenu', () => {
         assignTerminalSpy.mockReset();
         assignTerminalSpy.mockResolvedValue('done');
         modalAlertSpy.mockReset();
+        useMachineAgyAccountsSpy.mockClear();
+        ensureSessionVisibleSpy.mockClear();
         mockState.agyAccounts = [];
         mockState.profile = { connectedServicesV2: [] };
         mockState.labelsByKey = {};
@@ -304,5 +322,49 @@ describe('SessionHeaderAccountMenu', () => {
         };
         const screen = await renderScreen(<SessionHeaderAccountMenu sessionId="s-ro" session={mockState.session} />);
         expect(screen.findByTestId('session-header-account-menu-trigger')).toBeNull();
+    });
+
+    it('keeps closed sidebar rows inert and hydrates unvisited light rows only when enabled', async () => {
+        mockState.agyAccounts = [
+            { accountId: 'a', email: 'alice@x.com', meters: [] },
+            { accountId: 'b', email: 'bob@x.com', meters: [] },
+        ];
+        const fullSession = createSessionFixture({
+            id: 's-light-agy',
+            active: true,
+            metadata: { path: '/proj', host: 'box', flavor: 'agy', machineId: 'm1', nativeTerminal: true } as any,
+        });
+        const lightRow = buildSessionListRenderableFromSession(fullSession);
+        mockState.session = null;
+
+        let enabled = false;
+        const hook = await renderHook(() => useSessionAccountMenuModel({
+            sessionId: 's-light-agy',
+            session: lightRow,
+            serverId: 'server-2',
+            enabled,
+        }));
+
+        expect(hook.getCurrent().available).toBe(false);
+        expect(useMachineAgyAccountsSpy).toHaveBeenLastCalledWith(null, false);
+        expect(ensureSessionVisibleSpy).not.toHaveBeenCalled();
+
+        enabled = true;
+        await hook.rerender();
+
+        expect(ensureSessionVisibleSpy).toHaveBeenCalledWith('s-light-agy', { serverId: 'server-2' });
+        expect(useMachineAgyAccountsSpy).toHaveBeenLastCalledWith('m1', true);
+        expect(hook.getCurrent().available).toBe(true);
+        expect(hook.getCurrent().items.map((item) => item.id)).toEqual(['agy:auto', 'agy:a', 'agy:b', 'agy:manage']);
+
+        await act(async () => {
+            hook.getCurrent().onSelectItem('agy:b');
+        });
+        expect(assignAgySpy).toHaveBeenCalledWith(expect.objectContaining({
+            sessionId: 's-light-agy',
+            serverId: 'server-2',
+            active: true,
+            assignment: expect.objectContaining({ v: 1, mode: 'account', accountId: 'b' }),
+        }));
     });
 });

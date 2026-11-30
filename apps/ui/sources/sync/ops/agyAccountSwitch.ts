@@ -46,12 +46,13 @@ export async function confirmAgyAccountSwitch(input: Readonly<{
 
 export async function assignAgySessionAccount(input: Readonly<{
     sessionId: string;
+    serverId?: string | null;
     active: boolean;
     assignment: AgyAccountAssignmentV1;
 }>): Promise<SessionAccountAssignResult> {
     const saveToMetadata = async (): Promise<SessionAccountAssignResult> => {
         try {
-            await sync.patchSessionMetadataWithRetry(input.sessionId, (metadata) => {
+            const updater = (metadata: Parameters<Parameters<typeof sync.patchSessionMetadataWithRetry>[1]>[0]) => {
                 const prev = AgyAccountAssignmentV1Schema.safeParse(
                     (metadata as unknown as Record<string, unknown>)?.agyAccountAssignmentV1,
                 );
@@ -62,7 +63,12 @@ export async function assignAgySessionAccount(input: Readonly<{
                     ...metadata,
                     agyAccountAssignmentV1: input.assignment,
                 } as typeof metadata;
-            });
+            };
+            if (input.serverId) {
+                await sync.patchSessionMetadataWithRetry(input.sessionId, updater, { serverId: input.serverId });
+            } else {
+                await sync.patchSessionMetadataWithRetry(input.sessionId, updater);
+            }
             return 'saved_for_reopen';
         } catch {
             return 'failed';
@@ -76,6 +82,7 @@ export async function assignAgySessionAccount(input: Readonly<{
     try {
         const response = await sessionRpcWithPreferredSessionScope<unknown, { assignment: AgyAccountAssignmentV1 }>({
             sessionId: input.sessionId,
+            ...(input.serverId ? { serverId: input.serverId } : {}),
             method: AGY_ACCOUNT_ASSIGN_METHOD,
             payload: { assignment: input.assignment },
         });

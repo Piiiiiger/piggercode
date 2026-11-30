@@ -12,7 +12,11 @@ import {
     SESSION_ACTION_STOP_ID,
 } from '@/components/sessions/actions/sessionActionIds';
 
-import { buildSessionRowMoreMenuItems } from './buildSessionRowActionMenuItems';
+import {
+    buildSessionRowMoreMenuItems,
+    insertSessionRowAccountMenuItem,
+    SESSION_ROW_ACCOUNT_MENU_ITEM_ID,
+} from './buildSessionRowActionMenuItems';
 
 describe('buildSessionRowMoreMenuItems', () => {
     it('allows an on-demand move picker without precomputed destination menu items', () => {
@@ -258,5 +262,99 @@ describe('buildSessionRowMoreMenuItems', () => {
 
         expect(reminder?.submenu?.items[0]?.id).toBe('attention-reminder:current');
         expect(reminder?.submenu?.items[0]?.rightElement).toBeDefined();
+    });
+
+    it('places the conversation account submenu right after attention/reminder actions and before stop/archive/delete', () => {
+        const session: SessionListRenderableSession = {
+            id: 'session_agy',
+            active: true,
+            archivedAt: null,
+            owner: 'user_1',
+            accessLevel: undefined,
+            seq: 4,
+            lastViewedSessionSeq: 4,
+            latestTurnStatus: 'completed',
+            createdAt: 1,
+            updatedAt: 1,
+            activeAt: 1,
+            metadataVersion: 1,
+            agentStateVersion: 1,
+            metadata: { path: '/repo', flavor: 'agy', nativeTerminal: true },
+            thinking: false,
+            thinkingAt: 0,
+            presence: 1,
+        };
+        const target = createSessionActionTarget({
+            session,
+            serverId: 'server_1',
+            currentUserId: 'user_1',
+            isConnected: true,
+            attentionStandingEnabled: true,
+            attentionStanding: false,
+        });
+
+        const accountSubitems = [
+            { id: 'agy:auto', title: 'Auto assign' },
+            { id: 'agy:a', title: 'a · alice@x.com' },
+            { id: 'agy:manage', title: 'Manage accounts…' },
+        ];
+        const items = buildSessionRowMoreMenuItems({
+            target,
+            iconColor: '#999',
+            canMoveToFolder: false,
+            accountMenu: {
+                available: true,
+                pillLabel: 'Auto · a · alice@x.com',
+                items: accountSubitems,
+            },
+        });
+
+        expect(items.map((item) => item.id)).toEqual([
+            SESSION_ACTION_RENAME_ID,
+            SESSION_ACTION_MARK_UNREAD_ID,
+            SESSION_ACTION_SET_ATTENTION_STANDING_ID,
+            'attention-reminder',
+            SESSION_ROW_ACCOUNT_MENU_ITEM_ID,
+            SESSION_ACTION_STOP_ID,
+            SESSION_ACTION_ARCHIVE_ID,
+            SESSION_ACTION_DELETE_ID,
+        ]);
+        const accountItem = items.find((item) => item.id === SESSION_ROW_ACCOUNT_MENU_ITEM_ID);
+        expect(accountItem).toMatchObject({
+            subtitle: 'Auto · a · alice@x.com',
+            submenu: {
+                items: accountSubitems,
+                maxWidthCap: 320,
+            },
+        });
+
+        const contextItemsWithLeadingActions = insertSessionRowAccountMenuItem({
+            items: [
+                { id: 'selection.select', title: 'Select' },
+                { id: 'ui.session.pin', title: 'Pin' },
+                ...buildSessionRowMoreMenuItems({ target, iconColor: '#999', canMoveToFolder: false }),
+            ],
+            accountMenu: {
+                available: true,
+                pillLabel: 'Auto · a · alice@x.com',
+                items: accountSubitems,
+                submenuPlacement: 'bottom',
+            },
+            iconColor: '#999',
+        });
+        expect(contextItemsWithLeadingActions.map((item) => item.id)).toEqual([
+            'selection.select',
+            'ui.session.pin',
+            SESSION_ACTION_RENAME_ID,
+            SESSION_ACTION_MARK_UNREAD_ID,
+            SESSION_ACTION_SET_ATTENTION_STANDING_ID,
+            'attention-reminder',
+            SESSION_ROW_ACCOUNT_MENU_ITEM_ID,
+            SESSION_ACTION_STOP_ID,
+            SESSION_ACTION_ARCHIVE_ID,
+            SESSION_ACTION_DELETE_ID,
+        ]);
+        expect(contextItemsWithLeadingActions.find((item) => item.id === SESSION_ROW_ACCOUNT_MENU_ITEM_ID)?.submenu?.placement)
+            .toBe('bottom');
     });
 });

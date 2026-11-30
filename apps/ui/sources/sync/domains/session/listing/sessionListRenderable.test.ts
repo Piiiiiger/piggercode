@@ -291,6 +291,26 @@ describe('buildSessionListRenderableMetadata agent identity', () => {
 
         expect(buildSessionListRenderableMetadata(session.metadata)?.flavor).toBe(expected);
     });
+
+    it('projects nativeTerminal onto the light row metadata and distinguishes it during equality checks', () => {
+        const chatSession = createSessionFixture({
+            id: 's_chat_meta',
+            active: true,
+            metadata: { path: '/repo', host: 'host', flavor: 'codex' },
+        });
+        const terminalSession = createSessionFixture({
+            id: 's_chat_meta',
+            active: true,
+            metadata: { path: '/repo', host: 'host', flavor: 'codex', nativeTerminal: true },
+        });
+
+        const chatRenderable = buildSessionListRenderableFromSession(chatSession);
+        const terminalRenderable = buildSessionListRenderableFromSession(terminalSession);
+
+        expect(chatRenderable.metadata?.nativeTerminal).toBeUndefined();
+        expect(terminalRenderable.metadata?.nativeTerminal).toBe(true);
+        expect(areSessionListRenderablesEqual(chatRenderable, terminalRenderable)).toBe(false);
+    });
 });
 
 describe('buildSessionListRenderableFromSession', () => {
