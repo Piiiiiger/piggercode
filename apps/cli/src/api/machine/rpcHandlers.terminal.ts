@@ -10,6 +10,9 @@ import {
   type DaemonTerminalErrorCode,
   type DaemonTerminalLaunchIntent,
 } from '@piggercode/protocol';
+import { tmpdir } from 'node:os';
+
+import { checkSharedFolderPath, isInSharedFolder } from '@/integrations/folderShare/sharedFolderHealth';
 import { expandHomeDirPath } from '@/utils/path/expandHomeDirPath';
 
 import type { RpcHandlerManager } from '../rpc/RpcHandlerManager';
@@ -29,8 +32,11 @@ import { buildHappyCliSubprocessLaunchSpec } from '@/utils/spawnHappyCLI';
 import { configuration } from '@/configuration';
 import { readTerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
 
-function err(errorCode: DaemonTerminalErrorCode): { ok: false; errorCode: DaemonTerminalErrorCode; error: DaemonTerminalErrorCode } {
-  return { ok: false, errorCode, error: errorCode };
+function err(
+  errorCode: DaemonTerminalErrorCode,
+  message?: string,
+): { ok: false; errorCode: DaemonTerminalErrorCode; error: string } {
+  return { ok: false, errorCode, error: message ?? errorCode };
 }
 
 export function registerMachineTerminalRpcHandlers(params: Readonly<{
@@ -43,6 +49,8 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
     sessionManager?: TerminalPtySessionManager;
     buildHappyCliSubprocessLaunchSpecFn?: typeof buildHappyCliSubprocessLaunchSpec;
     readTerminalAttachmentInfoFn?: typeof readTerminalAttachmentInfo;
+    isInSharedFolderFn?: typeof isInSharedFolder;
+    checkSharedFolderPathFn?: typeof checkSharedFolderPath;
   }>;
 }>): void {
   const { rpcHandlerManager } = params;
@@ -72,6 +80,8 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
   const buildHappyCliSubprocessLaunchSpecFn =
     params.deps?.buildHappyCliSubprocessLaunchSpecFn ?? buildHappyCliSubprocessLaunchSpec;
   const readTerminalAttachmentInfoFn = params.deps?.readTerminalAttachmentInfoFn ?? readTerminalAttachmentInfo;
+  const isInSharedFolderFn = params.deps?.isInSharedFolderFn ?? isInSharedFolder;
+  const checkSharedFolderPathFn = params.deps?.checkSharedFolderPathFn ?? checkSharedFolderPath;
 
   // A tmux client draws its whole view again, terminal modes included, when told its window changed (verified on
   // tmux 3.3a); other hosts are not known to, so their views keep attaching afresh. No record of the host: the same.
@@ -126,9 +136,23 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
     return input.terminalKey ? { terminalKey: input.terminalKey } : null;
   };
 
-  const resolveCwd = async (cwdInput: unknown): Promise<{ ok: true; cwd: string } | ReturnType<typeof err>> => {
+  const resolveCwd = async (
+    cwdInput: unknown,
+    launch?: DaemonTerminalLaunchIntent,
+  ): Promise<{ ok: true; cwd: string } | ReturnType<typeof err>> => {
+    // Attaching a view to an existing session only opens host-local ~/.piggercode metadata and /tmp tmux sockets;
+    // resolving a workspace or shared-folder cwd here stalls DAEMON_TERMINAL_ENSURE when sshfs is busy or offline.
+    if (launch?.kind === 'session_attach') {
+      return { ok: true, cwd: tmpdir() };
+    }
     const raw = typeof cwdInput === 'string' && cwdInput.trim().length > 0 ? cwdInput.trim() : workingDirectory;
     const expanded = expandHomeDirPath(raw, env, platform);
+    if (isInSharedFolderFn(expanded)) {
+      const sharedCheck = await checkSharedFolderPathFn(expanded);
+      if (sharedCheck.problem) {
+        return err('terminal_cwd_denied', sharedCheck.problem);
+      }
+    }
 
     const validation = await authorizeFilesystemPath({
       targetPath: expanded,
@@ -147,7 +171,7 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
     const parsed = DaemonTerminalEnsureRequestSchema.safeParse(raw);
     if (!parsed.success) return err('terminal_invalid_request');
 
-    const cwd = await resolveCwd(parsed.data.cwd);
+    const cwd = await resolveCwd(parsed.data.cwd, parsed.data.launch);
     if (!cwd.ok) return cwd;
     const resolvedLaunch = await resolveLaunch(parsed.data);
     if (!resolvedLaunch) return err('terminal_spawn_failed');
@@ -203,7 +227,7 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
     const parsed = DaemonTerminalRestartRequestSchema.safeParse(raw);
     if (!parsed.success) return err('terminal_invalid_request');
 
-    const cwd = await resolveCwd(parsed.data.cwd);
+    const cwd = await resolveCwd(parsed.data.cwd, parsed.data.launch);
     if (!cwd.ok) return cwd;
     const resolvedLaunch = await resolveLaunch(parsed.data);
     if (!resolvedLaunch) return err('terminal_spawn_failed');

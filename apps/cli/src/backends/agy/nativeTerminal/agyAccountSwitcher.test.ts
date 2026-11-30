@@ -645,4 +645,54 @@ describe('safety of the switch (review round 1)', () => {
     });
     expect(h.plans[0]).toMatchObject({ accountId: 'b', conversationId: CONVERSATION, firstPrompt: null });
   });
+
+  it("reads the tmux screen once per tick while a switch request waits on a draft", async () => {
+    let screenReads = 0;
+    const wrappedPane: OwnTerminalPane = {
+      readScreen: async () => {
+        screenReads += 1;
+        return DRAFT_BOX;
+      },
+      typeLine: async () => true,
+    };
+    // Rebuild switcher with wrappedPane to count per-tick screen reads
+    const server = fakeServerSession();
+    const clock = { now: 1_800_000_000_000 };
+    const daemon = { signals: SWITCH_TO_B };
+        const { switcher, firstChildHooks } = createAgySessionSwitcher({
+      runnerKey: "rk-dedup",
+      launchModelId: null,
+      initialAccount: { accountId: "a", homeDir: "/logins/a" },
+      initialConversationId: CONVERSATION,
+      initialFirstPrompt: null,
+      chooseAccount: async () => null,
+      fallbackAccount: null,
+      sendToDaemon: async () => daemon.signals,
+      pane: wrappedPane,
+      buildChild: () => {
+        throw new Error("should not switch while draft is present");
+      },
+      now: () => clock.now,
+      tickMs: 20,
+    });
+    const control: NativeTerminalCliControl = {
+      session: server.session,
+      current: () => ({ exited: new Promise(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined }),
+      replace: vi.fn() as any,
+      readLastInputAt: async () => 0,
+      isEnding: () => false,
+    };
+    stops.push(switcher.start(control));
+    firstChildHooks.onState(IDLE);
+    firstChildHooks.onStarted();
+
+    // Wait for first tick to receive SWITCH_TO_B and publish waitingFor=draft
+    await vi.waitFor(() => expect(server.metadata().agyAccountSwitchV1).toMatchObject({ state: "waiting", waitingFor: "draft" }));
+    const afterFirst = screenReads;
+    clock.now += 500; // within SIGNAL_HEARTBEAT_MS (5_000)
+    await new Promise((r) => setTimeout(r, 30));
+    // One subsequent tick ran: it must read screen ONCE, not twice!
+    expect(screenReads - afterFirst).toBe(1);
+  });
+
 });

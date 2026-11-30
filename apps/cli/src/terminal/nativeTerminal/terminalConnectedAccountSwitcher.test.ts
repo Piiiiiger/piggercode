@@ -441,4 +441,65 @@ describe('createTerminalConnectedAccountSwitcher', () => {
       expect(stopSessionSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('captures the terminal pane once per tick while a switch request waits on a draft', async () => {
+    const server = fakeServerSession();
+    let captureReads = 0;
+    const clock = { now: 1_800_000_000_000 };
+    const pane: OwnTerminalPane = {
+      readScreen: async () => '› draft text',
+      readCapture: async () => {
+        captureReads += 1;
+        return { text: '› draft text', styledText: '› draft text', hostKind: 'tmux', capturedAtMs: clock.now };
+      },
+      typeLine: async () => true,
+    };
+    const control: NativeTerminalCliControl = {
+      session: server.session,
+      current: () => ({
+        exited: new Promise(() => undefined),
+        started: Promise.resolve(true),
+        isRunning: () => true,
+        settle: () => undefined,
+      }),
+      replace: vi.fn() as unknown as NativeTerminalCliControl['replace'],
+      readLastInputAt: async () => 0,
+      isEnding: () => false,
+    };
+    const { switcher, firstChildHooks } = createTerminalConnectedAccountSwitcher({
+      agentId: 'codex',
+      cwd: '/repo',
+      runnerPid: 4243,
+      initialSelection: PROFILE_A,
+      initialConversationId: 'conv-dedup',
+      pane,
+      inspectScreen: () => ({ composer: 'draft', limitNotices: [] }),
+      doesTranscriptExist: () => true,
+      requireConversationForAutoSwitch: true,
+      sendToDaemon: async () => ({
+        ok: true,
+        decision: {
+          action: 'switch',
+          request: { requestId: 'req-dedup', toSelection: PROFILE_B, reason: 'low' },
+        },
+      }),
+      buildChild: () => {
+        throw new Error('should not switch while composer holds a draft');
+      },
+      now: () => clock.now,
+      tickMs: 20,
+    });
+
+    stops.push(switcher.start(control));
+    firstChildHooks.onActivity({ kind: 'idle' });
+    firstChildHooks.onStarted();
+
+    await vi.waitFor(() => {
+      expect(server.metadata().terminalAccountSwitchV1).toMatchObject({ state: 'waiting', waitingFor: 'draft' });
+    });
+    const afterFirst = captureReads;
+    clock.now += 500;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(captureReads - afterFirst).toBe(1);
+  });
 });

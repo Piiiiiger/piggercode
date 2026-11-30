@@ -556,4 +556,77 @@ describe('registerMachineTerminalRpcHandlers', () => {
     expect(provider.spawned).toHaveLength(1);
     expect(await realpath(provider.spawned[0]?.options.cwd ?? '')).toBe(await realpath(rootDir));
   });
+
+  it("uses host-local tmpdir for session_attach without touching shared-folder workingDirectory, and guards workspace_shell with checkSharedFolderPath", async () => {
+    const suiteDir = await mkdtemp(join(tmpdir(), "happier-terminal-sf-"));
+    const hungSharedDir = join(suiteDir, "shared-code");
+    await mkdir(hungSharedDir, { recursive: true });
+
+    const provider = new FakePtyProvider();
+    const sessionManager = createTerminalPtySessionManager({
+      ptyProvider: provider,
+      env: { SHELL: "/bin/bash" } as any,
+      platform: "linux",
+      now: () => 0,
+      config: {
+        maxSessions: 10,
+        idleTimeoutMs: 60_000,
+        bufferMaxBytes: 1_000_000,
+        bufferMaxEvents: 1000,
+        urlParseBufferLimit: 32_768,
+        maxWriteChunkBytes: 16_384,
+        defaultCols: 80,
+        defaultRows: 24,
+      },
+    });
+
+    const checkSharedFolderPathFn = vi.fn(async (_p: string) => ({
+      inSharedFolder: true,
+      problem: "~/code is offline",
+    }));
+
+    const registered = new Map<string, (params: any) => Promise<any>>();
+    const rpcHandlerManager = {
+      registerHandler: (method: string, handler: (params: any) => Promise<any>) => registered.set(method, handler),
+    } as unknown as RpcHandlerManager;
+
+    registerMachineTerminalRpcHandlers({
+      rpcHandlerManager,
+      deps: {
+        env: { PIGGERCODE_DAEMON_TERMINAL_ENABLED: "1" },
+        workingDirectory: hungSharedDir,
+        accessPolicy: { kind: "restrictedRoots", roots: [join(suiteDir, "allowed-only")] },
+        sessionManager,
+        buildHappyCliSubprocessLaunchSpecFn: (args: readonly string[]) => ({ filePath: "/opt/piggercode", args: [...args] }),
+        readTerminalAttachmentInfoFn: async () => ({ version: 1, sessionId: "sid-1", terminal: { mode: "tmux", requested: "tmux", tmux: { target: "happy:1" } } } as any),
+        isInSharedFolderFn: (p: string) => p.startsWith(hungSharedDir),
+        checkSharedFolderPathFn,
+      } as any,
+    });
+
+    const ensure = registered.get(RPC_METHODS.DAEMON_TERMINAL_ENSURE)!;
+    const attachRes = await ensure({
+      cols: 100,
+      rows: 30,
+      launch: { kind: "session_attach", sessionId: "sid-1", viewerId: "v-1" },
+    });
+    expect(attachRes).toEqual(expect.objectContaining({ ok: true }));
+    expect(checkSharedFolderPathFn).not.toHaveBeenCalled();
+    expect(provider.spawned[0]?.options.cwd).toBe(tmpdir());
+
+    const shellRes = await ensure({
+      terminalKey: "ws-shell",
+      cwd: hungSharedDir,
+      cols: 100,
+      rows: 30,
+    });
+    expect(shellRes).toEqual({
+      ok: false,
+      errorCode: "terminal_cwd_denied",
+      error: "~/code is offline",
+    });
+    expect(checkSharedFolderPathFn).toHaveBeenCalledTimes(1);
+    expect(provider.spawned).toHaveLength(1);
+  });
+
 });

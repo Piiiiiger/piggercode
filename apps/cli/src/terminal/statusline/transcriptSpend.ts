@@ -8,6 +8,7 @@ import {
   readFileSync,
   readSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -40,6 +41,7 @@ type CachedFileState = {
   size: number;
   mtimeMs: number;
   offset: number;
+  partial?: boolean;
   conversationId: string;
   lastModel?: string;
   lastCumulativeTokens?: number;
@@ -102,14 +104,40 @@ function readCacheJson(filePath: string): ProviderSpendCacheFile | null {
   return null;
 }
 
-function writeCacheJsonAtomic(filePath: string, payload: ProviderSpendCacheFile): void {
+const STALE_TMP_MAX_AGE_MS = 60_000;
+
+function pruneStaleTmpFiles(dir: string, prefix: string, nowMs: number): void {
   try {
-    mkdirSync(dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.${process.pid}.tmp`;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.startsWith(prefix) || !entry.name.endsWith('.tmp')) continue;
+      const fullPath = join(dir, entry.name);
+      try {
+        if (nowMs - statSync(fullPath).mtimeMs >= STALE_TMP_MAX_AGE_MS) {
+          rmSync(fullPath, { force: true });
+        }
+      } catch {
+        // Ignore concurrent removal.
+      }
+    }
+  } catch {
+    // Ignore unreadable cache directory.
+  }
+}
+
+function writeCacheJsonAtomic(filePath: string, payload: ProviderSpendCacheFile): void {
+  const dir = dirname(filePath);
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dir, { recursive: true });
+    pruneStaleTmpFiles(dir, `${basename(filePath)}.`, Date.now());
     writeFileSync(tmp, JSON.stringify(payload), 'utf8');
     renameSync(tmp, filePath);
   } catch {
-    // Best-effort cache persistence; rendering never fails on cache writes.
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // Ignore cleanup failure.
+    }
   }
 }
 
@@ -201,14 +229,21 @@ function streamIncrementalMatchingLines(
   startOffset: number,
   fileSize: number,
   onLine: (line: string) => void,
-): number {
-  if (fileSize <= startOffset) return startOffset;
+  deadlineMs?: number,
+): Readonly<{ nextOffset: number; hitBudget: boolean }> {
+  if (fileSize <= startOffset) return { nextOffset: startOffset, hitBudget: false };
   const buf = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, Math.max(4096, fileSize - startOffset)));
   let fd: number | null = null;
   let pos = startOffset;
+  let chunksProcessed = 0;
+  let hitBudget = false;
   try {
     fd = openSync(filePath, 'r');
     while (pos < fileSize) {
+      if (chunksProcessed > 0 && deadlineMs !== undefined && Date.now() >= deadlineMs) {
+        hitBudget = true;
+        break;
+      }
       const toRead = Math.min(buf.length, fileSize - pos);
       const bytesRead = readSync(fd, buf, 0, toRead, pos);
       if (bytesRead <= 0) break;
@@ -231,6 +266,7 @@ function streamIncrementalMatchingLines(
           }
         }
         pos += lastNl + 1;
+        chunksProcessed += 1;
         continue;
       }
 
@@ -267,10 +303,11 @@ function streamIncrementalMatchingLines(
         }
       }
       pos = scanPos;
+      chunksProcessed += 1;
     }
-    return pos;
+    return { nextOffset: pos, hitBudget };
   } catch {
-    return pos;
+    return { nextOffset: pos, hitBudget };
   } finally {
     if (fd !== null) {
       try {
@@ -333,8 +370,8 @@ function createTurnIngestor(state: CachedFileState, recentMinCutoff: number) {
       addUsdToState(state, record.tsMs, record.family, record.usd, recentMinCutoff);
       seenById.set(record.id, record);
     },
-    finalize(nowMs: number): void {
-      if (state.mtimeMs < nowMs - DORMANT_TAIL_PRUNE_MS) {
+    finalize(nowMs: number, isPartial = false): void {
+      if (!isPartial && state.mtimeMs < nowMs - DORMANT_TAIL_PRUNE_MS) {
         state.tailRecords = [];
         return;
       }
@@ -471,10 +508,23 @@ function ingestAgyLine(
   });
 }
 
+export function resolveAgyBrainRootFromTranscriptPath(transcriptPath: string | null | undefined): string | null {
+  const trimmed = transcriptPath?.trim() ?? '';
+  if (!trimmed) return null;
+  const logsDir = dirname(trimmed);
+  if (basename(logsDir) !== 'logs') return null;
+  const sysDir = dirname(logsDir);
+  if (basename(sysDir) !== '.system_generated') return null;
+  const convDir = dirname(sysDir);
+  const brainDir = dirname(convDir);
+  return brainDir && brainDir !== convDir ? brainDir : null;
+}
+
 export function resolveDefaultProviderSpendRoots(
   provider: StatuslineProviderKind,
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
+  transcriptPath?: string | null,
 ): string[] {
   const roots = new Set<string>();
   const piggerHome = env.PIGGERCODE_HOME_DIR?.trim() || join(home, '.piggercode');
@@ -502,9 +552,15 @@ export function resolveDefaultProviderSpendRoots(
     roots.add(join(home, '.codex', 'sessions'));
   } else {
     roots.add(join(home, '.gemini', 'antigravity-cli', 'brain'));
+    roots.add(join(home, '.gemini', 'antigravity', 'brain'));
     const realHome = env.HOME?.trim();
     if (realHome && realHome !== home) {
       roots.add(join(realHome, '.gemini', 'antigravity-cli', 'brain'));
+      roots.add(join(realHome, '.gemini', 'antigravity', 'brain'));
+    }
+    const fromTranscript = resolveAgyBrainRootFromTranscriptPath(transcriptPath);
+    if (fromTranscript) {
+      roots.add(fromTranscript);
     }
   }
   return [...roots];
@@ -518,9 +574,12 @@ export function scanProviderSpend(params: Readonly<{
   fiveHourWindowStartMs?: number | null;
   sevenDayWindowStartMs?: number | null;
   priorityConversationId?: string | null;
+  transcriptPath?: string | null;
   budgetMs?: number;
+  shouldPersist?: () => boolean;
 }>): ProviderSpendSnapshot {
   const scanStartPerfMs = Date.now();
+  const deadlineMs = params.budgetMs !== undefined ? scanStartPerfMs + params.budgetMs : undefined;
   const now = params.now ?? new Date();
   const nowMs = now.getTime();
   const currentMonthKey = monthKeyLocal(nowMs);
@@ -528,7 +587,7 @@ export function scanProviderSpend(params: Readonly<{
   const sevenDayMinCutoff = Math.floor((params.sevenDayWindowStartMs ?? (nowMs - SEVEN_DAYS_MS)) / 60_000);
   const recentMinCutoff = Math.floor((nowMs - RECENT_RETENTION_MS) / 60_000);
 
-  const roots = params.roots ?? resolveDefaultProviderSpendRoots(params.provider);
+  const roots = params.roots ?? resolveDefaultProviderSpendRoots(params.provider, process.env, homedir(), params.transcriptPath);
   const cacheDir = params.cacheDir ?? defaultStatuslineCacheDir();
   const cacheFile = join(cacheDir, shortRootsKey(params.provider, roots));
   const loaded = readCacheJson(cacheFile);
@@ -549,7 +608,7 @@ export function scanProviderSpend(params: Readonly<{
       continue;
     }
     const prev = filesState[item.path];
-    if (prev && prev.size === st.size && prev.mtimeMs === st.mtimeMs) {
+    if (prev && !prev.partial && prev.size === st.size && prev.mtimeMs === st.mtimeMs) {
       continue;
     }
     pendingFiles.push({
@@ -565,7 +624,7 @@ export function scanProviderSpend(params: Readonly<{
 
   let complete = true;
   for (let i = 0; i < pendingFiles.length; i += 1) {
-    if (i > 0 && params.budgetMs !== undefined && Date.now() - scanStartPerfMs >= params.budgetMs) {
+    if (i > 0 && deadlineMs !== undefined && Date.now() >= deadlineMs) {
       complete = false;
       break;
     }
@@ -595,7 +654,7 @@ export function scanProviderSpend(params: Readonly<{
         };
 
     const ingestor = params.provider === 'codex' ? null : createTurnIngestor(nextState, recentMinCutoff);
-    const nextOffset = streamIncrementalMatchingLines(
+    const { nextOffset, hitBudget } = streamIncrementalMatchingLines(
       params.provider,
       item.path,
       nextState.offset,
@@ -605,11 +664,22 @@ export function scanProviderSpend(params: Readonly<{
         else if (params.provider === 'codex') ingestCodexLine(nextState, line, recentMinCutoff);
         else ingestAgyLine(nextState, line, ingestor!);
       },
+      deadlineMs,
     );
-    ingestor?.finalize(nowMs);
+    const isPartialSlice = hitBudget && nextOffset < item.size;
+    ingestor?.finalize(nowMs, isPartialSlice);
     nextState.offset = nextOffset;
+    if (isPartialSlice) {
+      nextState.partial = true;
+      complete = false;
+    } else {
+      delete nextState.partial;
+    }
     filesState[item.path] = nextState;
     dirty = true;
+    if (hitBudget && nextOffset < item.size) {
+      break;
+    }
   }
 
   for (const [cachedPath, fileState] of Object.entries(filesState)) {
@@ -621,13 +691,13 @@ export function scanProviderSpend(params: Readonly<{
     if (pruneRecentMinutesInState(fileState, recentMinCutoff)) {
       dirty = true;
     }
-    if (fileState.tailRecords.length > 0 && fileState.mtimeMs < nowMs - DORMANT_TAIL_PRUNE_MS) {
+    if (!fileState.partial && fileState.tailRecords.length > 0 && fileState.mtimeMs < nowMs - DORMANT_TAIL_PRUNE_MS) {
       fileState.tailRecords = [];
       dirty = true;
     }
   }
 
-  if (dirty) {
+  if (dirty && (params.shouldPersist ? params.shouldPersist() : true)) {
     writeCacheJsonAtomic(cacheFile, {
       version: CACHE_SCHEMA_VERSION,
       pricingVersion: PRICING_SCHEMA_VERSION,

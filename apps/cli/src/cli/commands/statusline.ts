@@ -11,7 +11,7 @@ import {
 export async function handleStatuslineCliCommand(context: CommandContext): Promise<void> {
   const sub = context.args[1]?.trim() ?? 'setup';
 
-  if (sub === 'claude' || sub === 'agy' || sub === 'codex' || sub === '__refresh-claude-quota') {
+  if (sub === 'claude' || sub === 'agy' || sub === 'codex' || sub === '__refresh-claude-quota' || sub === '__refresh-panel-snapshot') {
     await runCliStatuslineEntrypoint(context.args.slice(1));
     return;
   }

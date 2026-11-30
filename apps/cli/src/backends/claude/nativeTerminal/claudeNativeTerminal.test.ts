@@ -74,6 +74,20 @@ describe('planClaudeNativeTerminalLaunch', () => {
       newClaudeSessionId: () => 'new-id',
     })).toEqual({ claudeSessionId: 'new-id', args: [...RENDERER, '--session-id', 'new-id', '--', '--help me fix the login bug'] });
   });
+
+  it('appends shared-folder system prompt before -- when provided', () => {
+    expect(planClaudeNativeTerminalLaunch({
+      resumeClaudeSessionId: null,
+      firstPrompt: 'hello',
+      controls: NO_CONTROLS,
+      transcriptExists: () => false,
+      newClaudeSessionId: () => 'new-id',
+      appendSystemPrompt: 'Use ssh laptop for git grep.',
+    })).toEqual({
+      claudeSessionId: 'new-id',
+      args: [...RENDERER, '--session-id', 'new-id', '--append-system-prompt', 'Use ssh laptop for git grep.', '--', 'hello'],
+    });
+  });
 });
 
 describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices', () => {

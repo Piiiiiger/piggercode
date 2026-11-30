@@ -62,4 +62,21 @@ describe('what agents on a server are told about shared folders', () => {
     expect(await resolveSharedFoldersPromptBlocks(createHome(`${OWNER_LINE}\n`))).toEqual([]);
     expect(await resolveSharedFoldersPromptBlocks(createHome(null))).toEqual([]);
   });
+
+  it("builds terminal shared-folder ssh guidance when computers are accepted and null otherwise", async () => {
+    const mod = await import("./sharedFoldersPromptBlocks") as Record<string, unknown>;
+    const resolveTerminal = mod.resolveTerminalSharedFoldersPrompt as
+      | ((homeDir: string, readMounts?: (h: string) => unknown[]) => Promise<string | null>)
+      | undefined;
+    expect(typeof resolveTerminal).toBe("function");
+
+    const home = createHome(`${OWNER_LINE}\n${COMPUTER_LINE}\n`);
+    const text = await resolveTerminal!(home, () => [
+      { path: join(home, "code"), label: "laptop", folder: "code", device: "0:43" },
+    ]);
+    expect(text).toContain("\"~/code\" here is \"~/code\" on computer laptop");
+    expect(text).toContain("ssh laptop");
+    expect(await resolveTerminal!(createHome(null), () => [])).toBeNull();
+  });
+
 });

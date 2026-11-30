@@ -91,6 +91,22 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
     }).args).toEqual(['--no-alt-screen']);
   });
 
+  it('passes developer_instructions override when shared-folder terminal guidance is present', () => {
+    expect(planCodexNativeTerminalLaunch({
+      resumeThreadId: null,
+      firstPrompt: 'hello',
+      controls: NO_CONTROLS,
+      accountLogin: false,
+      developerInstructions: 'Use ssh laptop\nfor git grep.',
+    }).args).toEqual([
+      '--no-alt-screen',
+      '-c',
+      'developer_instructions="Use ssh laptop\\nfor git grep."',
+      '--',
+      'hello',
+    ]);
+  });
+
   it('reopens a conversation with the same choices', () => {
     expect(planCodexNativeTerminalLaunch({
       resumeThreadId: FIRST,

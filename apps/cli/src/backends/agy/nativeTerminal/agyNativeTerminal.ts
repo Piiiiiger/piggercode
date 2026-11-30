@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { normalizePermissionModeForAgent } from '@piggercode/agents';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@piggercode/protocol';
 
 import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
+import { resolveTerminalSharedFoldersPromptState } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
 import {
   AGY_LOGIN_LINK_ENV_VAR,
@@ -105,7 +106,40 @@ export type AgyNativeTerminalDeps = Readonly<{
   resolveAgy: () => Readonly<{ command: string; args: readonly string[] }>;
   /** Built-in PiggerCode status panel shell command for agy's statusLine setting. */
   resolveStatusLineCommand?: () => Promise<string | null>;
+  /** Syncs ~/.gemini/config/rules/piggercode-shared-folders.md on machines with accepted shared-folder computers. */
+  syncSharedFoldersRule?: (realHomeDir: string) => Promise<void>;
 }>;
+
+export async function syncAgySharedFoldersRule(params: Readonly<{
+  realHomeDir: string;
+  resolvePrompt?: () => Promise<string | null>;
+}>): Promise<void> {
+  const rulePath = join(params.realHomeDir, '.gemini', 'config', 'rules', 'piggercode-shared-folders.md');
+  let prompt: string | null;
+  if (params.resolvePrompt) {
+    prompt = await params.resolvePrompt();
+  } else {
+    const state = await resolveTerminalSharedFoldersPromptState(params.realHomeDir);
+    if (state.status === 'unreadable') return;
+    prompt = state.status === 'present' ? state.prompt : null;
+  }
+  if (!prompt || !prompt.trim()) {
+    await rm(rulePath, { force: true }).catch(() => undefined);
+    return;
+  }
+  const desired = `---\ntrigger: always_on\n---\n\n${prompt.trim()}\n`;
+  const existing = await readFile(rulePath, 'utf8').catch(() => null);
+  if (existing === desired) return;
+  await mkdir(dirname(rulePath), { recursive: true });
+  const tmpPath = `${rulePath}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  try {
+    await writeFile(tmpPath, desired, 'utf8');
+    await rename(tmpPath, rulePath);
+  } catch (error) {
+    await rm(tmpPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
 
 const DEFAULT_DEPS: AgyNativeTerminalDeps = {
   requestLaunchAccount: requestDaemonAgyLaunchAccount,
@@ -131,6 +165,7 @@ const DEFAULT_DEPS: AgyNativeTerminalDeps = {
   resolveAccountLinkPath: (accountId) => join(resolveAgyAccountsDir(), accountId),
   resolveAgy: () => requireProviderCliLaunchSpec('agy', { processEnv: process.env }),
   resolveStatusLineCommand: () => resolveCliStatuslineShellCommand('agy'),
+  syncSharedFoldersRule: (realHomeDir) => syncAgySharedFoldersRule({ realHomeDir }),
 };
 
 /**
@@ -221,7 +256,11 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
           beforeStart: async () => {
             await checkTargetCurrent();
             await mkdir(stateDir, { mode: 0o700 });
-            if (plan.accountHomeDir) await prepareAgyLoginMountPoints(deps.realHomeDir());
+            const realHome = deps.realHomeDir();
+            if (plan.accountHomeDir) await prepareAgyLoginMountPoints(realHome);
+            await deps.syncSharedFoldersRule?.(realHome).catch((error) => {
+              logger.debug('[agy-terminal] Could not sync shared-folders rule', error);
+            });
           },
           beforeSpawn: checkTargetCurrent,
           follow: ({ session, reportActivity, reportStarted }) => {

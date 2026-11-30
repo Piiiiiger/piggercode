@@ -125,4 +125,30 @@ describe('runTmuxAttach', () => {
       { command: 'tmux', args: ['-u', 'select-window', '-t', '=happy:window-1'] },
     ]);
   });
+
+  it("times out a hung non-interactive tmux setup command instead of blocking attach forever", async () => {
+    const killed = vi.fn();
+    const fakeChild = {
+      once: vi.fn(),
+      kill: killed,
+    } as any;
+    const spawnProcessFn = vi.fn(() => fakeChild) as any;
+
+    const exitCode = await runTmuxAttach(
+      {
+        sessionId: "sid-hung",
+        terminal: { mode: "tmux", requested: "tmux", tmux: { target: "happy:window-1" } },
+      },
+      {
+        isTmuxAvailableFn: async () => true,
+        spawnProcessFn,
+        insideTmux: false,
+        setupCommandTimeoutMs: 25,
+      } as any,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(killed).toHaveBeenCalled();
+  });
+
 });

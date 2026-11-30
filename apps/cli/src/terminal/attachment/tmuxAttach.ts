@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 
 
-import { isTmuxAvailable, normalizeExitCode } from '@/integrations/tmux';
+import { isTmuxAvailable, normalizeExitCode, resolveTmuxCommandTimeoutMs } from '@/integrations/tmux';
 import { logger } from '@/ui/logger';
 
 import { createTerminalAttachPlan } from './terminalAttachPlan';
@@ -14,6 +14,7 @@ function spawnTmux(params: {
   env: NodeJS.ProcessEnv;
   stdio: 'inherit' | 'ignore';
   spawnProcess?: typeof spawn;
+  timeoutMs?: number;
 }): Promise<number> {
   const spawnProcess = params.spawnProcess ?? spawn;
   return new Promise((resolve) => {
@@ -25,8 +26,34 @@ function spawnTmux(params: {
       shell: false,
     });
 
-    child.once('error', () => resolve(1));
-    child.once('exit', (code) => resolve(normalizeExitCode(code)));
+    let settled = false;
+    let timer: NodeJS.Timeout | null = null;
+    const finish = (code: number): void => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(code);
+    };
+
+    if (params.stdio === 'ignore' && typeof params.timeoutMs === 'number' && params.timeoutMs > 0) {
+      timer = setTimeout(() => {
+        if (settled) return;
+        logger.infoFile('[TERMINAL ATTACH] tmux setup command timed out', {
+          args: params.args,
+          timeoutMs: params.timeoutMs,
+        });
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // Ignore if already exited.
+        }
+        finish(1);
+      }, params.timeoutMs);
+      timer.unref?.();
+    }
+
+    child.once('error', () => finish(1));
+    child.once('exit', (code) => finish(normalizeExitCode(code)));
   });
 }
 
@@ -48,6 +75,7 @@ export async function runTmuxAttach(params: {
   currentTmuxSocketPath?: string | null;
   processId?: number;
   nowMs?: number;
+  setupCommandTimeoutMs?: number;
 }>): Promise<number> {
   const isTmuxAvailableFn = deps?.isTmuxAvailableFn ?? isTmuxAvailable;
   if (!(await isTmuxAvailableFn())) {
@@ -81,8 +109,14 @@ export async function runTmuxAttach(params: {
     delete env.TMUX;
     delete env.TMUX_PANE;
   }
+  const setupTimeoutMs = deps?.setupCommandTimeoutMs ?? resolveTmuxCommandTimeoutMs();
   const spawnTmuxFn: SpawnTmuxFn =
-    deps?.spawnTmuxFn ?? ((call) => spawnTmux({ ...call, spawnProcess: deps?.spawnProcessFn }));
+    deps?.spawnTmuxFn
+    ?? ((call) => spawnTmux({
+      ...call,
+      spawnProcess: deps?.spawnProcessFn,
+      ...(call.stdio === 'ignore' ? { timeoutMs: setupTimeoutMs } : {}),
+    }));
 
   const selectExit = await spawnTmuxFn({
     args: plan.selectWindowArgs,

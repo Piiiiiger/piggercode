@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { estimateTokenCost } from './pricing';
 import { readGitSummary } from './gitInfo';
-import { scanProviderSpend } from './transcriptSpend';
+import * as transcriptSpendMod from './transcriptSpend';
+import * as entrypointMod from './cliStatuslineEntrypoint';
+const { scanProviderSpend } = transcriptSpendMod;
 import { renderClaudePanel, renderAgyPanel, renderCodexUiTree } from './renderPanel';
 import { handleCodexStatuslineRpc } from './codexMcpServer';
 
@@ -387,5 +389,165 @@ describe('renderPanel', () => {
       () => tree,
     ) as { contents: Array<{ text: string }> };
     expect(JSON.parse(readRes.contents[0]!.text)).toEqual(tree);
+  });
+});
+
+
+describe("statusline hang regressions", () => {
+  it("skips git summary before touching cwd when cwd lies in a PiggerCode shared folder", () => {
+    const repo = makeTempDir("pc-git-shared-");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/pigger\n");
+
+    const summary = (readGitSummary as unknown as (cwd: string, opts?: Record<string, unknown>) => unknown)(
+      repo,
+      { inSharedFolder: () => true },
+    );
+    expect(summary).toBeNull();
+  });
+
+  it("discovers both .gemini/antigravity-cli/brain and .gemini/antigravity/brain and bounds intra-file chunk scans by budgetMs", () => {
+    const resolveRoots = (transcriptSpendMod as Record<string, unknown>).resolveDefaultProviderSpendRoots as
+      | ((provider: string, env?: NodeJS.ProcessEnv, home?: string, transcriptPath?: string | null) => string[])
+      | undefined;
+    expect(typeof resolveRoots).toBe("function");
+    const roots = resolveRoots!(
+      "agy",
+      { HOME: "/home/u" },
+      "/home/u",
+      "/custom/agy-brain/conv-1/.system_generated/logs/transcript.jsonl",
+    );
+    expect(roots).toContain("/home/u/.gemini/antigravity-cli/brain");
+    expect(roots).toContain("/home/u/.gemini/antigravity/brain");
+    expect(roots).toContain("/custom/agy-brain");
+
+    // >4MB single transcript file must pause at chunk boundary when budgetMs is 0 and resume from saved offset
+    const root = makeTempDir("pc-spend-chunk-");
+    const cacheDir = join(root, "cache");
+    const convDir = join(root, "brain", "conv-big", ".system_generated", "logs");
+    mkdirSync(convDir, { recursive: true });
+    const pad = "x".repeat(2048);
+    // ~5MB (> 4MB READ_CHUNK_BYTES) on a dormant (>2h old) transcript, with a duplicate step_index spanning the 4MB boundary
+    const boundaryIdx = Math.floor((4 * 1024 * 1024) / 2160);
+    const lines = Array.from({ length: 2400 }, (_, idx) => JSON.stringify({
+      step_index: idx === boundaryIdx + 5 ? boundaryIdx - 2 : idx + 1,
+      created_at: "2026-11-30T07:00:00Z",
+      model: "gemini-4-neon-high",
+      input_tokens: 1000,
+      cache_read_tokens: 0,
+      output_tokens: 100,
+      pad,
+    })).join("\n") + "\n";
+    const bigTranscript = join(convDir, "transcript.jsonl");
+    writeFileSync(bigTranscript, lines);
+
+    const singlePassCache = join(root, "cache-single");
+    const baseline = scanProviderSpend({
+      provider: "agy",
+      roots: [join(root, "brain")],
+      cacheDir: singlePassCache,
+      budgetMs: 5_000,
+      now: new Date("2026-11-30T10:05:00Z"),
+    });
+
+    const partial = scanProviderSpend({
+      provider: "agy",
+      roots: [join(root, "brain")],
+      cacheDir,
+      budgetMs: 0,
+      now: new Date("2026-11-30T10:05:00Z"),
+    });
+    expect(partial.complete).toBe(false);
+    expect(partial.allUsd).toBeGreaterThan(0);
+
+    const finished = scanProviderSpend({
+      provider: "agy",
+      roots: [join(root, "brain")],
+      cacheDir,
+      budgetMs: 5_000,
+      now: new Date("2026-11-30T10:05:00Z"),
+    });
+    expect(finished.complete).toBe(true);
+    expect(finished.allUsd).toBeGreaterThan(partial.allUsd);
+    expect(finished.allUsd).toBeCloseTo(baseline.allUsd, 8);
+  });
+
+  it("renders agy statusline non-blockingly from local snapshot and refreshes asynchronously once per lock window", async () => {
+    const root = makeTempDir("pc-sl-nonblock-");
+    const cacheDir = join(root, "cache");
+    const brainDir = join(root, "brain");
+    const convId = "conv-nb-1";
+    const transcriptDir = join(brainDir, convId, ".system_generated", "logs");
+    mkdirSync(transcriptDir, { recursive: true });
+    const transcriptPath = join(transcriptDir, "transcript.jsonl");
+    writeFileSync(
+      transcriptPath,
+      JSON.stringify({
+        created_at: "2026-11-30T10:00:00Z",
+        model: "Gemini 4 Carbon (High)",
+        input_tokens: 100_000,
+        output_tokens: 20_000,
+      }) + "\n",
+    );
+    const repoDir = join(root, "repo");
+    mkdirSync(join(repoDir, ".git"), { recursive: true });
+    writeFileSync(join(repoDir, ".git", "HEAD"), "ref: refs/heads/feat-fast\n");
+
+    const spawned: string[][] = [];
+    const outputs: string[] = [];
+    const payload = JSON.stringify({
+      conversation_id: convId,
+      transcript_path: transcriptPath,
+      cwd: repoDir,
+      model: { id: "Gemini 4 Carbon (High)", display_name: "Gemini 4 Carbon (High)" },
+      terminal_width: 110,
+      agent_state: "working",
+    });
+
+    const runEntry = entrypointMod.runCliStatuslineEntrypoint as unknown as (
+      argv: readonly string[],
+      deps?: Record<string, unknown>,
+    ) => Promise<void>;
+
+    // Cold render: returns immediately without scanning brain/ synchronously, schedules 1 refresh
+    await runEntry(["agy"], {
+      stdinText: payload,
+      cacheDir,
+      roots: [brainDir],
+      writeStdout: (s: string) => outputs.push(s),
+      spawnBackground: (args: string[]) => spawned.push(args),
+    });
+    expect(outputs).toHaveLength(1);
+    expect(stripAnsi(outputs[0]!)).toContain("$0.00");
+    expect(spawned).toHaveLength(1);
+
+    // Second render 100ms later while lock is active: does NOT spawn a duplicate background worker
+    await runEntry(["agy"], {
+      stdinText: payload,
+      cacheDir,
+      roots: [brainDir],
+      writeStdout: (s: string) => outputs.push(s),
+      spawnBackground: (args: string[]) => spawned.push(args),
+    });
+    expect(spawned).toHaveLength(1);
+
+    // Execute the scheduled background refresh command
+    const refreshIdx = spawned[0]!.indexOf("__refresh-panel-snapshot");
+    expect(refreshIdx).toBeGreaterThanOrEqual(0);
+    await runEntry(spawned[0]!.slice(refreshIdx), { cacheDir, roots: [brainDir], gitSkipSubprocess: true });
+
+    // Warm render: immediately shows refreshed spend and branch without spawning another worker
+    outputs.length = 0;
+    await runEntry(["agy"], {
+      stdinText: payload,
+      cacheDir,
+      roots: [brainDir],
+      writeStdout: (s: string) => outputs.push(s),
+      spawnBackground: (args: string[]) => spawned.push(args),
+    });
+    expect(outputs).toHaveLength(1);
+    expect(stripAnsi(outputs[0]!)).not.toContain("all $0.00");
+    expect(stripAnsi(outputs[0]!)).toContain("feat-fast");
+    expect(spawned).toHaveLength(1);
   });
 });

@@ -340,7 +340,13 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     }
   };
 
-  const checkSafe = async (reason: TerminalAccountSwitchRequestV1['reason'], requestId?: string): Promise<Verdict> => {
+  type PaneSample = Readonly<{ lastInputAt: number | null; inspection: TerminalScreenInspection | null }>;
+
+  const checkSafe = async (
+    reason: TerminalAccountSwitchRequestV1['reason'],
+    requestId?: string,
+    sample?: PaneSample,
+  ): Promise<Verdict> => {
     const activity = child.activity;
     const isLimitStall = reason === 'exhausted' && child.latch !== null;
     if (!isLimitStall && (!activity || activity.kind !== 'idle')) {
@@ -357,14 +363,22 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     ) {
       return { ok: false, waitingFor: 'conversation' };
     }
-    const inputAt = control ? await control.readLastInputAt().catch(() => null) : null;
+    const inputAt = sample !== undefined
+      ? sample.lastInputAt
+      : (control ? await control.readLastInputAt().catch(() => null) : null);
     if (inputAt === null) return { ok: false, waitingFor: 'unknown_input' };
     if (inputAt > 0 && now() - inputAt < INPUT_QUIET_MS) return { ok: false, waitingFor: 'input' };
 
-    const capture = await readPaneCapture();
-    if (!capture) return { ok: false, waitingFor: 'unknown_input' };
-    const inspection = params.inspectScreen(capture);
-    updateLatch(child, inspection, inputAt);
+    let inspection: TerminalScreenInspection | null;
+    if (sample !== undefined) {
+      inspection = sample.inspection;
+      if (!inspection) return { ok: false, waitingFor: 'unknown_input' };
+    } else {
+      const capture = await readPaneCapture();
+      if (!capture) return { ok: false, waitingFor: 'unknown_input' };
+      inspection = params.inspectScreen(capture);
+      updateLatch(child, inspection, inputAt);
+    }
 
     if (activity?.kind === 'working' && !inspection.passiveLimitWait) {
       return { ok: false, waitingFor: 'idle' };
@@ -715,46 +729,66 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     }
   };
 
-  const attempt = async (): Promise<void> => {
+  const publishStopRemovedWaiting = (reqId: string, verdict: Exclude<Verdict, { ok: true }>): void => {
+    if ('needsConfirmation' in verdict) {
+      publish({
+        state: 'needs_confirmation',
+        fromAccountId: formatAccountId(child.selection),
+        reason: 'removed',
+        requestId: reqId,
+      });
+    } else {
+      publish({
+        state: 'waiting',
+        fromAccountId: formatAccountId(child.selection),
+        reason: 'removed',
+        waitingFor: verdict.waitingFor,
+      });
+    }
+  };
+
+  const attempt = async (sample?: PaneSample): Promise<void> => {
     if (stopRemovedPending) {
       const reqId = stopRemovedRequestId ?? `stop-removed:${now()}`;
       stopRemovedRequestId = reqId;
-      const verdict = await checkSafe('removed', reqId);
-      if (!verdict.ok) {
-        if ('needsConfirmation' in verdict) {
-          publish({
-            state: 'needs_confirmation',
-            fromAccountId: formatAccountId(child.selection),
-            reason: 'removed',
-            requestId: reqId,
-          });
-        } else {
-          publish({
-            state: 'waiting',
-            fromAccountId: formatAccountId(child.selection),
-            reason: 'removed',
-            waitingFor: verdict.waitingFor,
-          });
-        }
+      const preliminary = await checkSafe('removed', reqId, sample);
+      if (!preliminary.ok) {
+        publishStopRemovedWaiting(reqId, preliminary);
         return;
       }
+      await writes;
+      const targetChild = child;
+      if (stopped || !stopRemovedPending) return;
+      const freshCheck = await checkSafe('removed', reqId);
+      if (!freshCheck.ok) {
+        publishStopRemovedWaiting(reqId, freshCheck);
+        return;
+      }
+      if (stopped || child !== targetChild || !stopRemovedPending) return;
       stopRemovedPending = false;
       stopRemovedRequestId = null;
       confirmed.clear();
       publish({
         state: 'failed',
-        fromAccountId: formatAccountId(child.selection),
+        fromAccountId: formatAccountId(targetChild.selection),
         reason: 'removed',
         failure: 'no_usable_account',
       });
-      await writes;
+      await Promise.race([
+        writes,
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 50);
+          timer.unref?.();
+        }),
+      ]);
+      if (stopped || child !== targetChild) return;
       await control?.stopSession?.();
       return;
     }
 
     const pending = request;
     if (!pending) return;
-    const verdict = await checkSafe(pending.request.reason, pending.request.requestId);
+    const verdict = await checkSafe(pending.request.reason, pending.request.requestId, sample);
     if (!verdict.ok) {
       publishWaiting(pending, verdict);
       return;
@@ -794,6 +828,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
   const onDecision = async (
     decision: NonNullable<Extract<TerminalAccountSessionResponseV1, { ok: true }>['decision']>,
     signaledAssignedAtMs = 0,
+    sample?: PaneSample,
   ): Promise<void> => {
     const handledAdvanced = typeof decision.handledAssignedAtMs === 'number' && decision.handledAssignedAtMs > handledAssignedAtMs;
     if (handledAdvanced) {
@@ -840,7 +875,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
           continuationPrompt: decision.continuationPrompt ?? null,
           ...(decision.request.reason === 'manual' && signaledAssignedAtMs > 0 ? { assignedAtMs: signaledAssignedAtMs } : {}),
         };
-        await attempt();
+        await attempt(sample);
         return;
     }
   };
@@ -871,9 +906,10 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
       handledAssignedAtMs,
     };
 
+    const sample: PaneSample = { lastInputAt, inspection };
     const key = JSON.stringify(signals);
     if (key === lastSignalsKey && now() - lastSignalsAt < SIGNAL_HEARTBEAT_MS) {
-      if (request || stopRemovedPending) await attempt();
+      if (request || stopRemovedPending) await attempt(sample);
       return;
     }
     lastSignalsKey = key;
@@ -881,7 +917,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     const response = await params.sendToDaemon(signals);
     if (stopped || child !== state || switching) return;
     if ('error' in response || !response.ok) return;
-    await onDecision(response.decision ?? { action: 'none' }, signals.assignment?.assignedAtMs ?? 0);
+    await onDecision(response.decision ?? { action: 'none' }, signals.assignment?.assignedAtMs ?? 0, sample);
   };
 
   const confirmRpc = async (raw: unknown): Promise<TerminalAccountSwitchConfirmResponseV1> => {

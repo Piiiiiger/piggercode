@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
+import { isInSharedFolder } from '@/integrations/folderShare/sharedFolderHealth';
+
 export type GitSummary = Readonly<{
   branch: string;
   dirty: boolean;
@@ -49,7 +51,7 @@ function readBranchFromGitHeadFile(gitDir: string): string | null {
   }
 }
 
-function isLikelyNetworkOrSharedMount(targetPath: string): boolean {
+function isLikelyNetworkMountFromProc(targetPath: string): boolean {
   if (process.platform !== 'linux') return false;
   try {
     const mounts = readFileSync('/proc/mounts', 'utf8');
@@ -69,10 +71,18 @@ function isLikelyNetworkOrSharedMount(targetPath: string): boolean {
         bestFsType = fsType;
       }
     }
-    return bestFsType.includes('sshfs') || bestFsType.includes('fuse.') || bestFsType === 'nfs' || bestFsType === 'cifs';
+    return bestFsType.includes('sshfs') || bestFsType.includes('fuse.') || bestFsType === 'nfs' || bestFsType === 'nfs4' || bestFsType === 'cifs' || bestFsType === 'smb3';
   } catch {
     return false;
   }
+}
+
+export function isSharedOrNetworkMount(
+  targetPath: string,
+  inSharedFolder: (path: string) => boolean = isInSharedFolder,
+): boolean {
+  if (!targetPath || !targetPath.trim()) return false;
+  return inSharedFolder(targetPath) || isLikelyNetworkMountFromProc(targetPath);
 }
 
 function parsePorcelainV2BranchOutput(output: string): GitSummary | null {
@@ -106,14 +116,22 @@ function parsePorcelainV2BranchOutput(output: string): GitSummary | null {
 
 export function readGitSummary(
   cwd: string | null | undefined,
-  options?: Readonly<{ skipSubprocess?: boolean; timeoutMs?: number }>,
+  options?: Readonly<{
+    skipSubprocess?: boolean;
+    timeoutMs?: number;
+    inSharedFolder?: (path: string) => boolean;
+  }>,
 ): GitSummary | null {
   if (!cwd) return null;
+  if (isSharedOrNetworkMount(cwd, options?.inSharedFolder)) {
+    return null;
+  }
+
   const gitDir = resolveGitDirFromWorkingDirectory(cwd);
   if (!gitDir) return null;
 
   const headBranch = readBranchFromGitHeadFile(gitDir);
-  if (options?.skipSubprocess || isLikelyNetworkOrSharedMount(cwd)) {
+  if (options?.skipSubprocess) {
     return headBranch ? { branch: headBranch, dirty: false, ahead: 0, behind: 0 } : null;
   }
 

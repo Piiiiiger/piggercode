@@ -7,6 +7,7 @@ import type { TerminalControlCapture } from '@piggercode/agents';
 import type { TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
 import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
+import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { prepareClaudeSubprocessEnv } from '@/backends/claude/spawn/buildClaudeSubprocessEnv';
 import { resolveClaudeSessionEnvOverlay } from '@/backends/claude/spawn/resolveClaudeSessionEnvOverlay';
 import { parseClaudeScreenState, type ClaudeScreenState } from '@/backends/claude/unifiedTerminal/tuiControls/screenState';
@@ -158,6 +159,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
     const claude = requireProviderCliLaunchSpec('claude', { processEnv: ambientBaseEnv });
     const statusLineCommand = await resolveCliStatuslineShellCommand('claude');
+    const sharedFoldersPrompt = await resolveTerminalSharedFoldersPrompt();
     const pane = createOwnTerminalPane();
     let activeChildEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...initialPreparedEnv };
 
@@ -180,6 +182,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
           : null,
         newClaudeSessionId: randomUUID,
         statusLineCommand,
+        appendSystemPrompt: sharedFoldersPrompt,
       });
       plan.hooks.onConversationId?.(launch.claudeSessionId);
       const transcriptPath = transcriptOf(launch.claudeSessionId);

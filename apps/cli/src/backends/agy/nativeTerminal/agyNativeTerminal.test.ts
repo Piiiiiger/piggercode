@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -646,5 +646,42 @@ describe('followAgyConversation started and sign-in', () => {
     const result = await run([{ agent_state: 'authenticating', conversation_id: '' }], { authenticatingCounts: true });
     expect(result.onStarted).toHaveBeenCalledTimes(1);
     expect(result.onAuthenticating).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("agy shared-folders global rule sync", () => {
+  it("writes ~/.gemini/config/rules/piggercode-shared-folders.md when shared folders are accepted and removes it when none exist", async () => {
+    const home = await tempDir();
+    const rulePath = join(home, ".gemini", "config", "rules", "piggercode-shared-folders.md");
+    const mod = await import("./agyNativeTerminal") as Record<string, unknown>;
+    const syncRule = mod.syncAgySharedFoldersRule as
+      | ((params: { realHomeDir: string; resolvePrompt?: () => Promise<string | null> }) => Promise<void>)
+      | undefined;
+    expect(typeof syncRule).toBe("function");
+
+    await syncRule!({
+      realHomeDir: home,
+      resolvePrompt: async () => "# Folders from the user’s computers\nUse ssh laptop",
+    });
+    const written = await readFile(rulePath, "utf8");
+    expect(written).toContain("trigger: always_on");
+    expect(written).toContain("Use ssh laptop");
+
+    // Transient authorized_keys read failure (directory in place of file) preserves existing rule
+    await syncRule!({
+      realHomeDir: home,
+      resolvePrompt: async () => "# Folders from the user’s computers\nUse ssh laptop",
+    });
+    await mkdir(join(home, ".ssh", "authorized_keys"), { recursive: true });
+    await syncRule!({ realHomeDir: home });
+    expect(await readFile(rulePath, "utf8")).toContain("Use ssh laptop");
+    await rm(join(home, ".ssh", "authorized_keys"), { recursive: true, force: true });
+
+    await syncRule!({
+      realHomeDir: home,
+      resolvePrompt: async () => null,
+    });
+    await expect(readFile(rulePath, "utf8")).rejects.toThrow();
   });
 });

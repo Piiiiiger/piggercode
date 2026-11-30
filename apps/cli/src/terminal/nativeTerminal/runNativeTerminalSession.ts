@@ -101,6 +101,8 @@ export type NativeTerminalNotifications = Readonly<{
 
 /** How often the runner looks whether its CLI has sat unused for longer than the account allows. */
 const IDLE_STOP_CHECK_INTERVAL_MS = 60_000;
+/** How long a replaced or stopped CLI has to exit on SIGTERM before SIGKILL ends it. */
+const DEFAULT_STOP_GRACE_MS = 5_000;
 
 type ProcessLike = Pick<EventEmitter, 'on' | 'removeListener'>;
 
@@ -132,6 +134,8 @@ export type RunNativeTerminalSessionParams = Readonly<{
    * (the window closes when this resolves). Absent: close at once.
    */
   holdFailedExit?: (exitCode: number) => Promise<void>;
+  /** Grace period in ms after SIGTERM before escalating to SIGKILL when replacing or terminating the CLI. */
+  stopGraceMs?: number;
   logPrefix: string;
 }>;
 
@@ -226,6 +230,46 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
     return running;
   };
 
+  const resolveDefaultStopGraceMs = (): number => {
+    const raw = Number.parseInt(String(params.env?.PIGGERCODE_RUNNER_TERMINATION_TIMEOUT_MS ?? ''), 10);
+    if (Number.isFinite(raw) && raw > 0 && raw <= DEFAULT_STOP_GRACE_MS) {
+      return Math.max(100, Math.floor(Math.max(250, raw) * 0.6));
+    }
+    return DEFAULT_STOP_GRACE_MS;
+  };
+  const stopGraceMs = params.stopGraceMs ?? resolveDefaultStopGraceMs();
+  const stopCliProcess = async (cli: RunningCli): Promise<void> => {
+    if (cli.running) {
+      try {
+        cli.child.kill('SIGTERM');
+      } catch {
+        // Ignore if already exited.
+      }
+    }
+    if (!cli.running) {
+      await cli.exited;
+      return;
+    }
+    let killTimer: NodeJS.Timeout | null = null;
+    if (stopGraceMs > 0) {
+      killTimer = setTimeout(() => {
+        if (!cli.running) return;
+        logger.infoFile(`${params.logPrefix} The CLI did not exit after ${stopGraceMs}ms; escalating to SIGKILL`);
+        try {
+          cli.child.kill('SIGKILL');
+        } catch {
+          // Ignore if already exited.
+        }
+      }, stopGraceMs);
+      killTimer.unref?.();
+    }
+    try {
+      await cli.exited;
+    } finally {
+      if (killTimer) clearTimeout(killTimer);
+    }
+  };
+
   let current = startCli({ cli: params.cli, env: params.env, follow: params.follow });
   // While a replacement is being decided the CLI exiting does not end the session (see `settle`).
   type Hold = Readonly<{ promise: Promise<void>; release: () => void }>;
@@ -264,8 +308,7 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
     const mine = takeHold();
     const old = current;
     old.retired = true;
-    if (old.running) old.child.kill('SIGTERM');
-    await old.exited;
+    await stopCliProcess(old);
     await old.stopFollowing();
     // A stop from the app wins: nothing starts once the session is ending.
     if (stopping || ended) {
@@ -341,8 +384,7 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
       stopping = true;
       clearInterval(idleStopCheck);
       const last = current;
-      if (last.running) last.child.kill('SIGTERM');
-      await last.exited;
+      await stopCliProcess(last);
       // A replacement waiting on this CLI to start now sees it exited and, finding the session ending, starts nothing.
       held.hold?.release();
       held.hold = null;

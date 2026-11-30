@@ -77,6 +77,9 @@ function runWith(params: Readonly<{
     process: new EventEmitter(),
     exit,
     ...(params.holdFailedExit ? { holdFailedExit: params.holdFailedExit } : {}),
+    ...((params as { stopGraceMs?: number }).stopGraceMs !== undefined
+      ? { stopGraceMs: (params as { stopGraceMs?: number }).stopGraceMs }
+      : {}),
     logPrefix: '[test-terminal]',
   });
   return { done, exit, followed, push, report: (activity: NativeTerminalActivity) => report(activity) };
@@ -519,4 +522,29 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     expect(exit).toHaveBeenCalledWith(0);
     expect(server.calls).toEqual(['stop-following', 'death', 'close']);
   });
+
+  it("escalates to SIGKILL when the old CLI ignores SIGTERM during replacement and termination", async () => {
+    const cwd = await tempDir();
+    const server = fakeServerSession();
+    const { switcher, done } = switcherThat(async (control) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const result = await control.replace({
+        ...logging("second", cwd),
+        cli: { command: "/bin/sh", args: ["-c", "trap \"\" TERM; while :; do sleep 0.05; done"] },
+      });
+      if (result.kind === "running") result.cli.settle();
+    });
+    const { done: finished } = runWith({
+      server,
+      cwd,
+      script: "echo first-start >> \"$OUT\"; trap \"\" TERM; while :; do sleep 0.05; done",
+      switcher,
+      stopGraceMs: 60,
+    } as any);
+    await done();
+    await server.handlers.get(RPC_METHODS.KILL_SESSION)!({});
+    await finished;
+    expect(await lines(cwd)).toContain("first-start");
+  });
+
 });

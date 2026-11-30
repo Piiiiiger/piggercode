@@ -5,6 +5,7 @@ import type { TerminalControlCapture } from '@piggercode/agents';
 import { readSpawnConfigOptionOverrideValue, type TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
 import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
+import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { collectCodexSessionRolloutFiles } from '@/backends/codex/directSessions/collectCodexSessionRolloutFiles';
 import { readCodexSessionMetaFromRollout } from '@/backends/codex/localControl/rolloutDiscovery';
 import { resolveCodexCliPermissionArgs } from '@/backends/codex/utils/permissionModePolicy';
@@ -119,6 +120,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
     const codex = requireProviderCliLaunchSpec('codex', { processEnv: ambientBaseEnv });
     const statuslineProvider = await resolveCliStatuslineProcessSpec('codex');
+    const sharedFoldersPrompt = await resolveTerminalSharedFoldersPrompt();
     const pane = createOwnTerminalPane();
     let activeChildEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...initialPreparedEnv };
 
@@ -136,6 +138,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
         controls,
         accountLogin,
         statuslineProvider,
+        developerInstructions: sharedFoldersPrompt,
       });
       if (launch.threadId) {
         plan.hooks.onConversationId?.(launch.threadId);
@@ -273,10 +276,14 @@ export function planCodexNativeTerminalLaunch(params: Readonly<{
   /** The session runs with a connected account's own Codex home (not the machine's native login). */
   accountLogin: boolean;
   statuslineProvider?: StatuslineProcessSpec | null;
+  developerInstructions?: string | null;
 }>): Readonly<{ threadId: string | null; args: string[] }> {
   const choices = [
     '--no-alt-screen',
     ...codexControlArgs(params.controls),
+    ...(params.developerInstructions?.trim()
+      ? ['-c', `developer_instructions=${JSON.stringify(params.developerInstructions.trim())}`]
+      : []),
     ...(params.accountLogin
       ? [
           '-c',

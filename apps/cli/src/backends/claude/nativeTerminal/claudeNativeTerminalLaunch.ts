@@ -59,6 +59,7 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
   lastReplyChoices?: ClaudeReplyChoices | null;
   newClaudeSessionId: () => string;
   statusLineCommand?: string | null;
+  appendSystemPrompt?: string | null;
 }>): ClaudeNativeTerminalLaunch {
   const resume = params.resumeClaudeSessionId?.trim() ?? '';
   const resuming = resume !== '' && params.transcriptExists(resume);
@@ -72,12 +73,15 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
   });
   const settings = claudeSettingsArgs(ultracode, params.statusLineCommand);
   const choices = claudeControlArgs({ controls: params.controls, modelId, effort, ultracode });
+  const appendedPrompt = params.appendSystemPrompt?.trim()
+    ? ['--append-system-prompt', params.appendSystemPrompt.trim()]
+    : [];
   const prompt = params.firstPrompt ? ['--', params.firstPrompt] : [];
   if (resuming) {
-    return { claudeSessionId: resume, args: [...settings, '--resume', resume, ...choices, ...prompt] };
+    return { claudeSessionId: resume, args: [...settings, '--resume', resume, ...choices, ...appendedPrompt, ...prompt] };
   }
   const claudeSessionId = resume || params.newClaudeSessionId();
-  return { claudeSessionId, args: [...settings, '--session-id', claudeSessionId, ...choices, ...prompt] };
+  return { claudeSessionId, args: [...settings, '--session-id', claudeSessionId, ...choices, ...appendedPrompt, ...prompt] };
 }
 
 /**

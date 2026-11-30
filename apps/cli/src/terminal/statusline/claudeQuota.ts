@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { defaultStatuslineCacheDir } from './transcriptSpend';
@@ -140,22 +140,51 @@ export async function refreshClaudeQuotaCacheFile(params: Readonly<{
   const dir = params.cacheDir ?? defaultStatuslineCacheDir();
   const cachePath = join(dir, `claude-quota-${fp}.json`);
   const lockPath = `${cachePath}.lock`;
+  const lockToken = randomUUID();
 
-  try {
-    mkdirSync(dir, { recursive: true });
-    if (existsSync(lockPath)) {
-      const age = Date.now() - statSync(lockPath).mtimeMs;
-      if (age < LOCK_TTL_MS) return;
+  const tryAcquire = (): boolean => {
+    try {
+      mkdirSync(dir, { recursive: true });
+    } catch {
+      return false;
     }
-    writeFileSync(lockPath, String(process.pid), 'utf8');
-  } catch {
-    return;
-  }
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const fd = openSync(lockPath, 'wx', 0o600);
+        try {
+          writeFileSync(fd, `${lockToken}\n`, 'utf8');
+        } finally {
+          closeSync(fd);
+        }
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') return false;
+        try {
+          if (Date.now() - statSync(lockPath).mtimeMs < LOCK_TTL_MS) return false;
+          rmSync(lockPath, { force: true });
+        } catch {
+          // Concurrent removal; retry once.
+        }
+      }
+    }
+    return false;
+  };
 
+  const ownsLock = (): boolean => {
+    try {
+      return readFileSync(lockPath, 'utf8').trim() === lockToken;
+    } catch {
+      return false;
+    }
+  };
+
+  if (!tryAcquire()) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6_000);
+  timer.unref?.();
+  const tmp = `${cachePath}.${process.pid}.tmp`;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6_000);
-    timer.unref?.();
     const response = await fetch(CLAUDE_OAUTH_USAGE_URL, {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -164,9 +193,9 @@ export async function refreshClaudeQuotaCacheFile(params: Readonly<{
       },
       signal: controller.signal,
     });
-    clearTimeout(timer);
     if (!response.ok) return;
     const rawQuota = (await response.json()) as Record<string, unknown>;
+    if (!ownsLock()) return;
     const nowMs = Date.now();
     const next: PersistedClaudeQuotaCache = {
       fetchedAt: nowMs,
@@ -174,16 +203,22 @@ export async function refreshClaudeQuotaCacheFile(params: Readonly<{
       tokenHash: fp,
       rawQuota,
     };
-    const tmp = `${cachePath}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(next), 'utf8');
     renameSync(tmp, cachePath);
   } catch {
-    // Silent failure: statusline falls back to live rate_limits or cached values.
-  } finally {
     try {
-      rmSync(lockPath, { force: true });
+      rmSync(tmp, { force: true });
     } catch {
       // Ignore cleanup error.
+    }
+  } finally {
+    clearTimeout(timer);
+    if (ownsLock()) {
+      try {
+        rmSync(lockPath, { force: true });
+      } catch {
+        // Ignore cleanup error.
+      }
     }
   }
 }
@@ -207,6 +242,7 @@ export function resolveClaudeQuotaNonBlocking(params: Readonly<{
     const fp = tokenFingerprint(token);
     const dir = params.cacheDir ?? defaultStatuslineCacheDir();
     const cachePath = join(dir, `claude-quota-${fp}.json`);
+    const lockPath = `${cachePath}.lock`;
     try {
       const parsed = JSON.parse(readFileSync(cachePath, 'utf8')) as PersistedClaudeQuotaCache;
       if (parsed.tokenHash === fp && parsed.okAt && nowMs - parsed.okAt <= QUOTA_STALE_MAX_MS) {
@@ -218,18 +254,37 @@ export function resolveClaudeQuotaNonBlocking(params: Readonly<{
     } catch {
       shouldSpawnRefresh = true;
     }
+    if (shouldSpawnRefresh) {
+      try {
+        if (existsSync(lockPath) && nowMs - statSync(lockPath).mtimeMs < LOCK_TTL_MS) {
+          shouldSpawnRefresh = false;
+        }
+      } catch {
+        // Proceed if lock disappeared mid-check.
+      }
+    }
   }
 
   if (shouldSpawnRefresh && params.entrypointScriptPath) {
     try {
+      const candidateTmp = tmpdir();
+      const safeCwd = existsSync(candidateTmp) ? candidateTmp : (process.platform === 'win32' ? homedir() : '/');
+      const execArgv = process.execArgv.length > 0 ? process.execArgv : ['--no-warnings', '--no-deprecation'];
+      const spawnArgs = existsSync(params.entrypointScriptPath)
+        ? [...execArgv, params.entrypointScriptPath, '__refresh-claude-quota', configDir]
+        : ['statusline', '__refresh-claude-quota', configDir];
       const child = spawn(
         process.execPath,
-        ['--no-warnings', '--no-deprecation', params.entrypointScriptPath, '__refresh-claude-quota', configDir],
+        spawnArgs,
         {
+          cwd: safeCwd,
           detached: true,
           stdio: 'ignore',
         },
       );
+      child.on('error', () => {
+        // Prevent unhandled spawn error events when TMPDIR or runtime disappears.
+      });
       child.unref();
     } catch {
       // Ignore background refresh spawn failure.

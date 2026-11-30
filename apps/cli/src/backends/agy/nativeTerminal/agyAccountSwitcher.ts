@@ -245,19 +245,27 @@ export function createAgySessionSwitcher(params: Readonly<{
     if (typedSince || fields.conversationId !== latch.conversationId || fields.modelId !== latch.modelId) state.latch = null;
   };
 
-  const checkSafe = async (pending: PendingRequest): Promise<Verdict> => {
+  type PaneSample = Readonly<{ lastInputAt: number | null; screen: string | null }>;
+
+  const checkSafe = async (pending: PendingRequest, sample?: PaneSample): Promise<Verdict> => {
     const fields = child.fields;
     const activity = fields?.activity;
     if (!fields || !activity || activity.kind !== 'idle') return { ok: false, waitingFor: 'idle' };
     if (!fields.conversationId && pending.request.reason !== 'removed' && pending.request.reason !== 'manual') {
       return { ok: false, waitingFor: 'conversation' };
     }
-    const inputAt = control ? await control.readLastInputAt().catch(() => null) : null;
+    const inputAt = sample !== undefined
+      ? sample.lastInputAt
+      : (control ? await control.readLastInputAt().catch(() => null) : null);
     if (inputAt === null) return { ok: false, waitingFor: 'unknown_input' };
     if (inputAt > 0 && now() - inputAt < INPUT_QUIET_MS) return { ok: false, waitingFor: 'input' };
-    const screen = params.pane ? await params.pane.readScreen().catch(() => null) : null;
-    // The latch is judged on what was just read, so what a caller does with it next is not stale.
-    updateLatch(child, screen, inputAt);
+    const screen = sample !== undefined
+      ? sample.screen
+      : (params.pane ? await params.pane.readScreen().catch(() => null) : null);
+    if (sample === undefined) {
+      // The latch is judged on what was just read, so what a caller does with it next is not stale.
+      updateLatch(child, screen, inputAt);
+    }
     const box = screen === null ? 'unknown' : readAgyInputBox(screen);
     if (box === 'unknown') return { ok: false, waitingFor: 'unknown_input' };
     if (box === 'draft') return { ok: false, waitingFor: 'draft' };
@@ -505,10 +513,10 @@ export function createAgySessionSwitcher(params: Readonly<{
     }
   };
 
-  const attempt = async (): Promise<void> => {
+  const attempt = async (sample?: PaneSample): Promise<void> => {
     const pending = request;
     if (!pending) return;
-    const verdict = await checkSafe(pending);
+    const verdict = await checkSafe(pending, sample);
     if (!verdict.ok) {
       publishWaiting(pending, verdict);
       return;
@@ -552,6 +560,7 @@ export function createAgySessionSwitcher(params: Readonly<{
   const onDecision = async (
     decision: NonNullable<Extract<AgyAccountSessionResponseV1, { ok: true }>['decision']>,
     signaledAssignedAtMs = 0,
+    sample?: PaneSample,
   ): Promise<void> => {
     const handledAdvanced = typeof decision.handledAssignedAtMs === 'number' && decision.handledAssignedAtMs > handledAssignedAtMs;
     if (handledAdvanced) {
@@ -583,7 +592,7 @@ export function createAgySessionSwitcher(params: Readonly<{
           continuationPrompt: decision.continuationPrompt ?? null,
           ...(decision.request.reason === 'manual' && signaledAssignedAtMs > 0 ? { assignedAtMs: signaledAssignedAtMs } : {}),
         };
-        await attempt();
+        await attempt(sample);
         return;
     }
   };
@@ -609,10 +618,11 @@ export function createAgySessionSwitcher(params: Readonly<{
       ...(currentAssignment ? { assignment: currentAssignment } : {}),
       ...(handledAssignedAtMs > 0 ? { handledAssignedAtMs } : {}),
     };
+    const sample: PaneSample = { lastInputAt, screen };
     const key = JSON.stringify(signals);
     if (key === lastSignals && now() - lastSignalsAt < SIGNAL_HEARTBEAT_MS) {
-      // Nothing new for the daemon; a request that waits is looked at again.
-      if (request) await attempt();
+      // Nothing new for the daemon; a request that waits is looked at again using the sample just read.
+      if (request) await attempt(sample);
       return;
     }
     lastSignals = key;
@@ -627,7 +637,7 @@ export function createAgySessionSwitcher(params: Readonly<{
       return;
     }
     signalFailure = null;
-    await onDecision(response.decision ?? { action: 'none' }, signals.assignment?.assignedAtMs ?? 0);
+    await onDecision(response.decision ?? { action: 'none' }, signals.assignment?.assignedAtMs ?? 0, sample);
   };
 
   const confirmRpc = async (raw: unknown): Promise<AgyAccountSwitchConfirmResponseV1> => {
