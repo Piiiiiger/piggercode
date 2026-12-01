@@ -11,7 +11,7 @@ import { z } from 'zod';
 export const AgyAccountIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Invalid agy account id');
 export type AgyAccountId = z.infer<typeof AgyAccountIdSchema>;
 
-export const AgyAccountSwitchReasonSchema = z.enum(['exhausted', 'low', 'removed', 'manual']);
+export const AgyAccountSwitchReasonSchema = z.enum(['exhausted', 'low', 'removed', 'manual', 'priority']);
 export type AgyAccountSwitchReason = z.infer<typeof AgyAccountSwitchReasonSchema>;
 
 export const AgyAccountAssignmentV1Schema = z.discriminatedUnion('mode', [

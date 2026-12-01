@@ -9,11 +9,13 @@ import {
   ConnectedServicesDefaultAuthByAgentIdV1Schema,
   ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema,
   ConnectedServicesManagementV1Schema,
+  ConnectedServicesProfilePriorityByKeySchema,
   ConnectedServicesProviderStateSharingSettingsV1Schema,
   DEFAULT_CONNECTED_SERVICES_DEFAULT_AUTH_BY_AGENT_ID_V1,
   DEFAULT_CONNECTED_SERVICES_MANAGEMENT_V1,
   DEFAULT_CONNECTED_SERVICES_PROVIDER_STATE_SHARING_SETTINGS_V1,
   type ConnectedServicesDefaultAuthByAgentIdV1,
+  type ConnectedServicesProfilePriorityByKey,
   type ConnectedServicesProviderStateSharingSettingsV1,
 } from './connectedServicesSettings.js';
 import {
@@ -441,6 +443,7 @@ export const AccountSettingsSchema = z.preprocess(
       connectedServicesManagementV1: ConnectedServicesManagementV1Schema
         .catch(DEFAULT_CONNECTED_SERVICES_MANAGEMENT_V1)
         .default(DEFAULT_CONNECTED_SERVICES_MANAGEMENT_V1),
+      connectedServicesProfilePriorityByKey: ConnectedServicesProfilePriorityByKeySchema.default({}),
       notificationChannelsV1: NotificationChannelsV1Schema.default([
         deriveExpoPushNotificationChannelFromLegacySettings(DEFAULT_NOTIFICATIONS_SETTINGS_V1),
       ]),

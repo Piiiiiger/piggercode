@@ -9,12 +9,18 @@ import {
 const NOW = 1_800_000_000_000;
 const H = 3_600_000;
 
-function quota(serviceId: ConnectedServiceId, profileId: string, usedPct: number, resetsAt: number | null = NOW + 2 * H): ConnectedServiceQuotaSnapshotV1 {
+function quota(
+  serviceId: ConnectedServiceId,
+  profileId: string,
+  usedPct: number,
+  resetsAt: number | null = NOW + 2 * H,
+  fetchedAt: number = NOW,
+): ConnectedServiceQuotaSnapshotV1 {
   return {
     v: 1,
     serviceId,
     profileId,
-    fetchedAt: NOW,
+    fetchedAt,
     staleAfterMs: 300_000,
     meters: ([
       {
@@ -347,5 +353,134 @@ describe('createTerminalConnectedAccountBroker', () => {
         },
       },
     });
+  });
+
+  it('strictly prefers higher-priority profiles even under 5% until exhausted, and switches back with reason priority once a higher-priority profile resets', async () => {
+    let clock = NOW;
+    const profiles: TerminalConnectedProfileSummary[] = [
+      { profileId: 'p-high', status: 'connected', priority: 10, createdAtMs: 1 },
+      { profileId: 'p-low', status: 'connected', priority: 0, createdAtMs: 2 },
+    ];
+    const quotas = new Map<string, ConnectedServiceQuotaSnapshotV1>([
+      // `p-high` has only 3% remaining (97% used), while `p-low` has 80% remaining (20% used).
+      ['openai-codex:p-high', quota('openai-codex', 'p-high', 97, NOW + 1 * H)],
+      ['openai-codex:p-low', quota('openai-codex', 'p-low', 20, NOW + 4 * H)],
+    ]);
+
+    const probedBatches: string[][] = [];
+    const broker = createTerminalConnectedAccountBroker({
+      listProfiles: async () => profiles,
+      readQuotaSnapshot: (s, p) => quotas.get(`${s}:${p}`) ?? null,
+      probeProfileQuotas: async (_serviceId, ids) => {
+        probedBatches.push([...ids]);
+        if (ids.includes('p-high') && clock >= NOW + 1 * H + 30_000) {
+          quotas.set('openai-codex:p-high', quota('openai-codex', 'p-high', 0, clock + 5 * H, clock));
+        }
+      },
+      prepareTargetSwitch: async () => ({
+        ok: true,
+        preparedEnv: {},
+        releaseHold: null,
+        cleanupOnFailure: null,
+        cleanupOnExit: null,
+        materializationIdentity: null,
+      }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      quotaFreshnessMs: 300_000,
+      now: () => clock,
+    });
+
+    // Launch picks `p-high` despite 3% < 5% because priority 10 > 0 and it is not exhausted.
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'codex',
+      sessionKey: 's-prio-launch',
+      assignment: { v: 1, mode: 'auto', assignedAtMs: 10 },
+    })).toMatchObject({ kind: 'profile', serviceId: 'openai-codex', profileId: 'p-high' });
+
+    // Running on `p-high` at 3% does NOT soft-switch away to lower-priority `p-low`.
+    expect(await broker.handleSession({
+      kind: 'signals',
+      sessionId: 'sess-prio',
+      runnerPid: 3030,
+      agentId: 'codex',
+      childEpoch: 1,
+      currentSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'p-high' },
+      conversationId: 'conv-prio',
+      transcriptExists: true,
+      limitHit: false,
+      assignment: { v: 1, mode: 'auto', assignedAtMs: 10 },
+      handledAssignedAtMs: 10,
+    })).toEqual({ ok: true, decision: { action: 'none', handledAssignedAtMs: 10 } });
+
+    // Once `p-high` hits 100% used (0% remaining), session switches to `p-low`.
+    quotas.set('openai-codex:p-high', quota('openai-codex', 'p-high', 100, NOW + 1 * H));
+    expect(await broker.handleSession({
+      kind: 'signals',
+      sessionId: 'sess-prio',
+      runnerPid: 3030,
+      agentId: 'codex',
+      childEpoch: 1,
+      currentSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'p-high' },
+      conversationId: 'conv-prio',
+      transcriptExists: true,
+      limitHit: false,
+      assignment: { v: 1, mode: 'auto', assignedAtMs: 10 },
+      handledAssignedAtMs: 10,
+    })).toMatchObject({
+      ok: true,
+      decision: {
+        action: 'switch',
+        request: {
+          toSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'p-low' },
+          reason: 'exhausted',
+        },
+      },
+    });
+
+    // Running on `p-low` before `p-high`'s reset deadline: zero probes and stays on `p-low`.
+    probedBatches.length = 0;
+    clock = NOW + 10 * 60_000;
+    expect(await broker.handleSession({
+      kind: 'signals',
+      sessionId: 'sess-prio',
+      runnerPid: 3030,
+      agentId: 'codex',
+      childEpoch: 2,
+      currentSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'p-low' },
+      conversationId: 'conv-prio',
+      transcriptExists: true,
+      limitHit: false,
+      assignment: { v: 1, mode: 'auto', assignedAtMs: 10 },
+      handledAssignedAtMs: 10,
+    })).toEqual({ ok: true, decision: { action: 'none', handledAssignedAtMs: 10 } });
+    expect(probedBatches).toEqual([]);
+
+    // Running on `p-low` after `p-high`'s reset time (+30s): probes only `p-high` and switches back with `reason: 'priority'` and no continuation prompt.
+    clock = NOW + 1 * H + 30_000;
+    const backResp = await broker.handleSession({
+      kind: 'signals',
+      sessionId: 'sess-prio',
+      runnerPid: 3030,
+      agentId: 'codex',
+      childEpoch: 2,
+      currentSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'p-low' },
+      conversationId: 'conv-prio',
+      transcriptExists: true,
+      limitHit: false,
+      assignment: { v: 1, mode: 'auto', assignedAtMs: 10 },
+      handledAssignedAtMs: 10,
+    });
+    expect(probedBatches).toEqual([['p-high']]);
+    expect(backResp).toMatchObject({
+      ok: true,
+      decision: {
+        action: 'switch',
+        request: {
+          toSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'p-high' },
+          reason: 'priority',
+        },
+      },
+    });
+    expect((backResp as Extract<typeof backResp, { ok: true }>).decision?.continuationPrompt).toBeUndefined();
   });
 });

@@ -60,6 +60,23 @@ describe('terminalAccountSwitch protocol schemas', () => {
     });
 
     expect(
+      TerminalAccountSwitchStateV1Schema.parse({
+        v: 1,
+        state: 'waiting',
+        serviceId: 'openai-codex',
+        fromAccountId: 'backup',
+        toAccountId: 'primary',
+        reason: 'priority',
+        waitingFor: 'idle',
+        updatedAtMs: 120,
+      }),
+    ).toMatchObject({
+      state: 'waiting',
+      reason: 'priority',
+      waitingFor: 'idle',
+    });
+
+    expect(
       TerminalAccountDecisionV1Schema.parse({
         action: 'stop_removed',
         handledAssignedAtMs: 55,

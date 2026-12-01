@@ -196,3 +196,70 @@ export const DEFAULT_CONNECTED_SERVICES_MANAGEMENT_V1: ConnectedServicesManageme
   ConnectedServicesManagementV1Schema.parse({});
 
 export type ConnectedServicesDefaultAuthBindingByAgentIdV1 = Record<string, ConnectedServiceBindingsV1>;
+
+/** Integer priority for a connected-service profile: 0 is the default, larger integers are chosen first. */
+export const ConnectedServiceProfilePrioritySchema = z
+  .number()
+  .int()
+  .safe()
+  .transform((value) => (value === 0 ? 0 : value));
+
+export type ConnectedServiceProfilePriority = z.infer<typeof ConnectedServiceProfilePrioritySchema>;
+
+/** Sparse map of non-zero profile priorities keyed by `encodeURIComponent(serviceId)/encodeURIComponent(profileId)`. */
+export const ConnectedServicesProfilePriorityByKeySchema = z
+  .unknown()
+  .transform((raw): Record<string, number> => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, number> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      const parsed = ConnectedServiceProfilePrioritySchema.safeParse(value);
+      if (parsed.success && parsed.data !== 0) {
+        out[key] = parsed.data;
+      }
+    }
+    return out;
+  });
+
+export type ConnectedServicesProfilePriorityByKey = Record<string, number>;
+
+export function connectedServiceProfileSettingsKey(params: Readonly<{ serviceId: string; profileId: string }>): string {
+  const serviceId = encodeURIComponent(String(params.serviceId).trim());
+  const profileId = encodeURIComponent(String(params.profileId).trim());
+  return `${serviceId}/${profileId}`;
+}
+
+function connectedServiceProfileLegacySettingsKey(params: Readonly<{ serviceId: string; profileId: string }>): string {
+  return `${String(params.serviceId).trim()}/${String(params.profileId).trim()}`;
+}
+
+export function resolveConnectedServiceProfilePriority(params: Readonly<{
+  prioritiesByKey: Readonly<Record<string, number | undefined>> | null | undefined;
+  serviceId: string;
+  profileId: string;
+}>): number {
+  if (!params.prioritiesByKey) return 0;
+  const encodedKey = connectedServiceProfileSettingsKey(params);
+  const raw = params.prioritiesByKey[encodedKey]
+    ?? params.prioritiesByKey[connectedServiceProfileLegacySettingsKey(params)];
+  const parsed = ConnectedServiceProfilePrioritySchema.safeParse(raw);
+  return parsed.success ? parsed.data : 0;
+}
+
+export function setConnectedServiceProfilePriorityInRecord(params: Readonly<{
+  prioritiesByKey: Readonly<Record<string, number | undefined>> | null | undefined;
+  serviceId: string;
+  profileId: string;
+  priority: number;
+}>): Record<string, number> {
+  const next = ConnectedServicesProfilePriorityByKeySchema.parse(params.prioritiesByKey ?? {});
+  const encodedKey = connectedServiceProfileSettingsKey(params);
+  const legacyKey = connectedServiceProfileLegacySettingsKey(params);
+  delete next[encodedKey];
+  delete next[legacyKey];
+  const normalized = ConnectedServiceProfilePrioritySchema.parse(params.priority);
+  if (normalized !== 0) {
+    next[encodedKey] = normalized;
+  }
+  return next;
+}

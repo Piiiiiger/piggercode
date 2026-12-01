@@ -157,6 +157,27 @@ describe('Gemini priority ordering and input parsing', () => {
             'normal-2@example.com',
             'backup@example.com',
         ]);
+
+        const codexOrdered = orderAccountEntries(
+            buildConnectedAccountEntries({
+                services: [{
+                    serviceId: 'openai-codex',
+                    profiles: [
+                        { profileId: 'low', status: 'connected', providerEmail: 'alpha@example.com' },
+                        { profileId: 'high', status: 'connected', providerEmail: 'zeta@example.com' },
+                    ],
+                }],
+                labelsByKey: {},
+                prioritiesByKey: {
+                    'openai-codex/high': 5,
+                    'openai-codex/low': -1,
+                },
+                usageEnabled: true,
+                serviceLabel: () => 'Codex',
+            }),
+            [],
+        );
+        expect(codexOrdered.map((entry) => entry.title)).toEqual(['zeta@example.com', 'alpha@example.com']);
     });
 
     it('parses integer priorities, treats empty input as 0, and rejects invalid values', () => {

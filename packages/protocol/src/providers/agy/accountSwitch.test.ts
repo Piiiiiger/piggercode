@@ -64,6 +64,23 @@ describe('agy session decisions and reports', () => {
       future: true,
     });
     expect(decision.request?.toAccountId).toBe('b');
+
+    const priorityDecision = AgyAccountDecisionV1Schema.parse({
+      action: 'switch',
+      request: { requestId: 'r2', toAccountId: 'a', toAccountHomeDir: '/x/a', reason: 'priority' },
+    });
+    expect(priorityDecision.request?.reason).toBe('priority');
+    expect(
+      AgyAccountSwitchStateV1Schema.parse({
+        v: 1,
+        state: 'waiting',
+        fromAccountId: 'b',
+        toAccountId: 'a',
+        reason: 'priority',
+        waitingFor: 'idle',
+        updatedAtMs: 9,
+      }),
+    ).toMatchObject({ reason: 'priority', waitingFor: 'idle' });
   });
 
   it('needs a kind on what a runner sends', () => {

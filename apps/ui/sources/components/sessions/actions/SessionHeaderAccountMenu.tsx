@@ -30,7 +30,10 @@ import {
     readAgyAccountAssignment,
     readAgyAccountId,
 } from '@/sync/domains/connectedServices/agyAccountSwitch';
-import { connectedServiceProfileKey } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
+import {
+    connectedServiceProfileKey,
+    resolveConnectedServiceProfilePriority,
+} from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import {
     formatConnectedProfileOptionLabel,
     readActiveTerminalConnectedSelection,
@@ -146,8 +149,13 @@ export function useSessionAccountMenuModel(params: Readonly<{
         machineId,
         enabled && canMutateSession && !isDirectLinkedSession && !isLegacyRunningChatSession && isAgy,
     );
+    const orderedAgyAccounts = React.useMemo(
+        () => [...agyAccounts].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)),
+        [agyAccounts],
+    );
     const accountProfile = useProfile();
     const connectedServicesProfileLabelByKey = useSetting('connectedServicesProfileLabelByKey');
+    const connectedServicesProfilePriorityByKey = useSetting('connectedServicesProfilePriorityByKey');
 
     const terminalServices = React.useMemo<readonly ConnectedServiceId[]>(() => {
         if (!enabled) return [];
@@ -166,14 +174,32 @@ export function useSessionAccountMenuModel(params: Readonly<{
         });
         const list: Array<{ serviceId: ConnectedServiceId; option: ConnectedServicesProfileOption }> = [];
         for (const serviceId of terminalServices) {
-            for (const option of byService[serviceId] ?? []) {
-                if (isConnectedServiceProfileOptionSelectable(option)) {
-                    list.push({ serviceId, option });
-                }
+            const serviceOptions = (byService[serviceId] ?? []).filter(isConnectedServiceProfileOptionSelectable);
+            serviceOptions.sort((a, b) => (
+                resolveConnectedServiceProfilePriority({
+                    prioritiesByKey: connectedServicesProfilePriorityByKey,
+                    serviceId,
+                    profileId: b.profileId,
+                }) - resolveConnectedServiceProfilePriority({
+                    prioritiesByKey: connectedServicesProfilePriorityByKey,
+                    serviceId,
+                    profileId: a.profileId,
+                })
+            ));
+            for (const option of serviceOptions) {
+                list.push({ serviceId, option });
             }
         }
         return list;
-    }, [accountProfile?.connectedServicesV2, connectedServicesProfileLabelByKey, enabled, isTerminalConnectedAgent, resolvedAgentId, terminalServices]);
+    }, [
+        accountProfile?.connectedServicesV2,
+        connectedServicesProfileLabelByKey,
+        connectedServicesProfilePriorityByKey,
+        enabled,
+        isTerminalConnectedAgent,
+        resolvedAgentId,
+        terminalServices,
+    ]);
 
     const quotaRequestProfiles = React.useMemo(
         () => (selectableTerminalProfiles.length === 0
@@ -354,14 +380,19 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 ),
             });
 
-            for (const account of agyAccounts) {
+            for (const account of orderedAgyAccounts) {
                 const isSelected = agyAssignment?.mode === 'account' && agyAssignment.accountId === account.accountId;
                 const pct = formatAgyLowestRemainingPercent(account);
+                const prio = account.priority ?? 0;
+                const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
+                const subtitle = prioBadge && pct
+                    ? `${prioBadge} · ${pct} remaining`
+                    : (prioBadge ?? (pct ? `${pct} remaining` : undefined));
                 items.push({
                     id: `agy:${account.accountId}`,
                     testID: `session-header-account-item:${account.accountId}`,
                     title: formatAgyAccountWithSlot(account),
-                    subtitle: pct ? `${pct} remaining` : undefined,
+                    subtitle,
                     icon: (
                         <Icon
                             name={isSelected ? 'check-circle' : 'circle'}
@@ -465,11 +496,17 @@ export function useSessionAccountMenuModel(params: Readonly<{
                     && terminalAssignment.serviceId === serviceId
                     && terminalAssignment.profileId === option.profileId;
                 const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
+                const prio = resolveConnectedServiceProfilePriority({
+                    prioritiesByKey: connectedServicesProfilePriorityByKey,
+                    serviceId,
+                    profileId: option.profileId,
+                });
+                const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
                 items.push({
                     id: `terminal:profile:${serviceId}:${option.profileId}`,
                     testID: `session-header-account-item:${serviceId}:${option.profileId}`,
                     title: formatConnectedProfileOptionLabel(option),
-                    subtitle: option.profileId,
+                    subtitle: prioBadge ? `${prioBadge} · ${option.profileId}` : option.profileId,
                     rightElement: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
                     icon: (
                         <Icon
@@ -517,6 +554,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
         agyAccounts,
         agyAssignment,
         canMutateSession,
+        connectedServicesProfilePriorityByKey,
         enabled,
         isAgy,
         isDirectLinkedSession,
@@ -526,6 +564,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
         labelForTerminalProfile,
         liveSession,
         onSelectItem,
+        orderedAgyAccounts,
         quotaBadgesByKey,
         resolvedAgentId,
         saving,

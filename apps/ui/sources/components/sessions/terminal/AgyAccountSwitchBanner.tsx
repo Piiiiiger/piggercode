@@ -54,22 +54,26 @@ function stateMessage(
             const to = formatName(state.toAccountId);
             const base = state.reason === 'manual'
                 ? t('terminalEmbedded.agyAccount.waitingManual', { to })
-                : state.reason === 'low'
-                    ? t('terminalEmbedded.agyAccount.waitingLow', { to })
-                    : state.reason === 'removed'
-                        ? t('terminalEmbedded.agyAccount.waitingRemoved', { to })
-                        : t('terminalEmbedded.agyAccount.waitingExhausted', { to });
+                : state.reason === 'priority'
+                    ? t('terminalEmbedded.agyAccount.waitingPriority', { to })
+                    : state.reason === 'low'
+                        ? t('terminalEmbedded.agyAccount.waitingLow', { to })
+                        : state.reason === 'removed'
+                            ? t('terminalEmbedded.agyAccount.waitingRemoved', { to })
+                            : t('terminalEmbedded.agyAccount.waitingExhausted', { to });
             const detail = waitingDetail(state.waitingFor);
             return detail ? `${base} ${detail}` : base;
         }
         case 'needs_confirmation':
             return state.reason === 'manual'
                 ? t('terminalEmbedded.agyAccount.needsConfirmationManual')
-                : state.reason === 'low'
-                    ? t('terminalEmbedded.agyAccount.needsConfirmationLow')
-                    : state.reason === 'removed'
-                        ? t('terminalEmbedded.agyAccount.needsConfirmationRemoved')
-                        : t('terminalEmbedded.agyAccount.needsConfirmationExhausted');
+                : state.reason === 'priority'
+                    ? t('terminalEmbedded.agyAccount.needsConfirmationPriority')
+                    : state.reason === 'low'
+                        ? t('terminalEmbedded.agyAccount.needsConfirmationLow')
+                        : state.reason === 'removed'
+                            ? t('terminalEmbedded.agyAccount.needsConfirmationRemoved')
+                            : t('terminalEmbedded.agyAccount.needsConfirmationExhausted');
         case 'switched':
             return t('terminalEmbedded.agyAccount.switched', {
                 from: formatName(state.fromAccountId),

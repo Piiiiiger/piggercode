@@ -38,11 +38,12 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
     onManage: (serviceId: ConnectedServiceId) => void;
     onReauth: ConnectedAccountAction;
     onRemove: ConnectedAccountAction;
+    onEditPriority?: (entry: ConnectedAccountEntry) => void;
     isRemoving: boolean;
     registerRefresh: RegisterAccountRefresh;
 }>) {
     const { theme } = useUnistyles();
-    const { entry, onManage, onReauth, onRemove, registerRefresh } = props;
+    const { entry, onEditPriority, onManage, onReauth, onRemove, registerRefresh } = props;
     const needsReauth = shouldHideQuotaForCredentialStatus(entry.rawStatus);
     const hook = useConnectedServiceQuotaSnapshot({
         serviceId: entry.serviceId,
@@ -66,6 +67,7 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
     const handleManage = React.useCallback(() => onManage(entry.serviceId), [entry.serviceId, onManage]);
     const handleReauth = React.useCallback(() => onReauth(entry.serviceId, entry.profileId), [entry.profileId, entry.serviceId, onReauth]);
     const handleRemove = React.useCallback(() => onRemove(entry.serviceId, entry.profileId), [entry.profileId, entry.serviceId, onRemove]);
+    const handleEditPriority = React.useCallback(() => onEditPriority?.(entry), [entry, onEditPriority]);
     // Signing in again is a browser sign-in; a pasted key or token is replaced on the account's own page.
     const canReauth = entry.credentialKind === 'oauth' && getConnectedServiceRegistryEntry(entry.serviceId)?.supportsOauth === true;
 
@@ -101,6 +103,8 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
             onRefresh={handleRefresh}
             onReauth={canReauth ? handleReauth : undefined}
             onRemove={handleRemove}
+            priority={entry.priority}
+            onEditPriority={onEditPriority ? handleEditPriority : undefined}
             isRemoving={props.isRemoving}
             onManage={handleManage}
         />

@@ -95,6 +95,9 @@ export function useDisconnectConnectedServiceProfile(): (target: DisconnectConne
         profileId,
         connectedServicesDefaultProfileByServiceId: settings.connectedServicesDefaultProfileByServiceId,
         connectedServicesProfileLabelByKey: settings.connectedServicesProfileLabelByKey,
+        ...(settings.connectedServicesProfilePriorityByKey !== undefined
+          ? { connectedServicesProfilePriorityByKey: settings.connectedServicesProfilePriorityByKey }
+          : {}),
       }));
       await sync.refreshProfile();
       invalidateConnectedServiceGroupsRefreshSignal();
@@ -138,5 +141,6 @@ export function useDisconnectConnectedServiceProfile(): (target: DisconnectConne
     profile.connectedServicesV2,
     settings.connectedServicesDefaultProfileByServiceId,
     settings.connectedServicesProfileLabelByKey,
+    settings.connectedServicesProfilePriorityByKey,
   ]);
 }

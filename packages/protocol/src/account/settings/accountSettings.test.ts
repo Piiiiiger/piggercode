@@ -828,3 +828,57 @@ describe('focused computer notification preference', () => {
     expect(accountSettingsParse({ notificationsSettingsV1: { mutePhoneWhenComputerFocused: true } }).notificationsSettingsV1.mutePhoneWhenComputerFocused).toBe(true);
   });
 });
+
+describe('connectedServicesProfilePriorityByKey', () => {
+  it('parses sparse integer profile priorities while dropping zero and malformed entries', async () => {
+    const {
+      resolveConnectedServiceProfilePriority,
+      setConnectedServiceProfilePriorityInRecord,
+    } = await import('./connectedServicesSettings.js');
+
+    const parsed = accountSettingsParse({
+      connectedServicesProfilePriorityByKey: {
+        'openai-codex/work%2Fmain': 10,
+        'claude-subscription/backup': -2,
+        'openai-codex/defaultZero': 0,
+        'openai-codex/negZero': -0,
+        'openai-codex/float': 1.5,
+        'openai-codex/bad': 'high',
+      },
+    });
+
+    expect(parsed.connectedServicesProfilePriorityByKey).toEqual({
+      'openai-codex/work%2Fmain': 10,
+      'claude-subscription/backup': -2,
+    });
+    expect(
+      resolveConnectedServiceProfilePriority({
+        prioritiesByKey: parsed.connectedServicesProfilePriorityByKey,
+        serviceId: 'openai-codex',
+        profileId: 'work/main',
+      }),
+    ).toBe(10);
+    expect(
+      resolveConnectedServiceProfilePriority({
+        prioritiesByKey: { 'openai-codex/work/main': 4 },
+        serviceId: 'openai-codex',
+        profileId: 'work/main',
+      }),
+    ).toBe(4);
+    expect(
+      resolveConnectedServiceProfilePriority({
+        prioritiesByKey: parsed.connectedServicesProfilePriorityByKey,
+        serviceId: 'openai-codex',
+        profileId: 'missing',
+      }),
+    ).toBe(0);
+
+    const updated = setConnectedServiceProfilePriorityInRecord({
+      prioritiesByKey: { 'openai-codex/work/main': 4, 'claude-subscription/backup': -2 },
+      serviceId: 'openai-codex',
+      profileId: 'work/main',
+      priority: 0,
+    });
+    expect(updated).toEqual({ 'claude-subscription/backup': -2 });
+  });
+});

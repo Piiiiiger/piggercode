@@ -69,8 +69,9 @@ function createDefaultSettings() {
 }
 
 const useSettingsSpy = vi.fn((): Record<string, unknown> => createDefaultSettings());
-const { setSettingMutableSpy } = vi.hoisted(() => ({
+const { setSettingMutableSpy, applySettingsSpy } = vi.hoisted(() => ({
   setSettingMutableSpy: vi.fn(),
+  applySettingsSpy: vi.fn(),
 }));
 const { profileState } = vi.hoisted(() => ({
   profileState: { connectedServicesV2: [] as ReadonlyArray<unknown> },
@@ -120,6 +121,9 @@ vi.mock('@/sync/store/hooks', () => ({
       : undefined,
     setSettingMutableSpy,
   ],
+}));
+vi.mock('@/sync/store/settingsWriters', () => ({
+  useApplySettings: () => applySettingsSpy,
 }));
 
 const {
@@ -696,6 +700,47 @@ describe('ConnectedServicesSettingsView quotas', () => {
       const oldCliRoot = await renderPage();
       expect(byTestId(oldCliRoot, 'connected-services-index:usage:agy:vm:a:priority')
         .find((node) => typeof node.props.onPress === 'function')).toBeUndefined();
+    });
+
+    it('lets Codex and Claude subscription cards edit priority in account settings and orders cards by priority', async () => {
+      modalPromptSpy.mockReset();
+      applySettingsSpy.mockReset();
+      profileState.connectedServicesV2 = [{
+        serviceId: 'openai-codex',
+        profiles: [
+          { profileId: 'first', status: 'connected', providerEmail: 'first@codex.io', kind: 'oauth' },
+          { profileId: 'second', status: 'connected', providerEmail: 'second@codex.io', kind: 'oauth' },
+        ],
+      }];
+      useSettingsSpy.mockReturnValue({
+        ...createDefaultSettings(),
+        connectedServicesProfilePriorityByKey: {
+          'openai-codex/second': 5,
+        },
+      });
+
+      const root = await renderPage();
+      const orderedCodexCells = () => root.findAll((node) => (
+        typeof node.props?.testID === 'string' && node.props.testID.startsWith('connected-services-index:cell:openai-codex:')
+      )).map((node) => String(node.props.testID).split(':').pop());
+
+      expect(orderedCodexCells()).toEqual(['second', 'first']);
+
+      modalPromptSpy.mockResolvedValueOnce('12');
+      const prioButton = byTestId(root, 'connected-services-index:usage:openai-codex:first:priority')
+        .find((node) => typeof node.props.onPress === 'function');
+      expect(prioButton).toBeDefined();
+      await renderer.act(async () => {
+        prioButton!.props.onPress();
+      });
+      await flushHookEffects({ cycles: 4, turns: 1 });
+
+      expect(applySettingsSpy).toHaveBeenCalledWith({
+        connectedServicesProfilePriorityByKey: {
+          'openai-codex/second': 5,
+          'openai-codex/first': 12,
+        },
+      });
     });
   });
 

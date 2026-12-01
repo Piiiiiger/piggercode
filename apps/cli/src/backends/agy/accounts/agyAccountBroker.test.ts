@@ -567,32 +567,49 @@ describe('agy login priority', () => {
     expect(await launch(withBackup.broker)).toMatchObject({ ok: true, accountId: 'b' });
   });
 
-  it('falls back to the next priority tier when higher-priority logins are exhausted or under 5 %, both at launch and on switch', async () => {
-    const { broker, set } = machine([
-      usage('a', OUT, NOW, 10),
+  it('keeps using a higher-priority login even under 5 % until exhausted, and switches back with reason priority once a higher-priority login recovers', async () => {
+    const { broker, set, advance, probed } = machine([
+      usage('a', [['gemini-5h', 0, NOW + 1 * H], ['gemini-weekly', 0.5, null]], NOW, 10),
       usage('b', LOW, NOW, 5),
       usage('c', GEMINI_OK(NOW + 4 * H), NOW, 0),
       usage('d', GEMINI_OK(NOW + 1 * H), NOW, -1),
-    ], { gone: ['default'] });
-    expect(await launch(broker)).toMatchObject({ ok: true, accountId: 'c' });
-
-    // Running session on `b` (3 % < 5 %) moves at idle to `c` (priority 0, healthy) ahead of `d` (priority -1).
-    expect(await decide(broker, { accountId: 'b' })).toMatchObject({
-      action: 'switch',
-      request: { toAccountId: 'c', reason: 'low' },
+    ], {
+      gone: ['default'],
+      probeReads: { a: GEMINI_OK(NOW + 6 * H) },
     });
 
-    // Once `c` also runs out, `d` (priority -1, healthy) takes over.
+    // `a` (priority 10) is exhausted (0 %); `b` (priority 5, 3 % > 0 %) beats healthy lower-priority `c` (priority 0).
+    expect(await launch(broker)).toMatchObject({ ok: true, accountId: 'b' });
+
+    // Running session on `b` (3 % < 5 %, priority 5) stays on `b` while only lower-priority logins (`c`, `d`) are healthy.
+    expect(await decide(broker, { accountId: 'b' })).toEqual({ action: 'none' });
+
+    // Once `b` also hits 0 %, session moves to `c` (priority 0) ahead of `d` (priority -1).
     set([
-      usage('a', OUT, NOW, 10),
+      usage('a', [['gemini-5h', 0, NOW + 1 * H], ['gemini-weekly', 0.5, null]], NOW, 10),
       usage('b', OUT, NOW, 5),
-      usage('c', OUT, NOW, 0),
+      usage('c', GEMINI_OK(NOW + 4 * H), NOW, 0),
       usage('d', GEMINI_OK(NOW + 1 * H), NOW, -1),
     ]);
-    expect(await decide(broker, { accountId: 'c' })).toMatchObject({
+    expect(await decide(broker, { accountId: 'b' })).toMatchObject({
       action: 'switch',
-      request: { toAccountId: 'd', reason: 'exhausted' },
+      request: { toAccountId: 'c', reason: 'exhausted' },
     });
+
+    // Before `a`'s reset deadline lands, running on healthy `c` does not switch or probe.
+    probed.length = 0;
+    expect(await decide(broker, { accountId: 'c' })).toEqual({ action: 'none' });
+    expect(probed).toEqual([]);
+
+    // Once `a`'s 5h reset window lands (+ 30 s margin), `c` probes `a` once and returns to higher-priority `a` at idle with `reason: 'priority'` and no continuation prompt.
+    advance(1 * H + 30_000);
+    const priorityBack = await decide(broker, { accountId: 'c' });
+    expect(probed).toEqual(['a']);
+    expect(priorityBack).toMatchObject({
+      action: 'switch',
+      request: { toAccountId: 'a', reason: 'priority' },
+    });
+    expect(priorityBack.continuationPrompt).toBeUndefined();
   });
 
   it('drops a login removed or replaced during a probe, invalidates a low switch when its source is removed, and reports active ids', async () => {
@@ -707,10 +724,21 @@ describe('agy login priority', () => {
       assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 100 },
     })).toMatchObject({ ok: true, accountId: 'b' });
 
-    // Launch fallback: assigned `b` is at 3 % (< 5 %) while `a` is healthy -> launches on `a`.
+    // Launch with higher-priority assigned `b` at 3 % (< 5 %) still honours `b` while > 0 % (strict priority-first).
     set([
       usage('a', GEMINI_OK(NOW + 1 * H), NOW, 0),
       usage('b', LOW, NOW, 10),
+    ]);
+    expect(await broker.chooseLaunchAccount({
+      runnerKey: 'r-high-low-assign',
+      modelId: 'gemini-4-neon-high',
+      assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 150 },
+    })).toMatchObject({ ok: true, accountId: 'b' });
+
+    // Launch fallback within equal priority: assigned `b` (priority 0) is at 3 % (< 5 %) while `a` (priority 0) is healthy -> launches on `a`.
+    set([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW, 0),
+      usage('b', LOW, NOW, 0),
     ]);
     expect(await broker.chooseLaunchAccount({
       runnerKey: 'r-low-assign',

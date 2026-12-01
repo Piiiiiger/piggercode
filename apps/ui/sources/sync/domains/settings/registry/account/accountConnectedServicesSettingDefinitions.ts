@@ -2,6 +2,7 @@ import {
     ConnectedServicesDefaultAuthByAgentIdV1Schema,
     ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema,
     ConnectedServicesManagementV1Schema,
+    ConnectedServicesProfilePriorityByKeySchema,
     ConnectedServicesProviderStateSharingSettingsV1Schema,
     DEFAULT_CONNECTED_SERVICES_DEFAULT_AUTH_BY_AGENT_ID_V1,
     DEFAULT_CONNECTED_SERVICES_MANAGEMENT_V1,
@@ -73,6 +74,20 @@ export const ACCOUNT_CONNECTED_SERVICES_SETTING_DEFINITIONS = defineSettingDefin
         schema: z.record(z.string(), z.string()).default({}),
         default: {},
         description: 'User-defined label per connected service profile, keyed by "serviceId/profileId"',
+        storageScope: 'account',
+        analytics: {
+            trackCurrentState: true,
+            trackChanges: true,
+            valueKind: 'count',
+            privacy: 'count_only',
+            identityScope: 'person',
+            serializeCurrent: objectKeyCount,
+        },
+    },
+    connectedServicesProfilePriorityByKey: {
+        schema: ConnectedServicesProfilePriorityByKeySchema.default({}),
+        default: {},
+        description: 'User-defined integer priority per connected service profile, keyed by "serviceId/profileId"',
         storageScope: 'account',
         analytics: {
             trackCurrentState: true,

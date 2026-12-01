@@ -5,6 +5,8 @@ import {
   pruneConnectedServiceProfilePreferencesForDeletedProfile,
   resolveConnectedServiceDefaultProfileId,
   resolveConnectedServiceProfileLabel,
+  resolveConnectedServiceProfilePriority,
+  setConnectedServiceProfilePriorityInRecord,
 } from './connectedServiceProfilePreferences';
 
 describe('connectedServiceProfilePreferences', () => {
@@ -61,7 +63,7 @@ describe('connectedServiceProfilePreferences', () => {
     expect(selected).toBe('personal');
   });
 
-  it('removes deleted profile labels, legacy labels, and matching defaults without touching other profiles', () => {
+  it('removes deleted profile labels, legacy labels, priorities, and matching defaults without touching other profiles', () => {
     const next = pruneConnectedServiceProfilePreferencesForDeletedProfile({
       serviceId: 'anthropic',
       profileId: 'work/team',
@@ -74,6 +76,11 @@ describe('connectedServiceProfilePreferences', () => {
         'anthropic/work/team': 'Legacy Work Team',
         'anthropic/personal': 'Personal',
       },
+      connectedServicesProfilePriorityByKey: {
+        'anthropic/work%2Fteam': 5,
+        'anthropic/work/team': 3,
+        'anthropic/personal': -1,
+      },
     });
 
     expect(next).toEqual({
@@ -83,6 +90,22 @@ describe('connectedServiceProfilePreferences', () => {
       connectedServicesProfileLabelByKey: {
         'anthropic/personal': 'Personal',
       },
+      connectedServicesProfilePriorityByKey: {
+        'anthropic/personal': -1,
+      },
     });
+
+    expect(
+      resolveConnectedServiceProfilePriority({
+        prioritiesByKey: setConnectedServiceProfilePriorityInRecord({
+          prioritiesByKey: next.connectedServicesProfilePriorityByKey,
+          serviceId: 'anthropic',
+          profileId: 'personal',
+          priority: 8,
+        }),
+        serviceId: 'anthropic',
+        profileId: 'personal',
+      }),
+    ).toBe(8);
   });
 });

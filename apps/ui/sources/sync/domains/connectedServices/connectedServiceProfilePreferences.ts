@@ -1,7 +1,13 @@
+import {
+  connectedServiceProfileSettingsKey,
+  resolveConnectedServiceProfilePriority,
+  setConnectedServiceProfilePriorityInRecord,
+} from '@piggercode/protocol';
+
+export { resolveConnectedServiceProfilePriority, setConnectedServiceProfilePriorityInRecord };
+
 export function connectedServiceProfileKey(params: Readonly<{ serviceId: string; profileId: string }>): string {
-  const serviceId = encodeURIComponent(String(params.serviceId).trim());
-  const profileId = encodeURIComponent(String(params.profileId).trim());
-  return `${serviceId}/${profileId}`;
+  return connectedServiceProfileSettingsKey(params);
 }
 
 function connectedServiceProfileLegacyKey(params: Readonly<{ serviceId: string; profileId: string }>): string {
@@ -13,9 +19,11 @@ export function pruneConnectedServiceProfilePreferencesForDeletedProfile(params:
   profileId: string;
   connectedServicesDefaultProfileByServiceId: Readonly<Record<string, string | undefined>>;
   connectedServicesProfileLabelByKey: Readonly<Record<string, string | undefined>>;
+  connectedServicesProfilePriorityByKey?: Readonly<Record<string, number | undefined>>;
 }>): {
   connectedServicesDefaultProfileByServiceId: Record<string, string>;
   connectedServicesProfileLabelByKey: Record<string, string>;
+  connectedServicesProfilePriorityByKey?: Record<string, number>;
 } {
   const serviceId = String(params.serviceId).trim();
   const profileId = String(params.profileId).trim();
@@ -32,6 +40,20 @@ export function pruneConnectedServiceProfilePreferencesForDeletedProfile(params:
   const connectedServicesProfileLabelByKey = copyDefinedStringRecord(params.connectedServicesProfileLabelByKey);
   delete connectedServicesProfileLabelByKey[encodedKey];
   delete connectedServicesProfileLabelByKey[legacyKey];
+
+  if (params.connectedServicesProfilePriorityByKey !== undefined) {
+    const connectedServicesProfilePriorityByKey = setConnectedServiceProfilePriorityInRecord({
+      prioritiesByKey: params.connectedServicesProfilePriorityByKey,
+      serviceId,
+      profileId,
+      priority: 0,
+    });
+    return {
+      connectedServicesDefaultProfileByServiceId,
+      connectedServicesProfileLabelByKey,
+      connectedServicesProfilePriorityByKey,
+    };
+  }
 
   return {
     connectedServicesDefaultProfileByServiceId,

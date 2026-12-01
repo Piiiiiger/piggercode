@@ -438,6 +438,7 @@ import {
   type SessionUsageLimitRecoveryV1,
   ConnectedServiceBindingsV1Schema,
   AGY_DEFAULT_ACCOUNT_ID,
+  resolveConnectedServiceProfilePriority,
 } from '@piggercode/protocol';
 import { resolveConnectedServiceQuotasDaemonOptions } from './connectedServices/quotas/resolveConnectedServiceQuotasDaemonOptions';
 import { resolveConnectedServicesQuotasDaemonEnabled } from './connectedServices/quotas/resolveConnectedServicesQuotasDaemonEnabled';
@@ -1915,7 +1916,15 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       const terminalConnectedAccountBroker = createTerminalConnectedAccountBroker({
         listProfiles: async (serviceId) => {
           const response = await api.listConnectedServiceProfiles({ serviceId }).catch(() => null);
-          return response?.profiles ?? [];
+          const prioritiesByKey = getActiveAccountSettingsSnapshot()?.settings?.connectedServicesProfilePriorityByKey ?? null;
+          return (response?.profiles ?? []).map((profile) => ({
+            ...profile,
+            priority: resolveConnectedServiceProfilePriority({
+              prioritiesByKey,
+              serviceId,
+              profileId: profile.profileId,
+            }),
+          }));
         },
         canLaunchService: async (serviceId) => (await connectedServiceManagement.decideLaunch(serviceId)).allowed,
         readQuotaSnapshot: (serviceId, profileId) =>

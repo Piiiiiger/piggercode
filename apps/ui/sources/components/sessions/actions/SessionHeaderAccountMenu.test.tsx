@@ -21,6 +21,7 @@ const mockState = vi.hoisted(() => ({
     agyAccounts: [] as any[],
     profile: { connectedServicesV2: [] as any[] },
     labelsByKey: {} as Record<string, string | undefined>,
+    prioritiesByKey: {} as Record<string, number | undefined>,
 }));
 
 vi.mock('react-native', async () => {
@@ -87,7 +88,11 @@ vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
 
 vi.mock('@/sync/domains/state/storage', () => ({
     useSession: (sessionId: string) => (sessionId ? mockState.session : null),
-    useSetting: (key: string) => (key === 'connectedServicesProfileLabelByKey' ? mockState.labelsByKey : null),
+    useSetting: (key: string) => {
+        if (key === 'connectedServicesProfileLabelByKey') return mockState.labelsByKey;
+        if (key === 'connectedServicesProfilePriorityByKey') return mockState.prioritiesByKey;
+        return null;
+    },
     useProfile: () => mockState.profile,
 }));
 
@@ -148,6 +153,7 @@ describe('SessionHeaderAccountMenu', () => {
         mockState.agyAccounts = [];
         mockState.profile = { connectedServicesV2: [] };
         mockState.labelsByKey = {};
+        mockState.prioritiesByKey = {};
         mockState.session = null;
     });
 
@@ -366,5 +372,53 @@ describe('SessionHeaderAccountMenu', () => {
             active: true,
             assignment: expect.objectContaining({ v: 1, mode: 'account', accountId: 'b' }),
         }));
+    });
+
+    it('orders agy and terminal accounts by descending priority and annotates non-zero priority in subtitles', async () => {
+        mockState.agyAccounts = [
+            { accountId: 'a', email: 'alice@x.com', priority: 0, meters: [{ meterId: 'gemini-5h', remainingFraction: 0.8, resetAtMs: null }] },
+            { accountId: 'b', email: 'bob@x.com', priority: 10, meters: [{ meterId: 'gemini-5h', remainingFraction: 0.4, resetAtMs: null }] },
+        ];
+        const agySession = createSessionFixture({
+            id: 's-prio-agy',
+            active: true,
+            metadata: { path: '/proj', host: 'box', flavor: 'agy', machineId: 'm1', nativeTerminal: true, agyAccountId: 'b' } as any,
+        });
+        mockState.session = agySession;
+
+        const agyHook = await renderHook(() => useSessionAccountMenuModel({ sessionId: 's-prio-agy' }));
+        expect(agyHook.getCurrent().items.map((item) => item.id)).toEqual(['agy:auto', 'agy:b', 'agy:a', 'agy:manage']);
+        expect(agyHook.getCurrent().items.find((item) => item.id === 'agy:b')?.subtitle).toContain('connectedServices.overview.priorityBadge');
+        expect(agyHook.getCurrent().items.find((item) => item.id === 'agy:a')?.subtitle).toBe('80% remaining');
+
+        mockState.profile = {
+            connectedServicesV2: [{
+                serviceId: 'openai-codex',
+                profiles: [
+                    { profileId: 'first', status: 'connected', providerEmail: 'first@x.com' },
+                    { profileId: 'second', status: 'connected', providerEmail: 'second@x.com' },
+                ],
+            }],
+        };
+        mockState.prioritiesByKey = { 'openai-codex/second': 7 };
+        const codexSession = createSessionFixture({
+            id: 's-prio-codex',
+            active: false,
+            metadata: { path: '/proj', host: 'box', flavor: 'codex', machineId: 'm1' } as any,
+        });
+        mockState.session = codexSession;
+
+        const codexHook = await renderHook(() => useSessionAccountMenuModel({ sessionId: 's-prio-codex' }));
+        expect(codexHook.getCurrent().items.map((item) => item.id)).toEqual([
+            'terminal:auto',
+            'terminal:profile:openai-codex:second',
+            'terminal:profile:openai-codex:first',
+            'terminal:native',
+            'terminal:manage:codex',
+        ]);
+        expect(codexHook.getCurrent().items.find((item) => item.id === 'terminal:profile:openai-codex:second')?.subtitle)
+            .toContain('connectedServices.overview.priorityBadge');
+        expect(codexHook.getCurrent().items.find((item) => item.id === 'terminal:profile:openai-codex:first')?.subtitle)
+            .toBe('first');
     });
 });

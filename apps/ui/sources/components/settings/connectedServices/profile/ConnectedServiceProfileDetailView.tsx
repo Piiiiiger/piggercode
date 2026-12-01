@@ -22,6 +22,8 @@ import { useConnectedServiceQuotaSnapshot } from '@/hooks/server/connectedServic
 import {
   connectedServiceProfileKey,
   resolveConnectedServiceProfileLabel,
+  resolveConnectedServiceProfilePriority,
+  setConnectedServiceProfilePriorityInRecord,
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { getConnectedServiceRegistryEntry } from '@/sync/domains/connectedServices/connectedServiceRegistry';
 import { resolveConnectedServiceCredentialHealthStatus } from '@/sync/domains/connectedServices/resolveConnectedServiceCredentialHealthStatus';
@@ -29,9 +31,11 @@ import {
   buildConnectedServiceCredentialRecord,
   ConnectedServiceIdSchema,
   isConnectedServiceCredentialHealthStatusUsable,
+  isConnectedServiceSubscriptionLogin,
   type ConnectedServiceCredentialHealthStatusV1,
   type ConnectedServiceId,
 } from '@piggercode/protocol';
+import { parseAgyAccountPriorityInput } from '../overview/accountsOverviewModel';
 
 import { AccountBlock } from '../account/AccountBlock';
 import { useDisconnectConnectedServiceProfile } from './useDisconnectConnectedServiceProfile';
@@ -200,6 +204,12 @@ export const ConnectedServiceProfileDetailView = React.memo(function ConnectedSe
 
   const isDefault = (settings.connectedServicesDefaultProfileByServiceId[serviceId] ?? '') === profileId;
   const isUsable = isConnectedServiceCredentialHealthStatusUsable(status);
+  const isSubscriptionLogin = isConnectedServiceSubscriptionLogin(serviceId);
+  const currentPriority = resolveConnectedServiceProfilePriority({
+    prioritiesByKey: settings.connectedServicesProfilePriorityByKey,
+    serviceId,
+    profileId,
+  });
 
   const poolLabels = accountGroupsEnabled
     ? resolveConnectedServiceProfileGroupReferenceLabels({ profileId, projectedGroups: svc.groups })
@@ -279,6 +289,36 @@ export const ConnectedServiceProfileDetailView = React.memo(function ConnectedSe
     else delete nextMap[key];
 
     applySettings({ connectedServicesProfileLabelByKey: nextMap });
+  };
+
+  const handleEditPriority = async () => {
+    const raw = await Modal.prompt(
+      t('connectedServices.agyLogin.priorityPromptTitle'),
+      t('connectedServices.agyLogin.priorityPromptBody', { account: title }),
+      {
+        placeholder: '0',
+        defaultValue: String(currentPriority),
+        confirmText: t('common.save'),
+        cancelText: t('common.cancel'),
+      },
+    );
+    if (typeof raw !== 'string') return;
+    const next = parseAgyAccountPriorityInput(raw);
+    if (next === null) {
+      await Modal.alert(
+        t('connectedServices.agyLogin.priorityInvalidTitle'),
+        t('connectedServices.agyLogin.priorityInvalidBody'),
+      );
+      return;
+    }
+    applySettings({
+      connectedServicesProfilePriorityByKey: setConnectedServiceProfilePriorityInRecord({
+        prioritiesByKey: settings.connectedServicesProfilePriorityByKey,
+        serviceId,
+        profileId,
+        priority: next,
+      }),
+    });
   };
 
   const handleReconnect = () => {
@@ -415,6 +455,15 @@ export const ConnectedServiceProfileDetailView = React.memo(function ConnectedSe
           icon={<Icon name="pencil" size={20} color={theme.colors.accent.blue} />}
           onPress={() => void handleEditLabel()}
         />
+        {isSubscriptionLogin ? (
+          <Item
+            testID="connected-service-profile-action:edit-priority"
+            title={t('connectedServices.agyLogin.priorityPromptTitle')}
+            subtitle={t('connectedServices.overview.priorityBadge', { priority: String(currentPriority) })}
+            icon={<Icon name="sliders-horizontal" size={20} color={theme.colors.accent.blue} />}
+            onPress={() => void handleEditPriority()}
+          />
+        ) : null}
       </ItemGroup>
 
       {isUsable ? (

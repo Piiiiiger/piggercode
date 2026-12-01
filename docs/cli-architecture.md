@@ -1284,14 +1284,16 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   `.agy-accounts-meta/<id>.json` holding a unique `loginUid` instance token, its directory-entry `dev:ino`, and its
   integer `priority` (`daemon.agyAccountLogin` `set_priority`, default `0`, omitted on disk when `0`; larger integers
   are higher priority). The daemon ranks the machine's logins with the pool's
-  `selectConnectedServiceAuthGroupCandidate`, policy `expiry_first` with a 5 % floor: healthy (`> 5%`)
-  logins come first, ordered by higher `priority`, and within the same `priority` by the shortest window
-  (`preferenceWindow: 'shortest'`, `orderByPriorityFirst: true`; Codex and Claude keep the longest). Each login is a
+  `selectConnectedServiceAuthGroupCandidate`, policy `expiry_first` with `orderByPriorityFirst: true`: non-exhausted
+  (`> 0%`) logins are ordered strictly by higher `priority` first (even when `<= 5%`), and within the same `priority`
+  healthy (`> 5%`) logins come before low (`<= 5%`) ones, ordered by the shortest window
+  (`preferenceWindow: 'shortest'`, then highest remaining `%`; Codex and Claude keep `preferenceWindow: 'shortest'` too
+  for session auto-allocation). Each login is a
   synthetic pool member and its stored agy reading a quota snapshot for the session's model group: Gemini
   models (and no model, agy's default) count `gemini-5h`, `gemini-weekly` and, for an Argon model,
-  `gemini-argon-wtu-weekly`; Claude and GPT-OSS models count `3p-5h`, `3p-weekly`. A login under 5 % in a
-  relevant window is picked only when no login has more; one that is out is never picked; one never read
-  is picked last. A reading is stale when it is older than the pool's quota freshness (5 min by default;
+  `gemini-argon-wtu-weekly`; Claude and GPT-OSS models count `3p-5h`, `3p-weekly`. Within the same priority tier, a
+  login under 5 % in a relevant window is picked only when no same-priority login has more; one that is out is never
+  picked; one never read is picked last within its priority tier. A reading is stale when it is older than the pool's quota freshness (5 min by default;
   a login that is out keeps its reading until its reset), or when a relevant window has reset since it was
   taken (plus 30 s); stale logins are read first with the refresh probe, in parallel, one read per login
   at a time, and a failed read backs off 30 s, doubling to 10 min. A login with a live session has a fresh
@@ -1324,10 +1326,13 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   pane's current screen above the input box (`tmux capture-pane -e`; what is on screen when agy first shows
   its input box is history, which a reopened conversation re-displays, so only a later notice counts;
   cleared by any input after it, a model or conversation change, or a switch). The daemon decides, from the stored readings of the session's model
-  group: exhausted (a window at 0, or the notice) or under 5 % moves the session to the best other login by
-  the launch rule (the current and cooling-down logins excluded; an early move only to a login with more
-  than 5 %); at most `maxSwitchesPerSessionHour` (the pool default) per session and hour, counted by the
-  daemon. When no login can run the model it answers `all_exhausted` with the earliest reset; the logins
+  group: exhausted (a window at 0, or the notice) moves the session to the best other login by the launch rule, while
+  an early move under 5 % (`low`) only moves to a login of at least the current `priority` with more than 5 % (never
+  soft-switching down to a lower-priority backup login). When an auto-assigned session (`!assignment` or
+  `assignment.mode === 'auto'`) is running on a lower-priority fallback login and a strictly higher-priority usable
+  login recovers above 5 % (re-probed once after its exhausted window's `resetAtMs + 30 s` without continuous idle
+  polling), the daemon requests a switch back (`reason: 'priority'`, no continuation prompt); all automatic moves obey
+  `maxSwitchesPerSessionHour` (the pool default) per session and hour, counted by the daemon. When no login can run the model it answers `all_exhausted` with the earliest reset; the logins
   are read again after that reset (plus 30 s) with the same backoff, and the first to recover decides: the
   session's own login recovering clears the banner (and the runner types the continuation once if the turn
   was cut off and nothing was typed since), another one gives a switch request. A session whose login
@@ -1349,14 +1354,17 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   `agyAccountSwitchV1`, and per-session account assignment (`agyAccountAssignmentV1`, updated live via
   `agy.accountSwitch.assign` or persisted on stopped sessions for reopen) prefers the assigned login while
   it stays at or above 5 % remaining, falling back automatically when exhausted or under 5 % and holding
-  `handledAssignedAtMs` so a healthy fallback login does not bounce back until a newer manual assignment
+  `handledAssignedAtMs` so a fixed-account fallback does not bounce back until a newer manual assignment
   arrives or the fallback itself drops under 5 %.
 - **Moving a running Codex or Claude native-terminal session across connected accounts** (`terminalConnectedAccountBroker.ts`,
-  `terminalConnectedAccountSwitcher.ts`, `POST /terminal-account/session`). Launch selection (`chooseLaunchSelection`)
-  and runtime signals apply the same 5 % quota floor, anti-ping-pong `handledAssignedAtMs` stickiness, and
-  deleted-credential failover across connected profiles (`openai-codex` / `claude-subscription`) and local CLI
-  login (`native`), while `terminal.accountSwitch.assign` and `terminal.accountSwitch.confirm` drive manual
-  switching and D9 background-subprocess confirmation. Both forward switches and `target_start_failed`
+  `terminalConnectedAccountSwitcher.ts`, `POST /terminal-account/session`). Connected subscription profiles carry an
+  optional integer priority in `AccountSettings.connectedServicesProfilePriorityByKey` (`default 0`, larger integers
+  higher priority). Launch selection (`chooseLaunchSelection`) and runtime signals apply the same strict priority-first
+  ranking (within equal priority: `> 5%` adequacy -> `5h` earliest reset -> highest remaining `%`), `< 5%` no-downgrade
+  guard, auto-return to recovered `> 5%` higher-priority profiles (`reason: 'priority'`), anti-ping-pong
+  `handledAssignedAtMs` stickiness on fixed assignments, and deleted-credential failover across connected profiles
+  (`openai-codex` / `claude-subscription`) and local CLI login (`native`), while `terminal.accountSwitch.assign` and
+  `terminal.accountSwitch.confirm` drive manual switching and D9 background-subprocess confirmation. Both forward switches and `target_start_failed`
   rollbacks execute a symmetric 2-phase `prepare_switch` -> `commit_switch` handshake so the daemon's
   `sessionRegistry`, `runtimeTargetBindings`, and `connectedServiceMaterializationIdentityV1` always match
   the active pane child.

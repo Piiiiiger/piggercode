@@ -243,11 +243,32 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
         typeof meter.remainingPct === 'number'
         && meter.remainingPct <= 0
         && typeof meter.resetAtMs === 'number'
-        && meter.resetAtMs > at
+        && meter.resetAtMs + 30_000 > at
       ));
       return !exhaustedUntilFutureReset;
     }
     return false;
+  };
+
+  const higherPriorityProbeBackoff = new Map<string, Readonly<{ atMs: number; delayMs: number }>>();
+  const shouldProbeHigherPriorityProfile = (serviceId: ConnectedServiceId, profileId: string): boolean => {
+    const at = now();
+    const key = profileKey(serviceId, profileId);
+    const backoff = higherPriorityProbeBackoff.get(key);
+    if (backoff && at - backoff.atMs < backoff.delayMs) return false;
+    const snapshot = deps.readQuotaSnapshot(serviceId, profileId, at);
+    if (!snapshot) return true;
+    const built = buildConnectedServiceAuthGroupRuntimeStateFromMeters({
+      capturedAtMs: snapshot.fetchedAt,
+      meters: snapshot.meters,
+    });
+    const meters = built.quotaSnapshot?.meters ?? [];
+    if (meters.length === 0) return false;
+    if (meters.some((meter) => typeof meter.resetAtMs === 'number' && meter.resetAtMs > snapshot.fetchedAt && meter.resetAtMs + 30_000 <= at)) {
+      return true;
+    }
+    return isSnapshotStale(snapshot)
+      && meters.every((meter) => typeof meter.remainingPct === 'number' && meter.remainingPct > TERMINAL_QUOTA_FLOOR_PERCENT);
   };
 
   const toMemberState = (
@@ -401,15 +422,22 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
 
     let earliestResetProfileId: string | null = null;
     let earliestResetAtMs: number | null = null;
+    let earliestResetPriority = -Infinity;
     for (const item of currentUsable) {
       const snapshot = states.get(item.profileId)?.quotaSnapshot;
       if (!snapshot || !snapshot.exhausted) continue;
       const exhaustedMeters = (snapshot.meters ?? []).filter((m) => typeof m.remainingPct === 'number' && m.remainingPct <= 0);
       if (exhaustedMeters.length === 0 || exhaustedMeters.some((m) => m.resetAtMs === null)) continue;
       const resetAt = Math.max(...exhaustedMeters.map((m) => m.resetAtMs ?? 0));
-      if (earliestResetAtMs === null || resetAt < earliestResetAtMs) {
+      const prio = item.priority ?? 0;
+      if (
+        earliestResetAtMs === null
+        || resetAt < earliestResetAtMs
+        || (resetAt === earliestResetAtMs && prio > earliestResetPriority)
+      ) {
         earliestResetAtMs = resetAt;
         earliestResetProfileId = item.profileId;
+        earliestResetPriority = prio;
       }
     }
 
@@ -876,15 +904,109 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
               assignment.assignedAtMs,
             );
           }
+        } else if (record.currentSelection.serviceId === primaryServiceId) {
+          const autoCurProfileId = record.currentSelection.profileId;
+          const ranked = await rankProfiles({
+            serviceId: primaryServiceId,
+            activeProfileId: autoCurProfileId,
+            exceptSessionKey: record.sessionId,
+            probeStale: true,
+            sessionRecord: record,
+          });
+          const curPrio = ranked.usableProfiles.find((p) => p.profileId === autoCurProfileId)?.priority ?? 0;
+          const selId = ranked.selected?.profileId ?? null;
+          const selPrio = selId
+            ? (ranked.usableProfiles.find((p) => p.profileId === selId)?.priority ?? 0)
+            : curPrio;
+          if (
+            selId !== null
+            && selPrio > curPrio
+            && ranked.selected!.remainingPercent !== null
+            && ranked.selected!.remainingPercent > TERMINAL_QUOTA_FLOOR_PERCENT
+          ) {
+            return makeSwitchDecision(
+              { kind: 'profile', serviceId: primaryServiceId, profileId: selId },
+              'manual',
+              assignment.assignedAtMs,
+            );
+          }
         }
         record.handledAssignedAtMs = Math.max(record.handledAssignedAtMs, assignment.assignedAtMs);
       }
     }
 
-    // 4. Health & automatic quota failover for connected subscription profiles.
+    // 4. Health & automatic quota/priority failover for connected subscription profiles.
     if (record.currentSelection.kind !== 'profile' || record.currentSelection.serviceId !== primaryServiceId) {
       record.pending = null;
       return { action: 'none', handledAssignedAtMs: record.handledAssignedAtMs };
+    }
+
+    const exhausted = currentQuota.kind === 'exhausted';
+    const withinHourlyCap = record.switchTimes.filter((at) => now() - at < HOUR_MS).length < policy.maxSwitchesPerSessionHour;
+
+    if (
+      currentHealthy
+      && !record.allExhausted
+      && (!assignment || assignment.mode === 'auto')
+      && withinHourlyCap
+    ) {
+      const listed = await deps.listProfiles(primaryServiceId);
+      const curProfileId = record.currentSelection.profileId;
+      const curPrio = listed.find((p) => p.profileId === curProfileId)?.priority ?? 0;
+      const higherUsableIds = listed
+        .filter((p) => (
+          p.profileId !== curProfileId
+          && p.status === 'connected'
+          && !deletedProfileKeys.has(profileKey(primaryServiceId, p.profileId))
+          && !isCoolingDown(primaryServiceId, p.profileId, record)
+          && (p.priority ?? 0) > curPrio
+        ))
+        .map((p) => p.profileId);
+      if (higherUsableIds.length > 0) {
+        const probeIds = higherUsableIds.filter((id) => shouldProbeHigherPriorityProfile(primaryServiceId, id));
+        if (probeIds.length > 0) {
+          const beforeFetchedAt = new Map(
+            probeIds.map((id) => [id, deps.readQuotaSnapshot(primaryServiceId, id, now())?.fetchedAt ?? null]),
+          );
+          await deps.probeProfileQuotas(primaryServiceId, probeIds).catch(() => undefined);
+          const finishedAt = now();
+          for (const id of probeIds) {
+            const key = profileKey(primaryServiceId, id);
+            const afterFetched = deps.readQuotaSnapshot(primaryServiceId, id, finishedAt)?.fetchedAt ?? null;
+            if (afterFetched !== null && afterFetched !== beforeFetchedAt.get(id)) {
+              higherPriorityProbeBackoff.delete(key);
+            } else {
+              const prev = higherPriorityProbeBackoff.get(key);
+              higherPriorityProbeBackoff.set(key, {
+                atMs: finishedAt,
+                delayMs: Math.min((prev?.delayMs ?? 15_000) * 2, 600_000),
+              });
+            }
+          }
+        }
+        const prioRanked = await rankProfiles({
+          serviceId: primaryServiceId,
+          activeProfileId: curProfileId,
+          exceptSessionKey: record.sessionId,
+          probeStale: false,
+          sessionRecord: record,
+        });
+        const selId = prioRanked.selected?.profileId ?? null;
+        const selPrio = selId
+          ? (prioRanked.usableProfiles.find((p) => p.profileId === selId)?.priority ?? 0)
+          : curPrio;
+        if (
+          selId !== null
+          && selPrio > curPrio
+          && prioRanked.selected!.remainingPercent !== null
+          && prioRanked.selected!.remainingPercent > TERMINAL_QUOTA_FLOOR_PERCENT
+        ) {
+          return makeSwitchDecision(
+            { kind: 'profile', serviceId: primaryServiceId, profileId: selId },
+            'priority',
+          );
+        }
+      }
     }
 
     if (currentQuota.kind === 'unknown') {
@@ -906,19 +1028,23 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       };
     }
 
-    const exhausted = currentQuota.kind === 'exhausted';
-    if (record.switchTimes.filter((at) => now() - at < HOUR_MS).length >= policy.maxSwitchesPerSessionHour) {
+    if (!withinHourlyCap) {
       record.pending = null;
       return { action: 'none', handledAssignedAtMs: record.handledAssignedAtMs };
     }
 
+    const activeCurProfileId = record.currentSelection.profileId;
     const ranked = await rankProfiles({
       serviceId: primaryServiceId,
-      activeProfileId: record.currentSelection.profileId,
+      activeProfileId: activeCurProfileId,
       exceptSessionKey: record.sessionId,
       probeStale: true,
       sessionRecord: record,
     });
+    const currentPriority = ranked.usableProfiles.find((p) => p.profileId === activeCurProfileId)?.priority ?? 0;
+    const selectedPriority = ranked.selected
+      ? (ranked.usableProfiles.find((p) => p.profileId === ranked.selected!.profileId)?.priority ?? 0)
+      : currentPriority;
     const recoveredAssigned =
       assignment?.mode === 'profile'
       && assignment.serviceId === primaryServiceId
@@ -934,7 +1060,11 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     const adequateSelected =
       ranked.selected !== null
       && ranked.selected.profileId !== record.currentSelection.profileId
-      && (exhausted || (ranked.selected.remainingPercent !== null && ranked.selected.remainingPercent > TERMINAL_QUOTA_FLOOR_PERCENT))
+      && (exhausted || (
+        selectedPriority >= currentPriority
+        && ranked.selected.remainingPercent !== null
+        && ranked.selected.remainingPercent > TERMINAL_QUOTA_FLOOR_PERCENT
+      ))
         ? ranked.selected.profileId
         : null;
     const targetProfileId = recoveredAssigned ?? adequateSelected;

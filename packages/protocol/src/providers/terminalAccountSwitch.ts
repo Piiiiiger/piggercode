@@ -5,7 +5,7 @@ import {
   ConnectedServiceProfileIdSchema,
 } from '../connect/connectedServiceBindings.js';
 
-export const TerminalAccountSwitchReasonSchema = z.enum(['exhausted', 'low', 'removed', 'manual']);
+export const TerminalAccountSwitchReasonSchema = z.enum(['exhausted', 'low', 'removed', 'manual', 'priority']);
 export type TerminalAccountSwitchReason = z.infer<typeof TerminalAccountSwitchReasonSchema>;
 
 /**

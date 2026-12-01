@@ -91,6 +91,9 @@ describe('AgyAccountSwitchBanner', () => {
 
         setMetadata({ agyAccountSwitchV1: { v: 1, state: 'waiting', reason: 'exhausted', toAccountId: 'b', updatedAtMs: NOW } });
         expect((await renderBanner()).getTextContent()).toContain('terminalEmbedded.agyAccount.waitingExhausted');
+
+        setMetadata({ agyAccountSwitchV1: { v: 1, state: 'waiting', reason: 'priority', toAccountId: 'a', waitingFor: 'idle', updatedAtMs: NOW } });
+        expect((await renderBanner()).getTextContent()).toContain('terminalEmbedded.agyAccount.waitingPriority');
     });
 
     it('shows the earliest reset as local HH:MM when all accounts are used up', async () => {

@@ -879,13 +879,13 @@ export function selectConnectedServiceAuthGroupCandidate(params: Readonly<{
 
   if (params.policy.strategy === 'expiry_first') {
     candidates.sort((left, right) => {
+      if (params.orderByPriorityFirst && left.priority !== right.priority) {
+        return left.priority - right.priority;
+      }
       const leftAdequate = left.leastLimitedScore !== null && left.leastLimitedScore > params.policy.softSwitchRemainingPercent;
       const rightAdequate = right.leastLimitedScore !== null && right.leastLimitedScore > params.policy.softSwitchRemainingPercent;
       if (leftAdequate !== rightAdequate) return leftAdequate ? -1 : 1;
       if (leftAdequate && rightAdequate) {
-        if (params.orderByPriorityFirst && left.priority !== right.priority) {
-          return left.priority - right.priority;
-        }
         const deadlineDifference = (left.preferenceDeadlineMs ?? Infinity) - (right.preferenceDeadlineMs ?? Infinity);
         if (deadlineDifference < 0 || deadlineDifference > 0) return deadlineDifference;
       }

@@ -18,6 +18,7 @@ import { getConnectedServiceOauthAdapter } from '@/sync/domains/connectedService
 import {
   connectedServiceProfileKey,
   resolveConnectedServiceProfileLabel,
+  resolveConnectedServiceProfilePriority,
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { deriveAccountHealth, type AccountHealth } from '@/sync/domains/connectedServices/deriveAccountHealth';
 import { resolveConnectedServiceCredentialHealthStatus } from '@/sync/domains/connectedServices/resolveConnectedServiceCredentialHealthStatus';
@@ -442,12 +443,18 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
       // Attention-first ordering uses the status dimension of the canonical
       // health derivation (quota capacity is fetched inside AccountBlock).
       const health = deriveAccountHealth({ status, capacityPct: null });
-      return { record: p, profileId, rawStatus, status, health };
+      const priority = resolveConnectedServiceProfilePriority({
+        prioritiesByKey: settings.connectedServicesProfilePriorityByKey,
+        serviceId,
+        profileId,
+      });
+      return { record: p, profileId, rawStatus, status, health, priority };
     })
     .filter((entryRow) => entryRow.profileId.length > 0)
     .sort((a, b) => {
       const rank = HEALTH_SEVERITY_RANK[a.health] - HEALTH_SEVERITY_RANK[b.health];
       if (rank !== 0) return rank;
+      if (b.priority !== a.priority) return b.priority - a.priority;
       return a.profileId.localeCompare(b.profileId);
     });
 

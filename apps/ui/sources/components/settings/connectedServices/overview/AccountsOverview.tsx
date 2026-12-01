@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View, useWindowDimensions, type LayoutChangeEven
 import { SvgXml } from 'react-native-svg';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
-import { AGY_DEFAULT_ACCOUNT_ID, type ConnectedServiceId } from '@piggercode/protocol';
+import { AGY_DEFAULT_ACCOUNT_ID, isConnectedServiceSubscriptionLogin, type ConnectedServiceId } from '@piggercode/protocol';
 
 import { getAgentCore } from '@/agents/catalog/catalog';
 import { PROVIDER_LOGO_SVG_XML } from '@/agents/registry/providerLogoSvgXml';
@@ -38,6 +38,7 @@ import {
     type AccountEntry,
     type AccountsTabId,
     type AgyAccountEntry,
+    type ConnectedAccountEntry,
 } from './accountsOverviewModel';
 
 const stylesheet = StyleSheet.create((theme) => ({
@@ -298,6 +299,7 @@ const AccountsTabs = React.memo(function AccountsTabs(props: Readonly<{
 export const AccountsOverview = React.memo(function AccountsOverview(props: Readonly<{
     services: Parameters<typeof buildConnectedAccountEntries>[0]['services'];
     labelsByKey: Parameters<typeof resolveConnectedServiceProfileLabel>[0]['labelsByKey'];
+    prioritiesByKey?: Readonly<Record<string, number | undefined>>;
     usageEnabled: boolean;
     addRows: readonly AddAccountRow[];
     onOpenService: (serviceId: ConnectedServiceId) => void;
@@ -305,6 +307,7 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
     onReauthAccount: ConnectedAccountAction;
     /** Resolves once the person answered and, when they confirmed, the account is gone or the removal failed. */
     onRemoveAccount: (serviceId: ConnectedServiceId, profileId: string) => Promise<void>;
+    onSetAccountPriority?: (serviceId: ConnectedServiceId, profileId: string, priority: number) => void;
     onAddGeminiLogin: (machine: Readonly<{ machineId: string; machineName: string }>) => void;
 }>) {
     const { theme } = useUnistyles();
@@ -322,9 +325,10 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
     const connectedEntries = React.useMemo(() => buildConnectedAccountEntries({
         services: props.services,
         labelsByKey: props.labelsByKey,
+        prioritiesByKey: props.prioritiesByKey,
         usageEnabled: props.usageEnabled,
         serviceLabel: (serviceId) => resolveConnectedServiceDisplayName(serviceId, t),
-    }), [props.labelsByKey, props.services, props.usageEnabled]);
+    }), [props.labelsByKey, props.prioritiesByKey, props.services, props.usageEnabled]);
     // Gemini readings land every half minute; the other cards keep their entries and do not draw again.
     const agyEntries = React.useMemo(() => buildAgyAccountEntries({
         agyMachines: agy.machines,
@@ -474,7 +478,32 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
             }
         })();
     }, []);
-    const { onRemoveAccount } = props;
+    const { onRemoveAccount, onSetAccountPriority } = props;
+    const editConnectedPriority = React.useCallback((entry: ConnectedAccountEntry) => {
+        if (!onSetAccountPriority) return;
+        void (async () => {
+            const raw = await Modal.prompt(
+                t('connectedServices.agyLogin.priorityPromptTitle'),
+                t('connectedServices.agyLogin.priorityPromptBody', { account: entry.title }),
+                {
+                    placeholder: '0',
+                    defaultValue: String(entry.priority),
+                    confirmText: t('common.save'),
+                    cancelText: t('common.cancel'),
+                },
+            );
+            if (typeof raw !== 'string') return;
+            const next = parseAgyAccountPriorityInput(raw);
+            if (next === null) {
+                await Modal.alert(
+                    t('connectedServices.agyLogin.priorityInvalidTitle'),
+                    t('connectedServices.agyLogin.priorityInvalidBody'),
+                );
+                return;
+            }
+            onSetAccountPriority(entry.serviceId, entry.profileId, next);
+        })();
+    }, [onSetAccountPriority]);
     const removeConnected = React.useCallback<ConnectedAccountAction>((serviceId, profileId) => {
         const key = `${serviceId}:${profileId}`;
         markRemoving(key, true);
@@ -500,6 +529,13 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
                     onManage={props.onOpenService}
                     onReauth={props.onReauthAccount}
                     onRemove={removeConnected}
+                    onEditPriority={
+                        onSetAccountPriority
+                        && isConnectedServiceSubscriptionLogin(entry.serviceId)
+                        && !removing.has(entry.key)
+                            ? editConnectedPriority
+                            : undefined
+                    }
                     isRemoving={removing.has(entry.key)}
                     registerRefresh={registerRefresh}
                 />

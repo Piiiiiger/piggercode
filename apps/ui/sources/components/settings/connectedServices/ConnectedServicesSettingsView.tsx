@@ -17,6 +17,7 @@ import { isAgentOffered } from '@/agents/catalog/enabled';
 import {
     ConnectedServicesProviderStateSharingSettingsV1Schema,
     buildConnectedServicesDefaultAuthSettingsPatch,
+    setConnectedServiceProfilePriorityInRecord,
     type ConnectedServicesDefaultAuthByAgentIdV1,
     type ConnectedServiceId,
 } from '@piggercode/protocol';
@@ -147,6 +148,17 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
     await disconnectProfile({ serviceId, profileId });
   }, [disconnectProfile]);
 
+  const setAccountPriority = React.useCallback((serviceId: ConnectedServiceId, profileId: string, priority: number) => {
+    applySettings({
+      connectedServicesProfilePriorityByKey: setConnectedServiceProfilePriorityInRecord({
+        prioritiesByKey: settings.connectedServicesProfilePriorityByKey,
+        serviceId,
+        profileId,
+        priority,
+      }),
+    });
+  }, [applySettings, settings.connectedServicesProfilePriorityByKey]);
+
   const addGeminiLogin = React.useCallback((machine: Readonly<{ machineId: string; machineName: string }>) => {
     router.push({
       pathname: '/settings/connected-services/agy-login',
@@ -217,12 +229,14 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
       <AccountsOverview
         services={services}
         labelsByKey={settings.connectedServicesProfileLabelByKey}
+        prioritiesByKey={settings.connectedServicesProfilePriorityByKey}
         usageEnabled={usageEnabled}
         addRows={serviceRows}
         onOpenService={openService}
         onAddAccount={addAccount}
         onReauthAccount={reauthAccount}
         onRemoveAccount={removeAccount}
+        onSetAccountPriority={setAccountPriority}
         onAddGeminiLogin={addGeminiLogin}
       />
       <ItemGroup

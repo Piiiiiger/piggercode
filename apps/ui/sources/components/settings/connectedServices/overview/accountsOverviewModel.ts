@@ -7,7 +7,10 @@ import {
 
 import { resolveAgentIdFromConnectedServiceId } from '@/agents/registry/registryCore';
 import type { AgyMachineUsage } from '@/hooks/server/connectedServices/useAgyAccountUsage';
-import { resolveConnectedServiceProfileLabel } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
+import {
+    resolveConnectedServiceProfileLabel,
+    resolveConnectedServiceProfilePriority,
+} from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { deriveAccountHealth, type AccountHealth } from '@/sync/domains/connectedServices/deriveAccountHealth';
 import { resolveConnectedServiceCredentialHealthStatus } from '@/sync/domains/connectedServices/resolveConnectedServiceCredentialHealthStatus';
 
@@ -71,12 +74,13 @@ export function buildConnectedAccountEntries(params: Readonly<{
         profiles: ReadonlyArray<Readonly<{ profileId: string; status?: unknown; providerEmail?: unknown; kind?: unknown }>>;
     }>>;
     labelsByKey: Parameters<typeof resolveConnectedServiceProfileLabel>[0]['labelsByKey'];
+    prioritiesByKey?: Readonly<Record<string, number | undefined>>;
     usageEnabled: boolean;
     serviceLabel: (serviceId: ConnectedServiceId) => string;
 }>): readonly ConnectedAccountEntry[] {
     return params.services.flatMap((service) => service.profiles
         .filter((profile) => profile.profileId.trim().length > 0)
-        .map((profile): ConnectedAccountEntry => {
+        .map((profile, order): ConnectedAccountEntry => {
             const identity = resolveConnectedServiceProfileIdentityDisplay({
                 profileId: profile.profileId,
                 label: resolveConnectedServiceProfileLabel({
@@ -101,8 +105,12 @@ export function buildConnectedAccountEntries(params: Readonly<{
                     capacityPct: null,
                 }),
                 showsUsage: params.usageEnabled && isConnectedServiceSubscriptionLogin(service.serviceId),
-                priority: 0,
-                order: 0,
+                priority: resolveConnectedServiceProfilePriority({
+                    prioritiesByKey: params.prioritiesByKey,
+                    serviceId: service.serviceId,
+                    profileId: profile.profileId,
+                }),
+                order,
                 searchText: searchTextOf([
                     identity.primaryLabel,
                     identity.secondaryLabel,

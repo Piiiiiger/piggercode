@@ -34,7 +34,10 @@ import {
     formatAgyLowestRemainingPercent,
     useMachineAgyAccounts,
 } from '@/hooks/server/connectedServices/useMachineAgyAccounts';
-import { connectedServiceProfileKey } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
+import {
+    connectedServiceProfileKey,
+    resolveConnectedServiceProfilePriority,
+} from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { resolvePrimaryServiceIdForTerminalAgent } from '@/sync/domains/connectedServices/terminalAccountSwitch';
 import { useProfile } from '@/sync/store/hooks';
 import { t } from '@/text';
@@ -59,6 +62,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
     agentOptionState: Record<string, unknown> | null;
     settings: {
         connectedServicesProfileLabelByKey: Record<string, string | undefined>;
+        connectedServicesProfilePriorityByKey?: Record<string, number | undefined>;
     };
     router: {
         push: (path: string | { pathname: string; params?: Record<string, string> }) => void;
@@ -78,6 +82,10 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
     const isTerminalConnectedAgent = normalizedAgentId === 'codex' || normalizedAgentId === 'claude';
 
     const agyAccounts = useMachineAgyAccounts(params.targetMachineId, isAgy);
+    const orderedAgyAccounts = React.useMemo(
+        () => [...agyAccounts].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)),
+        [agyAccounts],
+    );
 
     const terminalServices = React.useMemo<readonly ConnectedServiceId[]>(() => {
         if (!connectedServicesFeatureEnabled) return [];
@@ -99,14 +107,24 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
     const selectableTerminalProfiles = React.useMemo(() => {
         const list: Array<{ serviceId: ConnectedServiceId; option: ConnectedServicesProfileOption }> = [];
         for (const serviceId of terminalServices) {
-            for (const option of profileOptionsByServiceId[serviceId] ?? []) {
-                if (isConnectedServiceProfileOptionSelectable(option)) {
-                    list.push({ serviceId, option });
-                }
+            const serviceOptions = (profileOptionsByServiceId[serviceId] ?? []).filter(isConnectedServiceProfileOptionSelectable);
+            serviceOptions.sort((a, b) => (
+                resolveConnectedServiceProfilePriority({
+                    prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
+                    serviceId,
+                    profileId: b.profileId,
+                }) - resolveConnectedServiceProfilePriority({
+                    prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
+                    serviceId,
+                    profileId: a.profileId,
+                })
+            ));
+            for (const option of serviceOptions) {
+                list.push({ serviceId, option });
             }
         }
         return list;
-    }, [profileOptionsByServiceId, terminalServices]);
+    }, [params.settings.connectedServicesProfilePriorityByKey, profileOptionsByServiceId, terminalServices]);
 
     const quotaRequestProfiles = React.useMemo(
         () => selectableTerminalProfiles.map(({ serviceId, option }) => ({
@@ -238,7 +256,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             const stabilityKey = JSON.stringify({
                 agent: 'agy',
                 sel: effectiveAgyAssignment?.mode === 'account' ? effectiveAgyAssignment.accountId : 'auto',
-                accounts: agyAccounts.map((a) => [a.accountId, a.email, formatAgyLowestRemainingPercent(a)]),
+                accounts: orderedAgyAccounts.map((a) => [a.accountId, a.email, a.priority ?? 0, formatAgyLowestRemainingPercent(a)]),
             });
             return {
                 label,
@@ -264,6 +282,11 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                     option.profileId,
                     option.label,
                     option.providerEmail,
+                    resolveConnectedServiceProfilePriority({
+                        prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
+                        serviceId,
+                        profileId: option.profileId,
+                    }),
                     quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })]?.map((b) => b.text) ?? [],
                 ]),
             });
@@ -276,7 +299,19 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
         }
 
         return null;
-    }, [agyAccounts, effectiveAgyAssignment, isAgy, isTerminalConnectedAgent, normalizedAgentId, quotaBadgesByKey, resolvedTerminalDisplay, selectableTerminalProfiles]);
+    }, [
+        agyAccounts.length,
+        agyAccounts,
+        effectiveAgyAssignment,
+        isAgy,
+        isTerminalConnectedAgent,
+        normalizedAgentId,
+        orderedAgyAccounts,
+        params.settings.connectedServicesProfilePriorityByKey,
+        quotaBadgesByKey,
+        resolvedTerminalDisplay,
+        selectableTerminalProfiles,
+    ]);
 
     const popoverContent = React.useCallback(({ requestClose, maxHeight }: AgentInputContentPopoverRenderArgs) => {
         const options: SelectionListOption[] = [];
@@ -296,13 +331,18 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                         } satisfies AgyAccountAssignmentV1);
                     },
                 });
-                for (const account of agyAccounts) {
+                for (const account of orderedAgyAccounts) {
                     const selected = effectiveAgyAssignment?.mode === 'account' && effectiveAgyAssignment.accountId === account.accountId;
                     const pct = formatAgyLowestRemainingPercent(account);
+                    const prio = account.priority ?? 0;
+                    const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
+                    const subtitle = prioBadge && pct
+                        ? `${prioBadge} · ${pct} remaining`
+                        : (prioBadge ?? (pct ? `${pct} remaining` : undefined));
                     options.push({
                         id: `agy-account:${account.accountId}`,
                         label: formatAgyAccountWithSlot(account),
-                        subtitle: pct ? `${pct} remaining` : undefined,
+                        subtitle,
                         icon: renderCheckIcon(selected),
                         onSelect: () => {
                             params.setAgentOptionStateForCurrentAgent(NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY, {
@@ -344,10 +384,16 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                         && selectedProfile?.serviceId === serviceId
                         && selectedProfile?.option.profileId === option.profileId;
                     const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
+                    const prio = resolveConnectedServiceProfilePriority({
+                        prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
+                        serviceId,
+                        profileId: option.profileId,
+                    });
+                    const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
                     options.push({
                         id: `terminal-account:${serviceId}:${option.profileId}`,
                         label: resolveProfileDisplayLabel(option),
-                        subtitle: option.profileId,
+                        subtitle: prioBadge ? `${prioBadge} · ${option.profileId}` : option.profileId,
                         icon: renderCheckIcon(selected),
                         rightAccessory: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
                         onSelect: () => {
@@ -408,11 +454,10 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             />
         );
     }, [
-        agyAccounts,
         effectiveAgyAssignment,
         isAgy,
         isTerminalConnectedAgent,
-        normalizedAgentId,
+        orderedAgyAccounts,
         params,
         quotaBadgesByKey,
         renderCheckIcon,
