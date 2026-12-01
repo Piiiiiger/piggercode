@@ -11,17 +11,15 @@ const platformState = vi.hoisted(() => ({
     os: 'web',
 }));
 
-vi.mock('react-native', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('react-native')>();
-    return {
-        ...actual,
+vi.mock('react-native', async () => {
+    const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
+    return createReactNativeWebMock({
         Platform: {
-            ...actual.Platform,
             get OS() {
                 return platformState.os;
             },
         },
-    };
+    });
 });
 
 class TestPointerEvent extends Event {
@@ -381,5 +379,76 @@ describe('usePetPointerDragSession', () => {
 
         expect(onDragMove).not.toHaveBeenCalled();
         expect(onDragEnd).not.toHaveBeenCalled();
+    });
+
+    it('ignores secondary clicks and macOS Ctrl+Click so opening the context menu never activates or drags', async () => {
+        const fakeWindow = new EventTarget();
+        vi.stubGlobal('window', fakeWindow);
+        const setPointerCapture = vi.fn();
+        const onDragStart = vi.fn();
+        const onDragMove = vi.fn();
+        const onActivate = vi.fn();
+
+        function Harness() {
+            const drag = usePetPointerDragSession({
+                coordinateSpace: 'screen',
+                onDragMove,
+                onDragStart,
+                onActivate,
+            });
+            return (
+                <View
+                    ref={drag.dragTargetRef}
+                    testID="pet-drag-target"
+                    {...drag.pointerHandlers}
+                />
+            );
+        }
+
+        const screen = await renderScreen(<Harness />);
+        const target = screen.findByTestId('pet-drag-target');
+
+        await act(async () => {
+            target?.props.onPointerDown?.({
+                button: 2,
+                pointerId: 11,
+                clientX: 10,
+                clientY: 20,
+                screenX: 100,
+                screenY: 200,
+                timeStamp: 0,
+                target: { closest: closestMascot },
+                currentTarget: { setPointerCapture },
+                preventDefault: vi.fn(),
+                stopPropagation: vi.fn(),
+            });
+            target?.props.onPointerDown?.({
+                button: 0,
+                ctrlKey: true,
+                pointerId: 12,
+                clientX: 10,
+                clientY: 20,
+                screenX: 100,
+                screenY: 200,
+                timeStamp: 5,
+                target: { closest: closestMascot },
+                currentTarget: { setPointerCapture },
+                preventDefault: vi.fn(),
+                stopPropagation: vi.fn(),
+            });
+            fakeWindow.dispatchEvent(new TestPointerEvent('pointerup', {
+                pointerId: 12,
+                clientX: 10,
+                clientY: 20,
+                screenX: 100,
+                screenY: 200,
+                timeStamp: 15,
+            }));
+        });
+
+        expect(setPointerCapture).not.toHaveBeenCalled();
+        expect(onDragStart).not.toHaveBeenCalled();
+        expect(onDragMove).not.toHaveBeenCalled();
+        expect(onActivate).not.toHaveBeenCalled();
     });
 });

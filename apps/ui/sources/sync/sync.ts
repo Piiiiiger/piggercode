@@ -996,6 +996,7 @@ class Sync {
     private pendingOutboxOperationRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
     private todosSync: InvalidateSync;
     private automationsSync: InvalidateSync;
+    private accountPetsSync: InvalidateSync;
     private activityAccumulator: ActivityUpdateAccumulator;
     private machineActivityAccumulator: MachineActivityAccumulator;
     private pendingSettings: Partial<Settings> = {};
@@ -1259,6 +1260,7 @@ class Sync {
             this.feedSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchFeed), { pause, backoff });
             this.todosSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchTodos), { pause, backoff });
             this.automationsSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchAutomations), { pause, backoff });
+            this.accountPetsSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchAccountPets), { pause, backoff });
 
           const registerPushToken = async () => {
               if (__DEV__ && config.enableDevPushTokenRegistration !== true) {
@@ -4795,6 +4797,7 @@ class Sync {
                       () => invalidateBounded(this.sessionsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                       () => invalidateBounded(this.machinesSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                       () => invalidateBounded(this.artifactsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
+                      () => invalidateBounded(this.accountPetsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                       () => invalidateBounded(this.purchasesSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   ],
                   bootstrapConcurrencyLimit
@@ -4897,6 +4900,7 @@ class Sync {
           await runTasksWithLimit(
               [
                   () => invalidateBounded(this.artifactsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
+                  () => invalidateBounded(this.accountPetsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   () => invalidateBounded(this.automationsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   () => invalidateBounded(this.todosSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   () => invalidateBounded(this.friendsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
@@ -5223,6 +5227,21 @@ class Sync {
             applyAutomations: (automations) => storage.getState().applyAutomations(automations),
             loadedAutomationRunIds: Object.keys(storage.getState().automationRunsByAutomationId),
             setAutomationRuns: (automationId, runs) => storage.getState().setAutomationRuns(automationId, runs),
+        });
+    }
+
+    private fetchAccountPets = async () => {
+        const generation = this.serverScopeGeneration;
+        const { shouldContinue } = createSyncGenerationGuard({
+            capturedGeneration: generation,
+            getCurrentGeneration: () => this.serverScopeGeneration,
+        });
+        await fetchAndApplyAccountPets({
+            credentials: this.credentials,
+            shouldContinue,
+            readScope: () => storage.getState().petsScope,
+            applyAccountPets: (pets) => storage.getState().applyAccountPets(pets),
+            applyAccountPetsForScope: (scope, pets) => storage.getState().applyAccountPetsForScope(scope, pets),
         });
     }
 
@@ -7804,13 +7823,7 @@ class Sync {
                             friendRequests: () => this.friendRequestsSync.invalidateAndAwait(),
                             feed: () => this.feedSync.invalidateAndAwait(),
                             automations: () => this.automationsSync.invalidateAndAwait(),
-                            pets: () => fetchAndApplyAccountPets({
-                                credentials: this.credentials,
-                                readScope: () => storage.getState().petsScope,
-                                applyAccountPets: (pets) => storage.getState().applyAccountPets(pets),
-                                applyAccountPetsForScope: (scope, pets) =>
-                                    storage.getState().applyAccountPetsForScope(scope, pets),
-                            }),
+                            pets: () => this.accountPetsSync.invalidateAndAwait(),
                             sessions: async ({ requiredHydrationSessionIds, prioritizeSessionIds }) => {
                                 await this.fetchSessions({
                                     awaitSessionListHydration: true,

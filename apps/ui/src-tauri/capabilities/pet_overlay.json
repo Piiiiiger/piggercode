@@ -7,6 +7,7 @@
   ],
   "permissions": [
     "core:default",
+    "allow-sync-desktop-pet-overlay-state",
     "allow-desktop-pet-overlay-read-window-state",
     "allow-desktop-pet-overlay-start-drag-session",
     "allow-desktop-pet-overlay-apply-drag-delta",
@@ -14,6 +15,9 @@
     "allow-desktop-pet-overlay-apply-momentum-delta",
     "allow-desktop-pet-overlay-end-drag-session",
     "allow-desktop-pet-overlay-sync-element-metrics",
-    "allow-desktop-pet-overlay-show-main-window"
+    "allow-desktop-pet-overlay-show-main-window",
+    "allow-desktop-pet-overlay-popup-context-menu",
+    "allow-desktop-record-local-state-changes",
+    "allow-desktop-read-local-state-changes"
   ]
 }

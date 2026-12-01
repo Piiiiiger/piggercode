@@ -17,6 +17,8 @@ pub const OPEN_UPDATES_MENU_ID: &str = "open-updates";
 pub const OPEN_SETTINGS_MENU_ID: &str = "open-settings";
 /// The tray's "Start at login" check item — the one login-start setting (R16 b).
 pub const TOGGLE_START_AT_LOGIN_MENU_ID: &str = "toggle-start-at-login";
+/// The pet overlay's right-click "Close pet" item.
+pub const CLOSE_PET_OVERLAY_MENU_ID: &str = "close-pet-overlay";
 
 const SERVICE_MENU_ID_PREFIX: &str = "service:";
 
@@ -63,6 +65,7 @@ pub enum DesktopMenuAction {
     QuitApp,
     StopServicesAndQuit,
     ToggleStartAtLogin,
+    ClosePetOverlay,
     Service {
         action: ServiceMenuAction,
         relay_url: String,
@@ -79,6 +82,7 @@ pub fn resolve_desktop_menu_action(menu_item_id: &str) -> Option<DesktopMenuActi
         QUIT_APP_MENU_ID => Some(DesktopMenuAction::QuitApp),
         STOP_SERVICES_AND_QUIT_MENU_ID => Some(DesktopMenuAction::StopServicesAndQuit),
         TOGGLE_START_AT_LOGIN_MENU_ID => Some(DesktopMenuAction::ToggleStartAtLogin),
+        CLOSE_PET_OVERLAY_MENU_ID => Some(DesktopMenuAction::ClosePetOverlay),
         other => {
             let rest = other.strip_prefix(SERVICE_MENU_ID_PREFIX)?;
             let (action, relay_url) = rest.split_once(':')?;
@@ -134,6 +138,10 @@ mod tests {
         assert_eq!(
             resolve_desktop_menu_action(TOGGLE_START_AT_LOGIN_MENU_ID),
             Some(DesktopMenuAction::ToggleStartAtLogin)
+        );
+        assert_eq!(
+            resolve_desktop_menu_action(CLOSE_PET_OVERLAY_MENU_ID),
+            Some(DesktopMenuAction::ClosePetOverlay)
         );
     }
 

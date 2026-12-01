@@ -7,17 +7,15 @@ const platformState = vi.hoisted(() => ({
     os: 'web',
 }));
 
-vi.mock('react-native', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('react-native')>();
-    return {
-        ...actual,
+vi.mock('react-native', async () => {
+    const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
+    return createReactNativeWebMock({
         Platform: {
-            ...actual.Platform,
             get OS() {
                 return platformState.os;
             },
         },
-    };
+    });
 });
 
 describe('PetCompanionSurface', () => {
@@ -55,5 +53,37 @@ describe('PetCompanionSurface', () => {
         element.dispatchEvent(Object.assign(new Event('mousedown'), { button: 0 }));
 
         expect(onMouseDown).toHaveBeenCalledTimes(1);
+    });
+
+    it('binds right-click context menu events to the mascot DOM target and deduplicates synthetic dispatch', async () => {
+        const onContextMenu = vi.fn();
+        const element = Object.assign(new EventTarget(), {
+            closest: (selector: string) => selector.includes('data-pet-mascot') ? element : null,
+        });
+        vi.stubGlobal('document', {
+            querySelector: (selector: string) =>
+                selector.includes('pet-companion-hitbox') ? element : null,
+        });
+        const { PetCompanionSurface } = await import('./PetCompanionSurface');
+
+        const screen = await renderScreen(
+            <PetCompanionSurface
+                state="idle"
+                spriteTestID="pet-companion-sprite"
+                hitboxTestID="pet-companion-hitbox"
+                onContextMenu={onContextMenu}
+            />,
+        );
+
+        const domEvent = new Event('contextmenu', { cancelable: true });
+        element.dispatchEvent(domEvent);
+        screen.findByTestId('pet-companion-hitbox')?.props.onContextMenu?.({
+            nativeEvent: domEvent,
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn(),
+        });
+
+        expect(domEvent.defaultPrevented).toBe(true);
+        expect(onContextMenu).toHaveBeenCalledTimes(1);
     });
 });

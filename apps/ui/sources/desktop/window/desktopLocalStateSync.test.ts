@@ -13,17 +13,47 @@ import {
 } from '@/sync/domains/state/persistence';
 import { storage } from '@/sync/domains/state/storageStore';
 
-import { DESKTOP_LOCAL_STATE_CHANGED_EVENT, startDesktopLocalStateSync } from './desktopLocalStateSync';
+import {
+    DESKTOP_LOCAL_STATE_CHANGED_EVENT,
+    DESKTOP_READ_LOCAL_STATE_CHANGES_COMMAND,
+    DESKTOP_RECORD_LOCAL_STATE_CHANGES_COMMAND,
+    startDesktopLocalStateSync,
+} from './desktopLocalStateSync';
 
-// The Tauri event bus between the app's webviews (main window, pet overlay) is the system boundary here.
+// The Tauri event bus and process-memory delta ledger between the app's webviews are the system boundary here.
 const tauriEvents = vi.hoisted(() => ({
     handlers: [] as Array<(payload: unknown) => void>,
     emitted: [] as Array<Readonly<{ event: string; payload: unknown }>>,
+    ledger: {
+        localSettings: {} as Record<string, unknown>,
+        localPetSources: {} as Record<string, unknown>,
+    },
+    readOverride: null as (() => Promise<unknown>) | null,
 }));
 
 vi.mock('@/utils/platform/tauri', () => ({
     isTauriDesktop: () => true,
-    invokeTauri: vi.fn(async () => null),
+    invokeTauri: vi.fn(async (command: string, args?: { payload?: { localSettings?: Record<string, unknown>; localPetSources?: Record<string, unknown> } }) => {
+        if (command === DESKTOP_RECORD_LOCAL_STATE_CHANGES_COMMAND) {
+            if (args?.payload?.localSettings) {
+                Object.assign(tauriEvents.ledger.localSettings, args.payload.localSettings);
+            }
+            if (args?.payload?.localPetSources) {
+                Object.assign(tauriEvents.ledger.localPetSources, args.payload.localPetSources);
+            }
+            return undefined;
+        }
+        if (command === DESKTOP_READ_LOCAL_STATE_CHANGES_COMMAND) {
+            if (tauriEvents.readOverride) {
+                return tauriEvents.readOverride();
+            }
+            return {
+                localSettings: { ...tauriEvents.ledger.localSettings },
+                localPetSources: { ...tauriEvents.ledger.localPetSources },
+            };
+        }
+        return null;
+    }),
     listenTauriEvent: vi.fn(async (_event: string, handler: (payload: unknown) => void) => {
         tauriEvents.handlers.push(handler);
         return () => {
@@ -75,6 +105,11 @@ describe('desktop local state sync between the app windows', () => {
         previousState = storage.getState();
         tauriEvents.handlers = [];
         tauriEvents.emitted = [];
+        tauriEvents.ledger = {
+            localSettings: {},
+            localPetSources: {},
+        };
+        tauriEvents.readOverride = null;
         storage.setState((state) => ({
             ...state,
             settings: {
@@ -188,8 +223,10 @@ describe('desktop local state sync between the app windows', () => {
     });
 
     it('does not write over a change it missed when it takes a later one', async () => {
-        // This window was still starting when the other window saved the pig and removed a pet, so it missed both.
+        // This window was still starting when the other window saved the pig and removed a pet, so its localStorage is stale.
         act(() => storage.getState().upsertLocalPetSource(pigSource));
+        tauriEvents.ledger = { localSettings: {}, localPetSources: {} };
+        tauriEvents.emitted = [];
         saveLocalSettings({ ...storage.getState().localSettings, petsSelectedPetOverride: pigOverride });
         saveLocalPetSourcesBySourceKey({});
         await startSync();
@@ -227,5 +264,65 @@ describe('desktop local state sync between the app windows', () => {
 
         expect(storage.getState().localSettings).toBe(settingsBefore);
         expect(storage.getState().localPetSourcesBySourceKey).toBe(sourcesBefore);
+    });
+
+    it('catches up on local settings and pet source changes recorded before this window opened', async () => {
+        const staleSource = { ...pigSource, sourceKey: 'pet:stale', petId: 'stale', displayName: 'Stale' };
+        act(() => {
+            storage.getState().upsertLocalPetSource(staleSource);
+        });
+        tauriEvents.emitted = [];
+        tauriEvents.ledger = {
+            localSettings: {
+                petsSelectedPetOverride: pigOverride,
+                desktopPetOverlayEnabledOverride: 'disabled',
+            },
+            localPetSources: {
+                [pigSource.sourceKey]: pigSource,
+                [staleSource.sourceKey]: null,
+            },
+        };
+
+        await startSync();
+        await vi.waitFor(() => {
+            expect(storage.getState().localSettings.petsSelectedPetOverride).toEqual(pigOverride);
+        });
+
+        expect(storage.getState().localSettings.desktopPetOverlayEnabledOverride).toBe('disabled');
+        expect(storage.getState().localPetSourcesBySourceKey).toEqual({
+            [pigSource.sourceKey]: pigSource,
+        });
+        expect(takeAnnouncements()).toEqual([]);
+    });
+
+    it('does not let an in-flight startup catch-up overwrite an edit this window already made', async () => {
+        let resolveCatchUp: ((value: unknown) => void) | null = null;
+        tauriEvents.readOverride = () => new Promise((resolve) => {
+            resolveCatchUp = resolve;
+        });
+
+        await startSync();
+        act(() => {
+            storage.getState().applyLocalSettings({ desktopPetOverlayEnabledOverride: 'enabled' });
+        });
+        expect(takeAnnouncements()).toEqual([
+            { localSettings: { desktopPetOverlayEnabledOverride: 'enabled' } },
+        ]);
+
+        await act(async () => {
+            resolveCatchUp?.({
+                localSettings: {
+                    desktopPetOverlayEnabledOverride: 'disabled',
+                    petsSelectedPetOverride: pigOverride,
+                },
+                localPetSources: {
+                    [pigSource.sourceKey]: pigSource,
+                },
+            });
+        });
+
+        expect(storage.getState().localSettings.desktopPetOverlayEnabledOverride).toBe('enabled');
+        expect(storage.getState().localSettings.petsSelectedPetOverride).toEqual(pigOverride);
+        expect(storage.getState().localPetSourcesBySourceKey[pigSource.sourceKey]).toEqual(pigSource);
     });
 });

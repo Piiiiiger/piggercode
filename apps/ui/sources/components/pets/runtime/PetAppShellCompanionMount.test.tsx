@@ -86,9 +86,19 @@ const sessionsState = vi.hoisted(() => ({
 }));
 const usePetCompanionActivityModelMock = vi.hoisted(() => vi.fn());
 const reducedMotionState = vi.hoisted(() => ({ enabled: false }));
+const applyLocalSettingsSpy = vi.hoisted(() => vi.fn((delta: Partial<LocalSettings>) => {
+    settingsState.local = {
+        ...settingsState.local,
+        ...delta,
+    };
+}));
 
 vi.mock('@/hooks/ui/useReducedMotionPreference', () => ({
     useReducedMotionPreference: () => reducedMotionState.enabled,
+}));
+
+vi.mock('@/sync/store/settingsWriters', () => ({
+    useApplyLocalSettings: () => applyLocalSettingsSpy,
 }));
 
 function flattenStyle(style: unknown): Record<string, unknown> {
@@ -106,21 +116,18 @@ function closestMascot(selector: string): object | null {
     return selector.includes('data-pet-mascot') ? {} : null;
 }
 
-vi.mock('react-native', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('react-native')>();
-    return {
-        ...actual,
+vi.mock('react-native', async () => {
+    const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
+    return createReactNativeWebMock({
         I18nManager: {
-            ...actual.I18nManager,
             isRTL: false,
         },
         Platform: {
-            ...actual.Platform,
             get OS() {
                 return platformState.os;
             },
         },
-    };
+    });
 });
 
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', () => ({
@@ -222,6 +229,7 @@ describe('PetAppShellCompanionMount', () => {
         sessionsState.current = [];
         reducedMotionState.enabled = false;
         usePetCompanionActivityModelMock.mockClear();
+        applyLocalSettingsSpy.mockClear();
         vi.unstubAllGlobals();
     });
 
@@ -669,5 +677,61 @@ describe('PetAppShellCompanionMount', () => {
         const screen = await renderScreen(<PetAppShellCompanionMount />);
 
         expect(screen.findByTestId('pet-app-shell-companion-root')).toBeNull();
+    });
+
+    it('opens the close-pet context menu on right-clicking an idle web pet and disables the pet on this browser', async () => {
+        vi.useFakeTimers();
+        const fakeWindow = Object.assign(new EventTarget(), { innerWidth: 390, innerHeight: 844 });
+        vi.stubGlobal('window', fakeWindow);
+        const { PetAppShellCompanionMount } = await import('./PetAppShellCompanionMount');
+        const screen = await renderScreen(<PetAppShellCompanionMount />);
+        await flushHookEffects();
+
+        expect(screen.findByTestId('pet-companion-close-action')).toBeNull();
+
+        const preventDefault = vi.fn();
+        const stopPropagation = vi.fn();
+        await act(async () => {
+            invokeTestInstanceHandler(screen.findByTestId('pet-app-shell-companion-hitbox'), 'onContextMenu', {
+                preventDefault,
+                stopPropagation,
+            });
+        });
+        await flushHookEffects();
+
+        expect(preventDefault).toHaveBeenCalled();
+        expect(stopPropagation).toHaveBeenCalled();
+        expect(screen.findByTestId('pet-companion-close-action')).not.toBeNull();
+
+        await screen.pressByTestIdAsync('pet-companion-close-action');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(150);
+        });
+        await flushHookEffects();
+
+        expect(applyLocalSettingsSpy).toHaveBeenCalledWith({
+            petsEnabledOverride: 'disabled',
+        });
+
+        await act(async () => {
+            screen.tree.update(<PetAppShellCompanionMount />);
+        });
+        await flushHookEffects();
+        expect(screen.findByTestId('pet-app-shell-companion-root')).toBeNull();
+    });
+
+    it('opens the close-pet context menu on long-pressing a mobile-web pet', async () => {
+        const fakeWindow = Object.assign(new EventTarget(), { innerWidth: 390, innerHeight: 844 });
+        vi.stubGlobal('window', fakeWindow);
+        const { PetAppShellCompanionMount } = await import('./PetAppShellCompanionMount');
+        const screen = await renderScreen(<PetAppShellCompanionMount />);
+        await flushHookEffects();
+
+        await act(async () => {
+            invokeTestInstanceHandler(screen.findByTestId('pet-app-shell-companion-hitbox'), 'onLongPress');
+        });
+        await flushHookEffects();
+
+        expect(screen.findByTestId('pet-companion-close-action')).not.toBeNull();
     });
 });

@@ -4,11 +4,12 @@ import {
     View,
     type ViewStyle,
 } from 'react-native';
+import { useUnistyles } from 'react-native-unistyles';
 
 import {
+    closeAppShellPetCompanion,
     openDesktopPetOverlayTrayItem,
     sendDesktopPetOverlayQuickReply,
-    tuckDesktopPetOverlay,
 } from '@/components/pets/desktop/actions/desktopPetOverlayActions';
 import { DesktopPetOverlayContextActions } from '@/components/pets/desktop/actions/DesktopPetOverlayContextActions';
 import {
@@ -34,11 +35,14 @@ import {
     type PetSpritesheetSourceResult,
 } from '@/components/pets/render/usePetSpritesheetSource';
 import { useSelectedPetPackage } from '@/components/pets/source/useSelectedPetPackage';
+import { ContextMenu, type ContextMenuItem } from '@/components/ui/forms/dropdown/ContextMenu';
+import { Icon } from '@/components/ui/icons/Icon';
 import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreference';
 import { useRuntimeActive } from '@/hooks/runtime/useRuntimeActive';
 import { useLocalSetting } from '@/sync/domains/state/storage';
 import { createDefaultActionExecutor } from '@/sync/ops/actions/defaultActionExecutor';
 import { useApplyLocalSettings } from '@/sync/store/settingsWriters';
+import { t } from '@/text';
 import { isTauriDesktop } from '@/utils/platform/tauri';
 
 const APP_SHELL_PET_MARGIN = 24;
@@ -81,6 +85,28 @@ function useAppShellPetDrag(): {
         [petsCompanionSizeScale],
     );
     const [offset, setOffset] = React.useState<PetDragOffset>({ x: 0, y: 0 });
+    React.useEffect(() => {
+        const win = (globalThis as {
+            window?: {
+                addEventListener?: (type: string, listener: () => void) => void;
+                removeEventListener?: (type: string, listener: () => void) => void;
+            };
+        }).window;
+        if (!win?.addEventListener || !win?.removeEventListener) return undefined;
+        const reclamp = () => {
+            setOffset((current) => {
+                if (current.x === 0 && current.y === 0) return current;
+                const next = clampDragOffset(current, metrics);
+                return next.x === current.x && next.y === current.y ? current : next;
+            });
+        };
+        win.addEventListener('resize', reclamp);
+        win.addEventListener('orientationchange', reclamp);
+        return () => {
+            win.removeEventListener?.('resize', reclamp);
+            win.removeEventListener?.('orientationchange', reclamp);
+        };
+    }, [metrics]);
     const handleMove = React.useCallback((move: PetPointerDragMove) => {
         if (move.coordinateSpace !== 'client') return;
         setOffset((current) => clampDragOffset({
@@ -125,9 +151,11 @@ function PetAppShellCompanionPackageGate(): React.ReactElement | null {
 function PetAppShellCompanionRuntime(props: Readonly<{
     spritesheetSource: PetSpritesheetSourceResult['source'];
 }>): React.ReactElement {
+    const { theme } = useUnistyles();
     const petsCompanionSizeScale = useLocalSetting('petsCompanionSizeScale');
     const spritesheetSource = props.spritesheetSource;
     const drag = useAppShellPetDrag();
+    const mascotAnchorRef = React.useRef<View>(null);
     const geometry = React.useMemo(
         () => resolveDesktopPetOverlayGeometry(petsCompanionSizeScale),
         [petsCompanionSizeScale],
@@ -141,6 +169,7 @@ function PetAppShellCompanionRuntime(props: Readonly<{
     const reducedMotion = useReducedMotionPreference();
     const runtimeActive = useRuntimeActive();
     const [trayOpen, setTrayOpen] = React.useState(false);
+    const [mascotContextMenuOpen, setMascotContextMenuOpen] = React.useState(false);
     const trayItemCount = activity.trayItems.length;
     const applyLocalSettings = useApplyLocalSettings();
     const actionExecutor = React.useMemo(() => createDefaultActionExecutor(), []);
@@ -162,8 +191,26 @@ function PetAppShellCompanionRuntime(props: Readonly<{
         await sendDesktopPetOverlayQuickReply({ item, message, executor: actionExecutor });
     }, [actionExecutor]);
     const handleTuck = React.useCallback(() => {
-        tuckDesktopPetOverlay({ applyLocalSettings });
+        closeAppShellPetCompanion({ applyLocalSettings });
     }, [applyLocalSettings]);
+    const mascotContextMenuItems = React.useMemo<readonly ContextMenuItem[]>(() => [
+        {
+            id: 'close',
+            testID: 'pet-companion-close-action',
+            title: t('settingsPets.overlayClosePetAction'),
+            icon: <Icon name="x" size={16} color={theme.colors.text.secondary} />,
+        },
+    ], [theme.colors.text.secondary]);
+    const openMascotContextMenu = React.useCallback(() => {
+        if (drag.dragState !== null || drag.shouldSuppressPress()) return;
+        setMascotContextMenuOpen(true);
+    }, [drag]);
+    const handleMascotContextMenuSelect = React.useCallback((itemId: string) => {
+        setMascotContextMenuOpen(false);
+        if (itemId === 'close') {
+            handleTuck();
+        }
+    }, [handleTuck]);
 
     return (
         <View
@@ -183,24 +230,43 @@ function PetAppShellCompanionRuntime(props: Readonly<{
             ]}
             testID="pet-app-shell-companion-root"
         >
-            <PetCompanionSurface
-                state={drag.dragState ?? activity.state}
-                reducedMotion={reducedMotion}
-                active={runtimeActive}
-                stateStyle={[
+            <View
+                ref={mascotAnchorRef}
+                pointerEvents="box-none"
+                style={[
                     hasTrayItems ? styles.petExpanded : styles.petCompact,
                     {
                         width: drag.metrics.spriteWidth,
                         height: drag.metrics.spriteHeight,
                     },
                 ]}
-                hitboxTestID="pet-app-shell-companion-hitbox"
-                spriteTestID="pet-app-shell-companion-sprite"
-                spritesheetSource={spritesheetSource}
-                scale={drag.metrics.scale}
-                dragTargetRef={drag.dragTargetRef}
-                pointerHandlers={drag.pointerHandlers}
-                shouldSuppressPress={drag.shouldSuppressPress}
+            >
+                <PetCompanionSurface
+                    state={drag.dragState ?? activity.state}
+                    reducedMotion={reducedMotion}
+                    active={runtimeActive}
+                    stateStyle={{
+                        width: drag.metrics.spriteWidth,
+                        height: drag.metrics.spriteHeight,
+                    }}
+                    hitboxTestID="pet-app-shell-companion-hitbox"
+                    spriteTestID="pet-app-shell-companion-sprite"
+                    spritesheetSource={spritesheetSource}
+                    scale={drag.metrics.scale}
+                    dragTargetRef={drag.dragTargetRef}
+                    pointerHandlers={drag.pointerHandlers}
+                    onContextMenu={openMascotContextMenu}
+                    onLongPress={openMascotContextMenu}
+                    shouldSuppressPress={drag.shouldSuppressPress}
+                />
+            </View>
+            <ContextMenu
+                anchorRef={mascotAnchorRef}
+                open={mascotContextMenuOpen}
+                onOpenChange={setMascotContextMenuOpen}
+                items={mascotContextMenuItems}
+                onSelect={handleMascotContextMenuSelect}
+                closeOnSelect={true}
             />
             {hasTrayItems ? (
                 <DesktopPetOverlayTray

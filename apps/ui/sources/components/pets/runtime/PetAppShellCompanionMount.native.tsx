@@ -7,7 +7,7 @@ import {
     type ViewStyle,
 } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import { StyleSheet } from 'react-native-unistyles';
+import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hapticsLight } from '@/components/ui/theme/haptics';
 
@@ -23,9 +23,14 @@ import {
     type PetCompanionTrayItem,
 } from '@/components/pets/activity';
 import {
+    closeAppShellPetCompanion,
     openDesktopPetOverlayTrayItem,
     sendDesktopPetOverlayQuickReply,
 } from '@/components/pets/desktop/actions/desktopPetOverlayActions';
+import { DesktopPetOverlayContextActions } from '@/components/pets/desktop/actions/DesktopPetOverlayContextActions';
+import { ContextMenu, type ContextMenuItem } from '@/components/ui/forms/dropdown/ContextMenu';
+import { Icon } from '@/components/ui/icons/Icon';
+import { t } from '@/text';
 import {
     resolveDesktopPetOverlayGeometry,
 } from '@/components/pets/desktop/desktopPetOverlayGeometry';
@@ -134,7 +139,10 @@ type NativePetCompanionInteractiveLayerProps = Readonly<{
 const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanionInteractiveLayer(
     props: NativePetCompanionInteractiveLayerProps,
 ): React.ReactElement {
+    const { theme } = useUnistyles();
+    const hitboxRef = React.useRef<View>(null);
     const [trayOpen, setTrayOpen] = React.useState(false);
+    const [mascotContextMenuOpen, setMascotContextMenuOpen] = React.useState(false);
     const noDragRegions = usePetNoDragRegions();
     const { reactionState, triggerTapReaction } = useTapReactionState();
     const metrics = React.useMemo(
@@ -199,6 +207,28 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
         dragState: pan.dragState,
         reactionState,
     });
+    const handleClosePet = React.useCallback(() => {
+        closeAppShellPetCompanion({ applyLocalSettings: props.applyLocalSettings });
+    }, [props.applyLocalSettings]);
+    const mascotContextMenuItems = React.useMemo<readonly ContextMenuItem[]>(() => [
+        {
+            id: 'close',
+            testID: 'pet-companion-close-action',
+            title: t('settingsPets.overlayClosePetAction'),
+            icon: <Icon name="x" size={16} color={theme.colors.text.secondary} />,
+        },
+    ], [theme.colors.text.secondary]);
+    const handleLongPress = React.useCallback(() => {
+        if (pan.dragState !== null || pan.shouldSuppressPress()) return;
+        void hapticsLight();
+        setMascotContextMenuOpen(true);
+    }, [pan]);
+    const handleMascotContextMenuSelect = React.useCallback((itemId: string) => {
+        setMascotContextMenuOpen(false);
+        if (itemId === 'close') {
+            handleClosePet();
+        }
+    }, [handleClosePet]);
     const handleOpenTrayItem = React.useCallback(async (item: PetCompanionTrayItem) => {
         await openDesktopPetOverlayTrayItem({
             item,
@@ -241,6 +271,22 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
                         />
                     </PetNoDragRegion>
                 ) : null}
+                {hasTrayItems ? (
+                    <PetNoDragRegion
+                        testID="pet-app-shell-companion-context-no-drag-region"
+                        style={[
+                            styles.contextNoDragRegion,
+                            { bottom: geometry.windowHeight - 12 },
+                        ]}
+                    >
+                        <DesktopPetOverlayContextActions
+                            trayCount={trayItemCount}
+                            trayOpen={trayOpen}
+                            onTrayOpenChange={setTrayOpen}
+                            onTuck={handleClosePet}
+                        />
+                    </PetNoDragRegion>
+                ) : null}
                 <PetCompanionState
                     state={effectiveState}
                     style={[
@@ -252,8 +298,10 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
                     ]}
                 >
                     <Pressable
+                        ref={hitboxRef}
                         testID="pet-app-shell-companion-hitbox"
                         onPress={(event) => triggerTapReaction(event, pan.shouldSuppressPress)}
+                        onLongPress={handleLongPress}
                         style={[
                             styles.hitbox,
                             {
@@ -272,6 +320,14 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
                         />
                     </Pressable>
                 </PetCompanionState>
+                <ContextMenu
+                    anchorRef={hitboxRef}
+                    open={mascotContextMenuOpen}
+                    onOpenChange={setMascotContextMenuOpen}
+                    items={mascotContextMenuItems}
+                    onSelect={handleMascotContextMenuSelect}
+                    closeOnSelect={true}
+                />
             </PetNativeAnimatedView>
         </GestureDetector>
     );
@@ -357,5 +413,9 @@ const styles = StyleSheet.create({
     trayNoDragRegion: {
         position: 'absolute',
         right: 58,
+    } satisfies ViewStyle,
+    contextNoDragRegion: {
+        position: 'absolute',
+        right: 46,
     } satisfies ViewStyle,
 });

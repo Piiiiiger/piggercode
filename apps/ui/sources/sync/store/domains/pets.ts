@@ -16,6 +16,7 @@ import type { StoreGet, StoreSet } from "./_shared";
 
 export type PetsDomain = {
     petsScope: ServerAccountScope | null;
+    accountPetsLoaded: boolean;
     accountPetsById: Record<string, AccountPetMetadata>;
     _accountPetsByScopeKey: Record<string, Record<string, AccountPetMetadata>>;
     activatePetsScope: (scope: ServerAccountScope, legacyScopes?: readonly ServerAccountScope[]) => void;
@@ -86,6 +87,7 @@ export function createPetsDomain<S extends PetsDomain>({
 
     return {
         petsScope: null,
+        accountPetsLoaded: false,
         accountPetsById: {},
         _accountPetsByScopeKey: {},
         localPetSourcesBySourceKey,
@@ -96,9 +98,11 @@ export function createPetsDomain<S extends PetsDomain>({
                     scope,
                     legacyScopes,
                 );
+                const scopeKey = resolvePetsScopeKey(scope);
                 return {
                     ...state,
                     petsScope: scope,
+                    accountPetsLoaded: Object.prototype.hasOwnProperty.call(resolved.accountPetsByScopeKey, scopeKey),
                     accountPetsById: resolved.pets,
                     _accountPetsByScopeKey: resolved.accountPetsByScopeKey,
                 };
@@ -107,6 +111,7 @@ export function createPetsDomain<S extends PetsDomain>({
             set((state) => ({
                 ...state,
                 petsScope: null,
+                accountPetsLoaded: false,
                 accountPetsById: {},
             })),
         applyAccountPets: (pets) =>
@@ -115,11 +120,13 @@ export function createPetsDomain<S extends PetsDomain>({
                 if (!state.petsScope) {
                     return {
                         ...state,
+                        accountPetsLoaded: true,
                         accountPetsById: nextPets,
                     };
                 }
                 return {
                     ...state,
+                    accountPetsLoaded: true,
                     accountPetsById: nextPets,
                     _accountPetsByScopeKey: upsertScopedPets(state._accountPetsByScopeKey, state.petsScope, nextPets),
                 };
@@ -136,6 +143,7 @@ export function createPetsDomain<S extends PetsDomain>({
                 }
                 return {
                     ...state,
+                    accountPetsLoaded: true,
                     accountPetsById: nextPets,
                     _accountPetsByScopeKey: nextByScope,
                 };

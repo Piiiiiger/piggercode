@@ -6,6 +6,7 @@ import {
 import type { PetPackageDiscoveryCache } from '../discovery/petPackageDiscoveryCache';
 import { resolveManagedLocalPetSourceBySourceKey } from '../storage/managedLocalPetRegistry';
 import { readPetAsset } from '../storage/readPetAsset';
+import type { PetServerFeatureGateStatus } from './petCompanionFeatureGate';
 import type { PetRpcRateLimiter } from './petRpcRateLimiter';
 
 export async function handleReadPetPreviewAsset(
@@ -14,10 +15,14 @@ export async function handleReadPetPreviewAsset(
     discoveryCache?: PetPackageDiscoveryCache;
     managedRoot?: string;
     companionFeatureEnabled?: boolean;
+    companionFeatureGateStatus?: PetServerFeatureGateStatus;
     rateLimiter?: PetRpcRateLimiter;
   }> = {},
 ): Promise<DaemonPetReadPreviewAssetResponseV1> {
-  if (deps.companionFeatureEnabled === false) {
+  if (deps.companionFeatureGateStatus === 'probe_failed') {
+    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.companion feature availability.' };
+  }
+  if (deps.companionFeatureGateStatus === 'disabled' || deps.companionFeatureEnabled === false) {
     return { ok: false, errorCode: 'feature_disabled', error: 'pets.companion is disabled.' };
   }
   if (deps.rateLimiter?.tryConsume('readPreviewAsset') === false) {

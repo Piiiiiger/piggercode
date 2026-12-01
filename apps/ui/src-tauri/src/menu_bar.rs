@@ -109,11 +109,12 @@ pub fn is_active(app: &AppHandle) -> bool {
         .is_some_and(|state| state.active.load(Ordering::SeqCst))
 }
 
-/// App start. A login start (`--menu-bar`) begins tray-only: no window was created
-/// (`window_chrome::register`), so there is no web UI to load.
+/// App start. A login start (`--menu-bar`) begins without the main window (`window_chrome::register`),
+/// keeping the tray and — when enabled for the signed-in account — the desktop pet overlay.
 pub fn register(app: &AppHandle) {
     if launched_in_menu_bar_mode(app) {
         activate(app);
+        crate::pet_overlay::start_for_menu_bar_launch(app);
     }
 }
 
@@ -124,11 +125,20 @@ pub fn enter(app: &AppHandle) {
         // Active first: destroying the last window raises an implicit exit request, which
         // `crate::shutdown` holds only while this is set.
         activate(&handle);
-        crate::pet_overlay::stop_native_mouse_polling(&handle);
-        for (_, window) in handle.webview_windows() {
+        let retain_pet_overlay = crate::pet_overlay::retain_for_menu_bar(&handle);
+        if !retain_pet_overlay {
+            crate::pet_overlay::stop_native_mouse_polling(&handle);
+        }
+        for (label, window) in handle.webview_windows() {
+            if retain_pet_overlay && label == crate::pet_overlay::PET_OVERLAY_WINDOW_LABEL {
+                continue;
+            }
             if let Err(error) = window.destroy() {
                 log::warn!("failed to release a window for menu-bar mode: {error}");
             }
+        }
+        if retain_pet_overlay {
+            crate::pet_overlay::notify_menu_bar_mode_changed(&handle, true);
         }
     });
     if let Err(error) = result {
@@ -162,6 +172,7 @@ pub fn leave(app: &AppHandle) {
     if let Ok(mut inner) = state.inner.lock() {
         inner.status_read.leave();
     };
+    crate::pet_overlay::notify_menu_bar_mode_changed(app, false);
     #[cfg(target_os = "macos")]
     {
         // Window creation runs off the event handler, but NSApplication icon updates must still
@@ -271,7 +282,7 @@ pub fn quit(app: &AppHandle) {
 /// (it knows the sessions and asks when some run). Tray-only, the native side cannot see sessions,
 /// so it always confirms before stopping anything that runs, then stops and exits.
 pub fn stop_services_and_quit(app: &AppHandle) {
-    if !app.webview_windows().is_empty() {
+    if app.get_webview_window("main").is_some() {
         crate::shutdown::request_quit(app, crate::shutdown::QuitIntent::StopServices);
         return;
     }

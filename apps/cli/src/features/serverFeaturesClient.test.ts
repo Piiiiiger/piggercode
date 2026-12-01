@@ -129,6 +129,42 @@ describe('fetchServerFeaturesSnapshot', () => {
     await expect(fetchServerFeaturesSnapshot({ serverUrl: 'https://example.test' })).resolves.toMatchObject({ status: 'ready' });
   });
 
+  it('returns the last ready snapshot when a post-TTL refresh exceeds the caller wait budget', async () => {
+    vi.useFakeTimers();
+    const updatedPayload = FeaturesResponseSchema.parse({
+      features: { pets: { companion: { enabled: true } } },
+      capabilities: {},
+    });
+    let resolveRefresh!: (response: Response) => void;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(payload), { status: 200 }))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => {
+        resolveRefresh = resolve;
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchServerFeaturesSnapshot({ serverUrl: 'https://example.test' })).resolves.toEqual({
+      status: 'ready',
+      features: payload,
+    });
+
+    vi.setSystemTime(Date.now() + 10 * 60_000 + 1);
+    const impatientRefresh = fetchServerFeaturesSnapshot({ serverUrl: 'https://example.test', timeoutMs: 50 });
+    await vi.advanceTimersByTimeAsync(50);
+    await expect(impatientRefresh).resolves.toEqual({
+      status: 'ready',
+      features: payload,
+    });
+
+    resolveRefresh(new Response(JSON.stringify(updatedPayload), { status: 200 }));
+    await Promise.resolve();
+    await expect(fetchServerFeaturesSnapshot({ serverUrl: 'https://example.test' })).resolves.toEqual({
+      status: 'ready',
+      features: updatedPayload,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('preserves the last ready snapshot across a transient response status', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify(payload), { status: 200 }))

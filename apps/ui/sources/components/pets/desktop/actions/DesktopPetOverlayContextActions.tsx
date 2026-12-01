@@ -7,10 +7,13 @@ import {
 } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
+import { popupDesktopPetOverlayContextMenu } from '@/components/pets/desktop/bridge/desktopPetOverlayBridge';
 import { ContextMenu, type ContextMenuItem } from '@/components/ui/forms/dropdown/ContextMenu';
 import { Text } from '@/components/ui/text/Text';
 import { t } from '@/text';
 import { Icon } from '@/components/ui/icons/Icon';
+import { isTauriDesktop } from '@/utils/platform/tauri';
+import { fireAndForget } from '@/utils/system/fireAndForget';
 
 const noDragProps = {
     'data-pet-no-drag': 'true',
@@ -62,6 +65,15 @@ export function DesktopPetOverlayContextActions(props: Readonly<{
     const openContextMenu = React.useCallback((event?: DesktopPetOverlayContextMenuEvent) => {
         event?.preventDefault?.();
         event?.stopPropagation?.();
+        if (isTauriDesktop()) {
+            fireAndForget(
+                popupDesktopPetOverlayContextMenu({
+                    closeLabel: t('settingsPets.overlayClosePetAction'),
+                }),
+                { tag: 'DesktopPetOverlayContextActions.popupContextMenu' },
+            );
+            return;
+        }
         setOpen(true);
     }, []);
     const handleSelect = React.useCallback((itemId: string) => {
@@ -91,6 +103,12 @@ export function DesktopPetOverlayContextActions(props: Readonly<{
                 hitSlop={CONTEXT_BUTTON_HIT_SLOP_PX}
                 onLongPress={() => openContextMenu()}
                 onPress={(event) => {
+                    const nativeEvent = (event as { nativeEvent?: { button?: unknown; ctrlKey?: unknown } } | null)?.nativeEvent;
+                    if ((typeof nativeEvent?.button === 'number' && nativeEvent.button !== 0) || nativeEvent?.ctrlKey === true) {
+                        event?.preventDefault?.();
+                        event?.stopPropagation?.();
+                        return;
+                    }
                     event?.stopPropagation?.();
                     if (hasTrayItems) {
                         props.onTrayOpenChange(!props.trayOpen);

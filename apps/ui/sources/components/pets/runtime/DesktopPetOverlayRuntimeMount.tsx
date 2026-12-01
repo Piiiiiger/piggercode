@@ -6,22 +6,27 @@ import {
 } from '@/components/pets/desktop/desktopPetOverlayGeometry';
 import {
     listenDesktopPetOverlayShowMainWindowRequested,
+    takePendingDesktopPetOverlayShowMainWindowRequest,
+    type DesktopPetOverlayShowMainWindowRequestedPayload,
 } from '@/components/pets/desktop/bridge/desktopPetOverlayBridge';
 import { DesktopPetOverlayRuntime } from '@/components/pets/desktop/runtime/DesktopPetOverlayRuntime';
 import { isDesktopPetOverlayWindowContext } from '@/components/pets/desktop/runtime/isDesktopPetOverlayWindowContext';
-import { resolveDesktopPetOverlayPolicy } from '@/components/pets/desktop/policy/resolveDesktopPetOverlayPolicy';
-import { buildPetCompanionActivityState } from '@/components/pets/state/buildPetCompanionActivityState';
+import {
+    normalizeDesktopPetOverlayFeatureState,
+    resolveDesktopPetOverlayPolicy,
+    shouldShowDesktopPetOverlay,
+} from '@/components/pets/desktop/policy/resolveDesktopPetOverlayPolicy';
 import {
     usePetCompanionActivityState,
     type PetCompanionActivityState,
 } from '@/components/pets/state/usePetCompanionActivityState';
 import { useDesktopPetOverlayPetUnavailable } from '@/components/pets/desktop/bridge/desktopPetOverlayPetAvailability';
 import { useSelectedPetPackage } from '@/components/pets/source/useSelectedPetPackage';
-import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
+import { useFeatureDecision } from '@/hooks/server/useFeatureDecision';
 import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
 import { createDefaultActionExecutor } from '@/sync/ops/actions/defaultActionExecutor';
 import { resolveServerIdForSessionIdFromLocalCache } from '@/sync/runtime/orchestration/serverScopedRpc/resolveServerIdForSessionIdFromLocalCache';
-import { useLocalSettings, useSettings } from '@/sync/domains/state/storage';
+import { storage, useLocalSettings, useSettings } from '@/sync/domains/state/storage';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { isTauriDesktop } from '@/utils/platform/tauri';
 
@@ -31,18 +36,6 @@ const EMPTY_DESKTOP_PET_ACTIVITY: PetCompanionActivityState = {
     sessionId: null,
     trayItems: [],
 };
-
-function shouldShowDesktopPetOverlay(params: Readonly<{
-    policy: ReturnType<typeof resolveDesktopPetOverlayPolicy>;
-    activity: ReturnType<typeof buildPetCompanionActivityState>;
-}>): boolean {
-    if (!params.policy.enabled) return false;
-    if (params.policy.visibilityMode === 'alwaysWhenEnabled') return true;
-    if (params.policy.visibilityMode === 'attentionOnly') {
-        return params.activity.state === 'waiting' || params.activity.state === 'failed' || params.activity.state === 'review';
-    }
-    return params.activity.state !== 'idle' || params.activity.sessionId !== null;
-}
 
 function useDesktopPetOverlayMainWindowRequests(): void {
     const navigateToSession = useNavigateToSession();
@@ -57,8 +50,8 @@ function useDesktopPetOverlayMainWindowRequests(): void {
     React.useEffect(() => {
         let active = true;
         let unsubscribe: (() => void) | null = null;
-
-        listenDesktopPetOverlayShowMainWindowRequested((payload) => {
+        const openRequestedSession = (payload: DesktopPetOverlayShowMainWindowRequestedPayload | null | undefined) => {
+            if (!active || !payload) return;
             const sessionId = typeof payload.targetSessionId === 'string' ? payload.targetSessionId.trim() : '';
             if (!sessionId) return;
 
@@ -69,13 +62,19 @@ function useDesktopPetOverlayMainWindowRequests(): void {
             ), {
                 tag: 'DesktopPetOverlayRuntimeMount.openRequestedSession',
             });
-        }).then((nextUnsubscribe) => {
+        };
+
+        listenDesktopPetOverlayShowMainWindowRequested(openRequestedSession).then((nextUnsubscribe) => {
             if (!active) {
                 nextUnsubscribe();
                 return;
             }
             unsubscribe = nextUnsubscribe;
         }).catch(() => undefined);
+
+        void takePendingDesktopPetOverlayShowMainWindowRequest()
+            .then(openRequestedSession)
+            .catch(() => undefined);
 
         return () => {
             active = false;
@@ -92,17 +91,25 @@ export function DesktopPetOverlayRuntimeMount(): React.ReactElement | null {
     return <TauriDesktopPetOverlayRuntimeMount />;
 }
 
-function TauriDesktopPetOverlayRuntimeMount(): React.ReactElement {
+function TauriDesktopPetOverlayRuntimeMount(): React.ReactElement | null {
+    useDesktopPetOverlayMainWindowRequests();
+    const isDataReady = storage((state) => state.isDataReady);
+    const accountPetsHydrated = storage(
+        (state) => state.accountPetsLoaded !== false || Object.keys(state.accountPetsById ?? {}).length > 0,
+    );
     const settings = useSettings();
     const localSettings = useLocalSettings();
-    const companionEnabled = useFeatureEnabled('pets.companion');
+    const companionDecision = useFeatureDecision('pets.companion');
+    const syncDecision = useFeatureDecision('pets.sync');
+    const companionFeatureState = normalizeDesktopPetOverlayFeatureState(companionDecision);
+    const syncFeatureState = normalizeDesktopPetOverlayFeatureState(syncDecision);
     const selectedPetPackage = useSelectedPetPackage();
     const overlayPetUnavailable = useDesktopPetOverlayPetUnavailable();
     const policy = React.useMemo(() => resolveDesktopPetOverlayPolicy({
-        companionFeatureState: companionEnabled ? 'enabled' : 'disabled',
+        companionFeatureState,
         accountSettings: settings,
         localSettings,
-    }), [companionEnabled, localSettings, settings]);
+    }), [companionFeatureState, localSettings, settings]);
     const compactGeometry = React.useMemo(
         () => resolveDesktopPetOverlayGeometry(localSettings.petsCompanionSizeScale),
         [localSettings.petsCompanionSizeScale],
@@ -125,6 +132,22 @@ function TauriDesktopPetOverlayRuntimeMount(): React.ReactElement {
         || !selectedPetPackage.enabled
         || !selectedPetPackage.source
     ) {
+        const needsSyncDecision =
+            localSettings.petsSelectedPetOverride.kind === 'inherit'
+            && settings.petsSelectedPetRef.kind === 'accountPet';
+        const isSettling =
+            !isDataReady
+            || companionFeatureState === 'unknown'
+            || (
+                needsSyncDecision
+                && (
+                    syncFeatureState === 'unknown'
+                    || (syncFeatureState === 'enabled' && !accountPetsHydrated)
+                )
+            );
+        if (isSettling) {
+            return null;
+        }
         return (
             <DesktopPetOverlayRuntime
                 visible={false}
@@ -150,7 +173,6 @@ function TauriDesktopPetOverlayActivityRuntimeMount(props: Readonly<{
     policy: ReturnType<typeof resolveDesktopPetOverlayPolicy>;
 }>): React.ReactElement {
     const activity = usePetCompanionActivityState();
-    useDesktopPetOverlayMainWindowRequests();
     const visible = shouldShowDesktopPetOverlay({ policy: props.policy, activity });
     const expanded = activity.trayItems.length > 0;
     const nativeMouseTrackingEnabled =

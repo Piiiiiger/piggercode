@@ -28,6 +28,11 @@ const PET_AMBIENT_ACTION_STATES = ['waving', 'waiting'] as const satisfies reado
 const PET_AMBIENT_ACTION_MIN_DELAY_MS = 8_000;
 const PET_AMBIENT_ACTION_MAX_DELAY_MS = 18_000;
 
+export type PetCompanionSurfaceContextMenuEvent = Readonly<{
+    preventDefault?: () => void;
+    stopPropagation?: () => void;
+}>;
+
 export type PetCompanionSurfaceProps = Readonly<{
     state: PetAnimationStateV1;
     spritesheetSource?: ImageProps['source'];
@@ -45,6 +50,8 @@ export type PetCompanionSurfaceProps = Readonly<{
     }>;
     accessibilityLabel?: string;
     onActivate?: () => void | Promise<void>;
+    onContextMenu?: (event?: PetCompanionSurfaceContextMenuEvent) => void;
+    onLongPress?: () => void;
     shouldSuppressPress?: () => boolean;
 }>;
 
@@ -68,9 +75,10 @@ function escapeAttributeValue(value: string): string {
 function useWebMascotDomDragBinding(params: Readonly<{
     hitboxTestID: string;
     pointerHandlers: PetCompanionSurfaceProps['pointerHandlers'];
+    onContextMenu?: (event: unknown) => void;
 }>): void {
     React.useEffect(() => {
-        if (Platform.OS !== 'web' || !params.pointerHandlers) return undefined;
+        if (Platform.OS !== 'web' || (!params.pointerHandlers && !params.onContextMenu)) return undefined;
         const documentRef = globalThis.document;
         if (!documentRef?.querySelector) return undefined;
         const escapedTestId = escapeAttributeValue(params.hitboxTestID);
@@ -79,19 +87,22 @@ function useWebMascotDomDragBinding(params: Readonly<{
         );
         if (!element?.addEventListener) return undefined;
 
-        const pointerDown = params.pointerHandlers.onPointerDown;
-        const mouseDown = params.pointerHandlers.onMouseDown;
-        const touchStart = params.pointerHandlers.onTouchStart;
+        const pointerDown = params.pointerHandlers?.onPointerDown;
+        const mouseDown = params.pointerHandlers?.onMouseDown;
+        const touchStart = params.pointerHandlers?.onTouchStart;
+        const contextMenu = params.onContextMenu;
         if (pointerDown) element.addEventListener('pointerdown', pointerDown as EventListener);
         if (mouseDown) element.addEventListener('mousedown', mouseDown as EventListener);
         if (touchStart) element.addEventListener('touchstart', touchStart as EventListener);
+        if (contextMenu) element.addEventListener('contextmenu', contextMenu as EventListener);
 
         return () => {
             if (pointerDown) element.removeEventListener('pointerdown', pointerDown as EventListener);
             if (mouseDown) element.removeEventListener('mousedown', mouseDown as EventListener);
             if (touchStart) element.removeEventListener('touchstart', touchStart as EventListener);
+            if (contextMenu) element.removeEventListener('contextmenu', contextMenu as EventListener);
         };
-    }, [params.hitboxTestID, params.pointerHandlers]);
+    }, [params.hitboxTestID, params.onContextMenu, params.pointerHandlers]);
 }
 
 function useAmbientPetState(params: Readonly<{
@@ -141,8 +152,10 @@ function useAmbientPetState(params: Readonly<{
 export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.ReactElement {
     const shouldSuppressPress = props.shouldSuppressPress;
     const onActivate = props.onActivate;
+    const onContextMenu = props.onContextMenu;
     const [reactionState, setReactionState] = React.useState<PetAnimationStateV1 | null>(null);
     const reactionTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const lastHandledContextMenuEventRef = React.useRef<unknown>(null);
     const reducedMotion = props.reducedMotion === true;
     const active = props.active !== false;
     const ambientState = useAmbientPetState({
@@ -155,12 +168,31 @@ export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.Reac
         reducedMotion,
         active,
     });
+    const handleContextMenu = React.useCallback((event?: unknown) => {
+        if (!onContextMenu) return;
+        const record = event && typeof event === 'object' ? event as Record<string, unknown> : null;
+        const underlyingEvent = record && 'nativeEvent' in record && record.nativeEvent
+            ? record.nativeEvent
+            : event;
+        if (underlyingEvent && lastHandledContextMenuEventRef.current === underlyingEvent) {
+            return;
+        }
+        lastHandledContextMenuEventRef.current = underlyingEvent ?? null;
+        (record as PetCompanionSurfaceContextMenuEvent | null)?.preventDefault?.();
+        (record as PetCompanionSurfaceContextMenuEvent | null)?.stopPropagation?.();
+        onContextMenu(record as PetCompanionSurfaceContextMenuEvent | undefined);
+    }, [onContextMenu]);
     const webPointerHandlers =
-        Platform.OS === 'web' && props.pointerHandlers
+        Platform.OS === 'web'
             ? {
-                onPointerDown: props.pointerHandlers.onPointerDown,
-                onMouseDown: props.pointerHandlers.onMouseDown,
-                onTouchStart: props.pointerHandlers.onTouchStart,
+                ...(props.pointerHandlers
+                    ? {
+                        onPointerDown: props.pointerHandlers.onPointerDown,
+                        onMouseDown: props.pointerHandlers.onMouseDown,
+                        onTouchStart: props.pointerHandlers.onTouchStart,
+                    }
+                    : {}),
+                ...(onContextMenu ? { onContextMenu: handleContextMenu } : {}),
             }
             : {};
     const hitboxDataProps = {
@@ -178,6 +210,7 @@ export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.Reac
     useWebMascotDomDragBinding({
         hitboxTestID: props.hitboxTestID,
         pointerHandlers: props.pointerHandlers,
+        onContextMenu: onContextMenu ? handleContextMenu : undefined,
     });
 
     React.useEffect(() => () => {
@@ -187,6 +220,12 @@ export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.Reac
     }, []);
 
     const triggerTapReaction = React.useCallback((event: GestureResponderEvent) => {
+        const nativeEvent = (event as { nativeEvent?: { button?: unknown; ctrlKey?: unknown } } | null)?.nativeEvent;
+        if ((typeof nativeEvent?.button === 'number' && nativeEvent.button !== 0) || nativeEvent?.ctrlKey === true) {
+            event.preventDefault?.();
+            event.stopPropagation?.();
+            return;
+        }
         if (shouldSuppressPress?.()) {
             event.preventDefault?.();
             event.stopPropagation?.();
@@ -207,6 +246,11 @@ export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.Reac
         }, PET_TAP_REACTION_DURATION_MS);
         void onActivate?.();
     }, [ambientState, onActivate, props.state, reactionState, shouldSuppressPress]);
+    const onLongPress = props.onLongPress;
+    const handleLongPress = React.useCallback(() => {
+        if (!onLongPress || shouldSuppressPress?.()) return;
+        onLongPress();
+    }, [onLongPress, shouldSuppressPress]);
 
     return (
         <PetCompanionState state={effectiveState} style={props.stateStyle}>
@@ -218,6 +262,7 @@ export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.Reac
                 accessibilityRole="button"
                 accessibilityLabel={props.accessibilityLabel}
                 onPress={triggerTapReaction}
+                onLongPress={onLongPress ? handleLongPress : undefined}
                 style={styles.hitbox}
             >
                 <PetSprite

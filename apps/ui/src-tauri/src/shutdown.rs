@@ -69,7 +69,7 @@ pub fn desktop_finish_shutdown(app: AppHandle, outcome: Option<String>) -> Resul
 pub fn handle_exit_requested(app: &AppHandle, code: Option<i32>) -> bool {
     let state: State<'_, DesktopShutdownState> = app.state();
     let request = DesktopExitRequest {
-        webview_present: !app.webview_windows().is_empty(),
+        webview_present: app.get_webview_window("main").is_some(),
         handoff_used: state.handoff_used.load(Ordering::SeqCst),
         is_restart: code == Some(tauri::RESTART_EXIT_CODE),
         menu_bar_mode: crate::menu_bar::is_active(app),

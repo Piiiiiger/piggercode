@@ -6,6 +6,7 @@ import {
     Group,
     Image as SkiaImage,
     MipmapMode,
+    Skia,
     rect,
     useImage,
 } from '@shopify/react-native-skia';
@@ -39,6 +40,28 @@ function resolveScale(value: number | undefined): number {
     return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1;
 }
 
+type ParsedDataUriBase64 =
+    | Readonly<{ valid: true; base64: string }>
+    | Readonly<{ valid: false }>;
+
+function extractDataUriBase64(source: ImageProps['source'] | undefined): ParsedDataUriBase64 | null {
+    const raw = typeof source === 'string'
+        ? source
+        : source && typeof source === 'object' && 'uri' in source && typeof source.uri === 'string'
+            ? source.uri
+            : null;
+    if (raw === null || !/^data:/i.test(raw)) return null;
+    const match = /^data:image\/(?:png|webp);base64,([\s\S]+)$/i.exec(raw.trim());
+    if (!match?.[1]) return { valid: false };
+    const compact = match[1].replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    if (compact.length === 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact) || compact.length % 4 === 1) {
+        return { valid: false };
+    }
+    const unpadded = compact.replace(/=+$/g, '');
+    const padded = unpadded.padEnd(unpadded.length + ((4 - (unpadded.length % 4)) % 4), '=');
+    return { valid: true, base64: padded };
+}
+
 function resolveSkiaDataSource(source: ImageProps['source'] | undefined): NativeSkiaDataSource {
     if (typeof source === 'string' || typeof source === 'number' || source instanceof Uint8Array) {
         return source;
@@ -53,7 +76,25 @@ export function PetSprite(props: PetSpriteProps): React.ReactElement {
     const scale = resolveScale(props.scale);
     const width = props.frame.cellWidth * scale;
     const height = props.frame.cellHeight * scale;
-    const image = useImage(resolveSkiaDataSource(props.spritesheetSource));
+    // Android Skia's `Data.fromURI` rejects `data:` URIs (`MalformedURLException: unknown protocol: data`),
+    // so base64 data-URI spritesheets must decode synchronously through `Skia.Data.fromBase64`.
+    const parsedDataUri = React.useMemo(
+        () => extractDataUriBase64(props.spritesheetSource),
+        [props.spritesheetSource],
+    );
+    const encodedDataImage = React.useMemo(() => {
+        if (!parsedDataUri || !parsedDataUri.valid) return null;
+        try {
+            const skData = Skia.Data.fromBase64(parsedDataUri.base64);
+            return Skia.Image.MakeImageFromEncoded(skData);
+        } catch {
+            return null;
+        }
+    }, [parsedDataUri]);
+    const fallbackImage = useImage(
+        parsedDataUri === null ? resolveSkiaDataSource(props.spritesheetSource) : null,
+    );
+    const image = parsedDataUri !== null ? encodedDataImage : fallbackImage;
     const rootStyle = {
         width,
         height,
@@ -70,7 +111,7 @@ export function PetSprite(props: PetSpriteProps): React.ReactElement {
 
     return (
         <View {...dataProps}>
-            {props.spritesheetSource ? (
+            {props.spritesheetSource && image ? (
                 <Canvas style={{ width, height }}>
                     <Group clip={rect(0, 0, width, height)}>
                         <SkiaImage

@@ -254,7 +254,7 @@ describe('PetAppShellCompanionMount.native', () => {
 
         expect(screen.findByTestId('pet-app-shell-companion-root')).not.toBeNull();
         expect(screen.findByTestId('pet-app-shell-companion-sprite')?.props['data-pet-state']).toBe('idle');
-        expect(screen.root.findAllByType('SkiaImage')[0]?.props.image).toBe('skia-image:data:image/png;base64,AQID');
+        expect(screen.root.findAllByType('SkiaImage')[0]?.props.image).toBe('skia-encoded-image:skia-data:AQID');
         const rootStyle = StyleSheet.flatten(screen.findByTestId('pet-app-shell-companion-root')?.props.style);
         expect(rootStyle).toEqual(expect.objectContaining({
             position: 'absolute',
@@ -518,5 +518,34 @@ describe('PetAppShellCompanionMount.native', () => {
         // The shared store attaches one platform listener for the whole process; a
         // private per-mount hook would attach one per companion mount instead.
         expect(countReduceMotionSubscriptions() - before).toBeLessThanOrEqual(1);
+    });
+
+    it('opens the close-pet menu on long-pressing the mobile companion and disables the pet on this device', async () => {
+        vi.useFakeTimers();
+        const { PetAppShellCompanionMount } = await import('./PetAppShellCompanionMount.native');
+        const screen = await renderScreen(<PetAppShellCompanionMount />);
+        await flushHookEffects();
+
+        expect(screen.findByTestId('pet-companion-close-action')).toBeNull();
+
+        await act(async () => {
+            invokeTestInstanceHandler(screen.findByTestId('pet-app-shell-companion-hitbox'), 'onLongPress');
+        });
+        await flushHookEffects();
+
+        expect(hapticsSpy).toHaveBeenCalledWith('light');
+        const closeItem = screen.findByTestId('pet-companion-close-action');
+        expect(closeItem).not.toBeNull();
+
+        await screen.pressByTestIdAsync('pet-companion-close-action');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(150);
+        });
+        await flushHookEffects();
+
+        expect(applyLocalSettingsSpy).toHaveBeenCalledWith({
+            petsEnabledOverride: 'disabled',
+        });
+        vi.useRealTimers();
     });
 });

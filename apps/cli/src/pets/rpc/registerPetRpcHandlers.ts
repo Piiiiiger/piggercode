@@ -10,30 +10,54 @@ import { handleForgetLocalPetPackage } from './handleForgetLocalPetPackage';
 import { handleImportAccountPetPackage, handleImportLocalPetPackage } from './handleImportPetPackage';
 import { handleReadPetPreviewAsset } from './handleReadPetAsset';
 import { handleValidatePetPackage } from './handleValidatePetPackage';
-import { createPetCompanionFeatureGateResolver, createPetSyncFeatureGateResolver } from './petCompanionFeatureGate';
+import {
+  createPetCompanionFeatureGateStatusResolver,
+  createPetSyncFeatureGateStatusResolver,
+  type PetServerFeatureGateStatus,
+} from './petCompanionFeatureGate';
 import { createPetRpcRateLimiter } from './petRpcRateLimiter';
 
 export function registerPetRpcHandlers(params: Readonly<{
   rpcHandlerManager: RpcHandlerManager;
   createAccountPet?: (request: AccountPetCreateRequestV1) => Promise<AccountPetCreateResponseV1>;
   resolveCompanionFeatureEnabled?: () => boolean | Promise<boolean>;
+  resolveCompanionFeatureGateStatus?: () => PetServerFeatureGateStatus | Promise<PetServerFeatureGateStatus>;
   resolvePetsSyncEnabled?: () => boolean | Promise<boolean>;
+  resolvePetsSyncGateStatus?: () => PetServerFeatureGateStatus | Promise<PetServerFeatureGateStatus>;
 }>): void {
   const discoveryCache = createPetPackageDiscoveryCache();
   const rateLimiter = createPetRpcRateLimiter();
-  const resolveCompanionFeatureEnabled =
-    params.resolveCompanionFeatureEnabled ?? createPetCompanionFeatureGateResolver();
-  const resolvePetsSyncEnabled =
-    params.resolvePetsSyncEnabled ?? createPetSyncFeatureGateResolver();
-  const companionGate = async () => ({
-    companionFeatureEnabled: await resolveCompanionFeatureEnabled(),
-    rateLimiter,
-  });
-  const accountImportGate = async () => ({
-    companionFeatureEnabled: await resolveCompanionFeatureEnabled(),
-    petsSyncEnabled: await resolvePetsSyncEnabled(),
-    rateLimiter,
-  });
+  const resolveCompanionFeatureGateStatus =
+    params.resolveCompanionFeatureGateStatus
+    ?? (params.resolveCompanionFeatureEnabled
+      ? async () => ((await params.resolveCompanionFeatureEnabled!()) ? 'enabled' : 'disabled')
+      : createPetCompanionFeatureGateStatusResolver());
+  const resolvePetsSyncGateStatus =
+    params.resolvePetsSyncGateStatus
+    ?? (params.resolvePetsSyncEnabled
+      ? async () => ((await params.resolvePetsSyncEnabled!()) ? 'enabled' : 'disabled')
+      : createPetSyncFeatureGateStatusResolver());
+  const companionGate = async () => {
+    const companionFeatureGateStatus = await resolveCompanionFeatureGateStatus();
+    return {
+      companionFeatureGateStatus,
+      companionFeatureEnabled: companionFeatureGateStatus === 'enabled',
+      rateLimiter,
+    };
+  };
+  const accountImportGate = async () => {
+    const [companionFeatureGateStatus, petsSyncGateStatus] = await Promise.all([
+      resolveCompanionFeatureGateStatus(),
+      resolvePetsSyncGateStatus(),
+    ]);
+    return {
+      companionFeatureGateStatus,
+      companionFeatureEnabled: companionFeatureGateStatus === 'enabled',
+      petsSyncGateStatus,
+      petsSyncEnabled: petsSyncGateStatus === 'enabled',
+      rateLimiter,
+    };
+  };
   params.rpcHandlerManager.registerHandler(PET_DAEMON_RPC_METHODS.DISCOVER_PACKAGES, async (raw) => handleDiscoverPets(raw, {
     discoveryCache,
     ...(await companionGate()),

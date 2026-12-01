@@ -262,6 +262,7 @@ fn apply_pet_overlay_macos_mouse_settings<R: Runtime>(
     let ns_window_ptr = window.ns_window().map_err(|error| error.to_string())?;
     let ns_window: &objc2_app_kit::NSWindow = unsafe { &*ns_window_ptr.cast() };
     ns_window.setAcceptsMouseMovedEvents(settings.accepts_mouse_moved_events);
+    ns_window.setHidesOnDeactivate(false);
     Ok(())
 }
 

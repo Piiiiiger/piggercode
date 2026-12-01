@@ -26,4 +26,35 @@ describe('PetSprite.native', () => {
         expect(image?.props.x).toBe(-192);
         expect(image?.props.y).toBe(-416);
     });
+
+    it('decodes base64 data-URI spritesheets via Skia.Data.fromBase64 instead of Skia.Data.fromURI on Android/iOS', async () => {
+        const { PetSprite } = await import('./PetSprite.native');
+
+        const screen = await renderScreen(
+            <PetSprite
+                testID="native-pet-data-uri-sprite"
+                frame={{ row: 0, frame: 0, cellWidth: 192, cellHeight: 208, state: 'idle' }}
+                spritesheetSource="data:image/png;base64,AQID"
+                scale={0.5}
+            />,
+        );
+
+        const image = screen.root.findAllByType('SkiaImage')[0];
+        expect(image?.props.image).toBe('skia-encoded-image:skia-data:AQID');
+    });
+
+    it('renders an empty placeholder without crashing when a data-URI spritesheet has invalid base64', async () => {
+        const { PetSprite } = await import('./PetSprite.native');
+
+        const screen = await renderScreen(
+            <PetSprite
+                testID="native-pet-invalid-data-uri-sprite"
+                frame={{ row: 0, frame: 0, cellWidth: 192, cellHeight: 208, state: 'idle' }}
+                spritesheetSource="data:image/png;base64,***not-base64***"
+                scale={0.5}
+            />,
+        );
+
+        expect(screen.root.findAllByType('SkiaImage')).toHaveLength(0);
+    });
 });

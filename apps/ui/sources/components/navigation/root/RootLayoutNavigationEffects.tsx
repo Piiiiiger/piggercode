@@ -1,4 +1,5 @@
 import { installDesktopDeepLinks } from '@/desktop/deepLinks/installDesktopDeepLinks';
+import { isDesktopPetOverlayWindowContext } from '@/components/pets/desktop/runtime/isDesktopPetOverlayWindowContext';
 import { isTauriDesktop } from '@/utils/platform/tauri';
 import { router, useGlobalSearchParams, usePathname, useSegments } from 'expo-router';
 import * as React from 'react';
@@ -91,12 +92,13 @@ export function RootLayoutNavigationEffects(): React.ReactElement | null {
         && state.settings.voice.adapters.realtime_elevenlabs.billingMode === 'happier');
     const activeServerAccountScope = useActiveServerAccountScope();
     const isTerminalConnectRoute = segments.includes('terminal') && segments.includes('connect');
+    const isDesktopPetOverlayWindow = isDesktopPetOverlayWindowContext();
 
     React.useEffect(() => {
-        if (Platform.OS === 'web' && isTauriDesktop()) {
+        if (Platform.OS === 'web' && isTauriDesktop() && !isDesktopPetOverlayWindow) {
             return installDesktopDeepLinks((href) => router.push(href));
         }
-    }, []);
+    }, [isDesktopPetOverlayWindow]);
 
     useWebInitialRouteReconcile({ routerPathname: pathname });
 
@@ -114,6 +116,7 @@ export function RootLayoutNavigationEffects(): React.ReactElement | null {
         globalSearchParams.url,
     ]);
     React.useEffect(() => {
+        if (isDesktopPetOverlayWindow) return;
         const liveOverride = readWebServerUrlOverrideFromLocation();
         const shouldUseBootstrappedOverride =
             !liveOverride
@@ -149,10 +152,11 @@ export function RootLayoutNavigationEffects(): React.ReactElement | null {
                 webServerOverrideCommitInFlightRef.current = false;
             }
         })(), { tag: 'RootLayout.webServerOverride' });
-    }, [auth, pathname, serverOverrideParamSignal]);
+    }, [auth, isDesktopPetOverlayWindow, pathname, serverOverrideParamSignal]);
 
     const legacySessionDeepLinkHandledRef = React.useRef(false);
     React.useEffect(() => {
+        if (isDesktopPetOverlayWindow) return;
         if (legacySessionDeepLinkHandledRef.current) return;
         if (!auth.isAuthenticated) return;
 
@@ -175,15 +179,16 @@ export function RootLayoutNavigationEffects(): React.ReactElement | null {
                 jumpChildId: legacy.jumpChildId,
             },
         }));
-    }, [auth.isAuthenticated]);
+    }, [auth.isAuthenticated, isDesktopPetOverlayWindow]);
 
     const pendingTerminalHandledRef = React.useRef(false);
     useNotificationResponseRouting({
-        enabled: auth.isAuthenticated,
+        enabled: auth.isAuthenticated && !isDesktopPetOverlayWindow,
         refreshAuth: auth.refreshFromActiveServer,
     });
 
     React.useEffect(() => {
+        if (isDesktopPetOverlayWindow) return;
         if (!auth.isAuthenticated) {
             pendingTerminalHandledRef.current = false;
             return;
@@ -230,11 +235,12 @@ export function RootLayoutNavigationEffects(): React.ReactElement | null {
         }
 
         pendingTerminalHandledRef.current = false;
-    }, [activeServerAccountScope, auth.isAuthenticated, isTerminalConnectRoute]);
+    }, [activeServerAccountScope, auth.isAuthenticated, isDesktopPetOverlayWindow, isTerminalConnectRoute]);
 
     // Server capability gating: if the server doesn't support Happier Voice (misconfigured/disabled),
     // default the user's voice mode to off (they can still choose BYO ElevenLabs in settings).
     React.useEffect(() => {
+        if (isDesktopPetOverlayWindow) return;
         if (!auth.isAuthenticated) return;
         if (happierVoiceSupported !== false) return;
         if (!usesHappierVoice) return;

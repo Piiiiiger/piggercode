@@ -5,12 +5,14 @@ import {
 
 import type { PetPackageDiscoveryCache } from '../discovery/petPackageDiscoveryCache';
 import { forgetManagedLocalPetSource } from '../storage/managedLocalPetRegistry';
+import type { PetServerFeatureGateStatus } from './petCompanionFeatureGate';
 import type { PetRpcRateLimiter } from './petRpcRateLimiter';
 
 type ForgetLocalPetPackageDeps = Readonly<{
   discoveryCache?: PetPackageDiscoveryCache;
   managedRoot?: string;
   companionFeatureEnabled?: boolean;
+  companionFeatureGateStatus?: PetServerFeatureGateStatus;
   rateLimiter?: PetRpcRateLimiter;
 }>;
 
@@ -18,7 +20,10 @@ export async function handleForgetLocalPetPackage(
   raw: unknown,
   deps: ForgetLocalPetPackageDeps = {},
 ): Promise<DaemonPetForgetLocalPackageResponseV1> {
-  if (deps.companionFeatureEnabled === false) {
+  if (deps.companionFeatureGateStatus === 'probe_failed') {
+    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.companion feature availability.' };
+  }
+  if (deps.companionFeatureGateStatus === 'disabled' || deps.companionFeatureEnabled === false) {
     return { ok: false, errorCode: 'feature_disabled', error: 'pets.companion is disabled.' };
   }
   if (deps.rateLimiter?.tryConsume('forgetLocalPackage') === false) {

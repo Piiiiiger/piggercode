@@ -1,8 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveDesktopPetOverlayPolicy } from './resolveDesktopPetOverlayPolicy';
+import {
+    normalizeDesktopPetOverlayFeatureState,
+    resolveDesktopPetOverlayPolicy,
+    shouldShowDesktopPetOverlay,
+} from './resolveDesktopPetOverlayPolicy';
 
 describe('resolveDesktopPetOverlayPolicy', () => {
+    it('normalizes null loading feature decisions to unknown and treats unsupported as disabled', () => {
+        expect(normalizeDesktopPetOverlayFeatureState(null)).toBe('unknown');
+        expect(normalizeDesktopPetOverlayFeatureState(undefined)).toBe('unknown');
+        expect(normalizeDesktopPetOverlayFeatureState({ state: 'unsupported' })).toBe('unsupported');
+
+        const policy = resolveDesktopPetOverlayPolicy({
+            companionFeatureState: 'unsupported',
+            accountSettings: {
+                petsEnabled: true,
+                petsDesktopOverlayDefaultEnabled: true,
+            },
+            localSettings: {
+                desktopPetOverlayEnabledOverride: 'enabled',
+            },
+        });
+        expect(policy.enabled).toBe(false);
+    });
     it('fails closed when the companion feature decision is not enabled', () => {
         const policy = resolveDesktopPetOverlayPolicy({
             companionFeatureState: 'disabled',
@@ -114,5 +135,32 @@ describe('resolveDesktopPetOverlayPolicy', () => {
         });
 
         expect(policy.visibilityMode).toBe('attentionOrActive');
+    });
+
+    it('resolves overlay visibility consistently across visibility modes', () => {
+        expect(shouldShowDesktopPetOverlay({
+            policy: { enabled: false, visibilityMode: 'alwaysWhenEnabled' },
+            activity: { state: 'waiting', sessionId: 'session-1' },
+        })).toBe(false);
+        expect(shouldShowDesktopPetOverlay({
+            policy: { enabled: true, visibilityMode: 'alwaysWhenEnabled' },
+            activity: { state: 'idle', sessionId: null },
+        })).toBe(true);
+        expect(shouldShowDesktopPetOverlay({
+            policy: { enabled: true, visibilityMode: 'attentionOnly' },
+            activity: { state: 'running', sessionId: 'session-1' },
+        })).toBe(false);
+        expect(shouldShowDesktopPetOverlay({
+            policy: { enabled: true, visibilityMode: 'attentionOnly' },
+            activity: { state: 'review', sessionId: 'session-1' },
+        })).toBe(true);
+        expect(shouldShowDesktopPetOverlay({
+            policy: { enabled: true, visibilityMode: 'attentionOrActive' },
+            activity: { state: 'idle', sessionId: 'session-1' },
+        })).toBe(true);
+        expect(shouldShowDesktopPetOverlay({
+            policy: { enabled: true, visibilityMode: 'attentionOrActive' },
+            activity: { state: 'idle', sessionId: null },
+        })).toBe(false);
     });
 });

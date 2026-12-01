@@ -27,6 +27,9 @@ const desktopRuntimeProps = vi.hoisted(() => ({
 const listenDesktopPetOverlayShowMainWindowRequestedMock = vi.hoisted(() =>
     vi.fn(async (_handler: (payload: { targetSessionId?: string }) => void | Promise<void>) => () => {}),
 );
+const takePendingDesktopPetOverlayShowMainWindowRequestMock = vi.hoisted(() =>
+    vi.fn(async (): Promise<{ targetSessionId?: string } | null> => null),
+);
 const executePetOverlayMainWindowActionMock = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 const createDefaultActionExecutorMock = vi.hoisted(() =>
     vi.fn(() => ({
@@ -35,6 +38,8 @@ const createDefaultActionExecutorMock = vi.hoisted(() =>
 );
 const featureState = vi.hoisted(() => ({
     companionEnabled: true,
+    companionDecisionOverride: undefined as { state: 'enabled' | 'disabled' | 'unsupported' | 'unknown' } | null | undefined,
+    syncDecisionOverride: undefined as { state: 'enabled' | 'disabled' | 'unsupported' | 'unknown' } | null | undefined,
 }));
 const platformState = vi.hoisted(() => ({
     os: 'web',
@@ -83,17 +88,15 @@ const localSettingsState = vi.hoisted((): { current: LocalPetsSettingsSubset } =
     },
 }));
 
-vi.mock('react-native', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('react-native')>();
-    return {
-        ...actual,
+vi.mock('react-native', async () => {
+    const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
+    return createReactNativeWebMock({
         Platform: {
-            ...actual.Platform,
             get OS() {
                 return platformState.os;
             },
         },
-    };
+    });
 });
 
 vi.mock('@/utils/platform/tauri', () => ({
@@ -119,6 +122,7 @@ vi.mock('@/components/pets/desktop/runtime/DesktopPetOverlayRuntime', () => ({
 
 vi.mock('@/components/pets/desktop/bridge/desktopPetOverlayBridge', () => ({
     listenDesktopPetOverlayShowMainWindowRequested: listenDesktopPetOverlayShowMainWindowRequestedMock,
+    takePendingDesktopPetOverlayShowMainWindowRequest: takePendingDesktopPetOverlayShowMainWindowRequestMock,
 }));
 
 vi.mock('@/sync/ops/actions/defaultActionExecutor', () => ({
@@ -129,8 +133,20 @@ vi.mock('@/sync/runtime/orchestration/serverScopedRpc/resolveServerIdForSessionI
     resolveServerIdForSessionIdFromLocalCache: (sessionId: string) => (sessionId === 'session-from-tray' ? 'server-pets' : null),
 }));
 
-vi.mock('@/hooks/server/useFeatureEnabled', () => ({
-    useFeatureEnabled: (featureId: string) => featureId === 'pets.companion' && featureState.companionEnabled,
+vi.mock('@/hooks/server/useFeatureDecision', () => ({
+    useFeatureDecision: (featureId: string) => {
+        if (featureId === 'pets.companion') {
+            return featureState.companionDecisionOverride !== undefined
+                ? featureState.companionDecisionOverride
+                : { state: featureState.companionEnabled ? 'enabled' : 'disabled' };
+        }
+        if (featureId === 'pets.sync') {
+            return featureState.syncDecisionOverride !== undefined
+                ? featureState.syncDecisionOverride
+                : { state: 'enabled' };
+        }
+        return { state: 'disabled' };
+    },
 }));
 
 vi.mock('@/components/pets/state/usePetCompanionActivityState', () => ({
@@ -164,6 +180,7 @@ vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/sync/domains/state/storage')>();
     const { settingsDefaults } = await import('@/sync/domains/settings/settings');
     const { localSettingsDefaults } = await import('@/sync/domains/settings/localSettings');
+    actual.storage.setState({ isDataReady: true, accountPetsLoaded: true });
     return createStorageModuleMock({
         importOriginal,
         overrides: {
@@ -181,9 +198,11 @@ vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
 });
 
 describe('DesktopPetOverlayRuntimeMount', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         vi.useFakeTimers();
         vi.setSystemTime(12_000);
+        const { storage } = await import('@/sync/domains/state/storage');
+        storage.setState({ isDataReady: true, accountPetsLoaded: true });
         activityState.current = {
             state: 'running',
             reason: 'running',
@@ -208,6 +227,7 @@ describe('DesktopPetOverlayRuntimeMount', () => {
             ],
         };
         listenDesktopPetOverlayShowMainWindowRequestedMock.mockResolvedValue(() => {});
+        takePendingDesktopPetOverlayShowMainWindowRequestMock.mockResolvedValue(null);
         executePetOverlayMainWindowActionMock.mockResolvedValue({ ok: true });
     });
 
@@ -219,9 +239,12 @@ describe('DesktopPetOverlayRuntimeMount', () => {
         tauriBus.listeners = [];
         tauriBus.emitted = [];
         listenDesktopPetOverlayShowMainWindowRequestedMock.mockReset();
+        takePendingDesktopPetOverlayShowMainWindowRequestMock.mockReset();
         executePetOverlayMainWindowActionMock.mockReset();
         createDefaultActionExecutorMock.mockClear();
         featureState.companionEnabled = true;
+        featureState.companionDecisionOverride = undefined;
+        featureState.syncDecisionOverride = undefined;
         activityState.current = {
             state: 'running',
             reason: 'running',
@@ -310,6 +333,42 @@ describe('DesktopPetOverlayRuntimeMount', () => {
             await requestHandler?.({ targetSessionId: 'session-from-tray' });
         });
 
+        expect(executePetOverlayMainWindowActionMock).toHaveBeenCalledWith(
+            'session.open',
+            { sessionId: 'session-from-tray' },
+            { defaultSessionId: 'session-from-tray' },
+        );
+    });
+
+    it('consumes a pending tray-session request queued while the main window was closed in menu-bar mode', async () => {
+        takePendingDesktopPetOverlayShowMainWindowRequestMock.mockResolvedValueOnce({
+            targetSessionId: 'session-from-tray',
+        });
+        const { DesktopPetOverlayRuntimeMount } = await import('./DesktopPetOverlayRuntimeMount');
+
+        await renderScreen(<DesktopPetOverlayRuntimeMount />);
+        await flushHookEffects();
+
+        expect(takePendingDesktopPetOverlayShowMainWindowRequestMock).toHaveBeenCalledTimes(1);
+        expect(executePetOverlayMainWindowActionMock).toHaveBeenCalledWith(
+            'session.open',
+            { sessionId: 'session-from-tray' },
+            { defaultSessionId: 'session-from-tray' },
+        );
+    });
+
+    it('holds off parking a retained menu-bar pet while features are loading and still consumes pending session requests', async () => {
+        featureState.companionDecisionOverride = null;
+        takePendingDesktopPetOverlayShowMainWindowRequestMock.mockResolvedValueOnce({
+            targetSessionId: 'session-from-tray',
+        });
+        const { DesktopPetOverlayRuntimeMount } = await import('./DesktopPetOverlayRuntimeMount');
+
+        await renderScreen(<DesktopPetOverlayRuntimeMount />);
+        await flushHookEffects();
+
+        expect(desktopRuntimeProps.calls).toHaveLength(0);
+        expect(takePendingDesktopPetOverlayShowMainWindowRequestMock).toHaveBeenCalledTimes(1);
         expect(executePetOverlayMainWindowActionMock).toHaveBeenCalledWith(
             'session.open',
             { sessionId: 'session-from-tray' },

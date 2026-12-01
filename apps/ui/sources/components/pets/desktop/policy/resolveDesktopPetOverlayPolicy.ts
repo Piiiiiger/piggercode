@@ -1,6 +1,12 @@
-export type DesktopPetOverlayFeatureState = 'enabled' | 'disabled' | 'unknown';
+export type DesktopPetOverlayFeatureState = 'enabled' | 'disabled' | 'unsupported' | 'unknown';
 export type DesktopPetOverlayVisibilityMode = 'attentionOrActive' | 'alwaysWhenEnabled' | 'attentionOnly';
 export type DesktopPetOverlayAnchor = 'bottomRight' | 'bottomLeft' | 'topRight' | 'topLeft';
+
+export function normalizeDesktopPetOverlayFeatureState(
+    decision: Readonly<{ state: DesktopPetOverlayFeatureState }> | null | undefined,
+): DesktopPetOverlayFeatureState {
+    return decision?.state ?? 'unknown';
+}
 
 export type DesktopPetOverlayPolicyInput = Readonly<{
     companionFeatureState: DesktopPetOverlayFeatureState;
@@ -80,4 +86,23 @@ export function resolveDesktopPetOverlayPolicy(
         inputLocked: readBoolean(localSettings.desktopPetOverlayLocked, false),
         anchor: readEnum(localSettings.desktopPetOverlayAnchor, ANCHORS, 'bottomRight'),
     };
+}
+
+export function shouldShowDesktopPetOverlay(params: Readonly<{
+    policy: Pick<DesktopPetOverlayPolicy, 'enabled' | 'visibilityMode'>;
+    activity: Readonly<{
+        state: string;
+        sessionId: string | null;
+    }>;
+}>): boolean {
+    if (!params.policy.enabled) return false;
+    if (params.policy.visibilityMode === 'alwaysWhenEnabled') return true;
+    if (params.policy.visibilityMode === 'attentionOnly') {
+        return (
+            params.activity.state === 'waiting'
+            || params.activity.state === 'failed'
+            || params.activity.state === 'review'
+        );
+    }
+    return params.activity.state !== 'idle' || params.activity.sessionId !== null;
 }

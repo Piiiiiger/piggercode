@@ -12,6 +12,8 @@ export const DESKTOP_PET_OVERLAY_COMMANDS = {
     endDragSession: 'desktop_pet_overlay_end_drag_session',
     resetPosition: 'desktop_pet_overlay_reset_position',
     showMainWindow: 'desktop_pet_overlay_show_main_window',
+    takePendingShowMainWindowRequest: 'desktop_pet_overlay_take_pending_show_main_window_request',
+    popupContextMenu: 'desktop_pet_overlay_popup_context_menu',
 } as const;
 
 export const DESKTOP_PET_OVERLAY_EVENTS = {
@@ -19,6 +21,8 @@ export const DESKTOP_PET_OVERLAY_EVENTS = {
     interactionResult: 'desktop_pet_overlay_interaction_result',
     showMainWindowRequested: 'desktop_pet_overlay_show_main_window_requested',
     nativeMouseChanged: 'desktop_pet_overlay_native_mouse_changed',
+    closeRequested: 'desktop_pet_overlay_close_requested',
+    menuBarModeChanged: 'desktop_pet_overlay_menu_bar_mode_changed',
 } as const;
 
 export type DesktopPetOverlayPointerId = number | string;
@@ -142,6 +146,14 @@ export type DesktopPetOverlayShowMainWindow = Readonly<{
 
 export type DesktopPetOverlayShowMainWindowRequestedPayload = DesktopPetOverlayShowMainWindow;
 
+export type DesktopPetOverlayPopupContextMenuPayload = Readonly<{
+    closeLabel: string;
+}>;
+
+export type DesktopPetOverlayMenuBarModePayload = Readonly<{
+    active: boolean;
+}>;
+
 export type DesktopPetOverlayNativeMousePayload = Readonly<{
     inside: boolean;
     x: number;
@@ -258,6 +270,18 @@ export async function showMainWindowFromDesktopPetOverlay(
     await invokeTauri<void>(DESKTOP_PET_OVERLAY_COMMANDS.showMainWindow, { payload });
 }
 
+export async function takePendingDesktopPetOverlayShowMainWindowRequest(): Promise<DesktopPetOverlayShowMainWindowRequestedPayload | null> {
+    return invokeTauri<DesktopPetOverlayShowMainWindowRequestedPayload | null>(
+        DESKTOP_PET_OVERLAY_COMMANDS.takePendingShowMainWindowRequest,
+    );
+}
+
+export async function popupDesktopPetOverlayContextMenu(
+    payload: DesktopPetOverlayPopupContextMenuPayload,
+): Promise<void> {
+    await invokeTauri<void>(DESKTOP_PET_OVERLAY_COMMANDS.popupContextMenu, { payload });
+}
+
 export async function listenDesktopPetOverlayWindowState(
     handler: (payload: DesktopPetOverlayWindowStatePayload) => void,
 ): Promise<() => void> {
@@ -284,6 +308,24 @@ export async function listenDesktopPetOverlayNativeMouse(
 ): Promise<() => void> {
     return listenTauriEvent<DesktopPetOverlayNativeMousePayload>(
         DESKTOP_PET_OVERLAY_EVENTS.nativeMouseChanged,
+        handler,
+    );
+}
+
+export async function listenDesktopPetOverlayCloseRequested(
+    handler: () => void,
+): Promise<() => void> {
+    return listenTauriEvent<unknown>(
+        DESKTOP_PET_OVERLAY_EVENTS.closeRequested,
+        () => handler(),
+    );
+}
+
+export async function listenDesktopPetOverlayMenuBarModeChanged(
+    handler: (payload: DesktopPetOverlayMenuBarModePayload) => void,
+): Promise<() => void> {
+    return listenTauriEvent<DesktopPetOverlayMenuBarModePayload>(
+        DESKTOP_PET_OVERLAY_EVENTS.menuBarModeChanged,
         handler,
     );
 }

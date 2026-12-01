@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { resetServerFeaturesClientForTests } from '@/features/serverFeaturesClient';
 import { createTransparentPetSpritesheetPng } from '../testkit/petPngFixture.testkit';
 
 const managedRegistryFileName = '.managed-local-pet-registry-v1.json';
@@ -28,6 +29,9 @@ async function writePetPackage(packagePath: string): Promise<void> {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  resetServerFeaturesClientForTests();
   for (const root of createdRoots) {
     rmSync(root, { recursive: true, force: true });
   }
@@ -311,5 +315,95 @@ describe('handleReadPetPreviewAsset', () => {
       ok: false,
       errorCode: 'unsupported_source',
     });
+  });
+
+  it('reports transient server feature probe failures as internal_error instead of feature_disabled and recovers once /v1/features answers', async () => {
+    const root = tempRoot();
+    const packagePath = join(root, 'codex-home', 'pets', 'blink');
+    await writePetPackage(packagePath);
+
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('network down'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        features: { pets: { companion: { enabled: true } } },
+        capabilities: {},
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const handlers = new Map<string, (raw: unknown) => Promise<unknown>>();
+    const { registerPetRpcHandlers } = await import('./registerPetRpcHandlers');
+    const { createPetCompanionFeatureGateStatusResolver } = await import('./petCompanionFeatureGate') as {
+      createPetCompanionFeatureGateStatusResolver?: (params: { serverUrl: string; env: NodeJS.ProcessEnv }) => () => Promise<unknown>;
+    };
+    const { PET_DAEMON_RPC_METHODS } = await import('@piggercode/protocol');
+
+    expect(typeof createPetCompanionFeatureGateStatusResolver).toBe('function');
+    registerPetRpcHandlers({
+      rpcHandlerManager: {
+        registerHandler: (method: string, handler: (raw: unknown) => Promise<unknown>) => {
+          handlers.set(method, handler);
+        },
+      } as never,
+      ...(createPetCompanionFeatureGateStatusResolver
+        ? {
+          resolveCompanionFeatureGateStatus: createPetCompanionFeatureGateStatusResolver({
+            serverUrl: 'https://pets-gate.example.test',
+            env: {},
+          }),
+        }
+        : {}),
+    } as never);
+
+    const { createPetSourceKey } = await import('../discovery/createPetSourceKey');
+    const missingSourceKey = createPetSourceKey(['happierManagedLocal', 'missing-until-enabled']);
+    const readHandler = handlers.get(PET_DAEMON_RPC_METHODS.READ_PREVIEW_ASSET);
+    expect(readHandler).toBeDefined();
+
+    const firstAttempt = await readHandler?.({ sourceKey: missingSourceKey });
+    expect(firstAttempt).toMatchObject({
+      ok: false,
+      errorCode: 'internal_error',
+    });
+
+    // Advance past serverFeaturesClient transient 5s error TTL so the next call re-probes /v1/features.
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 5_001);
+
+    const secondAttempt = await readHandler?.({ sourceKey: missingSourceKey });
+    expect(secondAttempt).toMatchObject({
+      ok: false,
+      errorCode: 'not_found',
+    });
+  });
+
+  it('waits past 800ms on cold start for /v1/features before rejecting pet preview reads', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => {
+      setTimeout(() => {
+        resolve(new Response(JSON.stringify({
+          features: { pets: { companion: { enabled: true } } },
+          capabilities: {},
+        }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }));
+      }, 1_200);
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { resolvePetCompanionFeatureGateStatus } = await import('./petCompanionFeatureGate') as {
+      resolvePetCompanionFeatureGateStatus?: (params: { serverUrl: string; env: NodeJS.ProcessEnv }) => Promise<string>;
+    };
+    expect(typeof resolvePetCompanionFeatureGateStatus).toBe('function');
+
+    const pending = resolvePetCompanionFeatureGateStatus!({
+      serverUrl: 'https://cold-start.example.test',
+      env: {},
+    });
+    await vi.advanceTimersByTimeAsync(1_200);
+    await expect(pending).resolves.toBe('enabled');
   });
 });

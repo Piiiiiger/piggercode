@@ -171,6 +171,7 @@ describe('sync AppState pause/resume', () => {
             'machinesSync',
             'purchasesSync',
             'artifactsSync',
+            'accountPetsSync',
             'automationsSync',
             'todosSync',
             'friendsSync',
@@ -213,6 +214,7 @@ describe('sync AppState pause/resume', () => {
             'sessionsSync',
             'machinesSync',
             'purchasesSync',
+            'accountPetsSync',
             'automationsSync',
             'todosSync',
             'friendsSync',
@@ -241,6 +243,39 @@ describe('sync AppState pause/resume', () => {
 
         expect(events).toContain('artifacts');
         expect(events.indexOf('artifacts')).toBeLessThan(events.indexOf('ready'));
+        expect(events).toContain('accountPetsSync');
+        expect(events.indexOf('accountPetsSync')).toBeLessThan(events.indexOf('ready'));
+    });
+
+    it('hydrates accountPetsSync during snapshotRefreshOnResume', async () => {
+        const { sync } = await import('./sync');
+        const invalidated: string[] = [];
+
+        (sync as any).credentials = { token: 'token', secret: 'secret' };
+        (sync as any).serverID = 'account-a';
+        vi.spyOn(sync as any, 'refreshSessionDraftRepositoryForSync').mockResolvedValue(undefined);
+
+        for (const field of [
+            'sessionsSync',
+            'machinesSync',
+            'artifactsSync',
+            'accountPetsSync',
+            'automationsSync',
+            'todosSync',
+            'friendsSync',
+            'friendRequestsSync',
+            'feedSync',
+            'settingsSync',
+            'profileSync',
+        ]) {
+            (sync as any)[field] = {
+                invalidateCoalesced: vi.fn(() => invalidated.push(field)),
+                awaitQueue: vi.fn(async () => undefined),
+            };
+        }
+
+        await (sync as any).snapshotRefreshOnResume({ mode: 'fallback', reason: 'test' });
+        expect(invalidated).toContain('accountPetsSync');
     });
 
     it('pauses on background and resumes on active (disconnect/connect socket + invalidate reachability)', async () => {

@@ -12,6 +12,7 @@ import {
 
 import type { PetPackageDiscoveryCache } from '../discovery/petPackageDiscoveryCache';
 import { importPetPackage } from '../storage/importPetPackage';
+import type { PetServerFeatureGateStatus } from './petCompanionFeatureGate';
 import { toImportedLocalPetPackageDto } from './petSourceDto';
 import type { PetRpcRateLimiter } from './petRpcRateLimiter';
 
@@ -20,7 +21,9 @@ type ImportPetPackageDeps = Readonly<{
   discoveryCache?: PetPackageDiscoveryCache;
   managedRoot?: string;
   companionFeatureEnabled?: boolean;
+  companionFeatureGateStatus?: PetServerFeatureGateStatus;
   petsSyncEnabled?: boolean;
+  petsSyncGateStatus?: PetServerFeatureGateStatus;
   rateLimiter?: PetRpcRateLimiter;
 }>;
 
@@ -49,7 +52,10 @@ export async function handleImportPetPackage(
   raw: unknown,
   deps: ImportPetPackageDeps = {},
 ): Promise<DaemonPetImportResponseV1> {
-  if (deps.companionFeatureEnabled === false) {
+  if (deps.companionFeatureGateStatus === 'probe_failed') {
+    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.companion feature availability.' };
+  }
+  if (deps.companionFeatureGateStatus === 'disabled' || deps.companionFeatureEnabled === false) {
     return { ok: false, errorCode: 'feature_disabled', error: 'pets.companion is disabled.' };
   }
   if (deps.rateLimiter?.tryConsume('importPackage') === false) {
@@ -101,7 +107,10 @@ export async function handleImportLocalPetPackage(
   raw: unknown,
   deps: ImportPetPackageDeps = {},
 ): Promise<DaemonPetImportLocalPackageResponseV1> {
-  if (deps.companionFeatureEnabled === false) {
+  if (deps.companionFeatureGateStatus === 'probe_failed') {
+    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.companion feature availability.' };
+  }
+  if (deps.companionFeatureGateStatus === 'disabled' || deps.companionFeatureEnabled === false) {
     return { ok: false, errorCode: 'feature_disabled', error: 'pets.companion is disabled.' };
   }
   if (deps.rateLimiter?.tryConsume('importPackage') === false) {
@@ -174,7 +183,10 @@ export async function handleImportAccountPetPackage(
   raw: unknown,
   deps: ImportPetPackageDeps = {},
 ): Promise<DaemonPetImportResponseV1> {
-  if (deps.companionFeatureEnabled === false) {
+  if (deps.companionFeatureGateStatus === 'probe_failed') {
+    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.companion feature availability.' };
+  }
+  if (deps.companionFeatureGateStatus === 'disabled' || deps.companionFeatureEnabled === false) {
     return { ok: false, errorCode: 'feature_disabled', error: 'pets.companion is disabled.' };
   }
   if (deps.rateLimiter?.tryConsume('importPackage') === false) {
@@ -185,7 +197,10 @@ export async function handleImportAccountPetPackage(
   if (!parsed.success) {
     return { ok: false, errorCode: 'invalid_request', error: 'invalid_request' };
   }
-  if (deps.petsSyncEnabled === false) {
+  if (deps.petsSyncGateStatus === 'probe_failed') {
+    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.sync feature availability.' };
+  }
+  if (deps.petsSyncGateStatus === 'disabled' || deps.petsSyncEnabled === false) {
     return { ok: false, errorCode: 'feature_disabled', error: 'pets.sync is disabled.' };
   }
 

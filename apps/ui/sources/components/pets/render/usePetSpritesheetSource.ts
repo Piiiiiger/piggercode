@@ -74,7 +74,9 @@ async function readAccountPetSpritesheetSource(
         undefined,
         { retry: 'none' },
     );
-    if (response.status >= 500) throw new Error(`Pet spritesheet read failed with ${response.status}`);
+    if (response.status === 408 || response.status === 429 || response.status >= 500) {
+        throw new Error(`Pet spritesheet read failed with ${response.status}`);
+    }
     if (!response.ok) return null;
 
     const mediaType = readContentType(response.headers);
@@ -119,6 +121,12 @@ async function readDaemonPetPreviewSource(
             const result = toDataUri(answer.mediaType, answer.dataBase64);
             spritesheetCache.set(readPetSpritesheetKey({ ...source, digest: answer.digest }), result);
             return result;
+        }
+        if (answer.errorCode === 'internal_error' || answer.errorCode === 'feature_disabled') {
+            const message = typeof answer.error === 'string' && answer.error.length > 0
+                ? answer.error
+                : `Pet preview read failed with ${String(answer.errorCode)}`;
+            throw new Error(message);
         }
         if (answer.errorCode !== 'rate_limited') return null;
         await delay(PET_DAEMON_RPC_DEBOUNCE_LIMITS_V1.readPreviewAssetMinIntervalMs);

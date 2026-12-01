@@ -7,6 +7,7 @@ import {
 } from '@piggercode/protocol';
 
 import { validatePetPackage } from '../validation/validatePetPackage';
+import type { PetServerFeatureGateStatus } from './petCompanionFeatureGate';
 import type { PetRpcRateLimiter } from './petRpcRateLimiter';
 
 function clampValidationByteLimit(value: number | undefined, max: number): number {
@@ -36,10 +37,14 @@ export async function handleValidatePetPackage(
   raw: unknown,
   deps: Readonly<{
     companionFeatureEnabled?: boolean;
+    companionFeatureGateStatus?: PetServerFeatureGateStatus;
     rateLimiter?: PetRpcRateLimiter;
   }> = {},
 ): Promise<DaemonPetValidatePackageResponseV1> {
-  if (deps.companionFeatureEnabled === false) {
+  if (deps.companionFeatureGateStatus === 'probe_failed') {
+    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.companion feature availability.' };
+  }
+  if (deps.companionFeatureGateStatus === 'disabled' || deps.companionFeatureEnabled === false) {
     return { ok: false, errorCode: 'feature_disabled', error: 'pets.companion is disabled.' };
   }
   if (deps.rateLimiter?.tryConsume('validatePackage') === false) {

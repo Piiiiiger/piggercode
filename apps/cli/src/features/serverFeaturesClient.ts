@@ -127,6 +127,7 @@ export async function fetchServerFeaturesSnapshot(params: {
   if (typeof waitBudgetMs !== 'number' || !Number.isFinite(waitBudgetMs) || waitBudgetMs <= 0) {
     return await request;
   }
+  const staleReadySnapshot = cached?.snapshot.status === 'ready' ? cached.snapshot : null;
   return await new Promise<CliServerFeaturesSnapshot>((resolve) => {
     let settled = false;
     const finish = (snapshot: CliServerFeaturesSnapshot) => {
@@ -135,7 +136,10 @@ export async function fetchServerFeaturesSnapshot(params: {
       clearTimeout(timer);
       resolve(snapshot);
     };
-    const timer = setTimeout(() => finish({ status: 'error', reason: 'timeout' }), waitBudgetMs);
+    const timer = setTimeout(
+      () => finish(staleReadySnapshot ?? { status: 'error', reason: 'timeout' }),
+      waitBudgetMs,
+    );
     void request.then(finish);
   });
 }

@@ -708,7 +708,7 @@ when nobody is signed in at it. Its subtitle says so plainly, because turning it
 capability Happier exists for: with it off, phone and browser cannot reach this computer once the app
 quits. The desktop app's own login item is no longer a separate setting: it **follows** this one
 (`src-tauri/src/autostart.rs`, the only writer) — on `at-login` the app starts at login in menu-bar mode
-(`--menu-bar`: tray only, no window, no web UI), on `on-demand` it has no login item, and while the mode
+(`--menu-bar`: tray and, when enabled for the signed-in account, the desktop pet overlay; no main window), on `on-demand` it has no login item, and while the mode
 is unknown the login item is left as it is. A login item written by an earlier version (no arguments)
 is rewritten with `--menu-bar` the first time the setting is seen on. Debug builds never write it.
 
@@ -737,8 +737,8 @@ to the tray), so "the app closed" is the app *exiting*, which happens once and n
 which is the only place that knows what is running here.
 `apps/ui/sources/setup/resolveDesktopCloseDaemonDecision.ts` decides: a service that starts at login
 keeps running **and so does the tray** — the webview answers `desktop_finish_shutdown({ outcome:
-'menuBar' })` and the app drops every window and the web UI (and, on macOS, its Dock icon) but keeps a
-tray-only process (menu-bar mode, `src-tauri/src/menu_bar.rs`); an unknown mode quits outright and
+'menuBar' })` and the app releases the main window and its Dock icon while keeping the tray process and
+any enabled desktop pet overlay (`src-tauri/src/menu_bar.rs`); an unknown mode quits outright and
 touches nothing; otherwise active agent sessions **on this computer** turn the stop into a question,
 and without them every desktop-managed service stops silently. The app sees only the sessions of the
 daemon serving its own relay, so the stop is put as a question without claiming sessions whenever
@@ -1039,24 +1039,22 @@ The desktop app runs two webviews, the main window and the pet overlay, and each
 when it starts. `startDesktopLocalStateSync` (`apps/ui/sources/desktop/window/desktopLocalStateSync.ts`), started by
 the root layout's first render in every desktop window, keeps their device-local state the same: when a window's
 local settings or local pet library change, it sends what changed, key by key, on the Tauri event
-`desktop_local_state_changed`, and every other window merges that into its own copy, in memory only
-(`replaceLocalSettingsFromOtherWindow`, `replaceLocalPetSourcesFromOtherWindow`; merged settings that do not parse and
-pet entries that do not read are ignored rather than reset or cleared). A window writes storage only for its own
-changes (the announcing window already saved its), and that save carries everything it has taken. So a window that
-missed a change cannot write it back over when it takes a later one, and two edits to different settings made at
-nearly the same moment in two windows both stay in both copies and reach storage with the next save. The values
-travel in the event because WebKit does not reliably show one webview's localStorage writes to another. A change made
-in another window between a window's store load and its listener registration (one IPC call) is not carried; there is
-no catch-up exchange, because a full-state reply can neither express a removal nor avoid undoing an edit made while
-it travels. Before app 0.3.53 a pet chosen for this device in Settings reached the overlay only after a restart, and
-the overlay's next write of its stale copy (dismissing a bubble, tucking the pet) could put the old pet back.
+`desktop_local_state_changed`, records the same per-key delta (including `null` tombstones for removed local pet
+sources) in the native process's in-memory ledger (`desktop_record_local_state_changes`), and every other window
+merges live events into its own copy in memory only (`replaceLocalSettingsFromOtherWindow`,
+`replaceLocalPetSourcesFromOtherWindow`; merged settings that do not parse and pet entries that do not read are
+ignored rather than reset or cleared). A newly created or rebuilt window (`pet_overlay` on first pet selection, or
+`main` reopening from menu-bar mode) reads that ledger once on startup (`desktop_read_local_state_changes`) while
+skipping any key the window already edited or received live, so a window opened later still catches up despite
+WebKit's cross-webview `localStorage` isolation without overwriting concurrent edits. A window writes storage only for
+its own changes (the announcing window already saved its), and that save carries everything it has taken.
 
 ### Where the pet comes from
 
 The app ships no built-in pets (removed in app 0.3.54; before, five came bundled and one stood in whenever the chosen
 pet could not be shown). A pet comes from this device's library, a Codex pet imported through the daemon and served by
 it (Settings › Pets › Detect Codex pets › Use on this device), or, where the relay enables pets sync, from the
-account's library. This device's library lists every pet saved here for the active relay, each with the machine that
+account's library (`accountPetsSync`, hydrated during `bootstrapSync` and `snapshotRefreshOnResume`). This device's library lists every pet saved here for the active relay, each with the machine that
 serves it. Settings detects on this computer's machine in the desktop app (elsewhere, or when this computer has no
 machine on the relay, on the relay's first online machine). A detected pet keeps the machine that found it for its
 preview and import, and a pet is forgotten on the machine that holds it. A built-in choice saved by an older app still parses
@@ -1066,13 +1064,21 @@ keeps what it loaded by pet and digest, so a rebuilt selection with the same con
 daemon takes one preview read per `readPreviewAssetMinIntervalMs` for all callers, so a read refused as
 `rate_limited` asks again after that interval, within one machine RPC's budget. Each attempt waits for the transport
 to settle (every step of it is bounded), so a surface has one read of its pet in flight. A read that got no answer (the
-daemon's connection dropped, a timeout) is asked again, 5 s to 2 min apart because one answer can be a couple of MB on a link
-that has just failed, until it loads or nothing shows that pet any more. The daemon's answer that it cannot serve the
-pet is final until the selected pet changes or the window restarts. On the desktop the overlay window resolves, loads
-and draws the pet from its own copy of the selection, and tells the main window, which owns the overlay window, whether
-it has a pet on screen (`desktopPetOverlayPetAvailability`; the main window asks once it listens, so an earlier report
-is not lost). Until it says it has one, the main window keeps the overlay window up but click-through (`inputLocked` in
-the sync payload), because an empty always-on-top window must not take clicks. It does not park the window for this:
+daemon's connection dropped, a timeout) or a transient server/daemon gate failure (`internal_error`, `408`/`429`/`5xx`,
+or an uncached `/v1/features` probe timeout) is asked again, 5 s to 2 min apart because one answer can be a couple of MB on a link
+that has just failed, until it loads or nothing shows that pet any more; permanent answers (`not_found`, `invalid_request`, `404`)
+stay final until the selected pet changes or the window restarts. On the desktop the overlay window resolves, loads
+and draws the pet from its own copy of the selection. While the main window is open, the main window is the sole
+writer of `sync_desktop_pet_overlay_state` (native ignores overlay-originated syncs while `main` exists) and listens for
+`desktopPetOverlayPetAvailability` so the overlay stays click-through (`inputLocked`) until its spritesheet is visible.
+When the app enters menu-bar mode (`Cmd+Q` with Start at login on) or starts at login with `--menu-bar`, an enabled
+desktop pet overlay stays on the desktop (with `NSWindow.hidesOnDeactivate = false` on macOS) and drives its own
+placement, activity bubbles, and click-through policy until `main` returns; if signed out or disabled once settled, the
+standalone overlay releases its webview cleanly, and `shutdown.rs` / `menu_bar.rs` key quit handoff off `main` presence
+so tray Quit never blocks on `pet_overlay`. Clicking the pet or a session bubble in menu-bar mode rebuilds `main` and
+delivers any pending `targetSessionId` (`desktop_pet_overlay_take_pending_show_main_window_request`). Right-clicking
+(or `Ctrl`-clicking on macOS) the pet opens a native OS context menu (`desktop_pet_overlay_popup_context_menu`) offering
+**Close pet** (`desktopPetOverlayEnabledOverride: 'disabled'`), unconstrained by the compact mascot window bounds. It does not park an active loading window offscreen:
 WKWebView suspends the timers of a window parked offscreen (measured on macOS 26.5), so a parked overlay could not ask
 again and its pet would not come back (app 0.3.54 and 0.3.55 did park it). The main window does not load the
 spritesheet itself: two windows reading together would refuse each other at the daemon.

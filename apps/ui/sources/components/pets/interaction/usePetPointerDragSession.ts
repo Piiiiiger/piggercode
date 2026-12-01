@@ -125,6 +125,14 @@ function readButton(event: unknown): number | null {
     return readNumber(nativeEvent.button) ?? readNumber(eventRecord.button);
 }
 
+function readCtrlKey(event: unknown): boolean {
+    const eventRecord = readRecord(event);
+    const nativeEvent = readRecord(eventRecord.nativeEvent);
+    if (typeof nativeEvent.ctrlKey === 'boolean') return nativeEvent.ctrlKey;
+    if (typeof eventRecord.ctrlKey === 'boolean') return eventRecord.ctrlKey;
+    return false;
+}
+
 function readTarget(event: unknown): PointerEventTargetLike | null {
     const eventRecord = readRecord(event);
     const target = eventRecord.target;
@@ -319,6 +327,7 @@ export function usePetPointerDragSession(input: Readonly<{
     const startDrag = React.useCallback((event: unknown) => {
         if (Platform.OS !== 'web') return;
         if (readButton(event) != null && readButton(event) !== 0) return;
+        if (readCtrlKey(event)) return;
 
         const target = readTarget(event);
         if (targetMatches(target, NO_DRAG_SELECTOR)) return;

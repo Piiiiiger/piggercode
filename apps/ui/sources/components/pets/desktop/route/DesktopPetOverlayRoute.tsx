@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { View, type ViewStyle } from 'react-native';
-import { StyleSheet } from 'react-native-unistyles';
+import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
+import { useOptionalAuth } from '@/auth/context/AuthContext';
 import {
     usePetCompanionActivityModel,
     usePetCompanionTrayDismissals,
@@ -17,6 +18,12 @@ import {
     type DesktopPetOverlayNativeLayoutState,
     useDesktopPetOverlayMeasuredLayout,
 } from '@/components/pets/desktop/layout/useDesktopPetOverlayMeasuredLayout';
+import {
+    normalizeDesktopPetOverlayFeatureState,
+    resolveDesktopPetOverlayPolicy,
+    shouldShowDesktopPetOverlay,
+} from '@/components/pets/desktop/policy/resolveDesktopPetOverlayPolicy';
+import { isDesktopPetOverlayWindowContext } from '@/components/pets/desktop/runtime/isDesktopPetOverlayWindowContext';
 import { DesktopPetOverlayTray } from '@/components/pets/desktop/tray/DesktopPetOverlayTray';
 import { PET_VELOCITY_SAMPLE_WINDOW_MS } from '@/components/pets/interaction/petPointerDragConfig';
 import {
@@ -26,14 +33,21 @@ import {
     type PetPointerDragStart,
     usePetPointerDragSession,
 } from '@/components/pets/interaction/usePetPointerDragSession';
-import { PetCompanionSurface } from '@/components/pets/render/PetCompanionSurface';
+import {
+    PetCompanionSurface,
+    type PetCompanionSurfaceContextMenuEvent,
+} from '@/components/pets/render/PetCompanionSurface';
 import { usePetSpritesheetSourceResult } from '@/components/pets/render/usePetSpritesheetSource';
 import { useAnnounceDesktopPetOverlayPetAvailability } from '@/components/pets/desktop/bridge/desktopPetOverlayPetAvailability';
 import { useSelectedPetPackage } from '@/components/pets/source/useSelectedPetPackage';
+import { ContextMenu, type ContextMenuItem } from '@/components/ui/forms/dropdown/ContextMenu';
+import { Icon } from '@/components/ui/icons/Icon';
 import { useRuntimeActive } from '@/hooks/runtime/useRuntimeActive';
+import { useFeatureDecision } from '@/hooks/server/useFeatureDecision';
 import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreference';
-import { useLocalSettings } from '@/sync/domains/state/storage';
+import { storage, useLocalSettings, useSettings } from '@/sync/domains/state/storage';
 import { t } from '@/text';
+import { isTauriDesktop } from '@/utils/platform/tauri';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
 import { applyDesktopPetOverlayTransparentDocumentBackground } from './DesktopPetOverlayTransparentDocumentBackground';
@@ -41,12 +55,16 @@ import {
     applyDesktopPetOverlayDragDelta,
     endDesktopPetOverlayDragSession,
     getDesktopPetOverlayWindowState,
+    listenDesktopPetOverlayCloseRequested,
+    listenDesktopPetOverlayMenuBarModeChanged,
     listenDesktopPetOverlayNativeMouse,
     listenDesktopPetOverlayWindowState,
+    popupDesktopPetOverlayContextMenu,
     releaseDesktopPetOverlayDragVelocity,
     showMainWindowFromDesktopPetOverlay,
     startDesktopPetOverlayDragSession,
     syncDesktopPetOverlayElementMetrics,
+    syncDesktopPetOverlayState,
 } from '../bridge/desktopPetOverlayBridge';
 import {
     DESKTOP_PET_OVERLAY_CONTEXT_BOTTOM_GAP_PX,
@@ -59,6 +77,12 @@ import {
 
 const CONTEXT_ACTION_SIZE_PX = 30;
 const PET_TRAY_SESSION_ID_ATTRIBUTE = 'data-pet-tray-session-id';
+const EMPTY_DESKTOP_PET_ACTIVITY: PetCompanionActivityModel = {
+    state: 'idle',
+    reason: 'idle',
+    sessionId: null,
+    trayItems: [],
+};
 
 export type DesktopPetOverlayRouteProps = Readonly<{
     activityModel?: PetCompanionActivityModel | null;
@@ -169,14 +193,156 @@ function resolveNativeHoveredTraySessionId(point: Readonly<{ x: number; y: numbe
 }
 
 export function DesktopPetOverlayRoute(props: DesktopPetOverlayRouteProps = {}): React.ReactElement {
+    const [petVisible, setPetVisible] = React.useState(false);
     React.useLayoutEffect(() => applyDesktopPetOverlayTransparentDocumentBackground(), []);
-    if (props.activitySource === 'native') {
-        return <DesktopPetOverlayRouteWithNativeActivity {...props} />;
-    }
-    return <DesktopPetOverlayRouteWithLocalActivity {...props} />;
+    return (
+        <>
+            <DesktopPetOverlayStandaloneRuntimeMount petUnavailable={!petVisible} />
+            {props.activitySource === 'native' ? (
+                <DesktopPetOverlayRouteWithNativeActivity
+                    {...props}
+                    onPetVisibleChange={setPetVisible}
+                />
+            ) : (
+                <DesktopPetOverlayRouteWithLocalActivity
+                    {...props}
+                    onPetVisibleChange={setPetVisible}
+                />
+            )}
+        </>
+    );
 }
 
-type DesktopPetOverlayRouteContentProps = DesktopPetOverlayRouteProps & Readonly<{
+function DesktopPetOverlayStandaloneRuntimeMount(props: Readonly<{
+    petUnavailable: boolean;
+}>): React.ReactElement | null {
+    if (!isDesktopPetOverlayWindowContext()) {
+        return null;
+    }
+
+    return <TauriDesktopPetOverlayStandaloneRuntime petUnavailable={props.petUnavailable} />;
+}
+
+function TauriDesktopPetOverlayStandaloneRuntime(props: Readonly<{
+    petUnavailable: boolean;
+}>): null {
+    const optionalAuth = useOptionalAuth();
+    const isAuthenticated = optionalAuth ? optionalAuth.isAuthenticated : true;
+    const isDataReady = storage((state) => state.isDataReady);
+    const accountPetsHydrated = storage(
+        (state) => state.accountPetsLoaded !== false || Object.keys(state.accountPetsById ?? {}).length > 0,
+    );
+    const settings = useSettings();
+    const localSettings = useLocalSettings();
+    const companionDecision = useFeatureDecision('pets.companion');
+    const syncDecision = useFeatureDecision('pets.sync');
+    const companionFeatureState = normalizeDesktopPetOverlayFeatureState(companionDecision);
+    const syncFeatureState = normalizeDesktopPetOverlayFeatureState(syncDecision);
+    const selectedPetPackage = useSelectedPetPackage();
+    const { dismissedTrayItemKeys } = usePetCompanionTrayDismissals();
+    const activity = usePetCompanionActivityModel({ dismissedTrayItemKeys });
+    const [menuBarSyncRevision, setMenuBarSyncRevision] = React.useState(0);
+
+    React.useEffect(() => {
+        let active = true;
+        let unsubscribe: (() => void) | null = null;
+        void listenDesktopPetOverlayMenuBarModeChanged((payload) => {
+            if (!active || !payload?.active) return;
+            setMenuBarSyncRevision((current) => current + 1);
+        }).then((nextUnsubscribe) => {
+            if (!active) {
+                nextUnsubscribe();
+                return;
+            }
+            unsubscribe = nextUnsubscribe;
+        }).catch(() => undefined);
+
+        return () => {
+            active = false;
+            unsubscribe?.();
+        };
+    }, []);
+
+    const policy = React.useMemo(() => resolveDesktopPetOverlayPolicy({
+        companionFeatureState,
+        accountSettings: settings,
+        localSettings,
+    }), [companionFeatureState, localSettings, settings]);
+    const geometry = React.useMemo(
+        () => resolveDesktopPetOverlayGeometry(localSettings.petsCompanionSizeScale),
+        [localSettings.petsCompanionSizeScale],
+    );
+    const needsSyncDecision =
+        localSettings.petsSelectedPetOverride.kind === 'inherit'
+        && settings.petsSelectedPetRef.kind === 'accountPet';
+    const isSettling =
+        isAuthenticated
+        && (
+            !isDataReady
+            || companionFeatureState === 'unknown'
+            || (
+                needsSyncDecision
+                && (
+                    syncFeatureState === 'unknown'
+                    || (syncFeatureState === 'enabled' && !accountPetsHydrated)
+                )
+            )
+        );
+    const effectiveEnabled =
+        isAuthenticated
+        && policy.enabled
+        && selectedPetPackage.enabled
+        && selectedPetPackage.source !== null;
+    const inputLocked = effectiveEnabled
+        ? (props.petUnavailable ? true : policy.inputLocked)
+        : true;
+    const visible = effectiveEnabled && shouldShowDesktopPetOverlay({ policy, activity });
+    const expanded = effectiveEnabled && activity.trayItems.length > 0;
+    const nativeMouseTrackingEnabled = visible && !inputLocked && expanded;
+    const windowWidth = expanded ? geometry.expandedWindowWidth : geometry.windowWidth;
+    const windowHeight = expanded ? geometry.expandedWindowHeight : geometry.windowHeight;
+    const syncActivity = effectiveEnabled ? activity : EMPTY_DESKTOP_PET_ACTIVITY;
+
+    React.useEffect(() => {
+        if (isSettling) return;
+        fireAndForget(syncDesktopPetOverlayState({
+            visible,
+            expanded,
+            window: { width: windowWidth, height: windowHeight },
+            nativeMouseTrackingEnabled,
+            activity: syncActivity,
+            policy: {
+                enabled: effectiveEnabled,
+                alwaysOnTop: policy.alwaysOnTop,
+                inputLocked,
+                anchor: policy.anchor,
+            },
+        }), {
+            tag: 'DesktopPetOverlayRoute.standaloneSync',
+        });
+    }, [
+        effectiveEnabled,
+        expanded,
+        inputLocked,
+        isSettling,
+        menuBarSyncRevision,
+        nativeMouseTrackingEnabled,
+        policy.alwaysOnTop,
+        policy.anchor,
+        syncActivity,
+        visible,
+        windowHeight,
+        windowWidth,
+    ]);
+
+    return null;
+}
+
+type DesktopPetOverlayRouteBranchProps = DesktopPetOverlayRouteProps & Readonly<{
+    onPetVisibleChange?: (visible: boolean) => void;
+}>;
+
+type DesktopPetOverlayRouteContentProps = DesktopPetOverlayRouteBranchProps & Readonly<{
     activity: PetCompanionActivityModel;
     onDismissTrayItem: (item: PetCompanionTrayItem) => void;
 }>;
@@ -228,7 +394,7 @@ function useNativeDesktopPetOverlayWindowState(): Readonly<{
     return { activity, layout };
 }
 
-function DesktopPetOverlayRouteWithNativeActivity(props: DesktopPetOverlayRouteProps): React.ReactElement {
+function DesktopPetOverlayRouteWithNativeActivity(props: DesktopPetOverlayRouteBranchProps): React.ReactElement {
     const localSettings = useLocalSettings();
     const native = useNativeDesktopPetOverlayWindowState();
     const { dismissTrayItem } = usePetCompanionTrayDismissals();
@@ -259,7 +425,7 @@ function DesktopPetOverlayRouteWithNativeActivity(props: DesktopPetOverlayRouteP
     );
 }
 
-function DesktopPetOverlayRouteWithLocalActivity(props: DesktopPetOverlayRouteProps): React.ReactElement {
+function DesktopPetOverlayRouteWithLocalActivity(props: DesktopPetOverlayRouteBranchProps): React.ReactElement {
     const { dismissedTrayItemKeys, dismissTrayItem } = usePetCompanionTrayDismissals();
     const localActivity = usePetCompanionActivityModel({ dismissedTrayItemKeys });
     const activity = props.activityModel ?? localActivity;
@@ -273,6 +439,10 @@ function DesktopPetOverlayRouteWithLocalActivity(props: DesktopPetOverlayRoutePr
 }
 
 function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps): React.ReactElement {
+    const { theme } = useUnistyles();
+    const rootRef = React.useRef<View>(null);
+    const onPetVisibleChange = props.onPetVisibleChange;
+    const [mascotContextMenuOpen, setMascotContextMenuOpen] = React.useState(false);
     const [nativeLayoutState, setNativeLayoutState] = React.useState<DesktopPetOverlayNativeLayoutState | null>(
         () => props.nativeLayoutState ?? null,
     );
@@ -310,12 +480,66 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
     const [nativeHoveredSessionId, setNativeHoveredSessionId] = React.useState<string | null>(null);
     const trayItemCount = activity.trayItems.length;
     const actions = useDesktopPetOverlayActions();
+    const tauriDesktop = isTauriDesktop();
     const spritesheet = usePetSpritesheetSourceResult(selectedPetPackage.source);
     // The pet, its press target and its tray show once the spritesheet has loaded: an invisible pet (still loading, or
-    // failed) must not take presses. Until then the main window keeps this window click-through.
+    // failed) must not take presses. Until then the active owner keeps this window click-through.
     const petVisible = selectedPetPackage.enabled && selectedPetPackage.source !== null && spritesheet.source !== null;
     const spritesheetSource = spritesheet.source;
     useAnnounceDesktopPetOverlayPetAvailability(!petVisible);
+    React.useEffect(() => {
+        onPetVisibleChange?.(petVisible);
+    }, [onPetVisibleChange, petVisible]);
+    React.useEffect(() => () => {
+        onPetVisibleChange?.(false);
+    }, [onPetVisibleChange]);
+    React.useEffect(() => {
+        if (!tauriDesktop) return undefined;
+        let active = true;
+        let unsubscribe: (() => void) | null = null;
+        void listenDesktopPetOverlayCloseRequested(() => {
+            if (!active) return;
+            actions.tuck();
+        }).then((nextUnsubscribe) => {
+            if (!active) {
+                nextUnsubscribe();
+                return;
+            }
+            unsubscribe = nextUnsubscribe;
+        }).catch(() => undefined);
+
+        return () => {
+            active = false;
+            unsubscribe?.();
+        };
+    }, [actions, tauriDesktop]);
+    const mascotContextMenuItems = React.useMemo<readonly ContextMenuItem[]>(() => [
+        {
+            id: 'tuck',
+            title: t('settingsPets.overlayClosePetAction'),
+            icon: <Icon name="x" size={16} color={theme.colors.text.secondary} />,
+        },
+    ], [theme.colors.text.secondary]);
+    const handleMascotContextMenu = React.useCallback((event?: PetCompanionSurfaceContextMenuEvent) => {
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+        if (isTauriDesktop()) {
+            fireAndForget(
+                popupDesktopPetOverlayContextMenu({
+                    closeLabel: t('settingsPets.overlayClosePetAction'),
+                }),
+                { tag: 'DesktopPetOverlayRoute.popupContextMenu' },
+            );
+            return;
+        }
+        setMascotContextMenuOpen(true);
+    }, []);
+    const handleMascotContextMenuSelect = React.useCallback((itemId: string) => {
+        setMascotContextMenuOpen(false);
+        if (itemId === 'tuck') {
+            actions.tuck();
+        }
+    }, [actions]);
     // Rust validates drag commands against an active pointer, so preserve IPC order across async Tauri invokes.
     const dragCommandQueueRef = React.useRef<Promise<void>>(Promise.resolve());
     const enqueueDragCommand = React.useCallback((command: () => Promise<void>) => {
@@ -483,6 +707,7 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
 
     return (
         <View
+            ref={rootRef}
             style={[
                 styles.root,
                 { width: windowSize.width, height: windowSize.height },
@@ -503,7 +728,18 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
                     pointerHandlers={drag.pointerHandlers}
                     accessibilityLabel={t('settingsPets.desktopOverlayTitle')}
                     onActivate={handleActivate}
+                    onContextMenu={handleMascotContextMenu}
                     shouldSuppressPress={drag.shouldSuppressPress}
+                />
+            ) : null}
+            {!tauriDesktop ? (
+                <ContextMenu
+                    anchorRef={rootRef}
+                    open={mascotContextMenuOpen}
+                    onOpenChange={setMascotContextMenuOpen}
+                    items={mascotContextMenuItems}
+                    onSelect={handleMascotContextMenuSelect}
+                    closeOnSelect={true}
                 />
             ) : null}
             {hasTrayItems ? (

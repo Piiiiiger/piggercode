@@ -15,7 +15,8 @@ pub enum DesktopExitAction {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DesktopExitRequest {
-    /// Whether there is still a webview to ask.
+    /// Whether the main webview is still present to answer the quit handoff (auxiliary windows
+    /// such as `pet_overlay` do not mount the close guard).
     pub webview_present: bool,
     /// Whether this quit already handed off once.
     pub handoff_used: bool,
@@ -217,6 +218,19 @@ mod tests {
                 ..request()
             }),
             DesktopExitAction::Exit
+        );
+    }
+
+    #[test]
+    fn closing_the_retained_pet_overlay_in_menu_bar_mode_keeps_the_tray_process() {
+        assert_eq!(
+            resolve_desktop_exit_action(DesktopExitRequest {
+                webview_present: false,
+                menu_bar_mode: true,
+                explicit: false,
+                ..request()
+            }),
+            DesktopExitAction::StayInMenuBar
         );
     }
 

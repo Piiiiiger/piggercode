@@ -76,6 +76,7 @@ async function createResumableSync() {
         friendRequestsSync: createSyncUnitStub(),
         feedSync: createSyncUnitStub(),
         automationsSync: createSyncUnitStub(),
+        accountPetsSync: createSyncUnitStub(),
         todosSync: createSyncUnitStub(),
         purchasesSync: createSyncUnitStub(),
         pushTokenSync: createSyncUnitStub(),

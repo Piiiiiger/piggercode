@@ -59,3 +59,11 @@ export function tuckDesktopPetOverlay(params: Readonly<{
         desktopPetOverlayEnabledOverride: 'disabled',
     });
 }
+
+export function closeAppShellPetCompanion(params: Readonly<{
+    applyLocalSettings: (delta: Partial<LocalSettings>) => void;
+}>): void {
+    params.applyLocalSettings({
+        petsEnabledOverride: 'disabled',
+    });
+}

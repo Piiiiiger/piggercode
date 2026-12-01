@@ -447,6 +447,13 @@ vi.mock('@shopify/react-native-skia', () => ({
     RoundedRect: 'RoundedRect',
     DiffRect: 'DiffRect',
     Skia: {
+        Data: {
+            fromBase64: (base64: string) => `skia-data:${base64}`,
+            fromBytes: (bytes: Uint8Array) => `skia-bytes:${bytes.byteLength}`,
+        },
+        Image: {
+            MakeImageFromEncoded: (data: unknown) => data == null ? null : `skia-encoded-image:${String(data)}`,
+        },
         Path: {
             Make: () => ({
                 addRect: () => undefined,

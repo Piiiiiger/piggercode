@@ -9,6 +9,7 @@ import type { PetPackageDiscoveryCache } from '../discovery/petPackageDiscoveryC
 import { type PetDiscoveryRoot, resolveCodexPetRootsWithDiagnostics } from '../discovery/resolveCodexPetRoots';
 import { resolveManagedPetRoot } from '../storage/resolveManagedPetRoot';
 import { toDiscoveredPetPackageDto } from './petSourceDto';
+import type { PetServerFeatureGateStatus } from './petCompanionFeatureGate';
 import type { PetRpcRateLimiter } from './petRpcRateLimiter';
 
 export async function handleDiscoverPets(
@@ -19,10 +20,14 @@ export async function handleDiscoverPets(
     happyHomeDir?: string;
     discoveryCache?: PetPackageDiscoveryCache;
     companionFeatureEnabled?: boolean;
+    companionFeatureGateStatus?: PetServerFeatureGateStatus;
     rateLimiter?: PetRpcRateLimiter;
   }> = {},
 ): Promise<DaemonPetDiscoverResponseV1> {
-  if (deps.companionFeatureEnabled === false) {
+  if (deps.companionFeatureGateStatus === 'probe_failed') {
+    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.companion feature availability.' };
+  }
+  if (deps.companionFeatureGateStatus === 'disabled' || deps.companionFeatureEnabled === false) {
     return { ok: false, errorCode: 'feature_disabled', error: 'pets.companion is disabled.' };
   }
   if (deps.rateLimiter?.tryConsume('discoverPackages') === false) {

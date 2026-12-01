@@ -62,8 +62,8 @@ const localSettingsState = vi.hoisted(() => ({
     };
 }));
 const featureDecisionState = vi.hoisted(() => ({
-    companion: { state: 'enabled' },
-    sync: { state: 'enabled' },
+    companion: { state: 'enabled' } as { state: string; blockedBy?: string; blockerCode?: string } | null,
+    sync: { state: 'enabled' } as { state: string; blockedBy?: string; blockerCode?: string } | null,
 }));
 const accountPetsState = vi.hoisted(() => ({
     current: {} as Record<string, AccountPetLibraryEntryV1>,
@@ -142,21 +142,18 @@ const accountPet = {
     origin: { kind: 'manualImport' },
 } satisfies AccountPetLibraryEntryV1;
 
-vi.mock('react-native', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('react-native')>();
-    return {
-        ...actual,
+vi.mock('react-native', async () => {
+    const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
+    return createReactNativeWebMock({
         I18nManager: {
-            ...actual.I18nManager,
             isRTL: false,
         },
         Platform: {
-            ...actual.Platform,
             get OS() {
                 return platformState.os;
             },
         },
-    };
+    });
 });
 
 vi.mock('@/hooks/server/useFeatureDecision', () => ({
@@ -175,16 +172,31 @@ vi.mock('@/sync/http/client', () => ({
     serverFetch: serverFetchMock,
 }));
 
-// The Tauri event bus is the boundary for what the overlay tells the main window. Real unless a test turns it on.
+// The Tauri event/command bus is the boundary for what the overlay tells native and the main window. Real unless a test turns it on.
 const tauriTestState = vi.hoisted(() => ({
     forceDesktop: false,
     emitted: [] as Array<Readonly<{ event: string; payload: unknown }>>,
+    invoked: [] as Array<Readonly<{ command: string; args?: Record<string, unknown> }>>,
+    listeners: [] as Array<Readonly<{ event: string; handler: (payload: unknown) => void }>>,
 }));
 vi.mock('@/utils/platform/tauri', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/utils/platform/tauri')>();
     return {
         ...actual,
         isTauriDesktop: () => tauriTestState.forceDesktop || actual.isTauriDesktop(),
+        invokeTauri: async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
+            if (!tauriTestState.forceDesktop) return actual.invokeTauri<T>(command, args);
+            tauriTestState.invoked.push({ command, args });
+            return undefined as T;
+        },
+        listenTauriEvent: async <T,>(event: string, handler: (payload: T) => void) => {
+            if (!tauriTestState.forceDesktop) return actual.listenTauriEvent<T>(event, handler);
+            const entry = { event, handler: handler as (payload: unknown) => void };
+            tauriTestState.listeners.push(entry);
+            return () => {
+                tauriTestState.listeners = tauriTestState.listeners.filter((candidate) => candidate !== entry);
+            };
+        },
         emitTauriEvent: async (event: string, payload: unknown) => {
             if (!tauriTestState.forceDesktop) return actual.emitTauriEvent(event, payload);
             tauriTestState.emitted.push({ event, payload });
@@ -401,6 +413,8 @@ describe('DesktopPetOverlayRoute selectors', () => {
         standardCleanup();
         tauriTestState.forceDesktop = false;
         tauriTestState.emitted = [];
+        tauriTestState.invoked = [];
+        tauriTestState.listeners = [];
         settingsState.current = {
             petsEnabled: true,
             petsSelectedPetRef: { kind: 'builtIn', petId: 'blink' },
@@ -2573,5 +2587,102 @@ describe('DesktopPetOverlayRoute selectors', () => {
 
         expect(machineRpcWithServerScopeMock).toHaveBeenCalledTimes(1);
         expect(secondScreen.root.findAllByType('Image')[0]?.props.source).toBe('data:image/png;base64,AQID');
+    });
+
+    it('opens the native close-pet context menu on right-clicking an idle desktop pet and tucks when confirmed', async () => {
+        tauriTestState.forceDesktop = true;
+        const { DesktopPetOverlayRoute } = await import('./DesktopPetOverlayRoute');
+        const { DESKTOP_PET_OVERLAY_COMMANDS, DESKTOP_PET_OVERLAY_EVENTS } = await import(
+            '@/components/pets/desktop/bridge/desktopPetOverlayBridge'
+        );
+
+        const screen = await renderScreen(<DesktopPetOverlayRoute />);
+        await flushHookEffects();
+
+        const preventDefault = vi.fn();
+        const stopPropagation = vi.fn();
+        await act(async () => {
+            invokeTestInstanceHandler(screen.findByTestId('desktop-pet-overlay-hitbox'), 'onContextMenu', {
+                preventDefault,
+                stopPropagation,
+            });
+        });
+
+        expect(preventDefault).toHaveBeenCalled();
+        expect(stopPropagation).toHaveBeenCalled();
+        expect(showMainWindowFromDesktopPetOverlayMock).not.toHaveBeenCalled();
+        expect(tauriTestState.invoked).toContainEqual({
+            command: DESKTOP_PET_OVERLAY_COMMANDS.popupContextMenu,
+            args: {
+                payload: {
+                    closeLabel: t('settingsPets.overlayClosePetAction'),
+                },
+            },
+        });
+
+        await act(async () => {
+            for (const listener of tauriTestState.listeners) {
+                if (listener.event === DESKTOP_PET_OVERLAY_EVENTS.closeRequested) {
+                    listener.handler({});
+                }
+            }
+        });
+
+        expect(applyLocalSettingsMock).toHaveBeenCalledWith({
+            desktopPetOverlayEnabledOverride: 'disabled',
+        });
+    });
+
+    it('syncs standalone overlay state in the desktop pet overlay window and releases when disabled', async () => {
+        tauriTestState.forceDesktop = true;
+        featureDecisionState.companion = null;
+        vi.stubGlobal('window', {
+            location: {
+                href: 'http://localhost:8081/desktop/pet-overlay?desktopPetOverlayWindow=1',
+            },
+        });
+        (localSettingsState.current as { desktopPetOverlayEnabledOverride?: 'inherit' | 'enabled' | 'disabled' })
+            .desktopPetOverlayEnabledOverride = 'enabled';
+
+        const { DesktopPetOverlayRoute } = await import('./DesktopPetOverlayRoute');
+        const screen = await renderScreen(<DesktopPetOverlayRoute activitySource="native" />);
+        await flushHookEffects();
+
+        const syncCalls = () =>
+            tauriTestState.invoked.filter((entry) => entry.command === 'sync_desktop_pet_overlay_state');
+        // While /v1/features is still loading (`null`), standalone sync waits instead of destroying the overlay.
+        expect(syncCalls()).toHaveLength(0);
+
+        featureDecisionState.companion = { state: 'enabled' };
+        await act(async () => {
+            screen.tree.update(<DesktopPetOverlayRoute activitySource="native" />);
+        });
+        await flushHookEffects();
+
+        expect(syncCalls().at(-1)?.args).toMatchObject({
+            payload: {
+                visible: true,
+                policy: {
+                    enabled: true,
+                },
+            },
+        });
+
+        (localSettingsState.current as { desktopPetOverlayEnabledOverride?: 'inherit' | 'enabled' | 'disabled' })
+            .desktopPetOverlayEnabledOverride = 'disabled';
+        await act(async () => {
+            screen.tree.update(<DesktopPetOverlayRoute activitySource="native" />);
+        });
+        await flushHookEffects();
+
+        expect(syncCalls().at(-1)?.args).toMatchObject({
+            payload: {
+                visible: false,
+                policy: {
+                    enabled: false,
+                    inputLocked: true,
+                },
+            },
+        });
     });
 });

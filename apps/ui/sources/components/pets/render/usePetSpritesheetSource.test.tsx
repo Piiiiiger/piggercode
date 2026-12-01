@@ -9,8 +9,12 @@ import { usePetSpritesheetSourceResult } from './usePetSpritesheetSource';
 
 // The daemon answers preview reads over the machine RPC: the system boundary here.
 const machineRpcWithServerScopeMock = vi.hoisted(() => vi.fn());
+const serverFetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', () => ({
     machineRpcWithServerScope: machineRpcWithServerScopeMock,
+}));
+vi.mock('@/sync/http/client', () => ({
+    serverFetch: serverFetchMock,
 }));
 
 function localPet(name: string): SelectedPetPackageSource {
@@ -31,6 +35,7 @@ describe('usePetSpritesheetSourceResult', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         machineRpcWithServerScopeMock.mockReset();
+        serverFetchMock.mockReset();
     });
 
     afterEach(() => {
@@ -235,6 +240,88 @@ describe('usePetSpritesheetSourceResult', () => {
 
         expect(machineRpcWithServerScopeMock).toHaveBeenCalledTimes(1);
         await hook.unmount();
+    });
+
+    it('retries after a transient daemon feature-probe failure and loads the pet once the daemon recovers', async () => {
+        machineRpcWithServerScopeMock
+            .mockResolvedValueOnce({
+                ok: false,
+                errorCode: 'internal_error',
+                error: 'Failed to verify pets.companion feature availability.',
+            })
+            .mockResolvedValueOnce({
+                ok: false,
+                errorCode: 'feature_disabled',
+                error: 'pets.companion is disabled.',
+            })
+            .mockResolvedValueOnce(previewOf('probe-recovered'));
+        const pet = localPet('probe-recovered');
+        const hook = await renderHook(() => usePetSpritesheetSourceResult(pet));
+        await flushHookEffects();
+        expect(hook.getCurrent()).toEqual({ source: null, status: 'error' });
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(5_000);
+        });
+        await flushHookEffects();
+        expect(hook.getCurrent()).toEqual({ source: null, status: 'error' });
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(2 * 60_000);
+        });
+        await flushHookEffects();
+
+        expect(hook.getCurrent()).toEqual({ source: 'data:image/png;base64,AQID', status: 'ready' });
+        expect(machineRpcWithServerScopeMock).toHaveBeenCalledTimes(3);
+        await hook.unmount();
+    });
+
+    it('retries account pet spritesheet reads on 429 rate limits but stops on 404', async () => {
+        const syncedPet: SelectedPetPackageSource = {
+            kind: 'accountPet',
+            accountPetId: 'account-pet-retry',
+            sourceKey: 'account-pet-retry',
+            mediaType: 'image/png',
+            digest: 'sha256:account-retry',
+        };
+        serverFetchMock
+            .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+            .mockResolvedValueOnce(new Response(Uint8Array.from([1, 2, 3]), {
+                status: 200,
+                headers: { 'Content-Type': 'image/png' },
+            }));
+
+        const hook = await renderHook(() => usePetSpritesheetSourceResult(syncedPet));
+        await flushHookEffects();
+        expect(hook.getCurrent()).toEqual({ source: null, status: 'error' });
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(2 * 60_000);
+        });
+        await flushHookEffects();
+
+        expect(hook.getCurrent()).toEqual({ source: 'data:image/png;base64,AQID', status: 'ready' });
+        expect(serverFetchMock).toHaveBeenCalledTimes(2);
+        await hook.unmount();
+
+        serverFetchMock.mockReset();
+        serverFetchMock.mockResolvedValue(new Response('not found', { status: 404 }));
+        const missingPet: SelectedPetPackageSource = {
+            kind: 'accountPet',
+            accountPetId: 'account-pet-missing',
+            sourceKey: 'account-pet-missing',
+            mediaType: 'image/png',
+            digest: 'sha256:account-missing',
+        };
+        const missingHook = await renderHook(() => usePetSpritesheetSourceResult(missingPet));
+        await flushHookEffects();
+        expect(missingHook.getCurrent()).toEqual({ source: null, status: 'error' });
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(10 * 60_000);
+        });
+        expect(serverFetchMock).toHaveBeenCalledTimes(1);
+        await missingHook.unmount();
     });
 
     it('stops asking when the surface showing the pet goes away', async () => {

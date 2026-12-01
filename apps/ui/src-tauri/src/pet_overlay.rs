@@ -50,6 +50,9 @@ pub(crate) const PET_OVERLAY_INTERACTION_RESULT_EVENT: &str =
 pub(crate) const PET_OVERLAY_SHOW_MAIN_WINDOW_REQUESTED_EVENT: &str =
     "desktop_pet_overlay_show_main_window_requested";
 pub(crate) const PET_OVERLAY_NATIVE_MOUSE_EVENT: &str = "desktop_pet_overlay_native_mouse_changed";
+pub(crate) const PET_OVERLAY_CLOSE_REQUESTED_EVENT: &str = "desktop_pet_overlay_close_requested";
+pub(crate) const PET_OVERLAY_MENU_BAR_MODE_EVENT: &str =
+    "desktop_pet_overlay_menu_bar_mode_changed";
 pub(crate) const PET_MOMENTUM_TICK_MS: u64 = 16;
 pub(crate) const PET_MOMENTUM_FRICTION: f64 = 0.88;
 pub(crate) const PET_MOMENTUM_STOP_SPEED_PX_PER_S: f64 = 65.0;
@@ -126,6 +129,34 @@ impl NativeMousePollController {
     }
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopLocalStateChangesPayload {
+    #[serde(default)]
+    pub local_settings: serde_json::Map<String, Value>,
+    #[serde(default)]
+    pub local_pet_sources: serde_json::Map<String, Value>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopPetOverlayMenuBarModePayload {
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopPetOverlayPopupContextMenuPayload {
+    pub close_label: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SyncDesktopPetOverlayCallerAction {
+    ApplyPayload,
+    IgnoreWhileMainWindowOwnsOverlay,
+    DestroyStandaloneOverlay,
+}
+
 #[derive(Clone, Debug, Default)]
 struct DesktopPetOverlayRuntimeState {
     last_sync_payload: Option<DesktopPetOverlaySyncPayload>,
@@ -135,6 +166,8 @@ struct DesktopPetOverlayRuntimeState {
     drag_offset_loaded: bool,
     active_pointer_id: Option<String>,
     momentum_generation: u64,
+    pending_show_main_window_request: Option<DesktopPetOverlayShowMainWindowPayload>,
+    local_state_changes: DesktopLocalStateChangesPayload,
     #[cfg(target_os = "macos")]
     last_native_mouse_payload: Option<DesktopPetOverlayNativeMousePayload>,
 }
@@ -159,9 +192,130 @@ pub fn register<R: Runtime + 'static>(app: &mut App<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Menu-bar mode releases the overlay window together with the web UI (R16 a): its hover polling
-/// must stop with it, or it would keep waking a tray-only process for a window that is gone. The
-/// rebuilt web UI re-enables it through its next overlay sync.
+fn resolve_sync_desktop_pet_overlay_caller_action(
+    caller_label: &str,
+    main_window_present: bool,
+    policy_enabled: bool,
+) -> SyncDesktopPetOverlayCallerAction {
+    if caller_label == PET_OVERLAY_WINDOW_LABEL {
+        if main_window_present {
+            return SyncDesktopPetOverlayCallerAction::IgnoreWhileMainWindowOwnsOverlay;
+        }
+        if !policy_enabled {
+            return SyncDesktopPetOverlayCallerAction::DestroyStandaloneOverlay;
+        }
+    }
+    SyncDesktopPetOverlayCallerAction::ApplyPayload
+}
+
+fn should_retain_pet_overlay_for_menu_bar(
+    last_sync_payload: Option<&DesktopPetOverlaySyncPayload>,
+) -> bool {
+    last_sync_payload.is_some_and(|payload| payload.policy.enabled)
+}
+
+fn merge_desktop_local_state_changes(
+    target: &mut DesktopLocalStateChangesPayload,
+    incoming: DesktopLocalStateChangesPayload,
+) {
+    for (key, value) in incoming.local_settings {
+        target.local_settings.insert(key, value);
+    }
+    for (key, value) in incoming.local_pet_sources {
+        target.local_pet_sources.insert(key, value);
+    }
+}
+
+/// Starts the pet overlay window for a `--menu-bar` login launch as a 1x1 click-through surface so
+/// WebKit runs its boot/sync timers without flashing a Dock icon or main window. Once settled, the
+/// overlay either expands to its mascot bounds or destroys itself if signed out or disabled.
+pub(crate) fn start_for_menu_bar_launch(app: &AppHandle) {
+    let handle = app.clone();
+    let result = app.run_on_main_thread(move || {
+        if handle.get_webview_window(MAIN_WINDOW_LABEL).is_some() {
+            return;
+        }
+        let window = match ensure_pet_overlay_window(&handle, true) {
+            Ok(window) => window,
+            Err(error) => {
+                log::warn!("failed to create pet overlay window for menu-bar launch: {error}");
+                return;
+            }
+        };
+        let target_monitor = resolve_pet_overlay_monitor_rect_with_id(&handle, &window, None);
+        let position = resolve_pet_overlay_placement(
+            target_monitor.rect,
+            Size {
+                width: PET_OVERLAY_MIN_WINDOW_SIZE_PX,
+                height: PET_OVERLAY_MIN_WINDOW_SIZE_PX,
+            },
+            placement::DesktopPetOverlayAnchor::BottomRight,
+            0.0,
+            0.0,
+            PET_OVERLAY_PLACEMENT_PADDING_PX,
+        );
+        let _ = set_pet_overlay_window_frame(
+            &window,
+            position,
+            PET_OVERLAY_MIN_WINDOW_SIZE_PX,
+            PET_OVERLAY_MIN_WINDOW_SIZE_PX,
+        );
+        let _ = window.set_ignore_cursor_events(true);
+        let _ = show_pet_overlay_window_if_hidden(&window);
+    });
+    if let Err(error) = result {
+        log::warn!("failed to schedule pet overlay launch for menu-bar mode: {error}");
+    }
+}
+
+/// Keeps an enabled pet overlay on the desktop when the main window releases into menu-bar mode.
+pub(crate) fn retain_for_menu_bar(app: &AppHandle) -> bool {
+    let Some(window) = app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) else {
+        return false;
+    };
+    let Some(state) = app.try_state::<DesktopPetOverlayState>() else {
+        return false;
+    };
+    let (retain, should_show, always_on_top) = match state.0.lock() {
+        Ok(guard) => {
+            let retain = should_retain_pet_overlay_for_menu_bar(guard.last_sync_payload.as_ref());
+            let should_show = guard
+                .last_sync_payload
+                .as_ref()
+                .is_some_and(|payload| payload.visible && payload.policy.enabled);
+            let always_on_top = guard
+                .last_sync_payload
+                .as_ref()
+                .map(|payload| payload.policy.always_on_top)
+                .unwrap_or(true);
+            (retain, should_show, always_on_top)
+        }
+        Err(_) => return false,
+    };
+    if retain && should_show {
+        let _ = window.set_always_on_top(always_on_top);
+        let _ = show_pet_overlay_window_if_hidden(&window);
+    }
+    retain
+}
+
+pub(crate) fn notify_menu_bar_mode_changed(app: &AppHandle, active: bool) {
+    let _ = app.emit_to(
+        PET_OVERLAY_WINDOW_LABEL,
+        PET_OVERLAY_MENU_BAR_MODE_EVENT,
+        DesktopPetOverlayMenuBarModePayload { active },
+    );
+}
+
+pub(crate) fn request_close_from_context_menu(app: &AppHandle) {
+    let _ = app.emit_to(
+        PET_OVERLAY_WINDOW_LABEL,
+        PET_OVERLAY_CLOSE_REQUESTED_EVENT,
+        (),
+    );
+}
+
+/// Stops native hover polling when the pet overlay window is released.
 pub(crate) fn stop_native_mouse_polling(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     if let Some(state) = app.try_state::<DesktopPetOverlayState>() {
@@ -497,6 +651,37 @@ pub fn sync_desktop_pet_overlay_state<R: Runtime>(
         "sync_desktop_pet_overlay_state",
         caller_window.label(),
     )?;
+
+    match resolve_sync_desktop_pet_overlay_caller_action(
+        caller_window.label(),
+        app.get_webview_window(MAIN_WINDOW_LABEL).is_some(),
+        payload.policy.enabled,
+    ) {
+        SyncDesktopPetOverlayCallerAction::IgnoreWhileMainWindowOwnsOverlay => return Ok(()),
+        SyncDesktopPetOverlayCallerAction::DestroyStandaloneOverlay => {
+            {
+                let mut guard = state
+                    .0
+                    .lock()
+                    .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+                guard.last_sync_payload = Some(payload);
+                guard.window_state = None;
+                guard.active_pointer_id = None;
+                guard.momentum_generation = guard.momentum_generation.wrapping_add(1);
+            }
+            configure_pet_overlay_native_mouse_polling(app.clone(), state.inner(), false);
+            let destroy_app = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if destroy_app.get_webview_window(MAIN_WINDOW_LABEL).is_none() {
+                    if let Some(window) = destroy_app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) {
+                        let _ = window.destroy();
+                    }
+                }
+            });
+            return Ok(());
+        }
+        SyncDesktopPetOverlayCallerAction::ApplyPayload => {}
+    }
 
     let (drag_offset, element_metrics) = {
         let mut guard = state
@@ -881,27 +1066,147 @@ pub fn emit_desktop_pet_overlay_interaction_result<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn desktop_pet_overlay_show_main_window<R: Runtime>(
-    app: AppHandle<R>,
+pub fn desktop_pet_overlay_show_main_window(
+    app: AppHandle,
+    state: State<'_, DesktopPetOverlayState>,
     payload: DesktopPetOverlayShowMainWindowPayload,
-    caller_window: WebviewWindow<R>,
+    caller_window: WebviewWindow,
 ) -> Result<(), String> {
     validate_pet_overlay_command_caller_for_command(
         "desktop_pet_overlay_show_main_window",
         caller_window.label(),
     )?;
-    if let Some(window) = app.get_webview_window("main") {
-        window
-            .emit(
-                PET_OVERLAY_SHOW_MAIN_WINDOW_REQUESTED_EVENT,
-                payload.clone(),
-            )
-            .map_err(|error| error.to_string())?;
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        if let Ok(mut guard) = state.0.lock() {
+            guard.pending_show_main_window_request = None;
+        }
+        window.emit(PET_OVERLAY_SHOW_MAIN_WINDOW_REQUESTED_EVENT, payload.clone()).map_err(|error| error.to_string())?;
         window.unminimize().map_err(|error| error.to_string())?;
         window.show().map_err(|error| error.to_string())?;
         window.set_focus().map_err(|error| error.to_string())?;
+    } else {
+        {
+            let mut guard = state
+                .0
+                .lock()
+                .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+            guard.pending_show_main_window_request = Some(payload);
+        }
+        crate::window_chrome::request_show_main_window(&app);
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn desktop_pet_overlay_take_pending_show_main_window_request<R: Runtime>(
+    state: State<'_, DesktopPetOverlayState>,
+    caller_window: WebviewWindow<R>,
+) -> Result<Option<DesktopPetOverlayShowMainWindowPayload>, String> {
+    validate_pet_overlay_command_caller_for_command(
+        "desktop_pet_overlay_take_pending_show_main_window_request",
+        caller_window.label(),
+    )?;
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+    Ok(guard.pending_show_main_window_request.take())
+}
+
+#[tauri::command]
+pub fn desktop_pet_overlay_popup_context_menu(
+    app: AppHandle,
+    state: State<'_, DesktopPetOverlayState>,
+    payload: DesktopPetOverlayPopupContextMenuPayload,
+    caller_window: WebviewWindow,
+) -> Result<(), String> {
+    validate_pet_overlay_command_caller_for_command(
+        "desktop_pet_overlay_popup_context_menu",
+        caller_window.label(),
+    )?;
+    {
+        let guard = state
+            .0
+            .lock()
+            .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+        if guard
+            .last_sync_payload
+            .as_ref()
+            .is_some_and(|sync_payload| !sync_payload.policy.enabled)
+        {
+            return Err("Desktop pet overlay is disabled".to_string());
+        }
+    }
+    let trimmed = payload.close_label.trim();
+    let close_label = if trimmed.is_empty() {
+        "Close pet".to_string()
+    } else {
+        trimmed.to_string()
+    };
+    let menu_app = app.clone();
+    app.run_on_main_thread(move || {
+        // Keep the active native popup menu and item alive on the GUI main thread until the next
+        // popup replaces them: GTK (`popup_at_pointer`) and non-blocking native popup paths return
+        // before selection, while `tauri::menu::Menu` is `!Send`/`!Sync`.
+        std::thread_local! {
+            static ACTIVE_PET_CONTEXT_MENU: std::cell::RefCell<
+                Option<(tauri::menu::Menu<tauri::Wry>, tauri::menu::MenuItem<tauri::Wry>)>
+            > = const { std::cell::RefCell::new(None) };
+        }
+
+        let Ok(close_item) = tauri::menu::MenuItemBuilder::with_id(
+            crate::menu::ids::CLOSE_PET_OVERLAY_MENU_ID,
+            &close_label,
+        )
+        .build(&menu_app) else {
+            return;
+        };
+        let Ok(menu) = tauri::menu::Menu::with_items(&menu_app, &[&close_item]) else {
+            return;
+        };
+        if let Err(error) = caller_window.popup_menu(&menu) {
+            log::warn!("failed to pop up pet overlay context menu: {error}");
+            return;
+        }
+        ACTIVE_PET_CONTEXT_MENU.with(|slot| {
+            *slot.borrow_mut() = Some((menu, close_item));
+        });
+    })
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn desktop_record_local_state_changes<R: Runtime>(
+    state: State<'_, DesktopPetOverlayState>,
+    payload: DesktopLocalStateChangesPayload,
+    caller_window: WebviewWindow<R>,
+) -> Result<(), String> {
+    validate_pet_overlay_command_caller_for_command(
+        "desktop_record_local_state_changes",
+        caller_window.label(),
+    )?;
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+    merge_desktop_local_state_changes(&mut guard.local_state_changes, payload);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn desktop_read_local_state_changes<R: Runtime>(
+    state: State<'_, DesktopPetOverlayState>,
+    caller_window: WebviewWindow<R>,
+) -> Result<DesktopLocalStateChangesPayload, String> {
+    validate_pet_overlay_command_caller_for_command(
+        "desktop_read_local_state_changes",
+        caller_window.label(),
+    )?;
+    let guard = state
+        .0
+        .lock()
+        .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+    Ok(guard.local_state_changes.clone())
 }
 
 fn ensure_drag_offset_loaded<R: Runtime>(
@@ -1054,18 +1359,22 @@ fn validate_pet_overlay_command_caller_for_command(
     caller_label: &str,
 ) -> Result<(), String> {
     let allowed_labels: &[&str] = match command_name {
-        "sync_desktop_pet_overlay_state"
-        | "desktop_pet_overlay_set_input_locked"
+        "desktop_pet_overlay_set_input_locked"
         | "desktop_pet_overlay_reset_position"
-        | "emit_desktop_pet_overlay_interaction_result" => &[MAIN_WINDOW_LABEL],
+        | "emit_desktop_pet_overlay_interaction_result"
+        | "desktop_pet_overlay_take_pending_show_main_window_request" => &[MAIN_WINDOW_LABEL],
         "desktop_pet_overlay_start_drag_session"
         | "desktop_pet_overlay_apply_drag_delta"
         | "desktop_pet_overlay_release_drag_velocity"
         | "desktop_pet_overlay_apply_momentum_delta"
         | "desktop_pet_overlay_end_drag_session"
         | "desktop_pet_overlay_sync_element_metrics"
-        | "desktop_pet_overlay_show_main_window" => &[PET_OVERLAY_WINDOW_LABEL],
-        "desktop_pet_overlay_read_window_state" => &[MAIN_WINDOW_LABEL, PET_OVERLAY_WINDOW_LABEL],
+        | "desktop_pet_overlay_show_main_window"
+        | "desktop_pet_overlay_popup_context_menu" => &[PET_OVERLAY_WINDOW_LABEL],
+        "sync_desktop_pet_overlay_state"
+        | "desktop_pet_overlay_read_window_state"
+        | "desktop_record_local_state_changes"
+        | "desktop_read_local_state_changes" => &[MAIN_WINDOW_LABEL, PET_OVERLAY_WINDOW_LABEL],
         _ => {
             return Err(format!(
                 "Unknown desktop pet overlay command `{command_name}`"
@@ -1550,6 +1859,14 @@ mod tests {
             PET_OVERLAY_NATIVE_MOUSE_EVENT,
             "desktop_pet_overlay_native_mouse_changed",
         );
+        assert_eq!(
+            PET_OVERLAY_CLOSE_REQUESTED_EVENT,
+            "desktop_pet_overlay_close_requested",
+        );
+        assert_eq!(
+            PET_OVERLAY_MENU_BAR_MODE_EVENT,
+            "desktop_pet_overlay_menu_bar_mode_changed",
+        );
     }
 
     #[test]
@@ -1576,7 +1893,7 @@ mod tests {
             "sync_desktop_pet_overlay_state",
             PET_OVERLAY_WINDOW_LABEL,
         )
-        .is_err());
+        .is_ok());
         assert!(validate_pet_overlay_command_caller_for_command(
             "desktop_pet_overlay_set_input_locked",
             "main",
@@ -1667,6 +1984,119 @@ mod tests {
             "main",
         )
         .is_err());
+        assert!(validate_pet_overlay_command_caller_for_command(
+            "desktop_pet_overlay_take_pending_show_main_window_request",
+            "main",
+        )
+        .is_ok());
+        assert!(validate_pet_overlay_command_caller_for_command(
+            "desktop_pet_overlay_take_pending_show_main_window_request",
+            PET_OVERLAY_WINDOW_LABEL,
+        )
+        .is_err());
+        assert!(validate_pet_overlay_command_caller_for_command(
+            "desktop_pet_overlay_popup_context_menu",
+            PET_OVERLAY_WINDOW_LABEL,
+        )
+        .is_ok());
+        assert!(validate_pet_overlay_command_caller_for_command(
+            "desktop_pet_overlay_popup_context_menu",
+            "main",
+        )
+        .is_err());
+        for shared_command in [
+            "desktop_record_local_state_changes",
+            "desktop_read_local_state_changes",
+        ] {
+            assert!(validate_pet_overlay_command_caller_for_command(shared_command, "main").is_ok());
+            assert!(validate_pet_overlay_command_caller_for_command(
+                shared_command,
+                PET_OVERLAY_WINDOW_LABEL,
+            )
+            .is_ok());
+        }
+    }
+
+    #[test]
+    fn enforces_single_writer_ownership_between_main_and_standalone_overlay_sync() {
+        assert_eq!(
+            resolve_sync_desktop_pet_overlay_caller_action("main", true, true),
+            SyncDesktopPetOverlayCallerAction::ApplyPayload,
+        );
+        assert_eq!(
+            resolve_sync_desktop_pet_overlay_caller_action("main", true, false),
+            SyncDesktopPetOverlayCallerAction::ApplyPayload,
+        );
+        assert_eq!(
+            resolve_sync_desktop_pet_overlay_caller_action(PET_OVERLAY_WINDOW_LABEL, true, true),
+            SyncDesktopPetOverlayCallerAction::IgnoreWhileMainWindowOwnsOverlay,
+        );
+        assert_eq!(
+            resolve_sync_desktop_pet_overlay_caller_action(PET_OVERLAY_WINDOW_LABEL, false, true),
+            SyncDesktopPetOverlayCallerAction::ApplyPayload,
+        );
+        assert_eq!(
+            resolve_sync_desktop_pet_overlay_caller_action(PET_OVERLAY_WINDOW_LABEL, false, false),
+            SyncDesktopPetOverlayCallerAction::DestroyStandaloneOverlay,
+        );
+    }
+
+    #[test]
+    fn retains_the_pet_overlay_for_menu_bar_mode_only_when_enabled() {
+        assert!(!should_retain_pet_overlay_for_menu_bar(None));
+        let enabled_payload = sync_payload_with_input_lock(false);
+        assert!(should_retain_pet_overlay_for_menu_bar(Some(
+            &enabled_payload
+        )));
+
+        let mut disabled_payload = enabled_payload;
+        disabled_payload.policy.enabled = false;
+        assert!(!should_retain_pet_overlay_for_menu_bar(Some(
+            &disabled_payload
+        )));
+    }
+
+    #[test]
+    fn merges_local_state_changes_preserving_null_tombstones_for_removed_pets() {
+        let mut ledger = DesktopLocalStateChangesPayload::default();
+        merge_desktop_local_state_changes(
+            &mut ledger,
+            serde_json::from_value(json!({
+                "localSettings": {
+                    "desktopPetOverlayEnabledOverride": "inherit",
+                    "petsCompanionSizeScale": 1.25
+                },
+                "localPetSources": {
+                    "managed:pig": { "sourceKey": "managed:pig" }
+                }
+            }))
+            .expect("first delta should parse"),
+        );
+        merge_desktop_local_state_changes(
+            &mut ledger,
+            serde_json::from_value(json!({
+                "localSettings": {
+                    "desktopPetOverlayEnabledOverride": "disabled"
+                },
+                "localPetSources": {
+                    "managed:pig": null
+                }
+            }))
+            .expect("second delta should parse"),
+        );
+
+        assert_eq!(
+            ledger.local_settings.get("desktopPetOverlayEnabledOverride"),
+            Some(&json!("disabled")),
+        );
+        assert_eq!(
+            ledger.local_settings.get("petsCompanionSizeScale"),
+            Some(&json!(1.25)),
+        );
+        assert_eq!(
+            ledger.local_pet_sources.get("managed:pig"),
+            Some(&Value::Null),
+        );
     }
 
     #[test]
@@ -1683,6 +2113,7 @@ mod tests {
 
         assert!(permissions.contains(&Value::String("core:default".to_string())));
         for required_permission in [
+            "allow-sync-desktop-pet-overlay-state",
             "allow-desktop-pet-overlay-read-window-state",
             "allow-desktop-pet-overlay-start-drag-session",
             "allow-desktop-pet-overlay-apply-drag-delta",
@@ -1691,6 +2122,9 @@ mod tests {
             "allow-desktop-pet-overlay-end-drag-session",
             "allow-desktop-pet-overlay-sync-element-metrics",
             "allow-desktop-pet-overlay-show-main-window",
+            "allow-desktop-pet-overlay-popup-context-menu",
+            "allow-desktop-record-local-state-changes",
+            "allow-desktop-read-local-state-changes",
         ] {
             assert!(
                 permissions.contains(&Value::String(required_permission.to_string())),
@@ -1729,6 +2163,9 @@ mod tests {
             "allow-desktop-pet-overlay-set-input-locked",
             "allow-desktop-pet-overlay-reset-position",
             "allow-emit-desktop-pet-overlay-interaction-result",
+            "allow-desktop-pet-overlay-take-pending-show-main-window-request",
+            "allow-desktop-record-local-state-changes",
+            "allow-desktop-read-local-state-changes",
             "allow-start-system-task",
             "allow-cancel-system-task",
             "allow-get-system-task-snapshot",
@@ -1761,6 +2198,10 @@ mod tests {
             "allow-desktop-pet-overlay-sync-element-metrics",
             "allow-desktop-pet-overlay-apply-momentum-delta",
             "allow-desktop-pet-overlay-show-main-window",
+            "allow-desktop-pet-overlay-take-pending-show-main-window-request",
+            "allow-desktop-pet-overlay-popup-context-menu",
+            "allow-desktop-record-local-state-changes",
+            "allow-desktop-read-local-state-changes",
             "allow-start-system-task",
             "allow-respond-system-task-prompt",
         ] {

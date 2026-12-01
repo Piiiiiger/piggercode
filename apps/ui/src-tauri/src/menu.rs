@@ -65,6 +65,9 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         DesktopMenuAction::QuitApp => crate::menu_bar::quit(app),
         DesktopMenuAction::StopServicesAndQuit => crate::menu_bar::stop_services_and_quit(app),
         DesktopMenuAction::ToggleStartAtLogin => crate::menu_bar::toggle_start_at_login(app),
+        DesktopMenuAction::ClosePetOverlay => {
+            crate::pet_overlay::request_close_from_context_menu(app)
+        }
         DesktopMenuAction::Service { action, relay_url } => {
             crate::menu_bar::run_service_action(app, action, relay_url)
         }

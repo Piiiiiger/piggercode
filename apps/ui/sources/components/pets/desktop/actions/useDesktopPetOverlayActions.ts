@@ -4,6 +4,7 @@ import type { PetCompanionTrayItem } from '@/components/pets/activity';
 import {
     showMainWindowFromDesktopPetOverlay,
 } from '@/components/pets/desktop/bridge/desktopPetOverlayBridge';
+import { isDesktopPetOverlayWindowContext } from '@/components/pets/desktop/runtime/isDesktopPetOverlayWindowContext';
 import { createDefaultActionExecutor } from '@/sync/ops/actions/defaultActionExecutor';
 import { useApplyLocalSettings } from '@/sync/store/settingsWriters';
 
@@ -19,7 +20,14 @@ export function useDesktopPetOverlayActions(): Readonly<{
     tuck: () => void;
 }> {
     const applyLocalSettings = useApplyLocalSettings();
-    const executor = React.useMemo(() => createDefaultActionExecutor(), []);
+    const executor = React.useMemo(
+        () => createDefaultActionExecutor(
+            isDesktopPetOverlayWindowContext()
+                ? { openSession: () => undefined }
+                : undefined,
+        ),
+        [],
+    );
 
     const openTrayItem = React.useCallback(async (item: PetCompanionTrayItem) => {
         await openDesktopPetOverlayTrayItem({
