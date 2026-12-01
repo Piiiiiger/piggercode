@@ -93,4 +93,43 @@ describe('machine terminal ops (server-scoped routing)', () => {
         machineRpcWithServerScopeMock.mockResolvedValueOnce({ error: 'Method not found' });
         await expect(machineTerminalRepaint('machine-1', { terminalId: 't1' })).rejects.toThrow('daemon.terminal.repaint');
     });
+
+    it('applies bounded default RPC timeouts to ensure, restart, repaint, and close unless overridden', async () => {
+        const mod = await import('./machineTerminal') as Record<string, any>;
+        expect(mod.DEFAULT_MACHINE_TERMINAL_CONTROL_TIMEOUT_MS).toBe(12_000);
+        expect(mod.DEFAULT_MACHINE_TERMINAL_REPAINT_TIMEOUT_MS).toBe(8_000);
+
+        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, terminalId: 't1', reused: false });
+        await mod.machineTerminalEnsure('machine-1', { terminalKey: 'k', cwd: '/tmp', cols: 80, rows: 24 });
+        expect(machineRpcWithServerScopeMock).toHaveBeenLastCalledWith(expect.objectContaining({
+            timeoutMs: 12_000,
+        }));
+
+        const onIssuedSpy = vi.fn();
+        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, terminalId: 't1', reused: false });
+        await mod.machineTerminalRestart(
+            'machine-1',
+            { terminalKey: 'k', cwd: '/tmp', cols: 80, rows: 24 },
+            { timeoutMs: 5_000, onIssued: onIssuedSpy },
+        );
+        expect(machineRpcWithServerScopeMock).toHaveBeenLastCalledWith(expect.objectContaining({
+            timeoutMs: 5_000,
+            onIssued: expect.any(Function),
+        }));
+        const restartCall = machineRpcWithServerScopeMock.mock.calls.at(-1)?.[0] as { onIssued?: () => void };
+        restartCall.onIssued?.();
+        expect(onIssuedSpy).toHaveBeenCalledTimes(1);
+
+        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, cursor: 10 });
+        await mod.machineTerminalRepaint('machine-1', { terminalId: 't1' });
+        expect(machineRpcWithServerScopeMock).toHaveBeenLastCalledWith(expect.objectContaining({
+            timeoutMs: 8_000,
+        }));
+
+        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true });
+        await mod.machineTerminalClose('machine-1', { terminalId: 't1' });
+        expect(machineRpcWithServerScopeMock).toHaveBeenLastCalledWith(expect.objectContaining({
+            timeoutMs: 8_000,
+        }));
+    });
 });

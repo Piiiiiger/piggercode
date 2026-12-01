@@ -5,6 +5,7 @@ import { createEmptyTerminalSurfaceState, readTerminalSurfaceState } from '@/com
 import {
     isRecoverableTerminalRpcError,
     isRecoverableTerminalSessionErrorCode,
+    isTerminalRpcTimeoutError,
     resolveTerminalAutoRetryDelayMs,
     safeTimeoutClear,
     safeTimeoutSet,
@@ -41,6 +42,14 @@ const TERMINAL_READ_WAIT_MS = 15_000;
 /** Whether someone is looking at this device's view: the app in front and, where it has one, its window focused. */
 function isViewInUse(): boolean {
     return isHostVisible() && readHostWindowFocus() !== false;
+}
+
+function selectTerminalFailureMessage(response: Readonly<{ errorCode: string; error?: string | null }>): string {
+    const detail = typeof response.error === 'string' ? response.error.trim() : '';
+    if (detail.length > 0 && detail !== response.errorCode) {
+        return detail;
+    }
+    return response.errorCode;
 }
 
 /** `reconnecting`: connecting again while the view still shows the terminal's screen (it stays in sight). */
@@ -117,11 +126,12 @@ export function useMachineTerminalSession(params: Readonly<{
         autoRetryTimeoutRef.current = null;
     }, []);
 
-    const scheduleAutoRetry = React.useCallback((options?: Readonly<{ whileOffline?: boolean }>) => {
+    const scheduleAutoRetry = React.useCallback((options?: Readonly<{ whileOffline?: boolean; maxAttempts?: number }>) => {
         const nextAttempt = autoRetryAttemptRef.current + 1;
+        const maxAttempts = options?.maxAttempts ?? TERMINAL_AUTO_RETRY_MAX_ATTEMPTS;
         // A dropped connection (this app offline, e.g. in the background) comes back by itself: keep trying at
         // the longest pause instead of giving up after the usual attempts.
-        if (nextAttempt > TERMINAL_AUTO_RETRY_MAX_ATTEMPTS && options?.whileOffline !== true) {
+        if (nextAttempt > maxAttempts && options?.whileOffline !== true) {
             return false;
         }
 
@@ -369,10 +379,22 @@ export function useMachineTerminalSession(params: Readonly<{
                     rows: terminalSize.rows,
                     initialCommand: params.initialCommand ?? undefined,
                 };
-            const ensured = restartRequestedRef.current
-                ? await machineTerminalRestart(params.machineId, request)
-                : await machineTerminalEnsure(params.machineId, request);
-            restartRequestedRef.current = false;
+            let ensured;
+            if (restartRequestedRef.current) {
+                try {
+                    ensured = await machineTerminalRestart(params.machineId, request);
+                    restartRequestedRef.current = false;
+                } catch (restartError) {
+                    if (isTerminalRpcTimeoutError(restartError)) {
+                        // A timed-out restart may already have spawned a fresh PTY on the machine: reconnect with
+                        // idempotent ensure rather than killing the new PTY on retry.
+                        restartRequestedRef.current = false;
+                    }
+                    throw restartError;
+                }
+            } else {
+                ensured = await machineTerminalEnsure(params.machineId, request);
+            }
 
             if (canceled) return;
             if (ensured.ok && !ensured.reused) {
@@ -383,7 +405,7 @@ export function useMachineTerminalSession(params: Readonly<{
                 if (isRecoverableTerminalSessionErrorCode(ensured.errorCode) && scheduleAutoRetry()) {
                     return;
                 }
-                failTerminalSession(ensured.errorCode);
+                failTerminalSession(selectTerminalFailureMessage(ensured));
                 return;
             }
             resetAutoRetryState();
@@ -441,7 +463,7 @@ export function useMachineTerminalSession(params: Readonly<{
                     if (isRecoverableTerminalSessionErrorCode(read.errorCode) && scheduleAutoRetry()) {
                         return;
                     }
-                    failTerminalSession(read.errorCode);
+                    failTerminalSession(selectTerminalFailureMessage(read));
                     return;
                 }
 
@@ -520,10 +542,24 @@ export function useMachineTerminalSession(params: Readonly<{
 
         void start().catch((e) => {
             if (canceled) return;
-            if (isRecoverableTerminalRpcError(e) && scheduleAutoRetry({ whileOffline: isSocketIoDisconnectedError(e) })) {
+            const rpcTimedOut = isTerminalRpcTimeoutError(e);
+            const initialAckTimedOut = rpcTimedOut && !screenShownRef.current;
+            if (
+                isRecoverableTerminalRpcError(e)
+                && scheduleAutoRetry({
+                    whileOffline: isSocketIoDisconnectedError(e),
+                    ...(initialAckTimedOut ? { maxAttempts: 1 } : {}),
+                })
+            ) {
                 return;
             }
-            failTerminalSession(e instanceof Error ? e.message : 'terminal_error');
+            failTerminalSession(
+                rpcTimedOut
+                    ? 'terminal_rpc_target_unavailable'
+                    : e instanceof Error
+                        ? e.message
+                        : 'terminal_error',
+            );
         });
 
         return () => {
@@ -559,7 +595,7 @@ export function useMachineTerminalSession(params: Readonly<{
     React.useEffect(() => {
         return () => {
             if (!params.closeOnUnmount || !params.machineId || !terminalIdRef.current) return;
-            void machineTerminalClose(params.machineId, { terminalId: terminalIdRef.current });
+            void machineTerminalClose(params.machineId, { terminalId: terminalIdRef.current }).catch(() => undefined);
         };
     }, [params.closeOnUnmount, params.machineId]);
 

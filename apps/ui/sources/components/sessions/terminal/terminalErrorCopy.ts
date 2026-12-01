@@ -7,6 +7,9 @@ export type TerminalErrorCopy = Readonly<{
 const COPY_BY_ERROR_CODE: Record<string, TerminalErrorCopy> = {
     terminal_missing_machine_target: { bodyKey: 'terminalEmbedded.errors.missingMachineTarget' },
     terminal_rpc_target_unavailable: { bodyKey: 'terminalEmbedded.errors.rpcTargetUnavailable' },
+    MACHINE_RPC_TIMEOUT: { bodyKey: 'terminalEmbedded.errors.rpcTargetUnavailable' },
+    SOCKET_ACK_TIMEOUT: { bodyKey: 'terminalEmbedded.errors.rpcTargetUnavailable' },
+    'operation has timed out': { bodyKey: 'terminalEmbedded.errors.rpcTargetUnavailable' },
     terminal_machine_waiting: { bodyKey: 'terminalEmbedded.errors.machineWaiting' },
     terminal_disabled: { bodyKey: 'terminalEmbedded.errors.disabled' },
     terminal_not_found: { bodyKey: 'terminalEmbedded.errors.notFound' },
@@ -19,5 +22,8 @@ const COPY_BY_ERROR_CODE: Record<string, TerminalErrorCopy> = {
 export function resolveTerminalErrorCopy(errorCode: string | null): TerminalErrorCopy | null {
     const code = typeof errorCode === 'string' ? errorCode.trim() : '';
     if (!code) return null;
+    if (code.startsWith('Machine RPC timed out after ')) {
+        return COPY_BY_ERROR_CODE.MACHINE_RPC_TIMEOUT;
+    }
     return COPY_BY_ERROR_CODE[code] ?? null;
 }

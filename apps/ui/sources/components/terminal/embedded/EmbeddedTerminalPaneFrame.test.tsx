@@ -188,4 +188,35 @@ describe('EmbeddedTerminalPaneFrame', () => {
         expect(badge).toBeTruthy();
         expect(findTestInstanceByTypeContainingText(badge!, 'Text', 'terminalEmbedded.reconnecting')).toBeTruthy();
     });
+
+    it('renders a single loading message without duplicate stacked common.loading text while connecting', async () => {
+        const controller: EmbeddedTerminalPaneController = {
+            status: 'connecting',
+            error: null,
+            detectedUrl: null,
+            onInput: () => {},
+            onResize: () => {},
+            onReady: () => {},
+            clearTerminal: () => {},
+            requestRestart: () => {},
+            retryConnect: () => {},
+            dismissDetectedUrl: () => {},
+        };
+
+        const screen = await renderScreen(
+            React.createElement(EmbeddedTerminalPaneFrame, {
+                title: 'Agent terminal',
+                controller,
+                surface: React.createElement('TerminalSurface'),
+                testIdPrefix: 'agent-terminal',
+                platformOS: 'web',
+            }),
+        );
+
+        const overlay = screen.findByTestId('agent-terminal-overlay');
+        expect(overlay).toBeTruthy();
+        const loadingNodes = overlay!.findAll((node) => String(node.type) === 'Text' && node.props.children === 'common.loading');
+        expect(loadingNodes).toHaveLength(1);
+        expect(screen.findByTestId('agent-terminal-overlay-body')?.props.children).toBe('common.loading');
+    });
 });

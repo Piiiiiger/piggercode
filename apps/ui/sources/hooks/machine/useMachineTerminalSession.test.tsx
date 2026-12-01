@@ -947,4 +947,126 @@ describe('useMachineTerminalSession', () => {
             await hook.unmount();
         }
     });
+
+    it('surfaces specific daemon error messages (such as an offline shared folder) while keeping generic error codes intact, and caps initial ack-timeout retries to 1', async () => {
+        const terminalRef = { current: null };
+        machineTerminalEnsureMock.mockResolvedValueOnce({
+            ok: false,
+            errorCode: 'terminal_cwd_denied',
+            error: '~/code is a folder the computer laptop shares here, and that computer is not answering now.',
+        });
+
+        const specific = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: '~/code/repo',
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'ws-shared-offline',
+            terminalRef,
+        }));
+        try {
+            await flushHookEffects();
+            expect(specific.getCurrent().status).toBe('error');
+            expect(specific.getCurrent().error).toBe(
+                '~/code is a folder the computer laptop shares here, and that computer is not answering now.',
+            );
+        } finally {
+            await specific.unmount();
+        }
+
+        // Ack timeouts during initial connecting (before any screen is shown) retry once, then surface error + Retry
+        machineTerminalEnsureMock.mockReset();
+        const ackTimeoutErr = Object.assign(new Error('operation has timed out'), {
+            code: 'SOCKET_ACK_TIMEOUT',
+            rpcErrorCode: 'SOCKET_ACK_TIMEOUT',
+        });
+        machineTerminalEnsureMock
+            .mockRejectedValueOnce(ackTimeoutErr)
+            .mockRejectedValueOnce(ackTimeoutErr);
+
+        const timedOut = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: null,
+            launch: agentLaunch,
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'session-attach:ack-timeout',
+            terminalRef,
+        }));
+        try {
+            await flushHookEffects();
+            await vi.waitFor(async () => {
+                await flushHookEffects();
+                expect(timedOut.getCurrent().status).toBe('error');
+            }, { timeout: 2_500 });
+            expect(machineTerminalEnsureMock).toHaveBeenCalledTimes(2);
+            expect(timedOut.getCurrent().error).toBe('terminal_rpc_target_unavailable');
+        } finally {
+            await timedOut.unmount();
+        }
+
+        // Outer server-scoped MACHINE_RPC_TIMEOUT is classified identically to socket ack timeout
+        machineTerminalEnsureMock.mockReset();
+        const machineTimeoutErr = Object.assign(
+            new Error('Machine RPC timed out after 12000ms while using active scope for daemon.terminal.ensure'),
+            { code: 'MACHINE_RPC_TIMEOUT' },
+        );
+        machineTerminalEnsureMock
+            .mockRejectedValueOnce(machineTimeoutErr)
+            .mockRejectedValueOnce(machineTimeoutErr);
+
+        const machineTimedOut = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: null,
+            launch: agentLaunch,
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'session-attach:machine-rpc-timeout',
+            terminalRef,
+        }));
+        try {
+            await flushHookEffects();
+            await vi.waitFor(async () => {
+                await flushHookEffects();
+                expect(machineTimedOut.getCurrent().status).toBe('error');
+            }, { timeout: 2_500 });
+            expect(machineTerminalEnsureMock).toHaveBeenCalledTimes(2);
+            expect(machineTimedOut.getCurrent().error).toBe('terminal_rpc_target_unavailable');
+        } finally {
+            await machineTimedOut.unmount();
+        }
+
+        // Timed-out restart does not run destructive restart a second time on retry; unmount close swallows rejections
+        machineTerminalEnsureMock.mockReset();
+        machineTerminalRestartMock.mockReset();
+        machineTerminalCloseMock.mockReset();
+        machineTerminalEnsureMock.mockResolvedValue({ ok: true, terminalId: 'terminal-1', reused: false });
+        machineTerminalStreamReadMock.mockImplementation(() => new Promise(() => {}));
+        machineTerminalRestartMock.mockRejectedValueOnce(machineTimeoutErr);
+        machineTerminalCloseMock.mockRejectedValueOnce(machineTimeoutErr);
+
+        const restartable = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: '/tmp',
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'restart-timeout-once',
+            terminalRef,
+            closeOnUnmount: true,
+        }));
+        await flushHookEffects();
+        expect(machineTerminalEnsureMock).toHaveBeenCalledTimes(1);
+
+        restartable.getCurrent().requestRestart();
+        await flushHookEffects();
+        await vi.waitFor(async () => {
+            await flushHookEffects();
+            expect(machineTerminalEnsureMock).toHaveBeenCalledTimes(2);
+        }, { timeout: 2_500 });
+        expect(machineTerminalRestartMock).toHaveBeenCalledTimes(1);
+
+        await restartable.unmount();
+        await flushHookEffects();
+        expect(machineTerminalCloseMock).toHaveBeenCalledTimes(1);
+    });
 });

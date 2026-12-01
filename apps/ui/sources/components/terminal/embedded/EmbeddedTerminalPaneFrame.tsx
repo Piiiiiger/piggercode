@@ -60,11 +60,17 @@ export const EmbeddedTerminalPaneFrame = React.memo(function EmbeddedTerminalPan
     // or one that failed or ended, is covered.
     const isReconnecting = props.controller.status === 'reconnecting';
     const shouldShowOverlay = props.controller.status !== 'connected' && !isReconnecting;
+    const waitingCopy = props.controller.status !== 'error' && props.controller.status !== 'exited'
+        ? resolveTerminalErrorCopy(props.controller.error)
+        : null;
+
     const overlayTitle = props.controller.status === 'error'
         ? t('common.error')
         : props.controller.status === 'exited'
             ? t('common.unavailable')
-            : t('common.loading');
+            : waitingCopy
+                ? t('common.loading')
+                : null;
 
     const overlayBody = React.useMemo(() => {
         if (props.controller.status !== 'error') {
@@ -169,7 +175,7 @@ export const EmbeddedTerminalPaneFrame = React.memo(function EmbeddedTerminalPan
                 ) : null}
                 {shouldShowOverlay ? (
                     <View testID={testId('overlay')} style={styles.overlay} pointerEvents="auto">
-                        <Text style={styles.overlayTitle}>{overlayTitle}</Text>
+                        {overlayTitle ? <Text style={styles.overlayTitle}>{overlayTitle}</Text> : null}
                         <Text testID={testId('overlay-body')} style={styles.overlayBody}>{overlayBody}</Text>
 
                         {props.controller.status === 'error' ? (

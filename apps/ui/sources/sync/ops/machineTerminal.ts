@@ -32,10 +32,19 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
 
+export const DEFAULT_MACHINE_TERMINAL_CONTROL_TIMEOUT_MS = 12_000;
+export const DEFAULT_MACHINE_TERMINAL_REPAINT_TIMEOUT_MS = 8_000;
+
 type MachineTerminalOpts = Readonly<{
     serverId?: string | null;
     timeoutMs?: number | null;
+    onIssued?: () => void;
 }>;
+
+function resolveTimeoutMs(explicit: number | null | undefined, fallbackMs: number): number | undefined {
+    if (explicit === null) return undefined;
+    return typeof explicit === 'number' ? explicit : fallbackMs;
+}
 
 function throwUnsupportedResponse(method: string): never {
     throw new Error(`Unsupported response from machine RPC (${method})`);
@@ -50,7 +59,7 @@ export async function machineTerminalEnsure(
     const response = await machineRpcWithServerScope<unknown, DaemonTerminalEnsureRequest>({
         machineId,
         serverId: opts?.serverId,
-        timeoutMs: opts?.timeoutMs ?? undefined,
+        timeoutMs: resolveTimeoutMs(opts?.timeoutMs, DEFAULT_MACHINE_TERMINAL_CONTROL_TIMEOUT_MS),
         method: RPC_METHODS.DAEMON_TERMINAL_ENSURE,
         payload,
     });
@@ -130,7 +139,7 @@ export async function machineTerminalClose(
     const response = await machineRpcWithServerScope<unknown, DaemonTerminalCloseRequest>({
         machineId,
         serverId: opts?.serverId,
-        timeoutMs: opts?.timeoutMs ?? undefined,
+        timeoutMs: resolveTimeoutMs(opts?.timeoutMs, DEFAULT_MACHINE_TERMINAL_REPAINT_TIMEOUT_MS),
         method: RPC_METHODS.DAEMON_TERMINAL_CLOSE,
         payload,
     });
@@ -154,7 +163,7 @@ export async function machineTerminalRepaint(
     const response = await machineRpcWithServerScope<unknown, DaemonTerminalRepaintRequest>({
         machineId,
         serverId: opts?.serverId,
-        timeoutMs: opts?.timeoutMs ?? undefined,
+        timeoutMs: resolveTimeoutMs(opts?.timeoutMs, DEFAULT_MACHINE_TERMINAL_REPAINT_TIMEOUT_MS),
         method: RPC_METHODS.DAEMON_TERMINAL_REPAINT,
         payload,
     });
@@ -174,9 +183,12 @@ export async function machineTerminalRestart(
     const response = await machineRpcWithServerScope<unknown, DaemonTerminalRestartRequest>({
         machineId,
         serverId: opts?.serverId,
-        timeoutMs: opts?.timeoutMs ?? undefined,
+        timeoutMs: resolveTimeoutMs(opts?.timeoutMs, DEFAULT_MACHINE_TERMINAL_CONTROL_TIMEOUT_MS),
         method: RPC_METHODS.DAEMON_TERMINAL_RESTART,
         payload,
+        onIssued: () => {
+            opts?.onIssued?.();
+        },
     });
     const parsed = DaemonTerminalRestartResponseSchema.safeParse(response);
     if (!parsed.success) {
