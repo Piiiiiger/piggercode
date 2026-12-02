@@ -199,7 +199,7 @@ import {
 import { getSessionNotificationTitle } from '@/agent/runtime/readyNotificationContext';
 import { publishShutdownStateBestEffort } from './lifecycle/publishShutdownState';
 import type { SessionHandoffLocalMetadataSource } from '@/session/handoff/metadata/runtimeLocalSessionHandoffMetadata';
-import { selectPreferredTmuxSessionName, TmuxUtilities, isTmuxAvailable } from '@/integrations/tmux';
+import { prepareTmuxSocketRoot, selectPreferredTmuxSessionName, TmuxUtilities, isTmuxAvailable } from '@/integrations/tmux';
 import { resolveTerminalRequestFromSpawnOptions } from '@/terminal/runtime/terminalConfig';
 import { validateEnvVarRecordStrict } from '@/terminal/runtime/envVarSanitization';
 import {
@@ -288,6 +288,7 @@ import {
 import { buildConnectedServiceUxDiagnostic } from './connectedServices/diagnostics/connectedServiceUxDiagnostics';
 import { shouldResolveConnectedServiceAuthForSpawn } from './connectedServices/shouldResolveConnectedServiceAuthForSpawn';
 import { ConnectedServiceRefreshCoordinator } from './connectedServices/refresh/ConnectedServiceRefreshCoordinator';
+import { applyRefreshedConnectedServiceAuthToTargets } from './connectedServices/refresh/applyRefreshedConnectedServiceAuthToTargets';
 import { prepareConnectedServiceAuthGroupCandidateForSwitch } from './connectedServices/refresh/prepareConnectedServiceAuthGroupCandidateForSwitch';
 import { ConnectedServiceAuthGroupQuotaProbeIncompleteError } from './connectedServices/accountGroups/switching/ConnectedServiceAuthGroupSwitchCoordinator';
 import { createConnectedServiceGroupMutationCurrentnessValidator } from './connectedServices/credentials/createConnectedServiceGroupMutationCurrentnessValidator';
@@ -4539,77 +4540,89 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             };
 
             if (useTmux && tmuxSessionName !== undefined) {
-              // Resolve empty-string session name (legacy "current/most recent") deterministically.
               let resolvedTmuxSessionName = tmuxSessionName;
-              if (tmuxSessionName === '') {
-                try {
-                  const tmuxForDiscovery = new TmuxUtilities(undefined, tmuxCommandEnv);
-                  const listResult = await tmuxForDiscovery.executeTmuxCommand([
-                    'list-sessions',
-                    '-F',
-                    '#{session_name}\t#{session_attached}\t#{session_last_attached}',
-                  ]);
-                  resolvedTmuxSessionName =
-                    selectPreferredTmuxSessionName(listResult?.stdout ?? '') ?? TmuxUtilities.DEFAULT_SESSION_NAME;
-                } catch (error) {
-                  logger.debug('[DAEMON RUN] Failed to resolve current/most-recent tmux session; defaulting to "happy"', error);
-                  resolvedTmuxSessionName = TmuxUtilities.DEFAULT_SESSION_NAME;
-                }
-              }
-
-              // Try to spawn in tmux session
-              const sessionDesc = resolvedTmuxSessionName || 'current/most recent session';
-              logger.debug(`[DAEMON RUN] Attempting to spawn session in tmux: ${sessionDesc}`);
-
-              const agentSubcommand = resolveCliSubcommandFromBackendTarget(backendTarget);
-              const windowName = `happy-${Date.now()}-${agentSubcommand}`;
-              const tmuxTarget = `${resolvedTmuxSessionName}:${windowName}`;
-
-              const terminalRuntimeArgs = [
-                '--happy-terminal-mode',
-                'tmux',
-                '--happy-terminal-requested',
-                'tmux',
-                '--happy-tmux-target',
-                tmuxTarget,
-                ...(tmuxTmpDir ? ['--happy-tmux-tmpdir', tmuxTmpDir] : []),
-              ];
-
-                  const { commandTokens, tmuxEnv } = await buildTmuxSpawnConfig({
-                    agent: agentSubcommand,
-                    directory: resolvedDirectory,
-                    extraEnv: extraEnvForChildWithMessage,
-                    startingMode: terminalPresentation?.startingMode ?? 'remote',
-                    processEnv: sessionChildProcessEnv,
-                    homeDir: configuration.happyHomeDir,
-                    serverSelectionEnv: childServerSelectionEnv,
-                    tmuxCommandEnv,
-                    launchOptions: runnerLaunchOptions,
-                    extraArgs: [
-                      ...terminalRuntimeArgs,
-                  ...sessionControlArgs,
-                    ],
-                  });
-              const tmux = new TmuxUtilities(resolvedTmuxSessionName, tmuxCommandEnv);
-
-          // Spawn in tmux with environment variables
-          // IMPORTANT: `spawnInTmux` uses `-e KEY=VALUE` flags for the window.
-          // Use merged env so tmux mode matches regular process spawn behavior.
-          // Note: this may add many `-e` flags; if it becomes a problem we can optimize
-          // by diffing against `tmux show-environment` in a follow-up.
+              let tmux: TmuxUtilities | null = null;
+              let tmuxResult: Awaited<ReturnType<TmuxUtilities['spawnInTmux']>>;
+              let socketRootError: unknown = null;
               if (tmuxTmpDir) {
                 try {
-                  await fs.mkdir(tmuxTmpDir, { recursive: true });
+                  await prepareTmuxSocketRoot(tmuxTmpDir);
                 } catch (error) {
-                  logger.debug('[DAEMON RUN] Failed to ensure TMUX_TMPDIR exists; tmux may fail to start', error);
+                  socketRootError = error;
                 }
               }
+              if (socketRootError !== null) {
+                tmuxResult = {
+                  success: false,
+                  launchDisposition: 'not_started',
+                  cleanupIncomplete: false,
+                  error: socketRootError instanceof Error ? socketRootError.message : String(socketRootError),
+                };
+              } else {
+                // Resolve empty-string session name (legacy "current/most recent") deterministically.
+                if (tmuxSessionName === '') {
+                  try {
+                    const tmuxForDiscovery = new TmuxUtilities(undefined, tmuxCommandEnv);
+                    const listResult = await tmuxForDiscovery.executeTmuxCommand([
+                      'list-sessions',
+                      '-F',
+                      '#{session_name}\t#{session_attached}\t#{session_last_attached}',
+                    ]);
+                    resolvedTmuxSessionName =
+                      selectPreferredTmuxSessionName(listResult?.stdout ?? '') ?? TmuxUtilities.DEFAULT_SESSION_NAME;
+                  } catch (error) {
+                    logger.debug('[DAEMON RUN] Failed to resolve current/most-recent tmux session; defaulting to "happy"', error);
+                    resolvedTmuxSessionName = TmuxUtilities.DEFAULT_SESSION_NAME;
+                  }
+                }
 
-              const tmuxResult = await tmux.spawnInTmux(commandTokens, {
-                sessionName: resolvedTmuxSessionName,
-                windowName: windowName,
-                cwd: resolvedDirectory
-              }, tmuxEnv);  // Pass complete environment for tmux session
+                // Try to spawn in tmux session
+                const sessionDesc = resolvedTmuxSessionName || 'current/most recent session';
+                logger.debug(`[DAEMON RUN] Attempting to spawn session in tmux: ${sessionDesc}`);
+
+                const agentSubcommand = resolveCliSubcommandFromBackendTarget(backendTarget);
+                const windowName = `happy-${Date.now()}-${agentSubcommand}`;
+                const tmuxTarget = `${resolvedTmuxSessionName}:${windowName}`;
+
+                const terminalRuntimeArgs = [
+                  '--happy-terminal-mode',
+                  'tmux',
+                  '--happy-terminal-requested',
+                  'tmux',
+                  '--happy-tmux-target',
+                  tmuxTarget,
+                  ...(tmuxTmpDir ? ['--happy-tmux-tmpdir', tmuxTmpDir] : []),
+                ];
+
+                const { commandTokens, tmuxEnv } = await buildTmuxSpawnConfig({
+                  agent: agentSubcommand,
+                  directory: resolvedDirectory,
+                  extraEnv: extraEnvForChildWithMessage,
+                  startingMode: terminalPresentation?.startingMode ?? 'remote',
+                  processEnv: sessionChildProcessEnv,
+                  homeDir: configuration.happyHomeDir,
+                  serverSelectionEnv: childServerSelectionEnv,
+                  tmuxCommandEnv,
+                  launchOptions: runnerLaunchOptions,
+                  extraArgs: [
+                    ...terminalRuntimeArgs,
+                    ...sessionControlArgs,
+                  ],
+                });
+                const tmuxClient = new TmuxUtilities(resolvedTmuxSessionName, tmuxCommandEnv);
+                tmux = tmuxClient;
+
+                // Spawn in tmux with environment variables
+                // IMPORTANT: `spawnInTmux` uses `-e KEY=VALUE` flags for the window.
+                // Use merged env so tmux mode matches regular process spawn behavior.
+                // Note: this may add many `-e` flags; if it becomes a problem we can optimize
+                // by diffing against `tmux show-environment` in a follow-up.
+                tmuxResult = await tmuxClient.spawnInTmux(commandTokens, {
+                  sessionName: resolvedTmuxSessionName,
+                  windowName: windowName,
+                  cwd: resolvedDirectory
+                }, tmuxEnv);  // Pass complete environment for tmux session
+              }
 
           if (tmuxResult.success) {
             logger.debug(`[DAEMON RUN] Successfully spawned in tmux session: ${tmuxResult.sessionId}, PID: ${tmuxResult.pid}`);
@@ -4674,7 +4687,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   ...(tmuxTmpDir ? { tmuxTmpDir } : {}),
                   disposeUnboundHost: async () => {
                     const target = `${tmuxSession}:${tmuxResult.windowId ?? ''}`;
-                    if (!await tmux.killWindow(target)) {
+                    if (!tmux || !await tmux.killWindow(target)) {
                       throw new Error(`Failed to dispose unbound tmux window ${target}`);
                     }
                   },
@@ -8099,46 +8112,15 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
           return { appliedRuntimeIdentityKeys: new Set<string>() };
         }
 
-        const appliedSessionIds = new Set<string>();
-        const appliedRuntimeIdentityKeys = new Set<string>();
-        for (const target of event.affectedTargets) {
-          const sessionId = String(target.sessionId ?? '').trim();
-          if (!sessionId || appliedSessionIds.has(sessionId)) continue;
-          const selection = target.selectionsByServiceId.get(event.binding.serviceId);
-          if (!selection) continue;
-          const activeProfileId = selection.kind === 'profile'
-            ? selection.profileId
-            : selection.activeProfileId;
-          if (activeProfileId !== event.binding.profileId) continue;
+        const { appliedRuntimeIdentityKeys, restartTargets } = await applyRefreshedConnectedServiceAuthToTargets({
+          event,
+          applyAuth: applyRefreshedConnectedServiceAuth,
+        });
 
-          const result = await applyRefreshedConnectedServiceAuth({
-            sessionId,
-            serviceId: event.binding.serviceId,
-            groupId: selection.kind === 'group' ? selection.groupId : null,
-            activeProfileId,
-            generation: selection.kind === 'group' ? selection.generation : null,
-            credentialRevision: event.credentialRevision,
-            reason: event.trigger,
-            switchReason: 'automatic_runtime_failure',
-            fromProfileId: activeProfileId,
-          });
-          if (!result.ok) {
-            if (result.errorCode === 'restart_disallowed_by_execution_policy') continue;
-            throw new Error(`connected_service_refreshed_auth_application_failed:${result.errorCode ?? 'unknown'}`);
-          }
-          if (result.action !== 'hot_applied') continue;
-          appliedSessionIds.add(sessionId);
-          for (const affectedTarget of event.affectedTargets) {
-            if (
-              affectedTarget.sessionId === sessionId
-              && affectedTarget.pid === target.pid
-            ) {
-              appliedRuntimeIdentityKeys.add(affectedTarget.runtimeIdentityKey);
-            }
-          }
-        }
-
-        await restartAfterAuthUpdated(event);
+        await restartAfterAuthUpdated({
+          ...event,
+          affectedTargets: restartTargets.map(({ target }) => target),
+        });
         return { appliedRuntimeIdentityKeys };
       };
       const refreshStartup = startConnectedServiceRefreshStartup({

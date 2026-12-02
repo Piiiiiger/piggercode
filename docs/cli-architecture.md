@@ -1534,6 +1534,16 @@ daemon registration and webhook completion. The common owner binds the reported
 session before waking its existing pending queue and clears stale Stop state when
 an explicit resume is accepted. Automatic recovery is a new launch attempt, so it
 does not reuse the original caller's already accepted request nonce.
+The shared tmux spawn owner creates a missing socket root before contacting tmux;
+passing the root only into the pane's environment would create the host on the
+ambient server while recording a different attachment endpoint. On macOS, a new
+PiggerCode-owned tmux host defaults to a private socket root under `/tmp` scoped
+to the PiggerCode installation and its executable path (`piggercode-tmux-<uid>-<scope>`),
+verified as owner-only (`0700`) before contacting tmux. An update can change the
+path macOS uses for protected-folder grants while the previous tmux server is
+still running: new hosts use the current executable's socket, existing attachments
+continue to use their recorded sockets, and explicit socket roots and shared tmux
+sessions retain their selected server.
 For these shared provider-attach runtimes, the hosted native TUI is optional:
 `spawnHooks.resolveDaemonTerminalPresentation` keeps the controller headless,
 and `createSharedProviderLocalControl.onTerminalExit` releases the local-control
@@ -1752,7 +1762,10 @@ local custody still refuses a changed target; transport failures remain retryabl
 
 On Linux, new daemon-spawned runners use a systemd user scope when the provisioned
 `happier-jobs.slice` policy is available. Otherwise the runner launches directly
-and inherits the launching process's cgroup. The installed daemon service uses
+and inherits the launching process's cgroup. The scope sets `OOMPolicy=continue`:
+when the kernel OOM-kills one process inside it, such as a tool command, only that
+process fails and the runner and its agent keep running. With systemd's default
+`stop`, one such kill stopped the whole Session. The installed daemon service uses
 `KillMode=process` so direct children can survive a daemon restart. Reattachment
 tracks existing sessions in their current cgroups.
 
@@ -1899,6 +1912,13 @@ not authorize marker deletion. Failed terminal-exit staging retains tracking and
 marker evidence. Visible-console startup reports the early exit immediately;
 the tracked exit owner completes retirement separately and logs cleanup failure
 without discarding the remaining custody evidence.
+
+In current development, routine `writeSessionMarker` refreshes preserve the existing
+marker's `activeTurnId` for the same Session under the marker mutation lock.
+`updateSessionMarkerActiveTurn` owns lifecycle changes to that field. A delayed
+metadata webhook therefore cannot resurrect a completed turn or erase an active
+one before daemon reattachment; the webhook does not copy volatile turn state.
+The marker format and restart-admission rules are unchanged.
 
 Development startup recovery uses `daemonProcessScopeIdentity.ts` to keep runners
 within their owning Happier home and daemon lifecycle. Markerless recovery requires

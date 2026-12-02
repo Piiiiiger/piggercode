@@ -103,9 +103,14 @@ export async function runScmCommand(input: {
         const shared = await checkSharedFolderPath(input.cwd);
         if (shared.problem) return { success: false, stdout: '', stderr: shared.problem, exitCode: -1 };
     }
+    const globalArgs = input.bin === 'git' ? ['--no-optional-locks'] : [];
+    // Working-tree diffs can refresh the index even with --no-optional-locks.
+    if (input.bin === 'git' && input.args[0] === 'diff') {
+        globalArgs.push('-c', 'diff.autoRefreshIndex=false');
+    }
     const args = inSharedFolder
-        ? [input.bin === 'git' ? '-C' : '--cwd', input.cwd, ...input.args]
-        : input.args;
+        ? [...globalArgs, input.bin === 'git' ? '-C' : '--cwd', input.cwd, ...input.args]
+        : [...globalArgs, ...input.args];
     return await new Promise((resolvePromise) => {
         const child = spawn(input.bin, args, {
             cwd: inSharedFolder ? '/' : input.cwd,

@@ -293,4 +293,56 @@ describe('ConnectedServiceRefreshCoordinator runtime-registry currency', () => {
     expect(adoptCredentialRevision).not.toHaveBeenCalled();
     expect(activeRevision(runtimeRegistry, { kind: 'session', pid: 505 }, 'openai-codex')).toBe(sourceRevision);
   });
+
+  it('addresses credential updates only to sessions, never to an execution run hosted by a session of another agent', async () => {
+    const runtimeRegistry = new ConnectedServiceRuntimeRegistry();
+    const bindingsRaw = {
+      v: 1,
+      bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' } },
+    } as const;
+    const selection = { kind: 'profile', serviceId: 'openai-codex', profileId: 'work', credentialRevision: sourceRevision } as const;
+    runtimeRegistry.registerTarget({
+      pid: 401,
+      agentId: 'codex',
+      sessionId: 'codex-session',
+      materializationKey: 'codex-session',
+      connectedServicesBindingsRaw: bindingsRaw,
+      connectedServiceSelectionsEnv: selectionEnv([selection]),
+    });
+    // A codex execution run inside a Claude session keeps the parent's session id and runner pid.
+    runtimeRegistry.registerRunTarget({
+      runKey: 'execution_run:codex-in-claude',
+      pid: 501,
+      agentId: 'codex',
+      sessionId: 'claude-session',
+      materializationKey: 'execution_run:codex-in-claude',
+      connectedServicesBindingsRaw: bindingsRaw,
+      connectedServiceSelectionsEnv: selectionEnv([selection]),
+    });
+    const onAuthUpdated = vi.fn(async () => ({ appliedRuntimeIdentityKeys: new Set<string>() }));
+    const coordinator = new ConnectedServiceRefreshCoordinator({
+      management: createManagingMachineConnectedServiceManagement(),
+      api: {} as ApiClient,
+      credentials: { token: 'happy-token', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(9) } },
+      machineIdProvider: () => 'current-daemon',
+      activeServerDir: '/tmp/happier-registry-currency-server',
+      baseDir: '/tmp/happier-registry-currency',
+      refreshWindowMs: 60_000,
+      refreshLeaseMs: 30_000,
+      now: () => 3_000_000,
+      runtimeRegistry,
+      onAuthUpdated,
+    });
+
+    await coordinator.handleExternalCredentialUpdate({
+      serviceId: 'openai-codex',
+      profileId: 'work',
+      credentialBoundary: { status: 'absent' },
+      executionAuthority: 'passive_projection',
+    });
+
+    expect(onAuthUpdated).toHaveBeenCalledOnce();
+    const [[event]] = onAuthUpdated.mock.calls as unknown as [[{ affectedTargets: ReadonlyArray<{ sessionId?: string | null }> }]];
+    expect(event.affectedTargets.map((target) => target.sessionId)).toEqual(['codex-session']);
+  });
 });

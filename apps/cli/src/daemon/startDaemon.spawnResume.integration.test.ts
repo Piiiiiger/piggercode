@@ -3412,6 +3412,79 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
+  it('treats an unsafe tmux socket root as a pre-launch tmux failure: falls back for runner sessions and reports the tmux window error for nativeTerminal', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
+    const root = await mkdtemp(join(tmpdir(), 'piggercode-tmux-unsafe-root-'));
+    const badTmpDir = join(root, 'socket-root-blocked-by-file');
+    await writeFile(badTmpDir, 'not-a-directory');
+    const terminal = { mode: 'tmux', tmux: { sessionName: '', isolated: true, tmpDir: badTmpDir } } as const;
+    let run: Promise<void> | null = null;
+    try {
+      const catalog = await import('@/backends/catalog');
+      const tmux = await import('@/integrations/tmux');
+      const { codexDaemonSpawnHooks } = await import('@/backends/codex/daemon/spawnHooks');
+      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
+      vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
+        id: 'codex',
+        cliSubcommand: 'codex',
+        vendorResumeSupport: 'supported',
+        getDaemonSpawnHooks: async () => ({
+          ...codexDaemonSpawnHooks,
+          validateSpawn: async () => ({ ok: true as const }),
+        }),
+      }));
+      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockImplementation((args) => ({
+        runtime: 'node',
+        filePath: '/test/admitted-happier',
+        args: [...args],
+      }));
+      vi.mocked(tmux.isTmuxAvailable).mockImplementation(async () => true);
+
+      const { startDaemon } = await import('./startDaemon');
+      run = startDaemon();
+      const spawnSession = await waitForSpawnSessionRegistration();
+
+      expect(await spawnSession({
+        directory: '/tmp',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        codexBackendMode: 'mcp',
+        terminal,
+        token: 't',
+      })).toMatchObject({ type: 'success' });
+
+      expect(await spawnSession({
+        directory: '/tmp',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        nativeTerminal: true,
+        terminal,
+        token: 't',
+      })).toMatchObject({
+        type: 'error',
+        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
+        errorMessage: expect.stringMatching(/^The terminal session could not open a tmux window: .*EEXIST/),
+      });
+    } finally {
+      if (run) {
+        harness.requestShutdown('happier-cli');
+        await run;
+      }
+      const catalog = await import('@/backends/catalog');
+      vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
+        id: 'codex', cliSubcommand: 'codex', vendorResumeSupport: 'supported',
+      }));
+      const tmux = await import('@/integrations/tmux');
+      vi.mocked(tmux.isTmuxAvailable).mockImplementation(async () => false);
+      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
+      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockReset();
+      await rm(root, { recursive: true, force: true });
+      if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = previousRefresh;
+      await restoreDaemonExitBoundary(exitSpy);
+    }
+  });
+
   it('launches an app-created Codex App Server controller with an optional local Zellij client', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;

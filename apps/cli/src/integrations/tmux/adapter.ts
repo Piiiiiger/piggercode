@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { configuration } from '@/configuration';
 import type {
   TerminalAttachmentId,
   TerminalHostAdapter,
@@ -27,6 +28,7 @@ import {
 import { resolveTerminalPromptWriteTimeoutMs } from '@/agent/runtime/terminal/injection/promptWriteTimeout';
 import { createTmuxTerminalHostHandle } from './hostHandle';
 import { formatTmuxSessionIdentifier } from './identifiers';
+import { resolveMacOSTmuxSocketRoot, type TmuxSocketRuntime } from './socketRoot';
 
 /**
  * Stability sampling delay between the two full-pane captures used to detect that the user is
@@ -88,15 +90,18 @@ function failedInjectionResult(params: Readonly<{
 
 export function createTmuxTerminalHostAdapter(params?: Readonly<{
   tmux?: TmuxUtilities;
+  happyHomeDir?: string;
+  socketRuntime?: TmuxSocketRuntime;
   promptSubmitVerification?: TerminalPromptSubmitVerificationPolicy | undefined;
 }>): TerminalHostAdapter {
   const tmux = params?.tmux ?? new TmuxUtilities();
   const promptSubmitVerification = params?.promptSubmitVerification;
-  const tmuxForHandle = (handle: TerminalHostHandle): TmuxUtilities => {
+  const tmuxForEnvironment = (environment: Record<string, string> | undefined): TmuxUtilities => {
     if (params?.tmux) return params.tmux;
-    const environment = resolveTmuxCommandEnvironmentForHostHandle(handle);
     return environment ? new TmuxUtilities(undefined, environment) : tmux;
   };
+  const tmuxForHandle = (handle: TerminalHostHandle): TmuxUtilities =>
+    tmuxForEnvironment(resolveTmuxCommandEnvironmentForHostHandle(handle));
 
   async function evaluateLiveness(handle: TerminalHostHandle) {
     const handleTmux = tmuxForHandle(handle);
@@ -154,12 +159,17 @@ export function createTmuxTerminalHostAdapter(params?: Readonly<{
   }
 
   const createOrAttachHost: TerminalHostAdapter['createOrAttachHost'] = async (opts) => {
-    const result = await tmux.spawnInTmux([...opts.spawnArgv], {
+    // The socket root selects the tmux client/server as well as the child environment.
+    const socketRoot = opts.spawnEnv.TMUX_TMPDIR || (opts.topology !== 'shared'
+      ? resolveMacOSTmuxSocketRoot(params?.happyHomeDir ?? configuration.happyHomeDir, params?.socketRuntime)
+      : undefined);
+    const commandEnv = socketRoot ? { TMUX_TMPDIR: socketRoot } : undefined;
+    const result = await tmuxForEnvironment(commandEnv).spawnInTmux([...opts.spawnArgv], {
       sessionName: opts.sessionName,
       windowName: opts.topology === 'shared' ? opts.label ?? opts.sessionName : opts.sessionName,
       cwd: opts.workingDirectory,
       requireNewSession: opts.topology !== 'shared',
-    }, { ...opts.spawnEnv });
+    }, { ...opts.spawnEnv, ...commandEnv });
     if (!result.success) {
       const error = new Error(result.error ?? 'Failed to create tmux terminal host');
       throw new TerminalHostCreationError([error], result, error.message);
@@ -169,7 +179,7 @@ export function createTmuxTerminalHostAdapter(params?: Readonly<{
       sessionName: result.sessionName ?? opts.sessionName,
       windowId: result.windowId ?? '',
       topology: opts.topology ?? 'exclusive',
-      ...(opts.spawnEnv.TMUX_TMPDIR ? { tmuxTmpDir: opts.spawnEnv.TMUX_TMPDIR } : {}),
+      ...(socketRoot ? { tmuxTmpDir: socketRoot } : {}),
     });
   };
 

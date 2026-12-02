@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { partitionProviderSessionArgs } from '@/cli/providerSessionArgPartition';
 import { buildHappySessionControlArgs } from './sessionSpawnArgs';
 
 describe('buildHappySessionControlArgs', () => {
@@ -83,11 +84,42 @@ describe('buildHappySessionControlArgs', () => {
     })).toEqual(['--permission-mode', 'safe-yolo']);
   });
 
-  it('supports model timestamp boundary value zero', () => {
-    expect(buildHappySessionControlArgs({
-      modelId: 'o3',
-      modelUpdatedAt: 0,
-    })).toEqual(['--model', 'o3', '--model-updated-at', '0']);
+  it.each([
+    { permissionMode: 'default', permissionModeUpdatedAt: 0 },
+    { agentModeId: 'plan', agentModeUpdatedAt: 0 },
+    { modelId: 'o3', modelUpdatedAt: 0 },
+  ] as const)('round-trips persisted session controls with a zero timestamp (%j)', (controls) => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('Runner rejected generated session arguments');
+    });
+    try {
+      const args = buildHappySessionControlArgs({ existingSessionId: 'session-to-resume', ...controls });
+      expect(partitionProviderSessionArgs({ args })).toMatchObject({
+        existingSessionId: 'session-to-resume',
+        ...controls,
+        providerArgs: [],
+      });
+    } finally {
+      exit.mockRestore();
+    }
+  });
+
+  it.each([
+    '--permission-mode-updated-at',
+    '--agent-mode-updated-at',
+    '--model-updated-at',
+  ])('still rejects blank or negative timestamps for %s', (flag) => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('rejected');
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(() => partitionProviderSessionArgs({ args: [flag, '   '] })).toThrow('rejected');
+      expect(() => partitionProviderSessionArgs({ args: [flag, '-1'] })).toThrow('rejected');
+    } finally {
+      error.mockRestore();
+      exit.mockRestore();
+    }
   });
 
   it('does not pass account settings version hints to child sessions', () => {
