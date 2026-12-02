@@ -252,6 +252,40 @@ fn emit_desktop_window_state<R: Runtime>(window: &WebviewWindow<R>) {
     );
 }
 
+#[cfg(desktop)]
+fn present_existing_window(app: &tauri::AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let window_for_main_thread = window.clone();
+        return app.run_on_main_thread(move || {
+            if let Ok(ns_window_ptr) = window_for_main_thread.ns_window() {
+                let ns_window: &objc2_app_kit::NSWindow = unsafe { &*ns_window_ptr.cast() };
+                if ns_window.isMiniaturized() {
+                    ns_window.deminiaturize(None);
+                }
+                ns_window.makeKeyAndOrderFront(None);
+                if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+                    let ns_app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+                    #[allow(deprecated)]
+                    ns_app.activateIgnoringOtherApps(true);
+                }
+            } else {
+                let _ = window_for_main_thread.unminimize();
+                let _ = window_for_main_thread.show();
+                let _ = window_for_main_thread.set_focus();
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        window.unminimize()?;
+        window.show()?;
+        window.set_focus()?;
+        Ok(())
+    }
+}
+
 /// Reveals the main window. In menu-bar mode there is none: it is created again from the app
 /// config (a fresh web UI). A successful rebuild leaves menu-bar mode and restores the Dock icon;
 /// a failed rebuild keeps the tray active so Open can be retried.
@@ -265,16 +299,20 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
             window
         }
     };
-    window.unminimize()?;
-    window.show()?;
-    window.set_focus()?;
-    Ok(())
+    present_existing_window(app, &window)
 }
 
 /// WebView2 creation deadlocks in synchronous event handlers (Tauri 2.8.2's builder contract).
-/// Menu, reopen and second-instance events all schedule the existing presentation owner here.
+/// Menu, reopen and second-instance events present an existing main window directly and only spawn
+/// a background thread when menu-bar mode needs to create a fresh webview.
 #[cfg(desktop)]
 pub(crate) fn request_show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        if let Err(error) = present_existing_window(app, &window) {
+            log::warn!("failed to show the main window: {error}");
+        }
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(error) = show_main_window(&app) {
@@ -286,9 +324,7 @@ pub(crate) fn request_show_main_window(app: &tauri::AppHandle) {
 #[cfg(desktop)]
 fn show_existing_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-        window.unminimize()?;
-        window.show()?;
-        window.set_focus()?;
+        present_existing_window(app, &window)?;
     }
     Ok(())
 }

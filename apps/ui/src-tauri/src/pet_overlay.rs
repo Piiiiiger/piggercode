@@ -1123,9 +1123,7 @@ pub fn desktop_pet_overlay_show_main_window(
             guard.pending_show_main_window_request = None;
         }
         window.emit(PET_OVERLAY_SHOW_MAIN_WINDOW_REQUESTED_EVENT, payload.clone()).map_err(|error| error.to_string())?;
-        window.unminimize().map_err(|error| error.to_string())?;
-        window.show().map_err(|error| error.to_string())?;
-        window.set_focus().map_err(|error| error.to_string())?;
+        crate::window_chrome::show_main_window(&app).map_err(|error| error.to_string())?;
     } else {
         {
             let mut guard = state

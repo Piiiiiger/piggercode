@@ -40,9 +40,19 @@ pub(crate) const MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_ALLOWS_TILING: usize = 1 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_DISALLOWS_TILING: usize = 1 << 12;
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_STYLE_MASK_CLOSABLE: usize = 1 << 1;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_STYLE_MASK_MINIATURIZABLE: usize = 1 << 2;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_STYLE_MASK_RESIZABLE: usize = 1 << 3;
+
 #[cfg(target_os = "macos")]
 const _: () = {
-    use objc2_app_kit::NSWindowCollectionBehavior;
+    use objc2_app_kit::{NSWindowCollectionBehavior, NSWindowStyleMask};
+    assert!(NSWindowStyleMask::Closable.0 == MACOS_STYLE_MASK_CLOSABLE);
+    assert!(NSWindowStyleMask::Miniaturizable.0 == MACOS_STYLE_MASK_MINIATURIZABLE);
+    assert!(NSWindowStyleMask::Resizable.0 == MACOS_STYLE_MASK_RESIZABLE);
     assert!(NSWindowCollectionBehavior::CanJoinAllSpaces.0 == MACOS_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES);
     assert!(NSWindowCollectionBehavior::MoveToActiveSpace.0 == MACOS_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE);
     assert!(NSWindowCollectionBehavior::Managed.0 == MACOS_COLLECTION_BEHAVIOR_MANAGED);
@@ -56,6 +66,14 @@ const _: () = {
     assert!(NSWindowCollectionBehavior::FullScreenAllowsTiling.0 == MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_ALLOWS_TILING);
     assert!(NSWindowCollectionBehavior::FullScreenDisallowsTiling.0 == MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_DISALLOWS_TILING);
 };
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn resolve_pet_overlay_macos_style_mask_bits(existing_bits: usize) -> usize {
+    existing_bits
+        & !(MACOS_STYLE_MASK_CLOSABLE
+            | MACOS_STYLE_MASK_MINIATURIZABLE
+            | MACOS_STYLE_MASK_RESIZABLE)
+}
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn resolve_pet_overlay_macos_collection_behavior_bits(existing_bits: usize) -> usize {
@@ -95,8 +113,12 @@ pub(crate) struct DesktopPetOverlayWindowSpec {
     pub title: &'static str,
     pub transparent: bool,
     pub visible: bool,
+    pub focused: bool,
     pub decorations: bool,
     pub resizable: bool,
+    pub minimizable: bool,
+    pub maximizable: bool,
+    pub closable: bool,
     pub skip_taskbar: bool,
     pub always_on_top: bool,
     pub background_color: Option<Color>,
@@ -109,8 +131,12 @@ pub(crate) fn build_pet_overlay_window_spec(always_on_top: bool) -> DesktopPetOv
         title: "PiggerCode Pet Overlay",
         transparent: true,
         visible: false,
+        focused: false,
         decorations: false,
         resizable: false,
+        minimizable: false,
+        maximizable: false,
+        closable: false,
         skip_taskbar: true,
         always_on_top,
         background_color: Some(Color(0, 0, 0, 0)),
@@ -277,6 +303,9 @@ pub(crate) fn ensure_pet_overlay_window<R: Runtime>(
     always_on_top: bool,
 ) -> Result<WebviewWindow<R>, String> {
     if let Some(window) = app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) {
+        let _ = window.set_minimizable(false);
+        let _ = window.set_maximizable(false);
+        let _ = window.set_closable(false);
         let _ = window.set_always_on_top(always_on_top);
         let _ = window.set_visible_on_all_workspaces(true);
         apply_pet_overlay_macos_window_settings(&window)?;
@@ -289,6 +318,10 @@ pub(crate) fn ensure_pet_overlay_window<R: Runtime>(
         .title(spec.title)
         .decorations(spec.decorations)
         .resizable(spec.resizable)
+        .minimizable(spec.minimizable)
+        .maximizable(spec.maximizable)
+        .closable(spec.closable)
+        .focused(spec.focused)
         .always_on_top(spec.always_on_top)
         .visible_on_all_workspaces(true)
         .transparent(spec.transparent)
@@ -316,15 +349,31 @@ pub(crate) fn ensure_pet_overlay_window<R: Runtime>(
 pub(crate) fn apply_pet_overlay_macos_window_settings<R: Runtime>(
     window: &WebviewWindow<R>,
 ) -> Result<(), String> {
+    use objc2_app_kit::{
+        NSAccessibility, NSAccessibilitySystemFloatingWindowSubrole, NSWindowCollectionBehavior,
+        NSWindowStyleMask,
+    };
+
     let Some(settings) = resolve_pet_overlay_macos_mouse_settings(true) else {
         return Ok(());
     };
     let ns_window_ptr = window.ns_window().map_err(|error| error.to_string())?;
     let ns_window: &objc2_app_kit::NSWindow = unsafe { &*ns_window_ptr.cast() };
+    if ns_window.isMiniaturized() {
+        ns_window.deminiaturize(None);
+    }
+    let sanitized_style_mask = NSWindowStyleMask(resolve_pet_overlay_macos_style_mask_bits(
+        ns_window.styleMask().0,
+    ));
+    if ns_window.styleMask() != sanitized_style_mask {
+        ns_window.setStyleMask(sanitized_style_mask);
+    }
     ns_window.setAcceptsMouseMovedEvents(settings.accepts_mouse_moved_events);
     ns_window.setHidesOnDeactivate(false);
     ns_window.setCanHide(false);
-    let next_behavior = objc2_app_kit::NSWindowCollectionBehavior(
+    ns_window.setExcludedFromWindowsMenu(true);
+    ns_window.setAccessibilitySubrole(Some(unsafe { NSAccessibilitySystemFloatingWindowSubrole }));
+    let next_behavior = NSWindowCollectionBehavior(
         resolve_pet_overlay_macos_collection_behavior_bits(ns_window.collectionBehavior().0),
     );
     ns_window.setCollectionBehavior(next_behavior);
@@ -361,6 +410,14 @@ pub(crate) fn show_pet_overlay_window_if_hidden<R: Runtime>(
 ) -> Result<(), String> {
     let is_visible = window.is_visible().map_err(|error| error.to_string())?;
     if should_show_pet_overlay_window(is_visible) {
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(ns_window_ptr) = window.ns_window() {
+                let ns_window: &objc2_app_kit::NSWindow = unsafe { &*ns_window_ptr.cast() };
+                ns_window.orderFrontRegardless();
+                return Ok(());
+            }
+        }
         window.show().map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -411,8 +468,12 @@ mod tests {
         assert_eq!(spec.route, "/desktop/pet-overlay?desktopPetOverlayWindow=1",);
         assert!(spec.transparent);
         assert!(!spec.visible);
+        assert!(!spec.focused);
         assert!(!spec.decorations);
         assert!(!spec.resizable);
+        assert!(!spec.minimizable);
+        assert!(!spec.maximizable);
+        assert!(!spec.closable);
         assert!(spec.skip_taskbar);
         assert!(spec.always_on_top);
         assert_eq!(spec.background_color, Some(Color(0, 0, 0, 0)));
@@ -449,9 +510,34 @@ mod tests {
             "macOS pet overlay should resist NSApplication hide (Cmd+H)",
         );
         assert!(
+            production_source.contains("setExcludedFromWindowsMenu(true)"),
+            "macOS pet overlay should stay excluded from the Windows/Dock menu",
+        );
+        assert!(
+            production_source.contains("NSAccessibilitySystemFloatingWindowSubrole"),
+            "macOS pet overlay should report a floating accessibility subrole rather than AXStandardWindow",
+        );
+        assert!(
+            production_source.contains("orderFrontRegardless()"),
+            "macOS pet overlay should order front without stealing key/main window focus",
+        );
+        assert!(
             production_source.contains("setCollectionBehavior("),
             "macOS pet overlay should apply stationary collection behavior",
         );
+    }
+
+    #[test]
+    fn macos_style_mask_strips_miniaturizable_closable_and_resizable_bits() {
+        let borderless_fullsize = 1 << 15;
+        let initial = borderless_fullsize
+            | MACOS_STYLE_MASK_CLOSABLE
+            | MACOS_STYLE_MASK_MINIATURIZABLE
+            | MACOS_STYLE_MASK_RESIZABLE;
+
+        let resolved = resolve_pet_overlay_macos_style_mask_bits(initial);
+
+        assert_eq!(resolved, borderless_fullsize);
     }
 
     #[test]
