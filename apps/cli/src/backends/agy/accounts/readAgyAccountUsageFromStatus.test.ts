@@ -49,9 +49,17 @@ describe('readAgyAccountUsageFromStatus', () => {
     });
   });
 
-  it('is no reading while agy reports no limit', () => {
+  it('is no reading while agy reports no limit or only pre-fetch 3p placeholder buckets without gemini limits', () => {
     expect(readAgyAccountUsageFromStatus({ email: 'someone@example.com' })).toBeNull();
     expect(readAgyAccountUsageFromStatus({ quota: {} })).toBeNull();
+    expect(readAgyAccountUsageFromStatus({
+      email: 'someone@example.com',
+      plan_tier: 'Google AI Pro',
+      quota: {
+        '3p-5h': { remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z', reset_in_seconds: 0 },
+        '3p-weekly': { remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z', reset_in_seconds: 0 },
+      },
+    })).toBeNull();
     expect(readAgyAccountUsageFromStatus(null)).toBeNull();
   });
 });

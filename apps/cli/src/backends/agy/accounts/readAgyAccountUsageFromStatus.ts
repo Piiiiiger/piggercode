@@ -39,6 +39,8 @@ export function readAgyAccountUsageFromStatus(status: unknown): AgyAccountUsageR
       resetAtMs: remaining < 1 && Number.isFinite(resetAtMs) && resetAtMs >= 0 ? resetAtMs : null,
     });
   }
-  if (meters.length === 0) return null;
+  // Before `doRefreshQuota` completes on startup, consumer Google OAuth logins emit only placeholder `3p-*`
+  // buckets with `gemini-*` absent; treat that pre-fetch snapshot as no reading so saved Gemini limits stay intact.
+  if (!meters.some((meter) => meter.meterId.startsWith('gemini-'))) return null;
   return { email: readText(email), planTier: readText(planTier), meters };
 }
