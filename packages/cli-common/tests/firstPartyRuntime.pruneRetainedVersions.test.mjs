@@ -63,3 +63,40 @@ test('pruneRetainedVersions removes versions outside the retained set', async ()
     await rm(homeDir, { recursive: true, force: true });
   }
 });
+
+test('pruneRetainedVersions preserves protectedVersionIds still owned by live sessions or configs', async () => {
+  const homeDir = await mkdtemp(join(tmpdir(), 'happier-first-party-runtime-protected-'));
+  const env = { ...process.env, PIGGERCODE_HOME_DIR: homeDir };
+
+  try {
+    for (const ver of ['1.0.0', '2.0.0', '3.0.0', '4.0.0']) {
+      await promoteVersionedPayload({
+        componentId: 'happier-cli',
+        processEnv: env,
+        versionId: ver,
+        stagedPayloadPath: await createStagedPayload(homeDir, ver),
+      });
+    }
+
+    const result = await pruneRetainedVersions({
+      componentId: 'happier-cli',
+      processEnv: env,
+      orderedVersionIdsNewestFirst: ['4.0.0', '3.0.0', '2.0.0', '1.0.0'],
+      currentVersionId: '4.0.0',
+      previousVersionId: '3.0.0',
+      protectedVersionIds: ['1.0.0'],
+    });
+
+    assert.deepEqual(result.prunedVersionIds, ['2.0.0']);
+    assert.ok(result.keptVersionIds.includes('1.0.0'));
+
+    const layout = resolveFirstPartyInstallLayout({
+      componentId: 'happier-cli',
+      processEnv: env,
+    });
+    const versions = (await readdir(layout.versionsDir)).sort();
+    assert.deepEqual(versions, ['1.0.0', '3.0.0', '4.0.0']);
+  } finally {
+    await rm(homeDir, { recursive: true, force: true });
+  }
+});

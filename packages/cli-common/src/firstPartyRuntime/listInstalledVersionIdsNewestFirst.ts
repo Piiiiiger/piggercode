@@ -21,7 +21,7 @@ export async function listInstalledVersionIdsNewestFirst(params: Readonly<{
   const entries = await readdir(layout.versionsDir, { withFileTypes: true }).catch(() => []);
 
   return entries
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
     .map((entry) => entry.name)
     .sort((left, right) => compareVersions(right, left));
 }

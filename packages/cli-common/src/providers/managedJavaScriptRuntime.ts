@@ -127,6 +127,21 @@ export function resolveExistingManagedJavaScriptRuntimeCommand(processEnv: NodeJ
   }
 }
 
+export function resolveExistingManagedNodeBinaryPath(processEnv: NodeJS.ProcessEnv = process.env): string | null {
+  const rawOverride = readExplicitJavaScriptRuntimeCommand(processEnv);
+  const override = resolveExplicitJavaScriptRuntimeCommand(processEnv);
+  if (rawOverride && !override) return null;
+  if (override) return override;
+
+  const nodePath = resolveManagedNodeBinaryPath(processEnv);
+  try {
+    accessSync(nodePath, process.platform === 'win32' ? fsConstants.F_OK : fsConstants.X_OK);
+    return nodePath;
+  } catch {
+    return null;
+  }
+}
+
 function isDirectBunExecutablePath(execPath: string): boolean {
   const normalized = basename(execPath).trim().toLowerCase();
   return normalized === 'bun' || normalized === 'bun.exe';

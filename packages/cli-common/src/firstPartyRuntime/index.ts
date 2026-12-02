@@ -108,6 +108,13 @@ export type {
 
 export { syncInstalledFirstPartyShims } from './syncInstalledFirstPartyShims.js';
 export type { SyncInstalledFirstPartyShimsResult } from './syncInstalledFirstPartyShims.js';
+export {
+  CLI_STATUSLINE_LAUNCHER_FILENAME,
+  ensureInstalledCliStatuslineLauncher,
+  ensureInstalledCliStatuslineLauncherSync,
+  renderCliStatuslineLauncherSource,
+  resolveInstalledCliStatuslineLauncherPath,
+} from './statuslineLauncher.js';
 export { resolveDesiredShimTargets } from './resolveDesiredShimTargets.js';
 export type { DesiredFirstPartyShimTarget } from './resolveDesiredShimTargets.js';
 export {

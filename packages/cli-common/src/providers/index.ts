@@ -39,6 +39,7 @@ export {
   resolveJavaScriptRuntimeCommand,
   resolveExplicitJavaScriptRuntimeCommand,
   resolveExistingManagedJavaScriptRuntimeCommand,
+  resolveExistingManagedNodeBinaryPath,
 } from './managedJavaScriptRuntime.js';
 export { downloadGitHubReleaseAsset } from './downloadGitHubReleaseAsset.js';
 export { extractGitHubReleaseAsset } from './extractGitHubReleaseAsset.js';

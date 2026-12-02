@@ -251,6 +251,7 @@ import { buildHappySessionControlArgs } from './sessionSpawnArgs';
 import { serializeDaemonInitialGoalForEnv, PIGGERCODE_DAEMON_INITIAL_GOAL_ENV_KEY } from '@/agent/runtime/sessionInitialGoal';
 import { resolveExistingSessionAttachContext } from './sessionEncryption/resolveExistingSessionAttachContext';
 import { resolveWaitForAuthConfig } from './startup/waitForAuthConfig';
+import { reconcileManagedStatuslineOnDaemonStart } from '@/terminal/statusline/resolveStatuslineLaunch';
 import { ensureSessionDirectory } from './startup/ensureSessionDirectory';
 import { waitForInitialCredentials } from './startup/waitForInitialCredentials';
 import { resolveDaemonDiagnosticSubsystemGates } from './startup/diagnosticSubsystemGates';
@@ -1848,6 +1849,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
     // first spawn/settings-changed hint arrived — a common steady state under frequent daemon
     // restarts. Fail-open: a failure here only delays freshness; hint paths still refresh.
     void warmActiveAccountSettingsSnapshotBestEffort({ credentials });
+    reconcileManagedStatuslineOnDaemonStart();
 
         // Setup state - key by PID
         const pidToTrackedSession = new Map<number, TrackedSession>();

@@ -40,6 +40,7 @@ import {
   quiesceInstalledCliWindowsPayloadOwners,
   resolvePayloadOwnerStopTimeoutMs,
 } from '@/cli/runtime/update/quiesceInstalledCliWindowsPayloadOwners';
+import { resolveActiveCliPayloadVersionIds } from '@/cli/runtime/update/resolveActiveCliPayloadVersionIds';
 import { planServiceDaemonsRestartAfterUpdate } from '@/cli/runtime/update/restartServiceDaemonAfterUpdate';
 import { evaluateCurrentDaemonOwner } from '@/daemon/ownership/evaluateCurrentDaemonOwner';
 import { resolveCliVersionFromBinary } from '@/daemon/service/resolveCliVersionFromBinary';
@@ -341,6 +342,12 @@ async function cmdUpdate(argv: string[], rawArgv: readonly string[] = process.ar
     beforeActivate: process.platform === 'win32'
       ? async () => await quiesceInstalledCliWindowsPayloadOwners({ channel: effective.channel, processEnv })
       : undefined,
+    resolveProtectedVersionIds: async (orderedVersionIdsNewestFirst) =>
+      await resolveActiveCliPayloadVersionIds({
+        channel: effective.channel,
+        orderedVersionIdsNewestFirst,
+        processEnv,
+      }),
     restartServiceDaemon: restartPlan.restart,
   }));
   if (result.outcome !== 'succeeded') {
@@ -472,6 +479,14 @@ async function cmdInternalInstallPayload(argv: string[], rawArgv: readonly strin
     // The official installers run this for the channel the user asked them to install, and that
     // choice is what makes a channel the default `piggercode` command (install.sh / install.ps1).
     selectAsDefaultReleaseChannel: true,
+    resolveProtectedVersionIds: componentId === 'happier-cli'
+      ? async (orderedVersionIdsNewestFirst) =>
+          await resolveActiveCliPayloadVersionIds({
+            channel,
+            orderedVersionIdsNewestFirst,
+            processEnv: process.env,
+          })
+      : undefined,
   });
 
   if (windowsServiceRestart?.restart && promotion.currentVersionId) {

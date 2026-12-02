@@ -15,6 +15,7 @@ export function resolveRetainedVersionIds(params: Readonly<{
   currentVersionId: string | null;
   previousVersionId?: string | null;
   retainCount?: number;
+  protectedVersionIds?: readonly string[];
 }>): FirstPartyRetentionResolution {
   const retainCount = Math.max(1, params.retainCount ?? 2);
   const keep: string[] = [];
@@ -26,6 +27,16 @@ export function resolveRetainedVersionIds(params: Readonly<{
     appendUnique(keep, versionId);
     if (keep.length >= retainCount) {
       break;
+    }
+  }
+
+  if (params.protectedVersionIds) {
+    const installedSet = new Set(params.orderedVersionIdsNewestFirst);
+    for (const protectedId of params.protectedVersionIds) {
+      const normalized = typeof protectedId === 'string' ? protectedId.trim() : '';
+      if (normalized && installedSet.has(normalized)) {
+        appendUnique(keep, normalized);
+      }
     }
   }
 

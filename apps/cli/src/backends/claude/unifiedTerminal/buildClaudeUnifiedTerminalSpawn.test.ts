@@ -671,6 +671,86 @@ async function readOverlayFromArgs(args: readonly string[], hookSettingsPath: st
     }
   });
 
+  it('materializes default statusline_forwarder.cjs outside versioned scripts dir and rewrites stale version-pinned original statusline in memory', async () => {
+    const { chmod, mkdtemp, readFile, writeFile, mkdir } = await import('node:fs/promises');
+    const { existsSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join, resolve } = await import('node:path');
+    const settingsDir = await mkdtemp(join(tmpdir(), 'happier-statusline-mat-'));
+    const hookSettingsPath = join(settingsDir, 'hook-settings.json');
+    await writeFile(hookSettingsPath, JSON.stringify({ permissions: { allow: [] } }));
+
+    const happyHome = join(settingsDir, 'happy-home');
+    const statuslineDist = join(happyHome, 'cli', 'versions', '0.3.61', 'package-dist', 'terminal', 'statusline');
+    await mkdir(statuslineDist, { recursive: true });
+    await writeFile(join(happyHome, 'cli', 'current.version'), '0.3.61\n');
+    await writeFile(join(happyHome, 'cli', 'versions', '0.3.61', 'package-dist', 'index.mjs'), 'export {};\n');
+    await writeFile(join(statuslineDist, 'cliStatuslineEntrypoint.mjs'), 'export async function runCliStatuslineEntrypoint() {}\n');
+
+    const nodeBinDir = join(happyHome, 'tools', 'js-runtime', 'current', 'runtime', 'bin');
+    await mkdir(nodeBinDir, { recursive: true });
+    const directNode = join(nodeBinDir, 'node');
+    await writeFile(directNode, '#!/bin/sh\n');
+    await chmod(directNode, 0o755);
+
+    const configRoot = join(settingsDir, 'claude-config');
+    await mkdir(configRoot, { recursive: true });
+    const staleEntry = join(happyHome, 'cli', 'versions', '0.3.56', 'package-dist', 'terminal', 'statusline', 'cliStatuslineEntrypoint.mjs');
+    await writeFile(
+      join(configRoot, 'settings.json'),
+      JSON.stringify({
+        statusLine: {
+          type: 'command',
+          command: `'${directNode}' '--no-warnings' '--no-deprecation' '${staleEntry}' 'claude'`,
+          padding: 1,
+        },
+      }),
+    );
+
+    try {
+      await withPatchedEnv({ CLAUDE_CONFIG_DIR: configRoot, PIGGERCODE_HOME_DIR: happyHome }, async () => {
+        const spawn = await buildClaudeUnifiedTerminalSpawn({
+          path: '/workspace/project',
+          first: {
+            message: 'hello',
+            mode: { permissionMode: 'default', model: 'claude-fable-5' },
+          },
+          hookSettingsPath,
+          statuslineForwarder: { port: 51234, secret: 'secret-xyz' },
+          deps: {
+            resolveClaudeCliPath: () => '/opt/claude/cli.js',
+            isClaudeCliJavaScriptFile: () => true,
+            ensureClaudeJsRuntimeExecutable: async () => '/managed/node',
+            claudeLocalLauncherPath: '/happier/scripts/claude_local_launcher.cjs',
+            terminalLaunchSpecRunnerPath: '/happier/scripts/terminal_launch_spec_runner.cjs',
+            resolveCommandInvocation: ({ command, args }) => ({ command, args: [...args] }),
+            resolveStatuslineNodeExecutable: () => '/managed/node',
+          },
+        });
+
+        const launchSpec = await readLaunchSpecFromSpawn(spawn);
+        const overlay = await readOverlayFromArgs(launchSpec.args ?? [], hookSettingsPath);
+        const statusLine = overlay.statusLine as Record<string, unknown>;
+        const command = statusLine.command as string;
+        const scriptMatch = command.match(/^"\/managed\/node"\s+"([^"]+)"\s+51234/);
+        expect(scriptMatch?.[1]).toBeTruthy();
+        const materializedPath = scriptMatch![1]!;
+        expect(materializedPath.startsWith(join(settingsDir, 'runtime-assets'))).toBe(true);
+        expect(existsSync(materializedPath)).toBe(true);
+        expect(await readFile(materializedPath, 'utf8')).toBe(
+          await readFile(resolve(process.cwd(), 'scripts', 'statusline_forwarder.cjs'), 'utf8'),
+        );
+
+        const b64 = command.split(' ').at(-1)!;
+        const decodedOriginal = Buffer.from(b64, 'base64').toString('utf8');
+        expect(decodedOriginal).toContain(join(happyHome, 'cli', 'statusline.mjs'));
+        expect(decodedOriginal).not.toContain('0.3.56');
+      });
+    } finally {
+      await rm(settingsDir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps the hook settings file path untouched when statusline forwarding is not requested', async () => {
     const spawn = await buildClaudeUnifiedTerminalSpawn({
       path: '/workspace/project',

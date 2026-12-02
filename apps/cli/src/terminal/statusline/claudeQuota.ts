@@ -270,9 +270,12 @@ export function resolveClaudeQuotaNonBlocking(params: Readonly<{
       const candidateTmp = tmpdir();
       const safeCwd = existsSync(candidateTmp) ? candidateTmp : (process.platform === 'win32' ? homedir() : '/');
       const execArgv = process.execArgv.length > 0 ? process.execArgv : ['--no-warnings', '--no-deprecation'];
+      const invokedScript = process.argv[1] ?? '';
       const spawnArgs = existsSync(params.entrypointScriptPath)
         ? [...execArgv, params.entrypointScriptPath, '__refresh-claude-quota', configDir]
-        : ['statusline', '__refresh-claude-quota', configDir];
+        : invokedScript.endsWith('statusline.mjs') && existsSync(invokedScript)
+          ? [...execArgv, invokedScript, '__refresh-claude-quota', configDir]
+          : ['statusline', '__refresh-claude-quota', configDir];
       const child = spawn(
         process.execPath,
         spawnArgs,

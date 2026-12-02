@@ -50,12 +50,14 @@ export async function pruneRetainedVersions(params: Readonly<{
   releaseRing?: PublicReleaseRingId;
   processEnv?: NodeJS.ProcessEnv;
   retainCount?: number;
+  protectedVersionIds?: readonly string[];
 }>): Promise<FirstPartyPruneRetainedVersionsResult> {
   const { keep, prune } = resolveRetainedVersionIds({
     orderedVersionIdsNewestFirst: params.orderedVersionIdsNewestFirst,
     currentVersionId: params.currentVersionId,
     previousVersionId: params.previousVersionId,
     retainCount: params.retainCount,
+    protectedVersionIds: params.protectedVersionIds,
   });
 
   const prunedVersionIds: string[] = [];

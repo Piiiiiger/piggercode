@@ -13,6 +13,7 @@ import {
   writeDefaultManagedReleaseChannel,
 } from './defaultReleaseChannelState.js';
 import { syncInstalledFirstPartyShims } from './syncInstalledFirstPartyShims.js';
+import { ensureInstalledCliStatuslineLauncher } from './statuslineLauncher.js';
 import { joinPathForPathShape } from '../path/pathShape.js';
 import { resolveFirstPartyInstallLayout, resolveFirstPartyVersionInstallPath, type FirstPartyInstallLayout } from './installLayout.js';
 import { readInstalledVersionMarkers } from './versionMarkers.js';
@@ -183,6 +184,7 @@ export async function installVersionedPayload(params: FirstPartyAcquisitionOptio
    * channel that is already installed — see `resolveDefaultReleaseChannelAfterInstall`.
    */
   selectAsDefaultReleaseChannel?: boolean;
+  resolveProtectedVersionIds?: (orderedVersionIdsNewestFirst: readonly string[]) => Promise<readonly string[]> | readonly string[];
 }>): Promise<FirstPartyPayloadPromotionResult> {
   params.signal?.throwIfAborted();
   const layout = resolveFirstPartyInstallLayout({
@@ -237,6 +239,7 @@ type VersionedPayloadActivationParams = FirstPartyAcquisitionOptions & Readonly<
    * channel that is already installed — see `resolveDefaultReleaseChannelAfterInstall`.
    */
   selectAsDefaultReleaseChannel?: boolean;
+  resolveProtectedVersionIds?: (orderedVersionIdsNewestFirst: readonly string[]) => Promise<readonly string[]> | readonly string[];
 }>;
 
 async function installVersionedPayloadOnce(params: VersionedPayloadActivationParams): Promise<FirstPartyPayloadPromotionResult> {
@@ -248,6 +251,7 @@ async function installVersionedPayloadOnce(params: VersionedPayloadActivationPar
     processEnv: params.processEnv,
     currentVersionId: promotion.currentVersionId,
     previousVersionId: promotion.previousVersionId,
+    resolveProtectedVersionIds: params.resolveProtectedVersionIds,
   });
   return promotion;
 }
@@ -282,6 +286,15 @@ export async function activateVersionedPayload(params: VersionedPayloadActivatio
     processEnv: params.processEnv,
   });
 
+  if (params.componentId === 'happier-cli') {
+    await ensureInstalledCliStatuslineLauncher({
+      channel: params.channel,
+      releaseRing: params.releaseRing,
+      processEnv: params.processEnv,
+      createInstallRoot: true,
+    });
+  }
+
   await syncInstalledFirstPartyShims({
     componentId: params.componentId,
     channel: params.channel,
@@ -300,7 +313,7 @@ export async function activateVersionedPayload(params: VersionedPayloadActivatio
   return promotion;
 }
 
-/** Retention after an activation is committed: keep current + previous, prune the rest best-effort. */
+/** Retention after an activation is committed: keep current + previous (+ live owners), prune the rest best-effort. */
 export async function pruneInstalledVersionsAfterActivation(params: Readonly<{
   componentId: FirstPartyComponentId;
   channel?: PublicReleaseRingId;
@@ -308,6 +321,7 @@ export async function pruneInstalledVersionsAfterActivation(params: Readonly<{
   processEnv?: NodeJS.ProcessEnv;
   currentVersionId: string;
   previousVersionId: string | null;
+  resolveProtectedVersionIds?: (orderedVersionIdsNewestFirst: readonly string[]) => Promise<readonly string[]> | readonly string[];
 }>): Promise<void> {
   const orderedVersionIdsNewestFirst = await listInstalledVersionIdsNewestFirst({
     componentId: params.componentId,
@@ -315,6 +329,16 @@ export async function pruneInstalledVersionsAfterActivation(params: Readonly<{
     releaseRing: params.releaseRing,
     processEnv: params.processEnv,
   });
+
+  let protectedVersionIds: readonly string[] | undefined;
+  if (params.resolveProtectedVersionIds) {
+    try {
+      protectedVersionIds = await params.resolveProtectedVersionIds(orderedVersionIdsNewestFirst);
+    } catch {
+      // Conservative fail-safe: if live-owner discovery itself fails, skip pruning this pass.
+      protectedVersionIds = orderedVersionIdsNewestFirst;
+    }
+  }
 
   await pruneRetainedVersions({
     componentId: params.componentId,
@@ -324,6 +348,7 @@ export async function pruneInstalledVersionsAfterActivation(params: Readonly<{
     orderedVersionIdsNewestFirst,
     currentVersionId: params.currentVersionId,
     previousVersionId: params.previousVersionId,
+    protectedVersionIds,
   });
 }
 

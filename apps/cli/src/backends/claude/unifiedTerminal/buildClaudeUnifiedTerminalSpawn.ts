@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createUnreadTerminalArtifactsCleanup, writeTerminalLaunchSpec, type TerminalSpawn } from '@/terminal/runtime/terminalLaunchSpec';
 
 import type { CommandInvocation } from '@piggercode/cli-common/process';
@@ -21,6 +21,7 @@ import { buildMissingJavaScriptRuntimeMessage } from '@/runtime/js/buildMissingJ
 import { resolveJavaScriptRuntimeExecutable } from '@/runtime/js/resolveJavaScriptRuntimeExecutable';
 import { isBun } from '@/utils/runtime';
 import { isEmbeddedBunBundlePath } from '@/runtime/js/isEmbeddedBunBundlePath';
+import { materializeStatuslineForwarderRuntimeAsset } from '../utils/generateHookSettings';
 import { resolveCliRuntimeAssetPath } from '@/runtime/assets/resolveCliRuntimeAssetPath';
 import { isAllowedExactEnvKey } from '@/utils/env/isAllowedExactEnvKey';
 import {
@@ -230,6 +231,14 @@ function resolveStatuslineOverlaySettings<Mode extends EnhancedMode>(params: Rea
   if (!nodeExecutable) return undefined;
   const hookSettingsPath = params.input.hookSettingsPath;
   if (!hookSettingsPath) return undefined;
+  let effectiveScriptPath = scriptPath;
+  if (!params.input.deps?.statuslineForwarderScriptPath && existsSync(scriptPath)) {
+    try {
+      effectiveScriptPath = materializeStatuslineForwarderRuntimeAsset(dirname(hookSettingsPath), scriptPath);
+    } catch {
+      return undefined;
+    }
+  }
   const secretFilePath = writePrivateStatuslineSecretFile({
     hookSettingsPath,
     secret: forwarder.secret,
@@ -237,7 +246,7 @@ function resolveStatuslineOverlaySettings<Mode extends EnhancedMode>(params: Rea
   if (!secretFilePath) return undefined;
   return buildClaudeStatuslineOverlaySettings({
     nodeExecutable,
-    forwarderScriptPath: scriptPath,
+    forwarderScriptPath: effectiveScriptPath,
     port: forwarder.port,
     secretFilePath,
     original: resolveClaudeStatuslineOriginalCommand({ env: { ...params.env } }),

@@ -79,6 +79,7 @@ const RETAINED_HOOK_PLUGIN_MARKER_FILE = '.happier-hook-plugin.json';
 const HOOK_RUNTIME_ASSETS_DIR = 'runtime-assets';
 const SESSION_HOOK_FORWARDER_BASENAME = 'session_hook_forwarder.cjs';
 const PERMISSION_HOOK_FORWARDER_BASENAME = 'permission_hook_forwarder.cjs';
+const STATUSLINE_FORWARDER_BASENAME = 'statusline_forwarder.cjs';
 const REQUIRED_RUNTIME_ACTIVITY_SESSION_HOOKS = ['PostToolUse', 'SubagentStart', 'SubagentStop'] as const;
 
 function recordAt(values: readonly unknown[], index: number): Record<string, unknown> | null {
@@ -183,6 +184,50 @@ function materializeHookRuntimeAssets(pluginDir: string): Readonly<{
     validateMaterializedForwarder(sessionForwarderScript, sessionForwarderContents);
     validateMaterializedForwarder(permissionForwarderScript, permissionForwarderContents);
     return { sessionForwarderScript, permissionForwarderScript };
+}
+
+export function materializeStatuslineForwarderRuntimeAsset(
+    baseDir: string,
+    sourceScriptPath: string = resolveCliRuntimeAssetPath('scripts', STATUSLINE_FORWARDER_BASENAME),
+): string {
+    const forwarderContents = readFileSync(sourceScriptPath, 'utf8');
+    const assetVersion = createHash('sha256')
+        .update(forwarderContents)
+        .digest('hex')
+        .slice(0, 24);
+    const runtimeAssetsRoot = join(baseDir, HOOK_RUNTIME_ASSETS_DIR);
+    const versionedAssetsDir = join(runtimeAssetsRoot, assetVersion);
+    const materializedScript = join(versionedAssetsDir, STATUSLINE_FORWARDER_BASENAME);
+    mkdirPrivateSync(runtimeAssetsRoot);
+
+    let validExisting = false;
+    if (existsSync(materializedScript)) {
+        try {
+            validateMaterializedForwarder(materializedScript, forwarderContents);
+            validExisting = true;
+        } catch {
+            rmSync(versionedAssetsDir, { recursive: true, force: true });
+        }
+    }
+
+    if (!validExisting) {
+        const stagingDir = join(runtimeAssetsRoot, `.staging-${process.pid}-${randomUUID()}`);
+        try {
+            mkdirPrivateSync(stagingDir);
+            writePrivateFileSync(join(stagingDir, STATUSLINE_FORWARDER_BASENAME), forwarderContents);
+            validateMaterializedForwarder(join(stagingDir, STATUSLINE_FORWARDER_BASENAME), forwarderContents);
+            try {
+                renameSync(stagingDir, versionedAssetsDir);
+            } catch (error) {
+                if (!existsSync(materializedScript)) throw error;
+            }
+        } finally {
+            rmSync(stagingDir, { recursive: true, force: true });
+        }
+    }
+
+    validateMaterializedForwarder(materializedScript, forwarderContents);
+    return materializedScript;
 }
 
 function writeHookPluginConfiguration(params: Readonly<{

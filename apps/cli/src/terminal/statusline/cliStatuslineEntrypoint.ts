@@ -278,6 +278,10 @@ function resolveSelfWorkerSpawnArgs(selfScriptPath: string, workerArgs: readonly
     }
     return [...execArgv, selfScriptPath, 'statusline', ...workerArgs];
   }
+  const invokedScript = process.argv[1] ?? '';
+  if (invokedScript && basename(invokedScript) === 'statusline.mjs' && existsSync(invokedScript)) {
+    return [...execArgv, invokedScript, ...workerArgs];
+  }
   // Self-contained compiled CLI binary invoked via `piggercode statusline ...`
   return ['statusline', ...workerArgs];
 }
@@ -595,7 +599,37 @@ function isDirectCliExecution(): boolean {
 }
 
 if (process.env.PIGGERCODE_CLI_DIST_INTEGRITY_PROBE !== '1' && isDirectCliExecution()) {
-  void runCliStatuslineEntrypoint(process.argv.slice(2)).catch(() => {
+  void runCliStatuslineEntrypoint(process.argv.slice(2)).catch((err) => {
+    try {
+      const cacheDir = defaultStatuslineCacheDir();
+      mkdirSync(cacheDir, { recursive: true });
+      const outPath = join(cacheDir, 'statusline-last-error.json');
+      const tmpPath = `${outPath}.${process.pid}-${randomUUID().slice(0, 8)}.tmp`;
+      writeFileSync(
+        tmpPath,
+        `${JSON.stringify(
+          {
+            at: new Date().toISOString(),
+            mode: (process.argv[2] ?? '').trim(),
+            phase: 'direct_entrypoint_error',
+            message: err instanceof Error ? err.message : String(err),
+          },
+          null,
+          2,
+        )}\n`,
+        'utf8',
+      );
+      try {
+        renameSync(tmpPath, outPath);
+      } catch {
+        rmSync(tmpPath, { force: true });
+      }
+    } catch {
+      // Best-effort error record.
+    }
+    if (process.env.PIGGERCODE_STATUSLINE_DEBUG === '1') {
+      throw err;
+    }
     process.exitCode = 0;
   });
 }

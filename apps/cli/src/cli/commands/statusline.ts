@@ -5,6 +5,7 @@ import type { CommandContext } from '@/cli/commandRegistry';
 import { runCliStatuslineEntrypoint } from '@/terminal/statusline/cliStatuslineEntrypoint';
 import {
   installStatuslineIntoLocalConfigs,
+  repairManagedStatuslineLocalConfigs,
   resolveCliStatuslineProcessSpec,
 } from '@/terminal/statusline/resolveStatuslineLaunch';
 
@@ -18,14 +19,27 @@ export async function handleStatuslineCliCommand(context: CommandContext): Promi
 
   if (sub === '--help' || sub === '-h' || sub === 'help') {
     console.log([
-      'Usage: piggercode statusline [setup | claude | codex | agy]',
+      'Usage: piggercode statusline [setup | repair | claude | codex | agy]',
       '',
       'Commands:',
       '  setup   Configure Claude Code, Codex, and Antigravity CLI to use the built-in PiggerCode status panel',
+      '  repair  Migrate stale version-pinned PiggerCode statusline entries to the upgrade-safe launcher',
       '  claude  Render Claude Code status panel from stdin JSON',
       '  agy     Render Antigravity CLI status panel from stdin JSON',
       '  codex   Run Codex status_line_provider stdio MCP server',
     ].join('\n'));
+    return;
+  }
+
+  if (sub === 'repair') {
+    const home = homedir();
+    const report = repairManagedStatuslineLocalConfigs({
+      homeDir: home,
+      claudeConfigDir: process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, '.claude'),
+      codexHome: process.env.CODEX_HOME?.trim() || join(home, '.codex'),
+      processEnv: process.env,
+    });
+    console.log(JSON.stringify(report, null, 2));
     return;
   }
 

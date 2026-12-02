@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -280,5 +281,18 @@ describe('statusline_forwarder.cjs', () => {
     } finally {
       await capture.stop();
     }
+  });
+
+  it('requires only Node built-in modules so single-file runtime-assets materialization remains self-contained', async () => {
+    const source = await readFile(scriptPath, 'utf8');
+    const builtins = new Set(
+      builtinModules.flatMap((mod) => (mod.startsWith('node:') ? [mod, mod.slice(5)] : [mod, `node:${mod}`])),
+    );
+    const matches = [...source.matchAll(/\brequire\(\s*['"]([^'"]+)['"]\s*\)/g)];
+    expect(matches.length).toBeGreaterThan(0);
+    for (const m of matches) {
+      expect(builtins.has(m[1]!)).toBe(true);
+    }
+    expect(source).not.toMatch(/\bimport\s*\(/);
   });
 });

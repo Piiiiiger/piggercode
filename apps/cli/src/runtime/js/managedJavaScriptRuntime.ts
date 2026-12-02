@@ -5,4 +5,5 @@ export {
   readExplicitJavaScriptRuntimeCommand,
   resolveExplicitJavaScriptRuntimeCommand,
   resolveExistingManagedJavaScriptRuntimeCommand,
+  resolveExistingManagedNodeBinaryPath,
 } from '@piggercode/cli-common/providers/managedJavaScriptRuntime';

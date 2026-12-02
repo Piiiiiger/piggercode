@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { FirstPartyInstallLayout } from './installLayout.js';
 
@@ -62,13 +64,33 @@ export async function writeInstalledVersionMarker(params: Readonly<{
   marker: 'current' | 'previous';
   versionId: string | null;
 }>): Promise<void> {
-  const markerPath = resolveMarkerPath(
-    params.layout,
-    params.marker === 'current' ? CURRENT_VERSION_MARKER_FILE : PREVIOUS_VERSION_MARKER_FILE,
-  );
+  const markerFileName = params.marker === 'current' ? CURRENT_VERSION_MARKER_FILE : PREVIOUS_VERSION_MARKER_FILE;
+  const markerPath = resolveMarkerPath(params.layout, markerFileName);
   if (!params.versionId) {
     await rm(markerPath, { force: true });
     return;
   }
-  await writeFile(markerPath, `${params.versionId}\n`, 'utf8');
+  await mkdir(params.layout.installRoot, { recursive: true });
+  const tempPath = join(
+    params.layout.installRoot,
+    `.${markerFileName}.${process.pid}-${randomUUID().slice(0, 8)}.tmp`,
+  );
+  try {
+    await writeFile(tempPath, `${params.versionId}\n`, 'utf8');
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      try {
+        await rename(tempPath, markerPath);
+        return;
+      } catch (error) {
+        const code = error && typeof error === 'object' ? Reflect.get(error, 'code') : null;
+        if ((code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') || attempt === 4) {
+          throw error;
+        }
+        await sleep(20);
+      }
+    }
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }

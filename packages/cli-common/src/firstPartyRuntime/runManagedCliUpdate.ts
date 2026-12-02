@@ -65,6 +65,8 @@ export type ManagedCliUpdateParams = FirstPartyAcquisitionOptions & Readonly<{
   onAdmitted?: () => void;
   /** Runs under the install lock right before activation (Windows `self update` stops the payload's processes). */
   beforeActivate?: () => Promise<void>;
+  /** Discovers installed version IDs still owned by live session processes or managed local configs. */
+  resolveProtectedVersionIds?: (orderedVersionIdsNewestFirst: readonly string[]) => Promise<readonly string[]> | readonly string[];
   /** The release acquisition (download + minisign verification + unpack). */
   preparePayload?: (params: FirstPartyAcquisitionOptions & Readonly<{
     componentId: typeof COMPONENT_ID;
@@ -374,6 +376,7 @@ async function activateAndProve(input: Readonly<{
     processEnv: params.processEnv,
     currentVersionId: targetVersion,
     previousVersionId: previousVersion,
+    resolveProtectedVersionIds: params.resolveProtectedVersionIds,
   }).catch((error: unknown) => {
     (params.onWarning ?? reportWarning)(`PiggerCode CLI ${targetVersion} is installed; an older version could not be removed: ${describeError(error)}`);
   });

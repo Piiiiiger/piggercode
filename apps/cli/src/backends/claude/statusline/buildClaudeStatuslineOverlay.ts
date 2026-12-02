@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { rewriteStaleManagedStatuslineShellCommand } from '@/terminal/statusline/resolveStatuslineLaunch';
+
 import { resolveClaudeConfigRootFromEnv } from '../unifiedTerminal/tuiControls';
 
 /**
@@ -31,8 +33,14 @@ export function resolveClaudeStatuslineOriginalCommand(params: Readonly<{
         if (!statusLine || typeof statusLine !== 'object' || Array.isArray(statusLine)) return null;
         const record = statusLine as Record<string, unknown>;
         if (record.type !== 'command') return null;
-        const command = typeof record.command === 'string' ? record.command.trim() : '';
-        if (!command) return null;
+        const rawCommand = typeof record.command === 'string' ? record.command.trim() : '';
+        if (!rawCommand || rawCommand.includes('statusline_forwarder.cjs')) return null;
+        const platform = params.platform ?? process.platform;
+        const command = rewriteStaleManagedStatuslineShellCommand(rawCommand, {
+            expectedProvider: 'claude',
+            processEnv: { ...process.env, ...params.env },
+            platform,
+        }) ?? rawCommand;
         const padding = typeof record.padding === 'number' && Number.isFinite(record.padding)
             ? record.padding
             : undefined;
