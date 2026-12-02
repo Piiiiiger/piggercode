@@ -230,6 +230,9 @@ export const AuditSlotPresetPicker = React.memo(function AuditSlotPresetPicker(
           targetMode: 'provider',
           agentId,
           modelMode: 'auto',
+          ...(agentId !== 'agy' && props.value.sessionConfigOptionOverrides
+            ? { sessionConfigOptionOverrides: props.value.sessionConfigOptionOverrides }
+            : {}),
         });
         setOpenMenu(null);
         return;
@@ -282,29 +285,32 @@ export const AuditSlotPresetPicker = React.memo(function AuditSlotPresetPicker(
         props.value.targetMode !== 'provider'
         || !props.value.agentId
         || props.value.agentId === 'agy'
-        || props.value.modelMode !== 'custom'
-        || !props.value.modelId
       ) {
         setOpenMenu(null);
         return;
       }
+      const isCustom = props.value.modelMode === 'custom' && Boolean(props.value.modelId);
+      const baseSlot: AuditSlotConfigV1 = isCustom
+        ? {
+            targetMode: 'provider',
+            agentId: props.value.agentId,
+            modelMode: 'custom',
+            modelId: props.value.modelId,
+          }
+        : {
+            targetMode: 'provider',
+            agentId: props.value.agentId,
+            modelMode: 'auto',
+          };
       const nextEffort = String(selectedId ?? '').trim();
       if (!nextEffort) {
-        props.onChange({
-          targetMode: 'provider',
-          agentId: props.value.agentId,
-          modelMode: 'custom',
-          modelId: props.value.modelId,
-        });
+        props.onChange(baseSlot);
         setOpenMenu(null);
         return;
       }
       const now = Date.now();
       props.onChange({
-        targetMode: 'provider',
-        agentId: props.value.agentId,
-        modelMode: 'custom',
-        modelId: props.value.modelId,
+        ...baseSlot,
         sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
           updatedAt: now,
           overrides: {
@@ -321,11 +327,7 @@ export const AuditSlotPresetPicker = React.memo(function AuditSlotPresetPicker(
   );
 
   const showModelPicker = props.value.targetMode === 'provider' && Boolean(props.value.agentId);
-  const showEffortPicker =
-    showModelPicker
-    && props.value.agentId !== 'agy'
-    && props.value.modelMode === 'custom'
-    && Boolean(props.value.modelId);
+  const showEffortPicker = showModelPicker && props.value.agentId !== 'agy';
 
   const providerTitle =
     props.value.agentId ? resolveBuiltInAgentTitle(props.value.agentId) ?? props.value.agentId : '';

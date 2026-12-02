@@ -141,6 +141,10 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
         '    currentMode = msg.params.modeId;',
         '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }) + "\\n");',
         '  } else if (msg.method === "session/set_model") {',
+        '    if (msg.params.modelId === "default") {',
+        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Unknown model ID: default" } }) + "\\n");',
+        '      continue;',
+        '    }',
         '    currentModel = msg.params.modelId;',
         '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }) + "\\n");',
         '  } else if (msg.method === "session/prompt") {',
@@ -203,6 +207,18 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
 
       // Ephemeral isolation directory must be cleaned up on dispose()
       expect(existsSync(observedIsolatedCwd)).toBe(false);
+
+      // Catalog sentinel modelId="default" must NOT call session/set_model (leaves agy default in charge)
+      const defaultModelOut = await runEphemeralExecutionRunTextPrompt({
+        cwd: workspaceRoot,
+        sessionId: 'sess-agy-default',
+        backendId: 'agy',
+        modelId: 'default',
+        permissionMode: 'read-only',
+        intent: 'audit',
+        prompt: 'Inspect default model',
+      });
+      expect(JSON.parse(defaultModelOut).currentModel).toBe('default');
 
       // Quota exhaustion maps cleanly to usage_limit
       await expect(

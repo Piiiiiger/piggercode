@@ -11102,7 +11102,7 @@ settingsSession: {
       defaultBehaviorGroupTitle: "默认开关",
       defaultBehaviorGroupFooter: "开启后，每次新开的终端会话都会自动打开审计讨论。",
       defaultEnabledTitle: "新会话默认开启审计讨论",
-      defaultEnabledSubtitle: "日常简单问答不会触发，只有改代码或做方案时才自动启动讨论",
+      defaultEnabledSubtitle: "简单闲聊问答不触发；排查问题原因、设计方案或改代码时会自动启动讨论",
       standardGroupTitle: "普通任务审计配置",
       standardGroupFooter: "主模型识别为常规功能开发或一般修复时自动使用（派 1 个模型讨论，最多 2 轮；若额度不足会自动换备用模型）。",
       standardSlot1Title: "派谁参与审计",
@@ -11145,8 +11145,8 @@ settingsSession: {
       quotaUnknown: "额度未知",
     },
     status: {
-      idle: "已开启 · 简单问答直接回复；常规或重要改代码任务会自动按下方配置启动讨论。",
-      disabled: "开启后，主模型会自动判断任务难度，在动手改代码前先和下方设置的模型讨论方案。",
+      idle: "已开启 · 简单问答直接回复；问题排查、方案设计或改代码任务会自动按下方配置启动讨论。",
+      disabled: "开启后，主模型会在排查复杂问题、做方案或改代码时，自动拉下方设置的模型一起讨论核验。",
       running: ({ round, maxRounds }: { round: number; maxRounds: number }) =>
         `正在和审计模型讨论方案（第 ${round}/${maxRounds} 轮）…`,
       awaitingPrimary: ({ round, maxRounds }: { round: number; maxRounds: number }) =>

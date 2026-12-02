@@ -79,4 +79,34 @@ describe('what agents on a server are told about shared folders', () => {
     expect(await resolveTerminal!(createHome(null), () => [])).toBeNull();
   });
 
+  it("builds truthful per-backend read-only execution-run SSHFS guidance without claiming unenforced blocks or suggesting git status", async () => {
+    const mod = await import("./sharedFoldersPromptBlocks") as Record<string, unknown>;
+    const resolveReadOnly = mod.resolveReadOnlyExecutionRunSharedFoldersPrompt as
+      | ((params: {
+          backendId: string;
+          homeDir?: string;
+          readMounts?: (h: string) => unknown[];
+        }) => Promise<string>)
+      | undefined;
+    expect(typeof resolveReadOnly).toBe("function");
+
+    const home = createHome(`${OWNER_LINE}\n${COMPUTER_LINE}\n`);
+    const mounts = () => [{ path: join(home, "code"), label: "laptop", folder: "code", device: "0:43" }];
+
+    const claudePrompt = await resolveReadOnly!({ backendId: "claude", homeDir: home, readMounts: mounts });
+    expect(claudePrompt).toContain("Bash");
+    expect(claudePrompt).toContain("Grep");
+    expect(claudePrompt).toContain("Glob");
+
+    const agyPrompt = await resolveReadOnly!({ backendId: "agy", homeDir: home, readMounts: mounts });
+    expect(agyPrompt).not.toContain("--disallowedTools");
+    expect(agyPrompt).not.toContain("ssh laptop");
+    expect(agyPrompt).toContain("read_file");
+
+    const codexPrompt = await resolveReadOnly!({ backendId: "codex", homeDir: home, readMounts: mounts });
+    expect(codexPrompt).toContain("ssh laptop");
+    expect(codexPrompt).toContain("GIT_OPTIONAL_LOCKS=0");
+    expect(codexPrompt).not.toContain("ssh laptop 'cd <folder-on-that-computer> && git status'");
+  });
+
 });

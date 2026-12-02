@@ -64,5 +64,18 @@ describe('claude execution run isolation', () => {
     });
 
     expect((backend as any).opts.permissionHandler).toBe(permissionHandler);
+    expect((backend as any).opts.extraArgs).toBeUndefined();
+
+    const sharedFolderBackend = executionRunBackendFactory({
+      cwd: '/tmp',
+      backendId: 'claude',
+      permissionMode: 'read_only',
+      sharedFolderReadOnly: true,
+      permissionHandler,
+    } as any);
+    expect((sharedFolderBackend as any).opts.extraArgs).toEqual([
+      '--disallowedTools',
+      'Bash,Grep,Glob',
+    ]);
   });
 });

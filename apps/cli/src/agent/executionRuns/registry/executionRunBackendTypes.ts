@@ -24,6 +24,7 @@ export type ExecutionRunBackendFactoryOptions = Readonly<{
    */
   sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1;
   permissionMode: string;
+  sharedFolderReadOnly?: boolean;
   accountSettings?: Readonly<Record<string, unknown>> | null;
   /** Lazily resolves the run's canonical, memoized Happier MCP server set. */
   resolveMcpServers?: () => Promise<Record<string, McpServerConfig>>;

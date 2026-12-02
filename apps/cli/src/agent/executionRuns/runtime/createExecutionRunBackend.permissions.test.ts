@@ -138,4 +138,53 @@ describe('createExecutionRunPermissionHandler', () => {
       decision: 'approved_for_session',
     });
   });
+
+  it('denies git shell inspection, grep, search, and glob when sharedFolderReadOnly is enabled while keeping direct file reads approved', async () => {
+    const handler = createExecutionRunPermissionHandler({
+      backendId: 'agy',
+      permissionMode: 'read-only',
+      sharedFolderReadOnly: true,
+    } as any);
+
+    await expect(handler.handleToolCall('sf-git', 'Bash', { command: 'git status' })).resolves.toEqual({
+      decision: 'denied',
+    });
+    await expect(handler.handleToolCall('sf-grep', 'grep', { pattern: 'foo', path: '.' })).resolves.toEqual({
+      decision: 'denied',
+    });
+    await expect(handler.handleToolCall('sf-search', 'search', { query: 'foo' })).resolves.toEqual({
+      decision: 'denied',
+    });
+    await expect(handler.handleToolCall('sf-glob', 'glob', { pattern: '*.ts' })).resolves.toEqual({
+      decision: 'denied',
+    });
+    await expect(handler.handleToolCall('sf-read', 'read_file', { path: 'Makefile' })).resolves.toEqual({
+      decision: 'approved_for_session',
+    });
+  });
+
+  it('evaluates isSharedFolderReadOnlyExecutionRun from mode and injected shared-folder predicate', async () => {
+    const { isSharedFolderReadOnlyExecutionRun } = await import('@/agent/executionRuns/policy/executionRunPermissionDecision');
+    expect(
+      isSharedFolderReadOnlyExecutionRun({
+        cwd: '/home/user/code/repo',
+        permissionMode: 'read-only',
+        inSharedFolder: (p) => p.startsWith('/home/user/code'),
+      }),
+    ).toBe(true);
+    expect(
+      isSharedFolderReadOnlyExecutionRun({
+        cwd: '/home/user/code/repo',
+        permissionMode: 'safe-yolo',
+        inSharedFolder: () => true,
+      }),
+    ).toBe(false);
+    expect(
+      isSharedFolderReadOnlyExecutionRun({
+        cwd: '/tmp/local-repo',
+        permissionMode: 'read-only',
+        inSharedFolder: () => false,
+      }),
+    ).toBe(false);
+  });
 });

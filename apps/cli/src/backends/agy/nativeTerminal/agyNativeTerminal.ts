@@ -184,6 +184,13 @@ function shellQuoteSingle(value: string): string {
   return `'${value.replace(/'/gu, `'\\''`)}'`;
 }
 
+function quoteCrossPlatformHookArg(value: string): string {
+  if (process.platform === 'win32') {
+    return `"${value.replace(/"/gu, '""')}"`;
+  }
+  return shellQuoteSingle(value);
+}
+
 async function materializeAgySessionAuditCustomizations(params: Readonly<{
   stateDir: string;
   cliCommand: string;
@@ -194,22 +201,35 @@ async function materializeAgySessionAuditCustomizations(params: Readonly<{
   await mkdir(skillDir, { recursive: true, mode: 0o700 });
 
   const lastInjectedPath = join(params.stateDir, 'last-audit-injected.txt');
-  const hookCommand = [
-    'if [ -n "$PIGGERCODE_AUDIT_PROMPT_FILE" ] && [ -s "$PIGGERCODE_AUDIT_PROMPT_FILE" ]; then',
-    `  LAST_FILE=${shellQuoteSingle(lastInjectedPath)};`,
-    '  if [ ! -f "$LAST_FILE" ] || ! cmp -s "$PIGGERCODE_AUDIT_PROMPT_FILE" "$LAST_FILE"; then',
-    '    cp "$PIGGERCODE_AUDIT_PROMPT_FILE" "$LAST_FILE";',
-    '    cat "$PIGGERCODE_AUDIT_PROMPT_FILE";',
-    '  fi;',
-    'fi',
-  ].join(' ');
+  const hookScriptPath = join(agentsDir, 'piggercode-audit-pre-invocation.mjs');
+  const hookScriptSource = [
+    "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
+    `const lastFile = ${JSON.stringify(lastInjectedPath)};`,
+    'const promptFile = process.env.PIGGERCODE_AUDIT_PROMPT_FILE ?? "";',
+    'const current = promptFile && existsSync(promptFile) ? readFileSync(promptFile, "utf8").trim() : "";',
+    'const hadPrevious = existsSync(lastFile);',
+    'const previous = hadPrevious ? readFileSync(lastFile, "utf8").trim() : "";',
+    'if (current === previous) {',
+    '  process.stdout.write("{}\\n");',
+    '  process.exit(0);',
+    '}',
+    'writeFileSync(lastFile, current, { encoding: "utf8", mode: 0o600 });',
+    'const message = current.length > 0',
+    '  ? current',
+    '  : "[PIGGERCODE_AUDIT_MODE=off]\\nAdversarial Audit Discussion is now DISABLED for this session. Handle requests directly without invoking session audit commands.";',
+    'process.stdout.write(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: message } }] }) + "\\n");',
+    '',
+  ].join('\n');
+  await writeFile(hookScriptPath, hookScriptSource, { encoding: 'utf8', mode: 0o600 });
+
+  const hookCommand = `${quoteCrossPlatformHookArg(params.cliCommand)} ${quoteCrossPlatformHookArg(hookScriptPath)}`;
 
   await writeFile(
     join(agentsDir, 'hooks.json'),
     JSON.stringify(
       {
-        hooks: {
-          PreInvocation: [{ hooks: [{ type: 'command', command: hookCommand }] }],
+        'piggercode-audit': {
+          PreInvocation: [{ type: 'command', command: hookCommand }],
         },
       },
       null,

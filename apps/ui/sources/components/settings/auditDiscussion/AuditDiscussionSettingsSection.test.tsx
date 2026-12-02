@@ -141,7 +141,7 @@ describe('AuditDiscussionSettingsSection (Tier Auditor Slots)', () => {
     expect(afterDefaultSave.defaultEnabled).toBe(true);
     expect(afterDefaultSave.slotsByTier).toBe(prevSlotsRef);
 
-    // Select Codex on standard slot1
+    // Select Codex on standard slot1 (modelMode defaults to 'auto') -> effort picker is already available on Auto!
     const stdTargetMenu = screen.root
       .findAllByType('DropdownMenu' as any)
       .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-standard-slot1-target-trigger');
@@ -151,6 +151,26 @@ describe('AuditDiscussionSettingsSection (Tier Auditor Slots)', () => {
       stdTargetMenu!.props.onSelect('codex');
     });
     expect(discoverMachineModelsSpy).not.toHaveBeenCalled();
+
+    const stdAutoEffortMenu = screen.root
+      .findAllByType('DropdownMenu' as any)
+      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-standard-slot1-effort-trigger');
+    expect(stdAutoEffortMenu).toBeDefined();
+
+    await act(async () => {
+      stdAutoEffortMenu!.props.onSelect('xhigh');
+    });
+    expect(
+      (settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1).slotsByTier.standard.slot1,
+    ).toMatchObject({
+      targetMode: 'provider',
+      agentId: 'codex',
+      modelMode: 'auto',
+    });
+    expect(
+      (settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1).slotsByTier.standard.slot1
+        .sessionConfigOptionOverrides?.overrides.reasoning_effort?.value,
+    ).toBe('xhigh');
 
     // Now model dropdown appears for standard slot1; opening it triggers lazy model probe
     const stdModelMenu = screen.root
@@ -185,6 +205,16 @@ describe('AuditDiscussionSettingsSection (Tier Auditor Slots)', () => {
     });
     expect(
       afterStdSave.slotsByTier.standard.slot1.sessionConfigOptionOverrides?.overrides.reasoning_effort?.value,
+    ).toBe('high');
+
+    // Switching model back to Auto ('__auto__') preserves the user's chosen effort override!
+    await act(async () => {
+      stdModelMenu!.props.onSelect('__auto__');
+    });
+    const afterBackToAuto = settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1;
+    expect(afterBackToAuto.slotsByTier.standard.slot1.modelMode).toBe('auto');
+    expect(
+      afterBackToAuto.slotsByTier.standard.slot1.sessionConfigOptionOverrides?.overrides.reasoning_effort?.value,
     ).toBe('high');
 
     // Select agy on high slot1 -> custom model -> MUST NOT render effort picker!

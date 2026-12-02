@@ -137,7 +137,6 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
   }>,
 ) {
   const { theme } = useUnistyles();
-  const boundaryRef = React.useRef<View | null>(null);
   const [loadingInitial, setLoadingInitial] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
@@ -440,7 +439,7 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
       : t('auditDiscussion.panel.recognizedStandardTier');
 
   return (
-    <View ref={boundaryRef} style={styles.root} testID="session-audit-discussion-surface">
+    <View style={styles.root} testID="session-audit-discussion-surface">
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* 1. Simple Session ON / OFF Switch Card */}
         <View style={styles.toggleCard}>
@@ -565,7 +564,7 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
         {/* 4. Inline Auditor Model & Thinking Effort Settings */}
         <View style={styles.settingsWrapper}>
           <React.Suspense fallback={null}>
-            <LazyAuditDiscussionSettingsSection popoverBoundaryRef={boundaryRef} />
+            <LazyAuditDiscussionSettingsSection popoverBoundaryRef={null} />
           </React.Suspense>
         </View>
       </ScrollView>

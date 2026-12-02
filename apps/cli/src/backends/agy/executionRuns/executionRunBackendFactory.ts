@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { getAgentModelConfig } from '@piggercode/agents';
 import { hasNonNullReasoningEffortOverride } from '@piggercode/protocol';
 import { createAcpBackend } from '@/agent/acp/createAcpBackend';
 import { AgyReasoningEffortOverrideError } from '@/agent/auditDiscussion/auditModelRouting';
@@ -148,8 +149,13 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
     }
   };
 
+  const normalizedModelId = typeof opts.modelId === 'string' ? opts.modelId.trim() : '';
+  const effectiveModelId =
+    normalizedModelId && normalizedModelId !== getAgentModelConfig('agy').defaultMode
+      ? normalizedModelId
+      : undefined;
   const configured: AgentBackend = withExecutionRunBackendModelOptions(acpBackend, {
-    ...(opts.modelId ? { modelId: opts.modelId } : {}),
+    ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
   });
 
   return configured;

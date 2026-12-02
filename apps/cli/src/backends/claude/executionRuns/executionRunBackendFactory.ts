@@ -19,13 +19,17 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
     modelId,
     effort: reasoningEffort,
   });
+  const sharedFolderArgs = opts.sharedFolderReadOnly
+    ? ['--disallowedTools', 'Bash,Grep,Glob']
+    : [];
+  const extraArgs = [...effortArgs, ...sharedFolderArgs];
 
   return new ClaudeSdkAgentBackend({
     cwd: opts.cwd,
     modelId,
     permissionHandler: opts.permissionHandler,
     settingsPath: opts.isolation?.settingsPath,
-    ...(effortArgs.length > 0 ? { extraArgs: effortArgs } : {}),
+    ...(extraArgs.length > 0 ? { extraArgs } : {}),
     env: {
       ...opts.isolation?.env,
       ...resolveClaudeSessionEnvOverlay({

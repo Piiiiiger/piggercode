@@ -1,4 +1,4 @@
-import { getAgentStaticModels, isAgentExecutionRunsSupported, type AgentModelDescriptor } from '@piggercode/agents';
+import { getAgentModelConfig, isAgentExecutionRunsSupported, type AgentModelDescriptor } from '@piggercode/agents';
 import {
   AUDIT_AGENT_IDS,
   AUDIT_RESERVE_FLOOR_PERCENT,
@@ -148,9 +148,14 @@ function resolveAutoPresetForAccount(params: Readonly<{
   agentId: AuditAgentId;
   tier: AuditImportanceTier;
   availableModels: readonly AgentModelDescriptor[];
+  requestedEffort?: string | null;
 }>): ResolvedAuditPresetSelection {
   const { agentId, tier, availableModels } = params;
-  const modelId = pickPreferredAutoModelId({ agentId, tier, availableModels });
+  const catalogModels =
+    availableModels.length > 0
+      ? availableModels
+      : (getAgentModelConfig(agentId).staticModels ?? []);
+  const modelId = pickPreferredAutoModelId({ agentId, tier, availableModels: catalogModels });
 
   if (agentId === 'agy') {
     return {
@@ -161,14 +166,17 @@ function resolveAutoPresetForAccount(params: Readonly<{
     };
   }
 
-  const desiredEffort = tier === 'high' ? 'high' : 'medium';
-  const modelDescriptor = modelId ? availableModels.find((m) => m.id === modelId) : undefined;
+  const tierDefaultEffort = tier === 'high' ? 'high' : 'medium';
+  const candidateEffort = params.requestedEffort?.trim() || tierDefaultEffort;
+  const modelDescriptor = modelId ? catalogModels.find((m) => m.id === modelId) : undefined;
   const effortOpt = modelDescriptor?.modelOptions?.find((o) => o.id === 'reasoning_effort');
   const supportedEfforts = effortOpt?.options?.map((o) => o.value) ?? null;
   const effectiveEffort =
-    supportedEfforts && supportedEfforts.length > 0 && !supportedEfforts.includes(desiredEffort)
-      ? (effortOpt?.currentValue ?? supportedEfforts[0] ?? null)
-      : desiredEffort;
+    supportedEfforts && supportedEfforts.length > 0 && !supportedEfforts.includes(candidateEffort)
+      ? supportedEfforts.includes(tierDefaultEffort)
+        ? tierDefaultEffort
+        : (effortOpt?.currentValue ?? supportedEfforts[0] ?? null)
+      : candidateEffort;
 
   const overrides = buildReasoningEffortOverride(effectiveEffort);
   return {
@@ -193,12 +201,18 @@ export function resolveAuditPresetForAccount(params: Readonly<{
     throw new AgyReasoningEffortOverrideError();
   }
 
+  const requestedEffort = readReasoningEffortValue(preset.sessionConfigOptionOverrides);
+
   if (preset.mode === 'auto' || !preset.modelId) {
-    return resolveAutoPresetForAccount({ agentId, tier, availableModels });
+    return resolveAutoPresetForAccount({
+      agentId,
+      tier,
+      availableModels,
+      requestedEffort,
+    });
   }
 
   const requestedModelId = preset.modelId.trim();
-  const requestedEffort = readReasoningEffortValue(preset.sessionConfigOptionOverrides);
 
   if (availableModels.length > 0) {
     const matchedModel = availableModels.find((m) => m.id === requestedModelId);
@@ -241,12 +255,17 @@ export function resolveSameProviderAdversarialConfig(params: Readonly<{
   tier: AuditImportanceTier;
   primaryModelInfo: AuditPrimaryModelInfo;
   availableModels?: readonly AgentModelDescriptor[];
+  requestedEffort?: string | null;
 }>): ResolvedAuditPresetSelection {
   const catalogModels = params.availableModels && params.availableModels.length > 0
     ? params.availableModels
-    : getAgentStaticModels(params.agentId);
+    : (getAgentModelConfig(params.agentId).staticModels ?? []);
 
-  const primaryModelId = params.primaryModelInfo.modelId?.trim() || null;
+  const rawPrimaryModelId = params.primaryModelInfo.modelId?.trim() || null;
+  const primaryModelId =
+    rawPrimaryModelId && rawPrimaryModelId !== getAgentModelConfig(params.agentId).defaultMode
+      ? rawPrimaryModelId
+      : null;
   const primaryEffort = params.primaryModelInfo.reasoningEffort?.trim() || null;
 
   // 1. Prefer a genuinely distinct model from the Primary model when available
@@ -259,6 +278,7 @@ export function resolveSameProviderAdversarialConfig(params: Readonly<{
       agentId: params.agentId,
       tier: params.tier,
       availableModels: distinctModels,
+      requestedEffort: params.requestedEffort,
     });
     return {
       ...autoOnDistinct,
@@ -439,6 +459,7 @@ export function createAuditRoundExecutor(deps: Readonly<{
                 tier: params.tier,
                 primaryModelInfo: params.primaryModelInfo,
                 availableModels: lease.availableModels ?? candidateAccount.availableModels,
+                requestedEffort: readReasoningEffortValue(effectivePreset.sessionConfigOptionOverrides),
               })
             : resolveAuditPresetForAccount({
                 agentId: params.candidateAgentId,
@@ -519,7 +540,12 @@ export function createAuditRoundExecutor(deps: Readonly<{
           : {}),
       };
     }
-    return { mode: 'auto' };
+    return {
+      mode: 'auto',
+      ...(slot.sessionConfigOptionOverrides
+        ? { sessionConfigOptionOverrides: slot.sessionConfigOptionOverrides }
+        : {}),
+    };
   };
 
   const runSingleSlotWithCascade = async (params: Readonly<{

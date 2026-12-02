@@ -800,5 +800,12 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     });
     expect(screen.findByTestId('audit-load-retry-button')).toBeNull();
     expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
+
+    // Inline settings dropdowns pass explicit popoverBoundaryRef={null} so menus escape narrow drawer clipping
+    const stdTargetTrigger = screen.root.findAll(
+      (node) => node.props?.popoverBoundaryRef !== undefined && node.props?.itemTrigger?.itemProps?.testID === 'audit-slot-standard-slot1-target-trigger',
+    )[0];
+    expect(stdTargetTrigger).toBeDefined();
+    expect(stdTargetTrigger!.props.popoverBoundaryRef).toBeNull();
   });
 });

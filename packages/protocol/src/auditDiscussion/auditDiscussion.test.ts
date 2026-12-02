@@ -133,11 +133,49 @@ describe('auditDiscussion protocol contracts', () => {
     };
     expect(AuditDiscussionSettingsV1Schema.safeParse(invalidAgySlotEffort).success).toBe(false);
 
-    const coerced = coerceAuditDiscussionSettingsV1(invalidAgySlotEffort);
+    const coerced = coerceAuditDiscussionSettingsV1({
+      ...invalidAgySlotEffort,
+      slotsByTier: {
+        ...invalidAgySlotEffort.slotsByTier,
+        high: {
+          slot1: {
+            targetMode: 'provider',
+            agentId: 'codex',
+            modelMode: 'auto',
+            sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+              updatedAt: 100,
+              overrides: {
+                reasoning_effort: { updatedAt: 100, value: 'xhigh' },
+              },
+            }),
+          },
+          slot2: {
+            targetMode: 'provider',
+            agentId: 'agy',
+            modelMode: 'auto',
+            sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+              updatedAt: 100,
+              overrides: {
+                reasoning_effort: { updatedAt: 100, value: 'high' },
+              },
+            }),
+          },
+        },
+      },
+    });
     expect(coerced.defaultEnabled).toBe(true);
     expect(coerced.slotsByTier.standard.slot1.agentId).toBe('agy');
     expect(coerced.slotsByTier.standard.slot1.modelId).toBe('gemini-4-carbon-high');
     expect(coerced.slotsByTier.standard.slot1.sessionConfigOptionOverrides).toBeUndefined();
+    expect(coerced.slotsByTier.high.slot1).toMatchObject({
+      targetMode: 'provider',
+      agentId: 'codex',
+      modelMode: 'auto',
+    });
+    expect(
+      coerced.slotsByTier.high.slot1.sessionConfigOptionOverrides?.overrides.reasoning_effort?.value,
+    ).toBe('xhigh');
+    expect(coerced.slotsByTier.high.slot2.sessionConfigOptionOverrides).toBeUndefined();
   });
 
   it('enforces action-specific fields on audit_reply and <=45s bound on audit_wait', () => {

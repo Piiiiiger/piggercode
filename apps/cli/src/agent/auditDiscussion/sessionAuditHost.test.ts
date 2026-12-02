@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ import {
 } from '@/mcp/mcpToolCallRequestOptions';
 import { registerSessionAuditRpcHandlers } from '@/rpc/handlers/auditDiscussion';
 import { AuditDiscussionService } from './AuditDiscussionService';
+import { buildAuditRoundFollowUpPrompt } from './auditPrompts';
 import { startSessionAuditLocalServer, type SessionAuditLocalServer } from './startSessionAuditLocalServer';
 
 describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CLI Tools & Hooks', () => {
@@ -412,8 +414,90 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
     const stateDir = addDirArg!.slice('--add-dir='.length);
 
     await agyPlanned.beforeStart?.();
-    expect(existsSync(join(stateDir, '.agents', 'hooks.json'))).toBe(true);
+    const hooksJsonPath = join(stateDir, '.agents', 'hooks.json');
+    expect(existsSync(hooksJsonPath)).toBe(true);
     expect(existsSync(join(stateDir, '.agents', 'skills', 'piggercode-audit', 'SKILL.md'))).toBe(true);
     expect(existsSync(join(fakeHome, '.gemini', 'config'))).toBe(false);
+
+    // Execute Agy PreInvocation hook for real: must follow Antigravity named-hook schema and emit JSON injectSteps!
+    const parsedAgyHooks = JSON.parse(readFileSync(hooksJsonPath, 'utf8')) as Record<
+      string,
+      { PreInvocation?: Array<{ type?: string; command: string }> }
+    >;
+    expect(parsedAgyHooks.hooks).toBeUndefined();
+    const preInvocationHandler = parsedAgyHooks['piggercode-audit']?.PreInvocation?.[0];
+    expect(preInvocationHandler?.command).toBeTruthy();
+
+    const hookEnv = { ...process.env, PIGGERCODE_AUDIT_PROMPT_FILE: promptFile };
+    const firstOut = JSON.parse(
+      execFileSync('/bin/sh', ['-c', preInvocationHandler!.command], {
+        cwd: join(stateDir, '.agents'),
+        env: hookEnv,
+        encoding: 'utf8',
+      }),
+    ) as { injectSteps?: Array<{ systemMessage?: { systemMessage?: string } }> };
+    const injectedOnText = firstOut.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
+    expect(injectedOnText).toContain('[PIGGERCODE_AUDIT_MODE=high]');
+    expect(injectedOnText).toMatch(/root-cause diagnosis|planning/i);
+
+    // Unchanged second invocation emits empty JSON {} without re-injecting duplicate prompt
+    const repeatOut = JSON.parse(
+      execFileSync('/bin/sh', ['-c', preInvocationHandler!.command], {
+        cwd: join(stateDir, '.agents'),
+        env: hookEnv,
+        encoding: 'utf8',
+      }),
+    ) as { injectSteps?: unknown[] };
+    expect(repeatOut.injectSteps ?? []).toHaveLength(0);
+
+    // Toggling session audit back OFF emits an explicit [PIGGERCODE_AUDIT_MODE=off] override
+    await handlers.get(SESSION_RPC_METHODS.SESSION_AUDIT_SET_MODE)!({ mode: 'off' });
+    const offOut = JSON.parse(
+      execFileSync('/bin/sh', ['-c', preInvocationHandler!.command], {
+        cwd: join(stateDir, '.agents'),
+        env: hookEnv,
+        encoding: 'utf8',
+      }),
+    ) as { injectSteps?: Array<{ systemMessage?: { systemMessage?: string } }> };
+    expect(offOut.injectSteps?.[0]?.systemMessage?.systemMessage ?? '').toContain(
+      '[PIGGERCODE_AUDIT_MODE=off]',
+    );
+
+    // Follow-up round prompt carries Kind: proposal and clarifies pre-edit proposal semantics
+    const followUpPrompt = buildAuditRoundFollowUpPrompt({
+      ledger: {
+        v: 1,
+        sessionId: 'sess-rpc',
+        primaryAgentId: 'agy',
+        discussionId: 'disc-prop-1',
+        revision: 3,
+        tier: 'standard',
+        round: 2,
+        maxRounds: 2,
+        status: 'running',
+        brief: {
+          kind: 'proposal',
+          goal: 'Verify proposal delta semantics',
+          ownerPaths: ['src/app.ts'],
+          summary: 'Initial proposal',
+          risksOrAssumptions: [],
+        },
+        participants: [],
+        roundsHistory: [],
+        points: [],
+        pendingUserAction: null,
+        approvedReserveKeys: [],
+        finalDirective: null,
+        directiveRevision: null,
+        ackedDirectiveRevision: null,
+        committedMutations: [],
+        createdAtMs: 1,
+        updatedAtMs: 2,
+      },
+      latestDeltaSummary: 'Planned revision',
+      sameProviderAdversarial: false,
+    });
+    expect(followUpPrompt).toContain('- Kind: proposal');
+    expect(followUpPrompt).toMatch(/have NOT been modified yet|before modifying/i);
   });
 });

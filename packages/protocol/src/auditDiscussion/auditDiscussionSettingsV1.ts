@@ -282,10 +282,7 @@ function sanitizeSlotConfig(raw: unknown, allowOff: boolean): AuditSlotConfigV1 
       ? record.modelId.trim()
       : undefined;
   const modelMode = record.modelMode === 'custom' && rawModelId ? 'custom' : 'auto';
-  const overrides =
-    modelMode === 'custom'
-      ? sanitizeOverridesForAgent(agentId, record.sessionConfigOptionOverrides)
-      : undefined;
+  const overrides = sanitizeOverridesForAgent(agentId, record.sessionConfigOptionOverrides);
 
   return {
     targetMode: 'provider',

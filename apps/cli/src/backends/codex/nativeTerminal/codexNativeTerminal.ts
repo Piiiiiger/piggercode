@@ -282,7 +282,7 @@ export type CodexNativeTerminalAuditLaunchConfig = Readonly<{
 }>;
 
 const CODEX_AUDIT_DEVELOPER_INSTRUCTIONS = [
-  'Before modifying repository files on a non-trivial task, classify task importance (`"standard"` for routine features/bugfixes; `"high"` for architectural, protocol/persistence, security, or multi-package changes; skip audit for Q&A, diagnosis, or 1-line copy tweaks) and call `mcp__piggercode__audit_start` with `{ requestId, tier, brief }`.',
+  'Before modifying repository files or delivering a non-trivial root-cause bug diagnosis or implementation plan, classify task importance (`"standard"` for routine features, bugfixes, localized root-cause diagnosis, or plans; `"high"` for architectural, protocol/persistence, security, or multi-package changes/incidents; skip audit only for casual chat, simple Q&A, quick status checks, or 1-line copy tweaks) and call `mcp__piggercode__audit_start` with `{ requestId, tier, brief }`.',
   'If `audit_start` returns `{"status":"disabled"}`, session audit is off — proceed directly with zero further audit calls; otherwise poll `mcp__piggercode__audit_wait(timeoutSeconds=45)`, respond via `mcp__piggercode__audit_reply` (applying the Deletion Test rather than blindly conceding), and acknowledge any human `finalDirective` via `mcp__piggercode__audit_ack`.',
 ].join('\n');
 

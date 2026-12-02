@@ -114,7 +114,7 @@ export function buildAuditRound1Prompt(params: Readonly<{
 }>): string {
   const sections: string[] = [
     '# Adversarial Audit Discussion — Round 1 (Blind Read-Only Audit)',
-    'You are a read-only Auditor reviewing an implementation proposal/diff before or during execution by the Primary coding agent.',
+    'You are a read-only Auditor reviewing a root-cause diagnosis, architectural plan, or implementation proposal/diff with the Primary coding agent.',
     '- Use your read-only repository tools to inspect the cited files and neighboring callers/owners directly. Never modify files.',
     '- Focus on material correctness, canonical ownership, split-brain prevention, security/lifecycle invariants, and scope-preserving simplicity.',
     '- Do NOT invent hypothetical edge cases or demand speculative architecture. If there are no material issues, return `"verdict": "no_material_issues"` with `"points": []`.',
@@ -189,7 +189,9 @@ export function buildAuditRoundFollowUpPrompt(params: Readonly<{
   const sections: string[] = [
     `# Adversarial Audit Discussion — Round ${ledger.round} of ${ledger.maxRounds} (Ledger Verification & Deletion Test)`,
     'You are verifying the Primary agent’s rebuttals and revisions in an ongoing multi-round dialectical audit.',
-    '- Inspect workspace files directly with read-only tools to verify `defend` citations and `revise` deltas.',
+    ledger.brief.kind === 'proposal'
+      ? '- **Pre-Edit Proposal Semantics (`kind = "proposal"`)**: Repository source files have NOT been modified yet — Audit Discussion runs before the Primary agent edits files. Inspect current workspace owners directly to verify `defend` citations and evaluate whether each `revise` delta describes a sound, minimal design against those owners. NEVER `contest` a `revise` item merely because the proposed changes are not written to disk yet.'
+      : '- **Applied Diff Semantics (`kind = "diff"`)**: Inspect workspace files directly with read-only tools to verify `defend` citations and applied `revise` edits.',
     '- Do NOT rubber-stamp concessions: perform a **Deletion Test** on every `revise` item. If the Primary agent added unnecessary machinery, locks, caches, or split-brain paths to appease an earlier point, contest it or raise a delta-anchored point.',
     '- If the Primary agent’s `defend` rationale and cited code prove the concern is already handled or unreachable, return `"verdict": "accept"` — good engineering debate converges on truth, not stubbornness.',
     '- **Strict Delta-Anchoring Rule**: Any entry in `newPoints` MUST set a non-empty `anchoredDeltaSummary` naming the specific change in the Latest Primary Delta that introduced the new flaw.',
@@ -202,6 +204,7 @@ export function buildAuditRoundFollowUpPrompt(params: Readonly<{
   sections.push(
     [
       '## Original Brief',
+      `- Kind: ${ledger.brief.kind}`,
       `- Goal: ${ledger.brief.goal}`,
       `- Owner Paths: ${ledger.brief.ownerPaths.join(', ') || '(none)'}`,
       `- Summary:\n${ledger.brief.summary}`,
@@ -319,16 +322,16 @@ export function buildSessionAuditTurnPromptContent(params: Readonly<{
       [
         `[PIGGERCODE_AUDIT_MODE=${mode}]`,
         `Adversarial Audit Discussion is ENABLED for this session${fixedTierHint}.`,
-        'Automatically classify each user request before modifying repository source files:',
-        '- Direct execution (DO NOT start audit): pure Q&A, explanations, read-only diagnosis, status checks, or trivial 1-line copy/typo tweaks.',
-        '- `"tier": "standard"` (normal task): routine feature additions, localized bug fixes, single-module refactors, or UI adjustments.',
-        '- `"tier": "high"` (high-importance task): multi-package or architectural changes, protocol/schema/persistence/migration changes, auth/security/process-lifecycle logic, or high-blast-radius refactors.',
-        'Workflow for `"standard"` and `"high"` tasks:',
+        'Automatically classify each user request before modifying repository source files or delivering a non-trivial root-cause diagnosis / plan:',
+        '- Direct execution (DO NOT start audit): casual chat, simple concept/usage Q&A, quick status/version checks, or trivial 1-line copy/typo tweaks.',
+        '- `"tier": "standard"` (normal task): routine feature additions, localized bug fixes, root-cause diagnosis of a specific bug/error, implementation planning, single-module refactors, or UI adjustments.',
+        '- `"tier": "high"` (high-importance task): multi-package or architectural changes/plans, complex cross-subsystem incident diagnosis, protocol/schema/persistence/migration changes, auth/security/process-lifecycle logic, or high-blast-radius refactors.',
+        'Workflow for `"standard"` and `"high"` tasks (invoke via `mcp__piggercode__audit_*` MCP tools or the `piggercode-audit` CLI skill):',
         '1. Inspect the relevant canonical owners first, then call `audit_start` with `{ "requestId": "<unique-id>", "tier": "standard" | "high", "brief": { "kind": "proposal" | "diff", "goal": "...", "ownerPaths": [...], "summary": "...", "risksOrAssumptions": [...] } }`.',
         '2. Poll `audit_wait({ discussionId, afterRevision, timeoutSeconds: 45 })` until status leaves `"running"`.',
         '3. If status is `"awaiting_primary"`, evaluate every open blocker/major point critically (do NOT blindly concede — apply the Deletion Test, revise real flaws, `defend` sound designs with workspace `path` + `lineStart..lineEnd` evidence, or `ask_user` on product tradeoffs) via `audit_reply`, then `audit_wait` again.',
         '4. If status is `"awaiting_user"`, summarize the open disagreement briefly and stop your turn so the user can decide in the Audit Panel.',
-        '5. Once status is `"converged"` (or `"incomplete"` when all audit backends are out of capacity), implement the agreed plan cleanly in this workspace.',
+        '5. Once status is `"converged"` (or `"incomplete"` when all audit backends are out of capacity), execute the agreed fix or report the verified diagnosis/plan cleanly.',
       ].join('\n'),
     );
   }

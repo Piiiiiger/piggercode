@@ -5,8 +5,12 @@ import type { AgentId } from '@piggercode/agents';
 import type { AcpConfigOptionOverridesV1, BackendTargetRefV1 } from '@piggercode/protocol';
 
 import { sendAgentPromptPayload, sendAgentSteerPromptPayload } from '@/agent/core/AgentPromptPayload';
-import { createExecutionRunPermissionHandler } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
+import {
+  createExecutionRunPermissionHandler,
+  isSharedFolderReadOnlyExecutionRun,
+} from '@/agent/executionRuns/policy/executionRunPermissionDecision';
 import { getExecutionRunBackendDescriptor } from '@/agent/executionRuns/registry/executionRunBackendRegistry';
+import { resolveReadOnlyExecutionRunSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { resolveCustomHappierToolsContext } from '@/agent/tools/happierTools/customMcp/resolveCustomHappierToolsContext';
 import { resolveBackendIsolationBundle } from '@/runtime/isolation/resolveBackendIsolationBundle';
 import { readCredentials, readSettings } from '@/persistence';
@@ -150,6 +154,10 @@ export function createExecutionRunBackend(opts: Readonly<{
       });
     }
     const runId = normalizeNonEmptyString(opts.runId);
+    const sharedFolderReadOnly = isSharedFolderReadOnlyExecutionRun({
+      cwd: opts.cwd,
+      permissionMode: opts.permissionMode,
+    });
     const runPermissionScope = opts.interactivePermissionHandler && runId
       ? createRunScopedExecutionPermissionHandler({ runId, handler: opts.interactivePermissionHandler })
       : null;
@@ -157,6 +165,7 @@ export function createExecutionRunBackend(opts: Readonly<{
       backendId,
       permissionMode: opts.permissionMode,
       interactiveHandler: runPermissionScope?.handler,
+      ...(sharedFolderReadOnly ? { sharedFolderReadOnly: true } : {}),
     });
     const descriptor = getExecutionRunBackendDescriptor(backendId);
     if (!descriptor) {
@@ -222,12 +231,28 @@ export function createExecutionRunBackend(opts: Readonly<{
       modelId: opts.modelId,
       ...(opts.sessionConfigOptionOverrides ? { sessionConfigOptionOverrides: opts.sessionConfigOptionOverrides } : {}),
       permissionMode: opts.permissionMode,
+      ...(sharedFolderReadOnly ? { sharedFolderReadOnly: true } : {}),
       accountSettings,
       resolveMcpServers,
       permissionHandler,
       start: opts.start ?? null,
       ...(bundle ? { isolation: { env: bundle.env, settingsPath: bundle.settingsPath } } : {}),
     });
+
+    if (sharedFolderReadOnly) {
+      const originalSendPrompt = backend.sendPrompt.bind(backend);
+      let firstPromptInjected = false;
+      backend.sendPrompt = async (sessionId, prompt) => {
+        if (!firstPromptInjected) {
+          firstPromptInjected = true;
+          const prefix = await resolveReadOnlyExecutionRunSharedFoldersPrompt({ backendId }).catch(() => '');
+          const combinedPrompt = prefix ? `${prefix}\n\n${prompt}` : prompt;
+          await originalSendPrompt(sessionId, combinedPrompt);
+          return;
+        }
+        await originalSendPrompt(sessionId, prompt);
+      };
+    }
 
     const originalDispose = backend.dispose.bind(backend);
     let disposal: Promise<void> | null = null;

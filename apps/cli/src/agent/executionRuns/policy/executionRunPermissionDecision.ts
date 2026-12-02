@@ -5,6 +5,7 @@ import { extractShellCommand } from '@/agent/permissions/permissionToolIdentifie
 
 import { permissionModeForExecutionRunPolicy } from '@/agent/executionRuns/policy/permissionModeForExecutionRunPolicy';
 import { createExecutionRunInteractionUnavailableError } from '@/agent/executionRuns/runtime/executionRunErrors';
+import { isInSharedFolder } from '@/integrations/folderShare/sharedFolderHealth';
 
 const EXECUTION_RUN_EXTRA_WRITE_LIKE_TOOL_NAMES = new Set([
   'external_directory',
@@ -17,6 +18,23 @@ const EXECUTION_RUN_EXACT_READ_ONLY_SHELL_COMMANDS = new Set([
   'git branch --show-current',
   'git rev-parse --show-toplevel',
 ]);
+const SHARED_FOLDER_DIRECTORY_SCAN_TOOL_NAMES = new Set([
+  'grep',
+  'search',
+  'glob',
+]);
+
+export function isSharedFolderReadOnlyExecutionRun(args: Readonly<{
+  cwd: string;
+  permissionMode: string;
+  inSharedFolder?: (path: string) => boolean;
+}>): boolean {
+  const normalizedMode = permissionModeForExecutionRunPolicy(args.permissionMode);
+  if (normalizedMode !== 'read-only' && normalizedMode !== 'plan') return false;
+  const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '';
+  if (!cwd) return false;
+  return (args.inSharedFolder ?? isInSharedFolder)(cwd);
+}
 
 export function isExecutionRunWriteLikeToolName(toolName: string): boolean {
   const lower = String(toolName ?? '').trim().toLowerCase();
@@ -43,6 +61,7 @@ export function resolveExecutionRunPermissionDecision(args: Readonly<{
   backendId: string;
   toolName: string;
   input?: unknown;
+  sharedFolderReadOnly?: boolean;
 }>): 'approved_for_session' | 'denied' {
   const rawMode = String(args.permissionMode ?? '').trim().toLowerCase();
   const normalizedMode = permissionModeForExecutionRunPolicy(args.permissionMode);
@@ -54,6 +73,13 @@ export function resolveExecutionRunPermissionDecision(args: Readonly<{
   }
 
   if (normalizedMode === 'read-only' || normalizedMode === 'plan') {
+    if (args.sharedFolderReadOnly) {
+      const normalizedToolName = String(args.toolName ?? '').trim().toLowerCase();
+      if (SHARED_FOLDER_DIRECTORY_SCAN_TOOL_NAMES.has(normalizedToolName)) {
+        return 'denied';
+      }
+      return isExecutionRunWriteLikeToolName(args.toolName) ? 'denied' : 'approved_for_session';
+    }
     if (isExactReadOnlyShellInspection(args.toolName, args.input)) return 'approved_for_session';
     return isExecutionRunWriteLikeToolName(args.toolName) ? 'denied' : 'approved_for_session';
   }
@@ -72,6 +98,7 @@ export function createExecutionRunPermissionHandler(args: Readonly<{
   permissionMode: string;
   backendId: string;
   interactiveHandler?: AcpPermissionHandler;
+  sharedFolderReadOnly?: boolean;
 }>): AcpPermissionHandler {
   return {
     async handleToolCall(toolCallId, toolName, input) {
@@ -91,6 +118,7 @@ export function createExecutionRunPermissionHandler(args: Readonly<{
           backendId: args.backendId,
           toolName,
           input,
+          sharedFolderReadOnly: args.sharedFolderReadOnly,
         }),
       };
     },

@@ -470,4 +470,143 @@ describe('auditModelRouting (U1b)', () => {
       prompt: 'same=false',
     });
   });
+
+  it('resolves cold-fallback Claude staticModels, forwards Auto-slot reasoning_effort with tier-default clamp fallback, and never emits "default" modelId on unprobed agy/codex', async () => {
+    // 1. Unprobed production Claude Auto selects concrete curated static model + applies Auto effort override
+    const unprobedClaudeAuto = resolveAuditPresetForAccount({
+      agentId: 'claude',
+      tier: 'standard',
+      preset: {
+        mode: 'auto',
+        sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+          updatedAt: 1,
+          overrides: { reasoning_effort: { updatedAt: 1, value: 'xhigh' } },
+        }),
+      },
+    });
+    expect(unprobedClaudeAuto.modelId).toBe('claude-sonnet-5-5');
+    expect(unprobedClaudeAuto.reasoningEffort).toBe('xhigh');
+    expect(
+      unprobedClaudeAuto.sessionConfigOptionOverrides?.overrides.reasoning_effort?.value,
+    ).toBe('xhigh');
+
+    // 2. Rejected user effort on Auto tries tier default ('high') before model currentValue ('medium')
+    const clampedToTierDefault = resolveAuditPresetForAccount({
+      agentId: 'codex',
+      tier: 'high',
+      preset: {
+        mode: 'auto',
+        sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+          updatedAt: 1,
+          overrides: { reasoning_effort: { updatedAt: 1, value: 'xhigh' } },
+        }),
+      },
+      availableModels: [
+        {
+          id: 'gpt-5.4-mini',
+          name: 'GPT-5.4 Mini',
+          modelOptions: [
+            {
+              id: 'reasoning_effort',
+              name: 'Thinking',
+              type: 'select',
+              currentValue: 'medium',
+              options: [
+                { value: 'low', name: 'Low' },
+                { value: 'medium', name: 'Medium' },
+                { value: 'high', name: 'High' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(clampedToTierDefault.reasoningEffort).toBe('high');
+
+    // 3. End-to-end executor: Auto provider slot with effort reaches runPrompt, and unprobed agy fallback never sets modelId='default'
+    const runCalls: Array<{ agentId: string; modelId?: string; effort?: string | null }> = [];
+    const autoSlotSettings: AuditDiscussionSettingsV1 = {
+      ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      slotsByTier: {
+        ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.slotsByTier,
+        standard: {
+          slot1: {
+            targetMode: 'provider',
+            agentId: 'claude',
+            modelMode: 'auto',
+            sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+              updatedAt: 1,
+              overrides: { reasoning_effort: { updatedAt: 1, value: 'xhigh' } },
+            }),
+          },
+        },
+      },
+    };
+
+    let failCrossProviders = false;
+    let currentPrimaryModelId: string | null = null;
+    const executor = createAuditRoundExecutor({
+      getSettings: () => autoSlotSettings,
+      getPrimaryModelInfo: () => ({ modelId: currentPrimaryModelId, reasoningEffort: null }),
+      leaseAdapter: {
+        listCandidates: async (agentId) => [{ accountId: `${agentId}-native`, lowestRemainingPercent: 90 }],
+        acquireLease: async ({ agentId }) => ({
+          accountId: `${agentId}-native`,
+          lowestRemainingPercent: 90,
+          release: async () => undefined,
+        }),
+      },
+      runPrompt: async (p) => {
+        if (failCrossProviders && p.agentId !== 'agy') {
+          throw new Error('usage_limit: exhausted');
+        }
+        runCalls.push({
+          agentId: p.agentId,
+          modelId: p.modelId,
+          effort: (p.sessionConfigOptionOverrides?.overrides.reasoning_effort?.value as string | undefined) ?? null,
+        });
+        return '{"verdict":"no_material_issues","summary":"ok","points":[]}';
+      },
+    });
+
+    const autoEffortRes = await executor({
+      sessionId: 'sess-auto-eff',
+      discussionId: 'disc-auto-eff-1',
+      primaryAgentId: 'agy',
+      tier: 'standard',
+      round: 1,
+      approvedReserveKeys: [],
+      buildPrompt: () => 'p',
+      signal: new AbortController().signal,
+    });
+    expect(autoEffortRes[0]?.outcome).toBe('succeeded');
+    expect(runCalls[0]).toEqual({
+      agentId: 'claude',
+      modelId: 'claude-sonnet-5-5',
+      effort: 'xhigh',
+    });
+
+    // Unprobed agy same-provider fallback (null or 'default' primary modelId) must leave modelId undefined (never 'default')
+    for (const primaryId of [null, 'default']) {
+      currentPrimaryModelId = primaryId;
+      runCalls.length = 0;
+      failCrossProviders = true;
+      const agyFallbackRes = await executor({
+        sessionId: 'sess-auto-eff',
+        discussionId: `disc-auto-eff-2-${primaryId ?? 'null'}`,
+        primaryAgentId: 'agy',
+        tier: 'standard',
+        round: 1,
+        approvedReserveKeys: [],
+        buildPrompt: () => 'p',
+        signal: new AbortController().signal,
+      });
+      expect(agyFallbackRes[0]?.outcome).toBe('succeeded');
+      expect(runCalls[0]).toEqual({
+        agentId: 'agy',
+        modelId: undefined,
+        effort: null,
+      });
+    }
+  });
 });

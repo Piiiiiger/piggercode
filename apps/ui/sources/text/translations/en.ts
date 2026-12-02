@@ -10838,7 +10838,7 @@ settingsSession: {
             defaultBehaviorGroupTitle: 'Default Behavior',
             defaultBehaviorGroupFooter: 'When enabled, newly created terminal sessions turn on Audit Discussion automatically.',
             defaultEnabledTitle: 'Enable by default on new sessions',
-            defaultEnabledSubtitle: 'The primary agent skips trivial Q&A and audits non-trivial coding tasks automatically.',
+            defaultEnabledSubtitle: 'The primary agent skips simple Q&A and automatically audits root-cause diagnosis, planning, and coding tasks.',
             standardGroupTitle: 'Normal Tasks',
             standardGroupFooter: 'Used automatically for routine features and bug fixes (1 auditor, up to 2 discussion rounds).',
             standardSlot1Title: 'Auditor',
@@ -10881,8 +10881,8 @@ settingsSession: {
             quotaUnknown: 'Quota Unknown',
         },
         status: {
-            idle: 'Enabled · Simple Q&A runs directly; coding tasks automatically start audit discussion with the models below.',
-            disabled: 'Turn on to let the main agent automatically discuss non-trivial coding plans with other models before editing.',
+            idle: 'Enabled · Simple Q&A runs directly; bug diagnosis, planning, and coding tasks automatically start audit discussion below.',
+            disabled: 'Turn on to let the main agent automatically cross-check bug diagnoses, plans, and code changes with other models.',
             running: ({ round, maxRounds }: { round: number; maxRounds: number }) =>
                 `Discussing plan (Round ${round}/${maxRounds})…`,
             awaitingPrimary: ({ round, maxRounds }: { round: number; maxRounds: number }) =>
