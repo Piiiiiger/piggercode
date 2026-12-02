@@ -8,6 +8,7 @@ describe('filterConnectedServiceV2ProfilesForAgent', () => {
   it('filters connected profiles by allowed kinds when configured', () => {
     const agentCore: AgentCore = {
       id: 'codex',
+      executionRuns: { supported: true },
       cliSubcommand: 'codex',
       detectKey: 'codex',
       cloudConnect: null,
@@ -43,6 +44,7 @@ describe('filterConnectedServiceV2ProfilesForAgent', () => {
   it('does not filter when no allowed-kinds mapping exists for the service', () => {
     const agentCore: AgentCore = {
       id: 'codex',
+      executionRuns: { supported: true },
       cliSubcommand: 'codex',
       detectKey: 'codex',
       cloudConnect: null,

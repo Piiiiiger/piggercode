@@ -1,0 +1,368 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildAcpConfigOptionOverridesV1,
+  DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+  type AuditDiscussionSettingsV1,
+} from '@piggercode/protocol';
+import type { AgentModelDescriptor } from '@piggercode/agents';
+
+import {
+  AgyReasoningEffortOverrideError,
+  createAuditRoundExecutor,
+  resolveAuditPresetForAccount,
+  type AuditAccountLeaseAdapter,
+} from './auditModelRouting';
+
+const CLAUDE_MODELS: readonly AgentModelDescriptor[] = [
+  {
+    id: 'claude-opus-5-5',
+    name: 'Opus 5.5',
+    modelOptions: [
+      {
+        id: 'reasoning_effort',
+        name: 'Thinking',
+        type: 'select',
+        currentValue: 'high',
+        options: [
+          { value: 'low', name: 'Low' },
+          { value: 'medium', name: 'Medium' },
+          { value: 'high', name: 'High' },
+          { value: 'xhigh', name: 'XHigh' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'claude-sonnet-5-5',
+    name: 'Sonnet 5.5',
+    modelOptions: [
+      {
+        id: 'reasoning_effort',
+        name: 'Thinking',
+        type: 'select',
+        currentValue: 'medium',
+        options: [
+          { value: 'low', name: 'Low' },
+          { value: 'medium', name: 'Medium' },
+          { value: 'high', name: 'High' },
+        ],
+      },
+    ],
+  },
+];
+
+const AGY_MODELS: readonly AgentModelDescriptor[] = [
+  { id: 'gemini-4-carbon-low', name: 'Gemini 4 Carbon (Low)' },
+  { id: 'gemini-4-carbon-high', name: 'Gemini 4 Carbon (High)' },
+];
+
+describe('auditModelRouting (U1b)', () => {
+  it('resolves 3x2 custom presets against account capabilities, visibly falls back to Auto with badge, and rejects agy reasoning_effort', () => {
+    const validResolved = resolveAuditPresetForAccount({
+      agentId: 'claude',
+      tier: 'high',
+      preset: {
+        mode: 'custom',
+        modelId: 'claude-opus-5-5',
+        sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+          updatedAt: 1,
+          overrides: { reasoning_effort: { updatedAt: 1, value: 'xhigh' } },
+        }),
+      },
+      availableModels: CLAUDE_MODELS,
+    });
+    expect(validResolved.modelId).toBe('claude-opus-5-5');
+    expect(validResolved.reasoningEffort).toBe('xhigh');
+    expect(validResolved.badges).toEqual([]);
+
+    // Custom model unavailable on selected account -> visible fallback to same-tier Auto + badge
+    const missingModelFallback = resolveAuditPresetForAccount({
+      agentId: 'claude',
+      tier: 'standard',
+      preset: {
+        mode: 'custom',
+        modelId: 'claude-nonexistent-99',
+        sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+          updatedAt: 1,
+          overrides: { reasoning_effort: { updatedAt: 1, value: 'high' } },
+        }),
+      },
+      availableModels: CLAUDE_MODELS,
+    });
+    expect(missingModelFallback.badges).toContain('preset_fallback_to_auto');
+    expect(missingModelFallback.fallbackReason).toContain('claude-nonexistent-99');
+    expect(missingModelFallback.modelId).toBe('claude-sonnet-5-5');
+    expect(missingModelFallback.reasoningEffort).toBe('medium');
+
+    // agy rejects reasoning_effort overrides explicitly
+    expect(() =>
+      resolveAuditPresetForAccount({
+        agentId: 'agy',
+        tier: 'high',
+        preset: {
+          mode: 'custom',
+          modelId: 'gemini-4-carbon-high',
+          sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+            updatedAt: 1,
+            overrides: { reasoning_effort: { updatedAt: 1, value: 'high' } },
+          }),
+        },
+        availableModels: AGY_MODELS,
+      }),
+    ).toThrow(AgyReasoningEffortOverrideError);
+  });
+
+  it('retries a single transient 429 once, and cascades on 2nd 429 or usage_limit through cross-provider to isolated same-provider adversarial', async () => {
+    let claudeCalls = 0;
+    let codexCalls = 0;
+    let agyCalls = 0;
+    let activeLeases = 0;
+
+    const leaseAdapter: AuditAccountLeaseAdapter = {
+      listCandidates: async (agentId) => {
+        if (agentId === 'agy') {
+          return [{ accountId: 'agy-healthy', lowestRemainingPercent: 62, availableModels: AGY_MODELS }];
+        }
+        return [{ accountId: `${agentId}-main`, lowestRemainingPercent: 50, availableModels: CLAUDE_MODELS }];
+      },
+      acquireLease: async ({ agentId, preferredAccountId }) => {
+        activeLeases += 1;
+        return {
+          accountId: preferredAccountId ?? `${agentId}-main`,
+          lowestRemainingPercent: agentId === 'agy' ? 62 : 50,
+          availableModels: agentId === 'agy' ? AGY_MODELS : CLAUDE_MODELS,
+          release: async () => {
+            activeLeases -= 1;
+          },
+        };
+      },
+    };
+
+    // Case A: Single 429 on claude retries once and succeeds!
+    const executorRetrySuccess = createAuditRoundExecutor({
+      getSettings: () => DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      getPrimaryModelInfo: () => ({ modelId: 'gemini-4-carbon-low', reasoningEffort: null }),
+      leaseAdapter,
+      sleep: async () => undefined,
+      runPrompt: async ({ agentId }) => {
+        if (agentId === 'claude') {
+          claudeCalls += 1;
+          if (claudeCalls === 1) {
+            const err = new Error('HTTP 429 Too Many Requests (Retry-After: 1)');
+            throw err;
+          }
+          return '{"verdict":"no_material_issues","summary":"Recovered after transient 429","points":[]}';
+        }
+        throw new Error('Unexpected backend');
+      },
+    });
+
+    const retryRes = await executorRetrySuccess({
+      sessionId: 'sess-1',
+      discussionId: 'disc-1',
+      primaryAgentId: 'agy',
+      tier: 'standard',
+      round: 1,
+      approvedReserveKeys: [],
+      buildPrompt: () => 'prompt',
+      signal: new AbortController().signal,
+    });
+    expect(claudeCalls).toBe(2);
+    expect(retryRes).toHaveLength(1);
+    expect(retryRes[0]?.outcome).toBe('succeeded');
+    expect(activeLeases).toBe(0);
+
+    // Case B: claude hits consecutive 429s -> cascades to codex (hits usage_limit) -> cascades to agy same-provider adversarial with distinct model!
+    claudeCalls = 0;
+    const capturedCalls: Array<{ agentId: string; modelId?: string; prompt: string }> = [];
+    const executorCascade = createAuditRoundExecutor({
+      getSettings: (): AuditDiscussionSettingsV1 => DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      getPrimaryModelInfo: () => ({ modelId: 'gemini-4-carbon-low', reasoningEffort: null }),
+      leaseAdapter,
+      sleep: async () => undefined,
+      runPrompt: async ({ agentId, modelId, prompt }) => {
+        capturedCalls.push({ agentId, modelId, prompt });
+        if (agentId === 'claude') {
+          claudeCalls += 1;
+          throw new Error('429 rate_limit_error');
+        }
+        if (agentId === 'codex') {
+          codexCalls += 1;
+          throw new Error('RESOURCE_EXHAUSTED: You have hit your usage_limit');
+        }
+        agyCalls += 1;
+        return '{"verdict":"no_material_issues","summary":"Same-provider adversarial pass","points":[]}';
+      },
+    });
+
+    const cascadeRes = await executorCascade({
+      sessionId: 'sess-1',
+      discussionId: 'disc-2',
+      primaryAgentId: 'agy',
+      tier: 'standard',
+      round: 1,
+      approvedReserveKeys: [],
+      buildPrompt: ({ sameProviderAdversarial }) =>
+        sameProviderAdversarial ? 'CHARTER:SAME_PROVIDER_ADVERSARIAL' : 'NORMAL',
+      signal: new AbortController().signal,
+    });
+
+    expect(claudeCalls).toBe(2); // initial + 1 retry
+    expect(codexCalls).toBe(1); // usage_limit does not retry
+    expect(agyCalls).toBe(1);
+    expect(activeLeases).toBe(0);
+    expect(cascadeRes[0]?.outcome).toBe('succeeded');
+    if (cascadeRes[0]?.outcome === 'succeeded') {
+      expect(cascadeRes[0].participant.effectiveAgentId).toBe('agy');
+      expect(cascadeRes[0].participant.sameProviderAdversarial).toBe(true);
+      expect(cascadeRes[0].participant.badges).toContain('same_provider_adversarial');
+      // Picked distinct model from primary's gemini-4-carbon-low!
+      expect(cascadeRes[0].participant.effectiveModelId).toBe('gemini-4-carbon-high');
+    }
+    expect(capturedCalls[capturedCalls.length - 1]?.prompt).toBe('CHARTER:SAME_PROVIDER_ADVERSARIAL');
+  });
+
+  it('prefers >=15% same-provider accounts, releases lease immediately on <15% reserve_guard, and re-checks if re-lease lands on another <15% account', async () => {
+    let activeLeases = 0;
+    let poolMode: 'healthy_available' | 'low_acct_a' | 'switched_to_low_acct_b' | 'unknown_quota' =
+      'healthy_available';
+
+    const leaseAdapter: AuditAccountLeaseAdapter = {
+      listCandidates: async (agentId) => {
+        if (agentId !== 'claude') return [];
+        if (poolMode === 'healthy_available') {
+          return [
+            { accountId: 'claude-low', lowestRemainingPercent: 8, availableModels: CLAUDE_MODELS },
+            { accountId: 'claude-healthy', lowestRemainingPercent: 44, availableModels: CLAUDE_MODELS },
+          ];
+        }
+        if (poolMode === 'low_acct_a') {
+          return [{ accountId: 'claude-acct-a', lowestRemainingPercent: 11, availableModels: CLAUDE_MODELS }];
+        }
+        if (poolMode === 'switched_to_low_acct_b') {
+          return [{ accountId: 'claude-acct-b', lowestRemainingPercent: 9, availableModels: CLAUDE_MODELS }];
+        }
+        return [{ accountId: 'claude-unknown', lowestRemainingPercent: null, availableModels: CLAUDE_MODELS }];
+      },
+      acquireLease: async ({ preferredAccountId }) => {
+        activeLeases += 1;
+        const accountId =
+          poolMode === 'switched_to_low_acct_b'
+            ? 'claude-acct-b'
+            : preferredAccountId ?? 'claude-acct-a';
+        const pct =
+          accountId === 'claude-healthy'
+            ? 44
+            : accountId === 'claude-acct-a'
+              ? 11
+              : accountId === 'claude-acct-b'
+                ? 9
+                : null;
+        return {
+          accountId,
+          lowestRemainingPercent: pct,
+          availableModels: CLAUDE_MODELS,
+          release: async () => {
+            activeLeases -= 1;
+          },
+        };
+      },
+    };
+
+    const runCalls: string[] = [];
+    const executor = createAuditRoundExecutor({
+      getSettings: () => DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      getPrimaryModelInfo: () => ({ modelId: 'claude-sonnet-5-5', reasoningEffort: 'medium' }),
+      leaseAdapter,
+      sleep: async () => undefined,
+      runPrompt: async ({ agentId, accountId }) => {
+        if (agentId !== 'claude') {
+          throw new Error('Cross-provider not logged in');
+        }
+        runCalls.push(accountId ?? 'none');
+        return '{"verdict":"no_material_issues","summary":"ok","points":[]}';
+      },
+    });
+
+    // 1. Healthy >=15% account in pool is preferred automatically without triggering reserve_guard!
+    const healthyRes = await executor({
+      sessionId: 'sess-1',
+      discussionId: 'disc-r1',
+      primaryAgentId: 'claude',
+      tier: 'standard',
+      round: 1,
+      approvedReserveKeys: [],
+      buildPrompt: () => 'p',
+      signal: new AbortController().signal,
+    });
+    expect(healthyRes[0]?.outcome).toBe('succeeded');
+    expect(runCalls).toEqual(['claude-healthy']);
+    expect(activeLeases).toBe(0);
+
+    // 2. Only <15% account A available -> releases lease BEFORE spawning and returns reserve_guard(1, claude-acct-a)
+    poolMode = 'low_acct_a';
+    runCalls.length = 0;
+    const guardA = await executor({
+      sessionId: 'sess-1',
+      discussionId: 'disc-r2',
+      primaryAgentId: 'claude',
+      tier: 'standard',
+      round: 1,
+      approvedReserveKeys: [],
+      buildPrompt: () => 'p',
+      signal: new AbortController().signal,
+    });
+    expect(guardA[0]).toEqual({
+      outcome: 'reserve_guard',
+      reserveAuthorization: {
+        round: 1,
+        accountId: 'claude-acct-a',
+        agentId: 'claude',
+        lowestRemainingPercent: 11,
+      },
+    });
+    expect(runCalls).toEqual([]);
+    expect(activeLeases).toBe(0);
+
+    // 3. User approved '1:claude-acct-a', but re-lease lands on 'claude-acct-b' (9% < 15%) -> re-triggers reserve_guard for B!
+    poolMode = 'switched_to_low_acct_b';
+    const guardB = await executor({
+      sessionId: 'sess-1',
+      discussionId: 'disc-r2',
+      primaryAgentId: 'claude',
+      tier: 'standard',
+      round: 1,
+      approvedReserveKeys: ['1:claude-acct-a'],
+      buildPrompt: () => 'p',
+      signal: new AbortController().signal,
+    });
+    expect(guardB[0]).toEqual({
+      outcome: 'reserve_guard',
+      reserveAuthorization: {
+        round: 1,
+        accountId: 'claude-acct-b',
+        agentId: 'claude',
+        lowestRemainingPercent: 9,
+      },
+    });
+    expect(activeLeases).toBe(0);
+
+    // 4. Unknown quota (null) proceeds without blocking and attaches 'quota_unknown' badge
+    poolMode = 'unknown_quota';
+    const unknownRes = await executor({
+      sessionId: 'sess-1',
+      discussionId: 'disc-r3',
+      primaryAgentId: 'claude',
+      tier: 'standard',
+      round: 1,
+      approvedReserveKeys: [],
+      buildPrompt: () => 'p',
+      signal: new AbortController().signal,
+    });
+    expect(unknownRes[0]?.outcome).toBe('succeeded');
+    if (unknownRes[0]?.outcome === 'succeeded') {
+      expect(unknownRes[0].participant.badges).toContain('quota_unknown');
+    }
+    expect(activeLeases).toBe(0);
+  });
+});

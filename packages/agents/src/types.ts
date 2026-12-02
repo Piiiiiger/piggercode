@@ -139,6 +139,10 @@ export type AgentToolsConfig = Readonly<{
     support: AgentToolsSupportLevel;
 }>;
 
+export type AgentExecutionRunsConfig = Readonly<{
+    supported: boolean;
+}>;
+
 export type AgentMediaCapabilities = Readonly<Record<AgentMediaCapabilityKey, AgentMediaCapabilitySupportLevel>>;
 
 export type AgentCoreRuntimeControlSurface = Readonly<{
@@ -155,10 +159,11 @@ export type AgentCoreRuntimeControlSurface = Readonly<{
 export type AgentCore = Readonly<{
     id: AgentId;
     /**
-     * Its sessions are only its own terminal app (「终端」): PiggerCode has no chat or execution runtime for it,
-     * so every session it starts is a terminal and it cannot run execution runs or LLM tasks.
+     * Its primary interactive sessions are only its own terminal app (「终端」); headless execution-run support
+     * is declared separately via `executionRuns.supported`.
      */
     terminalOnly?: boolean;
+    executionRuns: AgentExecutionRunsConfig;
     /**
      * CLI subcommand used to spawn/select the agent.
      * For now this matches the canonical id.

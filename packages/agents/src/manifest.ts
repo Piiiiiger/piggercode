@@ -14,6 +14,7 @@ function providerDetectKey(agentId: AgentId): string {
 export const AGENTS_CORE = {
     claude: {
         id: 'claude',
+        executionRuns: { supported: true },
         cliSubcommand: 'claude',
         detectKey: providerDetectKey('claude'),
         flavorAliases: [],
@@ -75,6 +76,7 @@ export const AGENTS_CORE = {
     },
     codex: {
         id: 'codex',
+        executionRuns: { supported: true },
         cliSubcommand: 'codex',
         detectKey: providerDetectKey('codex'),
         flavorAliases: ['codex-acp', 'codex-mcp', 'openai', 'gpt'],
@@ -164,6 +166,7 @@ export const AGENTS_CORE = {
     // its own sign-in and permissions, and spawn-time model selection from `agy models`; PiggerCode has no chat runtime for it.
     agy: {
         id: 'agy',
+        executionRuns: { supported: true },
         cliSubcommand: 'agy',
         detectKey: providerDetectKey('agy'),
         terminalOnly: true,
@@ -196,4 +199,10 @@ export const AGENTS_CORE = {
 export function isAgentTerminalOnly(agentId: AgentId): boolean {
     const core: AgentCore = AGENTS_CORE[agentId];
     return core.terminalOnly === true;
+}
+
+/** Whether the agent supports bounded headless `ExecutionRun` backends (e.g. read-only audit runs). */
+export function isAgentExecutionRunsSupported(agentId: AgentId): boolean {
+    const core: AgentCore = AGENTS_CORE[agentId];
+    return core.executionRuns?.supported === true;
 }

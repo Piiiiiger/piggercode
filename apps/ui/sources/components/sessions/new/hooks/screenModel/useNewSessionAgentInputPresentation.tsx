@@ -14,7 +14,9 @@ import type { NewSessionCheckoutChipModel } from '@/components/sessions/new/modu
 import type { NewSessionCheckoutCreationDraft } from '@/sync/domains/state/newSessionCheckoutDraft';
 import type { NewSessionTranscriptStorage } from '@/components/sessions/new/modules/newSessionTranscriptStorage';
 import { t } from '@/text';
+import { createAuditDiscussionModeActionChip } from '@/components/sessions/agentInput/definitions/createAuditDiscussionModeActionChip';
 import { createNewSessionLinkedFilesActionChip } from '@/components/sessions/agentInput/definitions/createLinkedFilesActionChip';
+import type { SessionAuditMode } from '@piggercode/protocol';
 import type { MachineSpawnReadiness } from '@/sync/domains/machines/identity/resolveMachineSpawnReadiness';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
 
@@ -200,13 +202,32 @@ export function useNewSessionAgentInputPresentation(params: Readonly<{
         windowsTerminalAvailable: params.windowsTerminalAvailable,
         onWindowsRemoteSessionLaunchModeChange: params.setWindowsRemoteSessionLaunchModeOverride,
     });
+    const rawAuditMode = params.agentOptionState?.auditDiscussionMode;
+    const selectedAuditMode: SessionAuditMode =
+        rawAuditMode === 'standard' || rawAuditMode === 'high' ? rawAuditMode : 'off';
+    const handleAuditModeChange = React.useCallback(
+        (nextMode: SessionAuditMode) => {
+            params.setAgentOptionStateForCurrentAgent('auditDiscussionMode', nextMode);
+        },
+        [params.setAgentOptionStateForCurrentAgent],
+    );
+    const auditModeChip = React.useMemo<AgentInputExtraActionChip>(
+        () =>
+            createAuditDiscussionModeActionChip({
+                mode: selectedAuditMode,
+                onModeChange: handleAuditModeChange,
+            }),
+        [handleAuditModeChange, selectedAuditMode],
+    );
+
     const combinedExtraActionChips = React.useMemo(
         () => [
             linkFileChip,
+            auditModeChip,
             ...(params.connectedServicesAuthChip ? [params.connectedServicesAuthChip] : []),
             ...agentInputExtraActionChips,
         ],
-        [agentInputExtraActionChips, linkFileChip, params.connectedServicesAuthChip],
+        [agentInputExtraActionChips, auditModeChip, linkFileChip, params.connectedServicesAuthChip],
     );
     const combinedExtraActionChipsSignature = React.useMemo(() => buildExtraActionChipsSignature({
         chips: combinedExtraActionChips,

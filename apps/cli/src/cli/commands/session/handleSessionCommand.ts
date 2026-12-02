@@ -33,6 +33,7 @@ import { cmdSessionVoiceAgentStart } from './voiceAgent/start';
 import { cmdSessionActionsList } from './actions/list';
 import { cmdSessionActionsDescribe } from './actions/describe';
 import { cmdSessionActionsExecute } from './actions/execute';
+import { cmdSessionAudit } from './audit/cmdSessionAudit';
 import { mapUnknownErrorToControlError } from '@/cli/control/controlErrorMapping';
 import { RESUME_COMMAND_USAGE } from '@/cli/commandSurfaceManifest';
 
@@ -176,6 +177,11 @@ export async function handleSessionCommand(
 
   try {
     if (printSessionHelp(argv)) return;
+
+    if (subcommand === 'audit') {
+      await cmdSessionAudit(argv);
+      return;
+    }
 
     const baseReadCredentialsFn = deps?.readCredentialsFn ?? (async () => await readCredentials());
     const readCredentialsFn = async () => {

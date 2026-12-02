@@ -180,12 +180,73 @@ const DEFAULT_DEPS: AgyNativeTerminalDeps = {
  * picks for the model (the default login unless the daemon says another; a daemon that does not answer means
  * the default login, as before logins were chosen), and moved to another login in place when the daemon asks.
  */
+function shellQuoteSingle(value: string): string {
+  return `'${value.replace(/'/gu, `'\\''`)}'`;
+}
+
+async function materializeAgySessionAuditCustomizations(params: Readonly<{
+  stateDir: string;
+  cliCommand: string;
+  cliArgs: readonly string[];
+}>): Promise<void> {
+  const agentsDir = join(params.stateDir, '.agents');
+  const skillDir = join(agentsDir, 'skills', 'piggercode-audit');
+  await mkdir(skillDir, { recursive: true, mode: 0o700 });
+
+  const lastInjectedPath = join(params.stateDir, 'last-audit-injected.txt');
+  const hookCommand = [
+    'if [ -n "$PIGGERCODE_AUDIT_PROMPT_FILE" ] && [ -s "$PIGGERCODE_AUDIT_PROMPT_FILE" ]; then',
+    `  LAST_FILE=${shellQuoteSingle(lastInjectedPath)};`,
+    '  if [ ! -f "$LAST_FILE" ] || ! cmp -s "$PIGGERCODE_AUDIT_PROMPT_FILE" "$LAST_FILE"; then',
+    '    cp "$PIGGERCODE_AUDIT_PROMPT_FILE" "$LAST_FILE";',
+    '    cat "$PIGGERCODE_AUDIT_PROMPT_FILE";',
+    '  fi;',
+    'fi',
+  ].join(' ');
+
+  await writeFile(
+    join(agentsDir, 'hooks.json'),
+    JSON.stringify(
+      {
+        hooks: {
+          PreInvocation: [{ hooks: [{ type: 'command', command: hookCommand }] }],
+        },
+      },
+      null,
+      2,
+    ),
+    { encoding: 'utf8', mode: 0o600 },
+  );
+
+  const cliPrefix = [params.cliCommand, ...params.cliArgs].map(shellQuoteSingle).join(' ');
+  const skillMarkdown = [
+    '---',
+    'name: piggercode-audit',
+    'description: Run PiggerCode multi-model adversarial audit discussion before non-trivial repository edits when session audit mode is enabled.',
+    '---',
+    '',
+    '# PiggerCode Adversarial Audit Discussion',
+    '',
+    'Invoke the session audit coordinator via shell commands (uses `$PIGGERCODE_AUDIT_ENDPOINT_URL` in your environment):',
+    '',
+    `- Start: \`${cliPrefix} session audit start --input-json '<json>' --json\``,
+    `- Wait (<=45s per poll): \`${cliPrefix} session audit wait --input-json '<json>' --json\``,
+    `- Reply (revise / defend with path+lines / ask_user): \`${cliPrefix} session audit reply --input-json '<json>' --json\``,
+    `- Status (read-only): \`${cliPrefix} session audit status --input-json '{}' --json\``,
+    `- Acknowledge human directive: \`${cliPrefix} session audit ack --input-json '<json>' --json\``,
+  ].join('\n');
+  await writeFile(join(skillDir, 'SKILL.md'), skillMarkdown, {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+}
+
 export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DEPS): NativeTerminalProvider {
   return {
     flavor: 'agy',
     name: 'Antigravity',
     logPrefix: '[agy-terminal]',
-    planLaunch: async ({ resumeId, firstPrompt, controls, agyAccountAssignment }) => {
+    planLaunch: async ({ resumeId, firstPrompt, controls, agyAccountAssignment, audit, rotateAuditWiring }) => {
       const runnerKey = randomUUID();
       const resume = resumeId?.trim() || null;
       // Once the real home joined the logins, its own login is no fallback: it may be one the person removed.
@@ -230,11 +291,16 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
           statusLineCommand,
         });
         const agy = deps.resolveAgy();
-        const cli = { command: agy.command, args: [...agy.args, ...launch.args] };
         // Made right before agy starts, private to the user: the state names the account and the folder.
         const stateDir = join(tmpdir(), `piggercode-agy-${randomUUID()}`);
         const statePath = join(stateDir, 'state.json');
+        const extraDirArgs = audit ? [`--add-dir=${stateDir}`] : [];
+        const cli = { command: agy.command, args: [...agy.args, ...extraDirArgs, ...launch.args] };
         const env = agyLaunchEnv(statePath);
+        if (audit) {
+          env.PIGGERCODE_AUDIT_PROMPT_FILE = audit.promptFilePath;
+          env.PIGGERCODE_AUDIT_ENDPOINT_URL = audit.httpAuditUrl;
+        }
         if (plan.accountHomeDir) {
           env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR] = '1';
           delete env.DBUS_SESSION_BUS_ADDRESS;
@@ -270,6 +336,16 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
           beforeStart: async () => {
             await checkTargetCurrent();
             await mkdir(stateDir, { mode: 0o700 });
+            if (audit) {
+              const childAudit = plan.childEpoch > 1 && rotateAuditWiring ? await rotateAuditWiring() : audit;
+              env.PIGGERCODE_AUDIT_PROMPT_FILE = childAudit.promptFilePath;
+              env.PIGGERCODE_AUDIT_ENDPOINT_URL = childAudit.httpAuditUrl;
+              await materializeAgySessionAuditCustomizations({
+                stateDir,
+                cliCommand: childAudit.cliCommand,
+                cliArgs: childAudit.cliArgs,
+              });
+            }
             const realHome = deps.realHomeDir();
             if (plan.accountHomeDir) await prepareAgyLoginMountPoints(realHome);
             await deps.syncSharedFoldersRule?.(realHome).catch((error) => {

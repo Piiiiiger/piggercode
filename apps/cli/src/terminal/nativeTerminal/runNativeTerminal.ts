@@ -1,8 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
 import { readNewestSessionConfigOptionOverridesMetadataStateV1, type SessionConfigOptionOverridesMetadataStateV1 } from '@piggercode/agents';
-import type { AgyAccountAssignmentV1, TerminalAccountAssignmentV1 } from '@piggercode/protocol';
+import {
+  readSpawnConfigOptionOverrideValue,
+  type AgyAccountAssignmentV1,
+  type AuditAgentId,
+  type TerminalAccountAssignmentV1,
+} from '@piggercode/protocol';
 
+import {
+  createNativeTerminalAuditHost,
+  type NativeTerminalAuditLaunchWiring,
+} from '@/agent/auditDiscussion/createNativeTerminalAuditHost';
 import { createSessionMetadata, type BackendFlavor } from '@/agent/runtime/createSessionMetadata';
 import { createStartupMetadataOverrides } from '@/agent/runtime/createStartupMetadataOverrides';
 import { initializeBackendApiContext } from '@/agent/runtime/initializeBackendApiContext';
@@ -56,6 +65,10 @@ export type NativeTerminalProvider = Readonly<{
     controls: NativeTerminalControls;
     agyAccountAssignment?: AgyAccountAssignmentV1 | null;
     terminalAccountAssignment?: TerminalAccountAssignmentV1 | null;
+    /** Session-scoped local audit coordinator wiring (MCP/HTTP fence + prompt file). */
+    audit?: NativeTerminalAuditLaunchWiring;
+    /** Mints a new childEpoch + token fence when replacing the CLI in-place on account switch. */
+    rotateAuditWiring?: () => Promise<NativeTerminalAuditLaunchWiring>;
   }>) => NativeTerminalLaunch | Promise<NativeTerminalLaunch>;
 }>;
 
@@ -91,51 +104,96 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
     startedBy: opts.startedBy,
     terminalRuntime: opts.terminalRuntime,
   });
-  const launch = await opts.provider.planLaunch({
-    directory,
-    resumeId: opts.resumeId?.trim() || null,
-    firstPrompt,
-    controls: {
-      ...opts.controls,
-      // The daemon hands these over in the environment; the session metadata has just taken them.
-      configOptionOverrides: readNewestSessionConfigOptionOverridesMetadataStateV1(metadata as Record<string, unknown>),
-    },
-    agyAccountAssignment: metadata.agyAccountAssignmentV1 ?? null,
-    terminalAccountAssignment: metadata.terminalAccountAssignmentV1 ?? null,
-  });
-  const { session } = await initializeBackendRunSession({
-    api,
-    sessionTag: randomUUID(),
-    metadata: { ...metadata, ...launch.metadata, nativeTerminal: true },
-    state,
-    ...(opts.existingSessionId ? { existingSessionId: opts.existingSessionId } : {}),
-    uiLogPrefix: opts.provider.logPrefix,
-    startupMetadataOverrides: createStartupMetadataOverrides({}),
-    // A chat session reopened as a terminal: its chat runtime record no longer describes it, and
-    // it would name the conversation to resume ahead of the one the terminal writes.
-    metadataKeysToUnsetOnAttach: ['agentRuntimeDescriptorV1'],
+  const readSettings = accountSettingsReader(opts.credentials, opts.provider.logPrefix);
+  const configOptionOverrides = readNewestSessionConfigOptionOverridesMetadataStateV1(
+    metadata as Record<string, unknown>,
+  );
+  const auditHost = await createNativeTerminalAuditHost().catch((error) => {
+    logger.infoFile(`${opts.provider.logPrefix} Could not start local audit host`, error);
+    return null;
   });
 
-  await launch.beforeStart?.();
-  await launch.beforeSpawn?.();
-  await runNativeTerminalSession({
-    session,
-    cli: launch.cli,
-    cwd: directory,
-    env: launch.env,
-    follow: launch.follow,
-    ...(launch.switcher ? { switcher: launch.switcher } : {}),
-    agentId: opts.provider.flavor,
-    notifications: {
-      agentName: opts.provider.name,
-      pushSender: api.push(),
-    },
-    readAccountSettings: accountSettingsReader(opts.credentials, opts.provider.logPrefix),
-    process,
-    exit: (code) => process.exit(code),
-    holdFailedExit: (exitCode) => holdFailedExitUntilEnter(opts.provider.name, exitCode),
-    logPrefix: opts.provider.logPrefix,
-  });
+  try {
+    const launch = await opts.provider.planLaunch({
+      directory,
+      resumeId: opts.resumeId?.trim() || null,
+      firstPrompt,
+      controls: {
+        ...opts.controls,
+        // The daemon hands these over in the environment; the session metadata has just taken them.
+        configOptionOverrides,
+      },
+      agyAccountAssignment: metadata.agyAccountAssignmentV1 ?? null,
+      terminalAccountAssignment: metadata.terminalAccountAssignmentV1 ?? null,
+      ...(auditHost
+        ? {
+            audit: auditHost.launchWiring,
+            rotateAuditWiring: () => auditHost.rotateChildEpoch(),
+          }
+        : {}),
+    });
+    const { session } = await initializeBackendRunSession({
+      api,
+      sessionTag: randomUUID(),
+      metadata: { ...metadata, ...launch.metadata, nativeTerminal: true },
+      state,
+      ...(opts.existingSessionId ? { existingSessionId: opts.existingSessionId } : {}),
+      uiLogPrefix: opts.provider.logPrefix,
+      startupMetadataOverrides: createStartupMetadataOverrides({}),
+      // A chat session reopened as a terminal: its chat runtime record no longer describes it, and
+      // it would name the conversation to resume ahead of the one the terminal writes.
+      metadataKeysToUnsetOnAttach: ['agentRuntimeDescriptorV1'],
+    });
+
+    if (auditHost) {
+      const reasoningEffortRaw = readSpawnConfigOptionOverrideValue(
+        configOptionOverrides,
+        'reasoning_effort',
+      );
+      await auditHost.bindSession({
+        session,
+        credentials: opts.credentials,
+        cwd: directory,
+        primaryAgentId: opts.provider.flavor as AuditAgentId,
+        initialMetadata: metadata,
+        getAccountSettings: () => readSettings()?.settings ?? null,
+        primaryModelInfo: {
+          modelId: opts.controls.modelId,
+          reasoningEffort: typeof reasoningEffortRaw === 'string' ? reasoningEffortRaw : null,
+        },
+      });
+    }
+
+    await launch.beforeStart?.();
+    await launch.beforeSpawn?.();
+    await runNativeTerminalSession({
+      session,
+      cli: launch.cli,
+      cwd: directory,
+      env: launch.env,
+      follow: launch.follow,
+      ...(launch.switcher ? { switcher: launch.switcher } : {}),
+      agentId: opts.provider.flavor,
+      notifications: {
+        agentName: opts.provider.name,
+        pushSender: api.push(),
+      },
+      readAccountSettings: readSettings,
+      process,
+      exit: (code) => process.exit(code),
+      holdFailedExit: (exitCode) => holdFailedExitUntilEnter(opts.provider.name, exitCode),
+      ...(auditHost
+        ? {
+            isAuditBusy: () => auditHost.isBusy(),
+            onDisposeSessionResources: () => auditHost.dispose(),
+          }
+        : {}),
+      logPrefix: opts.provider.logPrefix,
+    });
+  } catch (error) {
+    await auditHost?.dispose().catch(() => undefined);
+    throw error;
+  }
 }
 
 /**

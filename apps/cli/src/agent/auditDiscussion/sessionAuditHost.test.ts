@@ -1,0 +1,419 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { SESSION_RPC_METHODS } from '@piggercode/protocol';
+import { createAgyNativeTerminal } from '@/backends/agy/nativeTerminal/agyNativeTerminal';
+import { planClaudeNativeTerminalLaunch } from '@/backends/claude/nativeTerminal/claudeNativeTerminalLaunch';
+import { planCodexNativeTerminalLaunch } from '@/backends/codex/nativeTerminal/codexNativeTerminal';
+import { cmdSessionAudit } from '@/cli/commands/session/audit/cmdSessionAudit';
+import {
+  resolveExecutionRunWaitMcpTimeoutGraceMs,
+  resolveMcpToolCallRequestTimeoutMs,
+} from '@/mcp/mcpToolCallRequestOptions';
+import { registerSessionAuditRpcHandlers } from '@/rpc/handlers/auditDiscussion';
+import { AuditDiscussionService } from './AuditDiscussionService';
+import { startSessionAuditLocalServer, type SessionAuditLocalServer } from './startSessionAuditLocalServer';
+
+describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CLI Tools & Hooks', () => {
+  let tempDir: string;
+  let workspaceRoot: string;
+  const activeServers: SessionAuditLocalServer[] = [];
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'piggercode-u3-'));
+    workspaceRoot = join(tempDir, 'workspace');
+    mkdirSync(join(workspaceRoot, 'src'), { recursive: true });
+    writeFileSync(join(workspaceRoot, 'src', 'app.ts'), 'export const x = 1;\nexport const y = 2;\n', 'utf8');
+  });
+
+  afterEach(async () => {
+    while (activeServers.length > 0) {
+      const srv = activeServers.pop();
+      await srv?.stop();
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('allowlists audit_wait in mcpToolCallRequestOptions dynamic timeout calculation', () => {
+    const grace = resolveExecutionRunWaitMcpTimeoutGraceMs();
+    expect(
+      resolveMcpToolCallRequestTimeoutMs({
+        toolName: 'audit_wait',
+        args: { discussionId: 'd1', afterRevision: 1, timeoutSeconds: 45 },
+      }),
+    ).toBe(45_000 + grace);
+
+    expect(
+      resolveMcpToolCallRequestTimeoutMs({
+        toolName: 'mcp__piggercode__audit_wait',
+        args: { discussionId: 'd1', afterRevision: 1, timeoutSeconds: 30 },
+      }),
+    ).toBe(30_000 + grace);
+  });
+
+  it('enforces 403 on missing/wrong token or retired childEpoch, survives client disconnect during slow wait, and isolates concurrent sessions', async () => {
+    let releaseSlowRound: (() => void) | null = null;
+    const slowRoundGate = new Promise<void>((resolve) => {
+      releaseSlowRound = resolve;
+    });
+
+    const serviceA = new AuditDiscussionService({
+      sessionId: 'sess-A',
+      primaryAgentId: 'claude',
+      workspaceRoot,
+      ledgerFilePath: join(tempDir, 'sessions', 'sess-A', 'audit-ledger.json'),
+      promptFilePath: join(tempDir, 'hooks-A', 'audit-prompt.txt'),
+      initialMode: 'standard',
+      executeRound: async () => {
+        await slowRoundGate;
+        return [
+          {
+            outcome: 'succeeded',
+            participant: {
+              slotId: 'auditor-1',
+              requestedAgentId: 'codex',
+              effectiveAgentId: 'codex',
+              effectiveModelId: 'gpt-6.2-sol',
+              sameProviderAdversarial: false,
+              badges: [],
+            },
+            rawOutput: JSON.stringify({
+              verdict: 'issues_found',
+              summary: 'One major issue',
+              points: [
+                {
+                  severity: 'major',
+                  title: 'Check boundary',
+                  claim: 'Validate input.',
+                  evidenceRefs: [{ path: 'src/app.ts', lineStart: 1, lineEnd: 2 }],
+                },
+              ],
+            }),
+          },
+        ];
+      },
+    });
+
+    const serviceB = new AuditDiscussionService({
+      sessionId: 'sess-B',
+      primaryAgentId: 'codex',
+      workspaceRoot,
+      ledgerFilePath: join(tempDir, 'sessions', 'sess-B', 'audit-ledger.json'),
+      promptFilePath: join(tempDir, 'hooks-B', 'audit-prompt.txt'),
+      initialMode: 'standard',
+      executeRound: async () => [
+        {
+          outcome: 'succeeded',
+          participant: {
+            slotId: 'auditor-1',
+            requestedAgentId: 'agy',
+            effectiveAgentId: 'agy',
+            effectiveModelId: 'gemini-4-carbon-low',
+            sameProviderAdversarial: false,
+            badges: [],
+          },
+          rawOutput: JSON.stringify({
+            verdict: 'no_material_issues',
+            summary: 'Clean.',
+            points: [],
+          }),
+        },
+      ],
+    });
+
+    const serverA = await startSessionAuditLocalServer({ getService: () => serviceA });
+    const serverB = await startSessionAuditLocalServer({ getService: () => serviceB });
+    activeServers.push(serverA, serverB);
+
+    const epoch1Urls = serverA.getCurrentEndpoints();
+
+    // 1. Missing or wrong token returns 403
+    const noTokenRes = await fetch(`${serverA.origin}/mcp/1/wrongtoken`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(noTokenRes.status).toBe(403);
+
+    const rootRes = await fetch(`${serverA.origin}/mcp`, { method: 'POST' });
+    expect(rootRes.status).toBe(403);
+
+    // 2. Connect real MCP client to epoch 1 URL and call audit_start
+    const mcpClient1 = new Client({ name: 'test-primary', version: '1.0.0' }, { capabilities: {} });
+    await mcpClient1.connect(new StreamableHTTPClientTransport(new URL(epoch1Urls.mcpUrl)));
+
+    const listed = await mcpClient1.listTools();
+    expect(listed.tools.map((t) => t.name).sort()).toEqual([
+      'audit_ack',
+      'audit_reply',
+      'audit_start',
+      'audit_status',
+      'audit_wait',
+    ]);
+
+    const startCall = await mcpClient1.callTool({
+      name: 'audit_start',
+      arguments: {
+        requestId: 'req-mcp-1',
+        brief: {
+          kind: 'proposal',
+          goal: 'Test slow round & disconnect',
+          ownerPaths: ['src/app.ts'],
+          summary: 'Proposal summary',
+          risksOrAssumptions: [],
+        },
+      },
+    });
+    const startPayload = JSON.parse((startCall.content as Array<{ text: string }>)[0]!.text) as {
+      status: string;
+      discussionId: string;
+      revision: number;
+    };
+    expect(startPayload.status).toBe('running');
+
+    // 3. Simulate client disconnecting mid-wait -> background round must stay running!
+    const abortDisconnect = new AbortController();
+    const abortedFetch = fetch(`${epoch1Urls.httpAuditUrl}/wait`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        discussionId: startPayload.discussionId,
+        afterRevision: startPayload.revision,
+        timeoutSeconds: 30,
+      }),
+      signal: abortDisconnect.signal,
+    }).catch(() => null);
+    await new Promise((r) => setTimeout(r, 25));
+    abortDisconnect.abort();
+    await abortedFetch;
+    expect(serviceA.isBusy()).toBe(true);
+
+    // 4. Segmented wait: short 1s timeout returns `running`, then releasing round returns `awaiting_primary`
+    const shortWait = await mcpClient1.callTool({
+      name: 'audit_wait',
+      arguments: {
+        discussionId: startPayload.discussionId,
+        afterRevision: startPayload.revision,
+        timeoutSeconds: 1,
+      },
+    });
+    const shortWaitPayload = JSON.parse((shortWait.content as Array<{ text: string }>)[0]!.text) as {
+      status: string;
+    };
+    expect(shortWaitPayload.status).toBe('running');
+
+    const finalWaitPromise = mcpClient1.callTool({
+      name: 'audit_wait',
+      arguments: {
+        discussionId: startPayload.discussionId,
+        afterRevision: startPayload.revision,
+        timeoutSeconds: 10,
+      },
+    });
+    releaseSlowRound!();
+    const finalWait = await finalWaitPromise;
+    const finalWaitPayload = JSON.parse((finalWait.content as Array<{ text: string }>)[0]!.text) as {
+      status: string;
+      revision: number;
+    };
+    expect(finalWaitPayload.status).toBe('awaiting_primary');
+    expect(serviceA.isBusy()).toBe(false);
+    await mcpClient1.close();
+
+    // 5. Rotate childEpoch (simulating in-place account switch while paused) -> old epoch 1 returns 403, epoch 2 works!
+    const epoch2Urls = serverA.rotateChildEpoch();
+    const retiredRes = await fetch(`${epoch1Urls.httpAuditUrl}/status`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(retiredRes.status).toBe(403);
+
+    // Stateless CLI forwarder (`cmdSessionAudit`) against epoch 2 URL succeeds and sees paused ledger
+    const lines: string[] = [];
+    await cmdSessionAudit(
+      ['audit', 'status', '--input-json', JSON.stringify({ discussionId: startPayload.discussionId }), '--json'],
+      {
+        endpointUrl: epoch2Urls.httpAuditUrl,
+        writeStdout: (line) => lines.push(line),
+      },
+    );
+    const cliStatus = JSON.parse(lines.join('\n')) as { ok: boolean; data: { status: string } };
+    expect(cliStatus.ok).toBe(true);
+    expect(cliStatus.data.status).toBe('awaiting_primary');
+
+    // 6. Kill session A server & service -> concurrent session B remains completely unaffected!
+    await serverA.stop();
+    await serviceA.dispose();
+
+    const bUrls = serverB.getCurrentEndpoints();
+    const bLines: string[] = [];
+    await cmdSessionAudit(
+      [
+        'audit',
+        'start',
+        '--input-json',
+        JSON.stringify({
+          requestId: 'b-start-1',
+          brief: {
+            kind: 'proposal',
+            goal: 'Session B independent run',
+            ownerPaths: ['src/app.ts'],
+            summary: 'Independent',
+            risksOrAssumptions: [],
+          },
+        }),
+        '--json',
+      ],
+      {
+        endpointUrl: bUrls.httpAuditUrl,
+        writeStdout: (line) => bLines.push(line),
+      },
+    );
+    expect(JSON.parse(bLines.join('\n')).ok).toBe(true);
+  });
+
+  it('registers session.audit RPC handlers and generates zero-global-pollution launch configs for claude, codex, and agy', async () => {
+    const fakeHome = join(tempDir, 'fake-user-home');
+    mkdirSync(join(fakeHome, '.gemini'), { recursive: true });
+    mkdirSync(join(fakeHome, '.codex'), { recursive: true });
+    const globalCodexConfig = join(fakeHome, '.codex', 'config.toml');
+    writeFileSync(globalCodexConfig, '# untouched\n', 'utf8');
+
+    const promptFile = join(tempDir, 'hooks', 'audit-prompt.txt');
+    const service = new AuditDiscussionService({
+      sessionId: 'sess-rpc',
+      primaryAgentId: 'claude',
+      workspaceRoot,
+      ledgerFilePath: join(tempDir, 'sessions', 'sess-rpc', 'audit-ledger.json'),
+      promptFilePath: promptFile,
+      initialMode: 'off',
+      executeRound: async () => [],
+    });
+
+    const handlers = new Map<string, (params: unknown) => Promise<unknown>>();
+    registerSessionAuditRpcHandlers(
+      {
+        registerHandler: (method, handler) => {
+          handlers.set(method, handler as (params: unknown) => Promise<unknown>);
+        },
+      },
+      service,
+    );
+
+    const setRes = (await handlers.get(SESSION_RPC_METHODS.SESSION_AUDIT_SET_MODE)!({
+      mode: 'high',
+    })) as { ok: boolean; mode: string };
+    expect(setRes.ok).toBe(true);
+    expect(setRes.mode).toBe('high');
+    expect(readFileSync(promptFile, 'utf8')).toContain('PIGGERCODE_AUDIT_MODE=high');
+
+    const getRes = (await handlers.get(SESSION_RPC_METHODS.SESSION_AUDIT_GET)!({})) as {
+      ok: boolean;
+      mode: string;
+    };
+    expect(getRes.ok).toBe(true);
+    expect(getRes.mode).toBe('high');
+
+    // Verify Claude launch wiring: --mcp-config + UserPromptSubmit hook before `--` prompt
+    const claudeLaunch = planClaudeNativeTerminalLaunch({
+      resumeClaudeSessionId: null,
+      firstPrompt: '-leading-dash-prompt',
+      controls: {
+        permissionMode: 'default',
+        agentModeId: null,
+        modelId: 'claude-opus-5-5',
+        configOptionOverrides: null,
+      },
+      transcriptExists: () => false,
+      newClaudeSessionId: () => 'claude-uuid-1',
+      audit: {
+        mcpConfigFilePath: join(tempDir, 'claude-mcp.json'),
+        promptFilePath: promptFile,
+        httpAuditUrl: 'http://127.0.0.1:43210/audit/1/tok',
+      },
+    });
+    const mcpIdx = claudeLaunch.args.indexOf('--mcp-config');
+    const dashDashIdx = claudeLaunch.args.indexOf('--');
+    expect(mcpIdx).toBeGreaterThanOrEqual(0);
+    expect(mcpIdx).toBeLessThan(dashDashIdx);
+    const settingsIdx = claudeLaunch.args.indexOf('--settings');
+    const parsedClaudeSettings = JSON.parse(claudeLaunch.args[settingsIdx + 1]!) as {
+      tui: string;
+      hooks: { UserPromptSubmit: unknown[] };
+    };
+    expect(parsedClaudeSettings.tui).toBe('fullscreen');
+    expect(parsedClaudeSettings.hooks.UserPromptSubmit).toHaveLength(1);
+
+    // Verify Codex launch wiring (r2-approved Option A): -c mcp_servers.piggercode.* + 2-line developer_instructions, zero ~/.codex edits
+    const codexLaunch = planCodexNativeTerminalLaunch({
+      resumeThreadId: null,
+      firstPrompt: 'hello',
+      controls: {
+        permissionMode: 'default',
+        agentModeId: null,
+        modelId: 'gpt-6.2-sol',
+        configOptionOverrides: null,
+      },
+      accountLogin: false,
+      audit: {
+        mcpBridgeCommand: process.execPath,
+        mcpBridgeArgs: ['/tmp/remoteMcpStdioBridge.mjs'],
+        mcpBridgeConfigFilePath: '/tmp/codex-bridge.json',
+      },
+    });
+    expect(codexLaunch.args.some((a) => a.includes('mcp_servers.piggercode.command='))).toBe(true);
+    expect(codexLaunch.args.some((a) => a.includes('mcp_servers.piggercode.tools.audit_start.approval_mode="approve"'))).toBe(true);
+    expect(codexLaunch.args.some((a) => a.startsWith('developer_instructions='))).toBe(true);
+    expect(readFileSync(globalCodexConfig, 'utf8')).toBe('# untouched\n');
+
+    // Verify Agy launch wiring: --add-dir=<stateDir> with .agents/hooks.json & SKILL.md, cleaned on stop, zero ~/.gemini writes
+    const fakeAgyBin = join(tempDir, 'fake-agy-noop');
+    writeFileSync(fakeAgyBin, '#!/bin/sh\nexit 0\n', { encoding: 'utf8', mode: 0o755 });
+    const hermeticAgyTerminal = createAgyNativeTerminal({
+      requestLaunchAccount: async () => ({ error: 'offline' }),
+      sendAccountSession: async () => ({ error: 'offline' }),
+      sendUsage: async () => null,
+      createPane: () => null,
+      realHomeDir: () => fakeHome,
+      isHomeAdopted: async () => false,
+      resolveAgy: () => ({ command: fakeAgyBin, args: [] }),
+      resolveStatusLineCommand: async () => null,
+      syncSharedFoldersRule: async () => undefined,
+    });
+    const agyPlanned = await hermeticAgyTerminal.planLaunch({
+      directory: workspaceRoot,
+      resumeId: null,
+      firstPrompt: null,
+      controls: {
+        permissionMode: 'default',
+        agentModeId: null,
+        modelId: 'gemini-4-carbon-high',
+        configOptionOverrides: null,
+      },
+      audit: {
+        promptFilePath: promptFile,
+        httpAuditUrl: 'http://127.0.0.1:43210/audit/1/tok',
+        mcpConfigFilePath: join(tempDir, 'agy-mcp.json'),
+        mcpBridgeCommand: process.execPath,
+        mcpBridgeArgs: ['/tmp/bridge.mjs'],
+        mcpBridgeConfigFilePath: join(tempDir, 'agy-bridge.json'),
+        cliCommand: process.execPath,
+        cliArgs: ['/tmp/piggercode.mjs'],
+      },
+    });
+
+    const addDirArg = agyPlanned.cli.args.find((a) => a.startsWith('--add-dir='));
+    expect(addDirArg).toBeDefined();
+    const stateDir = addDirArg!.slice('--add-dir='.length);
+
+    await agyPlanned.beforeStart?.();
+    expect(existsSync(join(stateDir, '.agents', 'hooks.json'))).toBe(true);
+    expect(existsSync(join(stateDir, '.agents', 'skills', 'piggercode-audit', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(fakeHome, '.gemini', 'config'))).toBe(false);
+  });
+});

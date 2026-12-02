@@ -243,6 +243,9 @@ export async function resolveSpawnChildEnvironment(params: {
   if (params.options.sessionConfigOptionOverrides) {
     extraEnvForChild.PIGGERCODE_SESSION_CONFIG_OPTION_OVERRIDES_JSON = JSON.stringify(params.options.sessionConfigOptionOverrides);
   }
+  if (params.options.auditDiscussionMode) {
+    extraEnvForChild.PIGGERCODE_SESSION_AUDIT_DISCUSSION_MODE = params.options.auditDiscussionMode;
+  }
   const connectedServicesBindingsJson = serializeSessionConnectedServicesBindingsForEnv(params.options.connectedServices);
   if (connectedServicesBindingsJson) {
     extraEnvForChild[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY] = connectedServicesBindingsJson;

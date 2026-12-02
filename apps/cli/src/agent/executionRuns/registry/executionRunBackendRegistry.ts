@@ -1,3 +1,4 @@
+import { executionRunBackendFactory as agy, resolveIsolation as agyResolveIsolation } from '@/backends/agy/executionRuns/executionRunBackendFactory';
 import { executionRunBackendFactory as claude, resolveIsolation as claudeResolveIsolation } from '@/backends/claude/executionRuns/executionRunBackendFactory';
 import { executionRunBackendFactory as codex } from '@/backends/codex/executionRuns/executionRunBackendFactory';
 
@@ -12,6 +13,7 @@ export type ExecutionRunBackendDescriptor = Readonly<{
 const REGISTRY: Record<string, ExecutionRunBackendDescriptor> = {
   claude: { factory: claude, resolveIsolation: claudeResolveIsolation },
   codex: { factory: codex },
+  agy: { factory: agy, resolveIsolation: agyResolveIsolation },
 };
 
 // Aliases: UI/agents may reference provider IDs that are distinct from the execution-run backend ID.

@@ -345,6 +345,10 @@ export const SESSION_RPC_METHODS = {
   EXECUTION_RUN_ACTION: 'execution.run.action',
   SESSION_ROLLBACK: 'session.rollback',
   EPHEMERAL_TASK_RUN: 'ephemeral.task.run',
+  SESSION_AUDIT_SET_MODE: 'session.audit.setMode',
+  SESSION_AUDIT_GET: 'session.audit.get',
+  SESSION_AUDIT_DECIDE: 'session.audit.decide',
+  SESSION_AUDIT_ABORT: 'session.audit.abort',
 } as const;
 
 export function isDelegatedSessionApprovalRpcMethod(methodSuffix: string): boolean {

@@ -55,6 +55,7 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       modelId: string;
       permissionHandler: AcpPermissionHandler;
       settingsPath?: string;
+      extraArgs?: string[];
       env?: NodeJS.ProcessEnv;
     }>,
   ) {
@@ -133,6 +134,9 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
         forcePermissionMode: true,
         canCallTool,
         settingsPath: this.opts.settingsPath,
+        ...(this.opts.extraArgs && this.opts.extraArgs.length > 0
+          ? { extraArgs: this.opts.extraArgs }
+          : {}),
         env: this.env,
         ...(params.resume ? { resume: params.resume } : {}),
         abort: this.abortController.signal,

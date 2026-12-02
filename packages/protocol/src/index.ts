@@ -3842,3 +3842,4 @@ export {
 export { assertAccountKeyProvisioningAllowed, AccountKeyProvisioningUnavailableError, verifyAccountContentPublicKeyBinding, createAccountContentPublicKeyBindingMessage } from './auth/accountKeyProvisioning.js';
 
 export { SESSION_TRASH_RETENTION_DAYS, SESSION_TRASH_RETENTION_MS } from './sessionTrash.js';
+export * from './auditDiscussion/index.js';

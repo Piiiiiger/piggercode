@@ -2713,6 +2713,40 @@ and does not imply a replay guarantee.
 - Terminal RPC attachment (`rpcHandlers.terminal.ts`) resolves `session_attach` directly in `tmpdir()` without probing or `realpath`-resolving workspace or shared-folder paths, guards `workspace_shell` and `happier_cli` paths with `checkSharedFolderPath`, bounds non-interactive `tmux` attach setup commands (`tmuxAttach.ts`), runs every `tmux` client from `/` with `PWD` stripped (`prepareTmuxClientProcess` across `TmuxUtilities.ts`, `tmuxAttach.ts`, and `probeAgyAccountUsage.ts`) so stalled `fuse.sshfs` mounts cannot block `tmux` clients or the single-threaded `tmux` server, silences `Logger` console output while a native-terminal child owns the TTY (`Logger.holdConsole` + `Logger.warnFile`), and escalates `SIGTERM` to `SIGKILL` after a grace window during CLI replacement/termination (`runNativeTerminalSession.ts`).
 - On servers with accepted shared-folder computers, `resolveTerminalSharedFoldersPrompt` (`sharedFoldersPromptBlocks.ts`) instructs native terminal sessions to run repository searches, git commands, builds, and tests over `ssh <computer>` (`shellServe.ts` / `shellLink.ts`) rather than scanning `fuse.sshfs` mounts locally: passed via `--append-system-prompt` for Claude Code, `-c developer_instructions=...` for Codex, and `~/.gemini/config/rules/piggercode-shared-folders.md` (`trigger: always_on`) synced in `agyNativeTerminal.ts` for Antigravity CLI.
 
+### Session audit discussion coordinator (development)
+
+In development source, native terminal sessions (`claude`, `codex`, and `agy`) host a
+session-scoped adversarial audit discussion coordinator (`apps/cli/src/agent/auditDiscussion/AuditDiscussionService.ts`)
+above the replaceable provider child process in `runNativeTerminalSession.ts`:
+
+- **Single ledger writer and crash self-healing.** `AuditDiscussionService` persists
+  `AuditDiscussionLedgerV1` at `<activeServerDir>/sessions/<sessionId>/audit-ledger.json`
+  and projects compact `auditDiscussionModeV1` / `auditDiscussionSummaryV1` onto session
+  metadata. Reopening a session atomically converts any leftover `status: 'running'`
+  ledger from an interrupted runner into `incomplete` while preserving completed
+  findings, `committedMutations`, pending user decisions, and any unacknowledged
+  `finalDirective`.
+- **Epoch-fenced local MCP/CLI bridge and zero global config writes.** `startSessionAuditLocalServer`
+  binds `127.0.0.1` and issues a fresh `/mcp/<childEpoch>/<secretToken>` endpoint per
+  spawned terminal child (`audit_start`, `audit_wait` up to 45 s, `audit_reply`,
+  read-only `audit_status`, and `audit_ack`, mirrored by stateless `piggercode session audit <op> --json`).
+  In-place account switches rotate `childEpoch` so retired subprocess requests receive HTTP `403`.
+  Session guidance is injected solely via ephemeral per-session flags/directories
+  (`claude --mcp-config` + `--settings`, `agy --add-dir=<sessionDir>`, and `codex -c mcp_servers.piggercode=...`
+  with auto-approved `audit_*` tools plus `-c developer_instructions`), never mutating
+  `~/.gemini` or `~/.codex/config.toml` and never injecting synthetic `tmux send-keys`.
+- **Bounded per-round read-only execution and lease release.** Each audit round runs
+  through `createExecutionRunBackend` + `runEphemeralExecutionRunTextPrompt` +
+  `prepareExecutionRunConnectedServices` with `permissionMode: 'read-only'`, replaying
+  the full current ledger and latest primary delta, then tearing down subprocess trees
+  and releasing connected-service leases in `finally` so `awaiting_primary` and
+  `awaiting_user` hold zero child processes or account locks. Same-provider adversarial
+  fallback checks the actual leased account's remaining quota before spawning and pauses
+  in `awaiting_user (reason: 'reserve_guard')` when known remaining quota is `< 15%`
+  without a matching `${round}:${accountId}` approval. Human disagreement resolutions
+  lock an immutable `directiveRevision` that blocks overwriting `audit_start` calls
+  (`unacked_directive_pending`) until explicitly acknowledged via `audit_ack`.
+
 ## Implementation references
 - CLI entry: `apps/cli/src/index.ts`
 - Daemon: `apps/cli/src/daemon`

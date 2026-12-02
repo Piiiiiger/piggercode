@@ -1,4 +1,6 @@
+import { readSpawnConfigOptionOverrideValue } from '@piggercode/protocol';
 import { ClaudeSdkAgentBackend } from '@/backends/claude/sdkAgentBackend/ClaudeSdkAgentBackend';
+import { buildClaudeEffortCliArgs } from '@/backends/claude/utils/claudeEffort';
 import type { ExecutionRunBackendFactory } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import type { BackendIsolationBundle, BackendIsolationRequest } from '@/runtime/isolation/types';
 import { configuration } from '@/configuration';
@@ -8,11 +10,22 @@ import { join } from 'node:path';
 import { resolveClaudeSessionEnvOverlay } from '../spawn/resolveClaudeSessionEnvOverlay';
 
 export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => {
+  const modelId = opts.modelId ?? 'default';
+  const reasoningEffort = readSpawnConfigOptionOverrideValue(
+    opts.sessionConfigOptionOverrides,
+    'reasoning_effort',
+  );
+  const effortArgs = buildClaudeEffortCliArgs({
+    modelId,
+    effort: reasoningEffort,
+  });
+
   return new ClaudeSdkAgentBackend({
     cwd: opts.cwd,
-    modelId: opts.modelId ?? 'default',
+    modelId,
     permissionHandler: opts.permissionHandler,
     settingsPath: opts.isolation?.settingsPath,
+    ...(effortArgs.length > 0 ? { extraArgs: effortArgs } : {}),
     env: {
       ...opts.isolation?.env,
       ...resolveClaudeSessionEnvOverlay({

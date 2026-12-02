@@ -23,7 +23,21 @@ export type ClaudeNativeTerminalLaunch = Readonly<{
  * broken, repeated lines (2026-11-14, phone and computer open at once).
  * Claude reads one `--settings` flag, so Ultracode, when chosen, goes in the same one.
  */
-function claudeSettingsArgs(ultracode: boolean, statusLineCommand?: string | null): string[] {
+export type ClaudeNativeTerminalAuditLaunchConfig = Readonly<{
+  mcpConfigFilePath: string;
+  promptFilePath: string;
+  httpAuditUrl: string;
+}>;
+
+function shellQuoteSingle(value: string): string {
+  return `'${value.replace(/'/gu, `'\\''`)}'`;
+}
+
+function claudeSettingsArgs(
+  ultracode: boolean,
+  statusLineCommand?: string | null,
+  auditPromptFilePath?: string | null,
+): string[] {
   const settings: Record<string, unknown> = {
     tui: 'fullscreen',
     ...(ultracode ? { ultracode: true } : {}),
@@ -34,6 +48,22 @@ function claudeSettingsArgs(ultracode: boolean, statusLineCommand?: string | nul
             command: statusLineCommand,
             padding: 0,
             refreshInterval: 15,
+          },
+        }
+      : {}),
+    ...(auditPromptFilePath
+      ? {
+          hooks: {
+            UserPromptSubmit: [
+              {
+                hooks: [
+                  {
+                    type: 'command',
+                    command: `if [ -s ${shellQuoteSingle(auditPromptFilePath)} ]; then cat ${shellQuoteSingle(auditPromptFilePath)}; fi`,
+                  },
+                ],
+              },
+            ],
           },
         }
       : {}),
@@ -60,6 +90,7 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
   newClaudeSessionId: () => string;
   statusLineCommand?: string | null;
   appendSystemPrompt?: string | null;
+  audit?: ClaudeNativeTerminalAuditLaunchConfig | null;
 }>): ClaudeNativeTerminalLaunch {
   const resume = params.resumeClaudeSessionId?.trim() ?? '';
   const resuming = resume !== '' && params.transcriptExists(resume);
@@ -71,17 +102,28 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
     modelId,
     ultracode: readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'ultracode'),
   });
-  const settings = claudeSettingsArgs(ultracode, params.statusLineCommand);
+  const settings = claudeSettingsArgs(
+    ultracode,
+    params.statusLineCommand,
+    params.audit?.promptFilePath ?? null,
+  );
+  const mcpArgs = params.audit?.mcpConfigFilePath ? ['--mcp-config', params.audit.mcpConfigFilePath] : [];
   const choices = claudeControlArgs({ controls: params.controls, modelId, effort, ultracode });
   const appendedPrompt = params.appendSystemPrompt?.trim()
     ? ['--append-system-prompt', params.appendSystemPrompt.trim()]
     : [];
   const prompt = params.firstPrompt ? ['--', params.firstPrompt] : [];
   if (resuming) {
-    return { claudeSessionId: resume, args: [...settings, '--resume', resume, ...choices, ...appendedPrompt, ...prompt] };
+    return {
+      claudeSessionId: resume,
+      args: [...settings, ...mcpArgs, '--resume', resume, ...choices, ...appendedPrompt, ...prompt],
+    };
   }
   const claudeSessionId = resume || params.newClaudeSessionId();
-  return { claudeSessionId, args: [...settings, '--session-id', claudeSessionId, ...choices, ...appendedPrompt, ...prompt] };
+  return {
+    claudeSessionId,
+    args: [...settings, ...mcpArgs, '--session-id', claudeSessionId, ...choices, ...appendedPrompt, ...prompt],
+  };
 }
 
 /**

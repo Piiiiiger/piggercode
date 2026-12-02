@@ -16,6 +16,7 @@ import { selectSessionRightTab, toggleSessionReview } from './sessionPaneActions
 import { SessionGitActionRailBadge, SessionGitActionRailTooltip } from './SessionGitActionRailBadge';
 import { useSessionGitActionRailBadge } from './SessionGitActionRailBadge';
 import { formatGitActionRailAccessibilityLabel } from '@/components/ui/navigation/tabBadge/gitActionRailAccessibility';
+import { useSessionAuditSummary } from '@/components/sessions/auditDiscussion/useSessionAuditSummary';
 
 const styles = StyleSheet.create((theme) => ({
     rail: {
@@ -50,6 +51,7 @@ export const SessionActionRail = React.memo((props: Readonly<{
     const rightPaneHiddenByDetails = usePaneActionRailRightPaneHiddenByDetails();
     const terminal = useSessionTerminalAction(props);
     const gitBadge = useSessionGitActionRailBadge(props.sessionId);
+    const auditSummary = useSessionAuditSummary(props.sessionId);
     const tabs = getSessionRightPanelTabs(false);
     const reviewActive = Boolean(pane.scopeState?.details.isOpen && pane.scopeState.details.activeTabKey === SESSION_DETAILS_SCM_REVIEW_TAB_KEY);
 
@@ -96,7 +98,7 @@ export const SessionActionRail = React.memo((props: Readonly<{
                         icon: tab.icon,
                         active: !rightPaneHiddenByDetails && Boolean(pane.scopeState?.right.isOpen && (pane.scopeState.right.activeTabId ?? 'git') === tab.id),
                         onPress: () => selectSessionRightTab(pane, tab.id, rightPaneHiddenByDetails),
-                        badgeCount: tab.badgeCount,
+                        badgeCount: tab.id === 'audit' ? (auditSummary?.pendingUserDecisionCount ?? 0) : tab.badgeCount,
                     })}
                     {tab.id === 'git' ? renderAction({
                         id: 'review', label: t('files.toolbar.review'), icon: 'file-diff',

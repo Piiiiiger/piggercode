@@ -12,6 +12,7 @@ import type {
     AgentRuntimeDescriptorV1,
     AgyAccountAssignmentV1,
     BackendTargetRefV1,
+    SessionAuditMode,
     SessionMcpSelectionV1,
     SessionSpawnSourceContextV1,
     PendingFirstInputV1,
@@ -63,6 +64,7 @@ export interface SpawnSessionOptions {
     modelId?: string;
     modelUpdatedAt?: number;
     sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1;
+    auditDiscussionMode?: SessionAuditMode;
     /**
      * Experimental: route Codex through ACP (codex-acp).
      * When enabled, Codex sessions use ACP instead of MCP.
@@ -129,6 +131,7 @@ export type SpawnHappySessionRpcParams = CodexBackendTransportFields & {
     modelId?: string
     modelUpdatedAt?: number
     sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1
+    auditDiscussionMode?: SessionAuditMode
     terminal?: TerminalSpawnOptions
     /**
      * Every session runs as the agent's own CLI (Claude Code or Codex) in tmux, with nothing PiggerCode
@@ -174,6 +177,7 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         modelId,
         modelUpdatedAt,
         sessionConfigOptionOverrides,
+        auditDiscussionMode,
         experimentalCodexAcp,
         codexBackendMode,
         agentRuntimeDescriptorV1,
@@ -225,6 +229,7 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
             : {}),
         ...(includeModelOverride ? { modelId: normalizedModelId, modelUpdatedAt } : {}),
         ...(sessionConfigOptionOverrides ? { sessionConfigOptionOverrides } : {}),
+        ...(auditDiscussionMode && auditDiscussionMode !== 'off' ? { auditDiscussionMode } : {}),
         ...codexTransportFields,
         ...(() => {
             if (agentRuntimeDescriptorV1) {

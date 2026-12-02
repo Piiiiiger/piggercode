@@ -31,7 +31,7 @@ import type { NewSessionPromptStore } from '@/components/sessions/new/hooks/scre
 import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
 import { getMachineCapabilitiesSnapshot } from '@/hooks/server/useMachineCapabilitiesCache';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
-import { SPAWN_SESSION_ERROR_CODES, type ActionOperationSnapshotV1, type BackendTargetRefV1, type WindowsRemoteSessionLaunchMode } from '@piggercode/protocol';
+import { SPAWN_SESSION_ERROR_CODES, type ActionOperationSnapshotV1, type BackendTargetRefV1, type SessionAuditMode, type WindowsRemoteSessionLaunchMode } from '@piggercode/protocol';
 import type { AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
 import type { SessionSpawnSourceContextV1 } from '@piggercode/protocol';
 import { parsePermissionIntentAlias } from '@piggercode/agents';
@@ -730,6 +730,12 @@ export function useCreateNewSession(params: Readonly<{
                 spawnDirectoryForFolderAssignment = sessionPath;
                 rollbackActualPath = actualPath;
 
+                const rawNewSessionAuditMode = current.agentNewSessionOptions?.auditDiscussionMode;
+                const auditDiscussionMode: SessionAuditMode | undefined =
+                    rawNewSessionAuditMode === 'standard' || rawNewSessionAuditMode === 'high'
+                        ? rawNewSessionAuditMode
+                        : undefined;
+
                 const spawnOptions = {
                     ...buildSpawnSessionOptionsFromAuthoringDraft({
                         draft: {
@@ -743,6 +749,7 @@ export function useCreateNewSession(params: Readonly<{
                     }),
                     ...spawnSessionExtras,
                     ...(agyAccountAssignmentRaw ? { agyAccountAssignmentV1: agyAccountAssignmentRaw as any } : {}),
+                    ...(auditDiscussionMode ? ({ auditDiscussionMode } as const) : {}),
                     ...(terminalAccountAssignmentRaw ? { terminalAccountAssignmentV1: terminalAccountAssignmentRaw as any } : {}),
                     spawnNonce: launchAttempt.spawnNonce,
                     userAttemptId: launchAttempt.attemptId,

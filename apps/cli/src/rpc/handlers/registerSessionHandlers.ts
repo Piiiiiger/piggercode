@@ -135,6 +135,7 @@ export interface SpawnSessionOptions {
     modelId?: string;
     modelUpdatedAt?: number;
     sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1;
+    auditDiscussionMode?: import('@piggercode/protocol').SessionAuditMode;
     approvedNewDirectoryCreation?: boolean;
     backendTarget?: BackendTargetRefV1;
     /**

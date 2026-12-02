@@ -116,7 +116,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
   flavor: 'codex',
   name: 'Codex',
   logPrefix: '[codex-terminal]',
-  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment }) => {
+  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment, audit, rotateAuditWiring }) => {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
     const codex = requireProviderCliLaunchSpec('codex', { processEnv: ambientBaseEnv });
     const statuslineProvider = await resolveCliStatuslineProcessSpec('codex');
@@ -124,12 +124,17 @@ export const codexNativeTerminal: NativeTerminalProvider = {
     const pane = createOwnTerminalPane();
     let activeChildEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...initialPreparedEnv };
 
-    const buildChild = (plan: TerminalChildPlan): NativeTerminalCliSpec => {
+    const buildChild = async (plan: TerminalChildPlan): Promise<NativeTerminalCliSpec> => {
+      const childAudit = plan.childEpoch > 1 && rotateAuditWiring ? await rotateAuditWiring() : audit;
       const composedInputEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...plan.preparedEnv };
       const accountLogin =
         (plan.selection.kind === 'profile' && plan.selection.serviceId === 'openai-codex')
         || findConnectedServiceChildSelection(composedInputEnv, 'openai-codex') !== null;
       const env = codexNativeTerminalEnv({ baseEnv: composedInputEnv, accountLogin });
+      if (childAudit) {
+        env.PIGGERCODE_AUDIT_PROMPT_FILE = childAudit.promptFilePath;
+        env.PIGGERCODE_AUDIT_ENDPOINT_URL = childAudit.httpAuditUrl;
+      }
       activeChildEnv = env;
       const codexHome = resolveConfiguredCodexHome(env);
       const launch = planCodexNativeTerminalLaunch({
@@ -139,6 +144,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
         accountLogin,
         statuslineProvider,
         developerInstructions: sharedFoldersPrompt,
+        ...(childAudit ? { audit: childAudit } : {}),
       });
       if (launch.threadId) {
         plan.hooks.onConversationId?.(launch.threadId);
@@ -248,7 +254,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
       buildChild,
     });
 
-    const first = buildChild({
+    const first = await buildChild({
       selection: initialSelection,
       preparedEnv: initialPreparedEnv,
       conversationId: initialThreadId,
@@ -268,6 +274,46 @@ export const codexNativeTerminal: NativeTerminalProvider = {
   },
 };
 
+export type CodexNativeTerminalAuditLaunchConfig = Readonly<{
+  mcpBridgeCommand: string;
+  mcpBridgeArgs: readonly string[];
+  mcpBridgeEnv?: Readonly<Record<string, string>>;
+  mcpBridgeConfigFilePath: string;
+}>;
+
+const CODEX_AUDIT_DEVELOPER_INSTRUCTIONS = [
+  'When session audit discussion is enabled, call `mcp__piggercode__audit_start` before non-trivial repository edits, poll `mcp__piggercode__audit_wait(timeoutSeconds=45)`, respond to open blocker/major points with `mcp__piggercode__audit_reply` (applying the Deletion Test rather than blindly conceding), and acknowledge any human `finalDirective` via `mcp__piggercode__audit_ack` before proceeding.',
+  'When session audit mode is off, `mcp__piggercode__audit_start` returns `{"status":"disabled"}` immediately with zero overhead.',
+].join('\n');
+
+const CODEX_AUTO_APPROVED_AUDIT_TOOLS = [
+  'audit_start',
+  'audit_wait',
+  'audit_reply',
+  'audit_status',
+  'audit_ack',
+] as const;
+
+function buildCodexAuditOverrideArgs(audit: CodexNativeTerminalAuditLaunchConfig): string[] {
+  const bridgeEnv: Record<string, string> = {
+    ...(audit.mcpBridgeEnv ?? {}),
+    PIGGERCODE_MCP_REMOTE_BRIDGE_CONFIG_FILE: audit.mcpBridgeConfigFilePath,
+  };
+  const args: string[] = [
+    '-c',
+    `mcp_servers.piggercode.command=${JSON.stringify(audit.mcpBridgeCommand)}`,
+    '-c',
+    `mcp_servers.piggercode.args=${JSON.stringify([...audit.mcpBridgeArgs])}`,
+  ];
+  for (const [key, value] of Object.entries(bridgeEnv)) {
+    args.push('-c', `mcp_servers.piggercode.env.${key}=${JSON.stringify(value)}`);
+  }
+  for (const toolName of CODEX_AUTO_APPROVED_AUDIT_TOOLS) {
+    args.push('-c', `mcp_servers.piggercode.tools.${toolName}.approval_mode="approve"`);
+  }
+  return args;
+}
+
 export function planCodexNativeTerminalLaunch(params: Readonly<{
   resumeThreadId: string | null;
   /** Typed in the new-session screen; after `--` so text that starts with a dash stays text. */
@@ -277,12 +323,21 @@ export function planCodexNativeTerminalLaunch(params: Readonly<{
   accountLogin: boolean;
   statuslineProvider?: StatuslineProcessSpec | null;
   developerInstructions?: string | null;
+  audit?: CodexNativeTerminalAuditLaunchConfig | null;
 }>): Readonly<{ threadId: string | null; args: string[] }> {
+  const combinedDeveloperInstructions = [
+    params.developerInstructions?.trim() || '',
+    params.audit ? CODEX_AUDIT_DEVELOPER_INSTRUCTIONS : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
   const choices = [
     '--no-alt-screen',
     ...codexControlArgs(params.controls),
-    ...(params.developerInstructions?.trim()
-      ? ['-c', `developer_instructions=${JSON.stringify(params.developerInstructions.trim())}`]
+    ...(params.audit ? buildCodexAuditOverrideArgs(params.audit) : []),
+    ...(combinedDeveloperInstructions
+      ? ['-c', `developer_instructions=${JSON.stringify(combinedDeveloperInstructions)}`]
       : []),
     ...(params.accountLogin
       ? [

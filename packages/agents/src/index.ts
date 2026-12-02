@@ -6,6 +6,7 @@ export {
     PERMISSION_MODES,
     type AgentCore,
     type AgentCoreRuntimeControlSurface,
+    type AgentExecutionRunsConfig,
     type AgentHandoffConfig,
     type AgentId,
     type AgentLocalControlConfig,
@@ -35,7 +36,7 @@ export {
     type VendorResumeIdField,
     type VendorResumeSupportLevel,
 } from './types.js';
-export { AGENTS_CORE, DEFAULT_AGENT_ID, isAgentTerminalOnly } from './manifest.js';
+export { AGENTS_CORE, DEFAULT_AGENT_ID, isAgentExecutionRunsSupported, isAgentTerminalOnly } from './manifest.js';
 export {
   getAgentMediaCapabilities,
   getAgentMediaCapability,

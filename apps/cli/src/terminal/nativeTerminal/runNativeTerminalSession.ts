@@ -136,6 +136,10 @@ export type RunNativeTerminalSessionParams = Readonly<{
   holdFailedExit?: (exitCode: number) => Promise<void>;
   /** Grace period in ms after SIGTERM before escalating to SIGKILL when replacing or terminating the CLI. */
   stopGraceMs?: number;
+  /** True while an audit round is actively executing (`status === 'running'`), keeping idle-stop deferred. */
+  isAuditBusy?: () => boolean;
+  /** Disposes session-owned local servers/resources during termination. */
+  onDisposeSessionResources?: () => Promise<void>;
   logPrefix: string;
 }>;
 
@@ -358,6 +362,7 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
     // The latest typing seen at any look, so a view closed right after typing still counts it.
     let lastSeenInputAt = 0;
     const stopIfUnused = async (): Promise<void> => {
+      if (params.isAuditBusy?.()) return;
       if (activity.quietSince() === null) return;
       const inputAt = await readLastInputAt();
       if (inputAt === null) return;
@@ -399,6 +404,7 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
         clearInterval(heartbeat);
         if (last) await last.stopFollowing();
         await activity.end();
+        await params.onDisposeSessionResources?.().catch(() => undefined);
         await session.sendSessionDeath();
         await session.close();
       },
@@ -434,6 +440,7 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
       await current.stopFollowing().catch(() => undefined);
     }
     await stopSwitcher?.().catch(() => undefined);
+    await params.onDisposeSessionResources?.().catch(() => undefined);
     throw error;
   } finally {
     releaseConsole();

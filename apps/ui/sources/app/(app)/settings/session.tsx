@@ -30,6 +30,7 @@ import {
     type SessionListOrderingModeV1,
 } from '@/sync/domains/session/listing/sessionListOrderingRules';
 import { getCodingPromptTitleUpdatesModeItems } from '@/components/settings/session/codingPromptBehaviorOptions';
+import { AuditDiscussionSettingsSection } from '@/components/settings/auditDiscussion/AuditDiscussionSettingsSection';
 
 export default React.memo(function SessionSettingsScreen() {
     const { theme } = useUnistyles();
@@ -1118,6 +1119,8 @@ export default React.memo(function SessionSettingsScreen() {
                     onPress={() => setCodingPromptResponseOptionsEnabled(normalizedCodingPromptBehavior.responseOptions !== 'agent')}
                 />
             </ItemGroup>
+
+            <AuditDiscussionSettingsSection popoverBoundaryRef={popoverBoundaryRef} />
 
         </ItemList>
     );

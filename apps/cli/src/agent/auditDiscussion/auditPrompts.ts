@@ -1,0 +1,328 @@
+import { z } from 'zod';
+
+import {
+  AuditEvidenceRefV1Schema,
+  AuditPointSeveritySchema,
+  type AuditAgentId,
+  type AuditBriefV1,
+  type AuditDiscussionLedgerV1,
+  type SessionAuditMode,
+} from '@piggercode/protocol';
+
+export const AuditRound1ModelResponseSchema = z
+  .object({
+    verdict: z.enum(['no_material_issues', 'issues_found']),
+    summary: z.string().trim().min(1),
+    points: z
+      .array(
+        z
+          .object({
+            severity: AuditPointSeveritySchema,
+            title: z.string().trim().min(1),
+            claim: z.string().trim().min(1),
+            evidenceRefs: z.array(AuditEvidenceRefV1Schema).default([]),
+          })
+          .passthrough(),
+      )
+      .default([]),
+  })
+  .passthrough();
+
+export type AuditRound1ModelResponse = z.infer<typeof AuditRound1ModelResponseSchema>;
+
+export const AuditFollowUpModelResponseSchema = z
+  .object({
+    summary: z.string().trim().min(1),
+    verdicts: z
+      .array(
+        z
+          .object({
+            pointId: z.string().trim().min(1),
+            verdict: z.enum(['accept', 'contest']),
+            rationale: z.string().trim().min(1),
+            evidenceRefs: z.array(AuditEvidenceRefV1Schema).default([]),
+            deletionTestNote: z.string().optional(),
+          })
+          .passthrough(),
+      )
+      .default([]),
+    newPoints: z
+      .array(
+        z
+          .object({
+            severity: AuditPointSeveritySchema,
+            title: z.string().trim().min(1),
+            claim: z.string().trim().min(1),
+            anchoredDeltaSummary: z.string().trim().optional(),
+            evidenceRefs: z.array(AuditEvidenceRefV1Schema).default([]),
+          })
+          .passthrough(),
+      )
+      .default([]),
+  })
+  .passthrough();
+
+export type AuditFollowUpModelResponse = z.infer<typeof AuditFollowUpModelResponseSchema>;
+
+function extractJsonBlock(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  const fencedMatch = /```(?:json)?\s*([\s\S]*?)```/iu.exec(trimmed);
+  const candidates: string[] = [];
+  if (fencedMatch?.[1]) {
+    candidates.push(fencedMatch[1].trim());
+  }
+  candidates.push(trimmed);
+
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Try next candidate.
+    }
+  }
+  throw new Error('Auditor response did not contain valid JSON');
+}
+
+export function parseAuditRound1ModelResponse(rawText: string): AuditRound1ModelResponse {
+  const parsed = extractJsonBlock(rawText);
+  return AuditRound1ModelResponseSchema.parse(parsed);
+}
+
+export function parseAuditFollowUpModelResponse(rawText: string): AuditFollowUpModelResponse {
+  const parsed = extractJsonBlock(rawText);
+  return AuditFollowUpModelResponseSchema.parse(parsed);
+}
+
+const SAME_PROVIDER_ADVERSARIAL_CHARTER = [
+  '## Same-Provider Adversarial Charter (同源对抗审计契约)',
+  '- You are an isolated adversarial auditor running on the same model family as the Primary implementer because cross-provider capacity is currently unavailable.',
+  '- Actively counter shared blind spots: treat every assumption in the brief as unverified until you confirm it directly in workspace source files using your read-only tools.',
+  '- Apply the recursive Deletion Test strictly: reject speculative abstractions, duplicate owners, split-brains, or defensive ceremony lacking a concrete requirement or reproduced failure.',
+].join('\n');
+
+export function buildAuditRound1Prompt(params: Readonly<{
+  brief: AuditBriefV1;
+  primaryAgentId: AuditAgentId;
+  sameProviderAdversarial: boolean;
+}>): string {
+  const sections: string[] = [
+    '# Adversarial Audit Discussion — Round 1 (Blind Read-Only Audit)',
+    'You are a read-only Auditor reviewing an implementation proposal/diff before or during execution by the Primary coding agent.',
+    '- Use your read-only repository tools to inspect the cited files and neighboring callers/owners directly. Never modify files.',
+    '- Focus on material correctness, canonical ownership, split-brain prevention, security/lifecycle invariants, and scope-preserving simplicity.',
+    '- Do NOT invent hypothetical edge cases or demand speculative architecture. If there are no material issues, return `"verdict": "no_material_issues"` with `"points": []`.',
+  ];
+
+  if (params.sameProviderAdversarial) {
+    sections.push(SAME_PROVIDER_ADVERSARIAL_CHARTER);
+  }
+
+  sections.push(
+    [
+      '## Primary Brief',
+      `- Primary Agent: ${params.primaryAgentId}`,
+      `- Kind: ${params.brief.kind}`,
+      `- Goal: ${params.brief.goal}`,
+      `- Owner Paths: ${params.brief.ownerPaths.join(', ') || '(none listed)'}`,
+      `- Summary:\n${params.brief.summary}`,
+      params.brief.risksOrAssumptions.length > 0
+        ? `- Declared Risks / Assumptions:\n${params.brief.risksOrAssumptions.map((r) => `  - ${r}`).join('\n')}`
+        : '- Declared Risks / Assumptions: (none)',
+    ].join('\n'),
+  );
+
+  sections.push(
+    [
+      '## Required Output Format (Strict JSON Only)',
+      'Respond with ONLY a single JSON object matching this exact schema:',
+      '```json',
+      '{',
+      '  "verdict": "no_material_issues" | "issues_found",',
+      '  "summary": "Concise overall technical verdict",',
+      '  "points": [',
+      '    {',
+      '      "severity": "blocker" | "major" | "minor",',
+      '      "title": "Short issue title",',
+      '      "claim": "Evidence-backed defect or design flaw and minimal canonical correction",',
+      '      "evidenceRefs": [{ "path": "relative/path/in/repo.ts", "lineStart": 1, "lineEnd": 20 }]',
+      '    }',
+      '  ]',
+      '}',
+      '```',
+    ].join('\n'),
+  );
+
+  return sections.join('\n\n');
+}
+
+export function buildAuditRoundFollowUpPrompt(params: Readonly<{
+  ledger: AuditDiscussionLedgerV1;
+  latestDeltaSummary: string;
+  sameProviderAdversarial: boolean;
+}>): string {
+  const { ledger } = params;
+  const openPoints = ledger.points.filter(
+    (p) => (p.severity === 'blocker' || p.severity === 'major') && (p.status === 'open' || p.status === 'disputed'),
+  );
+
+  const ledgerSummary = ledger.points.map((point) => ({
+    pointId: point.pointId,
+    createdRound: point.createdRound,
+    raisedByAgentId: point.raisedByAgentId,
+    severity: point.severity,
+    status: point.status,
+    title: point.title,
+    claim: point.claim,
+    anchoredDeltaSummary: point.anchoredDeltaSummary ?? null,
+    evidenceRefs: point.evidenceRefs,
+    primaryReplies: point.primaryReplies,
+    auditorVerdicts: point.auditorVerdicts,
+  }));
+
+  const sections: string[] = [
+    `# Adversarial Audit Discussion — Round ${ledger.round} of ${ledger.maxRounds} (Ledger Verification & Deletion Test)`,
+    'You are verifying the Primary agent’s rebuttals and revisions in an ongoing multi-round dialectical audit.',
+    '- Inspect workspace files directly with read-only tools to verify `defend` citations and `revise` deltas.',
+    '- Do NOT rubber-stamp concessions: perform a **Deletion Test** on every `revise` item. If the Primary agent added unnecessary machinery, locks, caches, or split-brain paths to appease an earlier point, contest it or raise a delta-anchored point.',
+    '- If the Primary agent’s `defend` rationale and cited code prove the concern is already handled or unreachable, return `"verdict": "accept"` — good engineering debate converges on truth, not stubbornness.',
+    '- **Strict Delta-Anchoring Rule**: Any entry in `newPoints` MUST set a non-empty `anchoredDeltaSummary` naming the specific change in the Latest Primary Delta that introduced the new flaw.',
+  ];
+
+  if (params.sameProviderAdversarial) {
+    sections.push(SAME_PROVIDER_ADVERSARIAL_CHARTER);
+  }
+
+  sections.push(
+    [
+      '## Original Brief',
+      `- Goal: ${ledger.brief.goal}`,
+      `- Owner Paths: ${ledger.brief.ownerPaths.join(', ') || '(none)'}`,
+      `- Summary:\n${ledger.brief.summary}`,
+    ].join('\n'),
+  );
+
+  sections.push(`## Latest Primary Delta (Round ${ledger.round - 1} -> ${ledger.round})\n${params.latestDeltaSummary}`);
+
+  sections.push(
+    `## Full Current Audit Ledger Points (Evaluate open/disputed IDs: ${openPoints.map((p) => p.pointId).join(', ') || 'none'})\n\`\`\`json\n${JSON.stringify(ledgerSummary, null, 2)}\n\`\`\``,
+  );
+
+  sections.push(
+    [
+      '## Required Output Format (Strict JSON Only)',
+      'Respond with ONLY a single JSON object matching this exact schema:',
+      '```json',
+      '{',
+      '  "summary": "Concise round verification summary",',
+      '  "verdicts": [',
+      '    {',
+      '      "pointId": "P1",',
+      '      "verdict": "accept" | "contest",',
+      '      "rationale": "Why the revise/defend closes or fails to close the issue",',
+      '      "evidenceRefs": [{ "path": "relative/path.ts", "lineStart": 1, "lineEnd": 10 }],',
+      '      "deletionTestNote": "Optional deletion-test verification on concessions"',
+      '    }',
+      '  ],',
+      '  "newPoints": [',
+      '    {',
+      '      "severity": "blocker" | "major" | "minor",',
+      '      "title": "New defect introduced by the latest delta",',
+      '      "claim": "Specific flaw and minimal fix",',
+      '      "anchoredDeltaSummary": "Exact part of Latest Primary Delta that introduced this",',
+      '      "evidenceRefs": [{ "path": "relative/path.ts", "lineStart": 1, "lineEnd": 10 }]',
+      '    }',
+      '  ]',
+      '}',
+      '```',
+    ].join('\n'),
+  );
+
+  return sections.join('\n\n');
+}
+
+export function synthesizeHumanFinalDirective(ledger: AuditDiscussionLedgerV1): string {
+  const lines: string[] = [
+    `# Audit Discussion Final Directive (${ledger.discussionId})`,
+    `Goal: ${ledger.brief.goal}`,
+    '',
+  ];
+
+  for (const point of ledger.points) {
+    if (point.userDecision) {
+      const dec = point.userDecision;
+      if (dec.decision === 'custom_directive') {
+        lines.push(`- [${point.pointId}] USER CUSTOM DIRECTIVE (${point.title}): ${dec.customDirective}`);
+      } else if (dec.decision === 'accept_primary') {
+        const lastReply = point.primaryReplies[point.primaryReplies.length - 1];
+        lines.push(
+          `- [${point.pointId}] USER ACCEPTED PRIMARY (${point.title}): ${
+            lastReply?.rationale ?? lastReply?.deltaSummary ?? 'Proceed with Primary proposal.'
+          }`,
+        );
+      } else {
+        lines.push(`- [${point.pointId}] USER ACCEPTED AUDITOR (${point.title}): ${point.claim}`);
+      }
+    } else if (point.status === 'resolved' && (point.severity === 'blocker' || point.severity === 'major')) {
+      const lastReply = point.primaryReplies[point.primaryReplies.length - 1];
+      lines.push(
+        `- [${point.pointId}] CONVERGED (${point.title}): ${
+          lastReply?.action === 'revise'
+            ? `Apply agreed revision — ${lastReply.deltaSummary}`
+            : `Verified defense — ${lastReply?.rationale ?? point.claim}`
+        }`,
+      );
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export function buildSessionAuditTurnPromptContent(params: Readonly<{
+  mode: SessionAuditMode;
+  ledger: AuditDiscussionLedgerV1 | null;
+}>): string {
+  const { mode, ledger } = params;
+  const blocks: string[] = [];
+
+  const hasUnackedDirective =
+    ledger !== null
+    && ledger.directiveRevision !== null
+    && ledger.ackedDirectiveRevision !== ledger.directiveRevision
+    && typeof ledger.finalDirective === 'string'
+    && ledger.finalDirective.length > 0;
+
+  if (hasUnackedDirective && ledger) {
+    blocks.push(
+      [
+        `[PIGGERCODE_AUDIT_DIRECTIVE revision=${ledger.directiveRevision} discussionId=${ledger.discussionId}]`,
+        'The user has resolved the pending audit discussion disagreement(s). Before proceeding or starting any new audit discussion:',
+        `1. Call MCP tool \`audit_ack\` with \`{ "discussionId": "${ledger.discussionId}", "ackId": "<unique-id>", "directiveRevision": ${ledger.directiveRevision} }\`.`,
+        '2. Implement strictly according to the binding Final Directive below:',
+        ledger.finalDirective ?? '',
+      ].join('\n'),
+    );
+  }
+
+  if (mode === 'standard' || mode === 'high') {
+    blocks.push(
+      [
+        `[PIGGERCODE_AUDIT_MODE=${mode}]`,
+        `Adversarial Audit Discussion is ENABLED (${mode} importance tier) for this session.`,
+        'Before editing repository source files for any non-trivial implementation, bug fix, or architectural change:',
+        '1. Inspect the relevant canonical owners first, then call MCP tool `audit_start` with `{ requestId, brief }` (`kind`: "proposal" or "diff", `goal`, `ownerPaths`, `summary`, `risksOrAssumptions`).',
+        '2. Poll `audit_wait({ discussionId, afterRevision, timeoutSeconds: 45 })` until status leaves `"running"`.',
+        '3. If status is `"awaiting_primary"`, evaluate every open blocker/major point critically (do NOT blindly concede — apply the Deletion Test, revise real flaws, `defend` sound designs with workspace `path` + `lineStart..lineEnd` evidence, or `ask_user` on product tradeoffs) via `audit_reply`, then `audit_wait` again.',
+        '4. If status is `"awaiting_user"`, summarize the open disagreement briefly and stop your turn so the user can decide in the Audit Panel.',
+        '5. Once status is `"converged"` (or `"incomplete"` when all audit backends are out of capacity), implement the agreed plan cleanly in this workspace.',
+      ].join('\n'),
+    );
+  }
+
+  return blocks.join('\n\n');
+}

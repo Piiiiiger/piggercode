@@ -6,6 +6,7 @@ import { configuration } from '@/configuration';
 
 const MAX_SAFE_NODE_TIMEOUT_MS = 2_147_000_000;
 const EXECUTION_RUN_WAIT_TOOL_NAME = 'execution_run_wait';
+const AUDIT_WAIT_TOOL_NAME = 'audit_wait';
 
 export { DEFAULT_MCP_TOOL_CALL_TIMEOUT_MS } from '@/configuration';
 
@@ -20,8 +21,13 @@ export function normalizeMcpToolArguments(args: unknown): Record<string, unknown
   return args as Record<string, unknown>;
 }
 
-function isExecutionRunWaitToolName(toolName: string): boolean {
-  return toolName === EXECUTION_RUN_WAIT_TOOL_NAME || toolName.endsWith(`__${EXECUTION_RUN_WAIT_TOOL_NAME}`);
+function isBoundedWaitToolName(toolName: string): boolean {
+  return (
+    toolName === EXECUTION_RUN_WAIT_TOOL_NAME
+    || toolName.endsWith(`__${EXECUTION_RUN_WAIT_TOOL_NAME}`)
+    || toolName === AUDIT_WAIT_TOOL_NAME
+    || toolName.endsWith(`__${AUDIT_WAIT_TOOL_NAME}`)
+  );
 }
 
 function readTimeoutSeconds(args: unknown): number | null {
@@ -45,7 +51,7 @@ export function resolveMcpToolCallRequestTimeoutMs(params: Readonly<{
   toolName: string;
   args: unknown;
 }>): number {
-  const timeoutSeconds = isExecutionRunWaitToolName(params.toolName) ? readTimeoutSeconds(params.args) : null;
+  const timeoutSeconds = isBoundedWaitToolName(params.toolName) ? readTimeoutSeconds(params.args) : null;
   if (timeoutSeconds != null) {
     const requestedWaitMs = Math.max(1, Math.floor(timeoutSeconds * 1_000));
     return Math.min(

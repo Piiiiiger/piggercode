@@ -23,6 +23,7 @@ export const AGENT_INPUT_CONTROL_REGISTRY = [
     { id: 'storage', line: 'primary' },
     { id: 'windowsRemoteSessionMode', line: 'primary' },
     { id: 'providerOption', line: 'primary' },
+    { id: 'auditDiscussionMode', line: 'primary' },
     { id: 'shortcuts', line: 'primary' },
     { id: 'machine', line: 'secondary' },
     { id: 'path', line: 'secondary' },

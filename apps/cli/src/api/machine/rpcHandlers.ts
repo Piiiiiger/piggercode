@@ -739,6 +739,7 @@ export function registerMachineRpcHandlers(params: Readonly<{
       executionAuthorization,
       initialGoal,
       sessionConfigOptionOverrides,
+      auditDiscussionMode,
       windowsRemoteSessionLaunchMode,
       windowsRemoteSessionConsole,
       experimentalCodexAcp,
@@ -928,6 +929,9 @@ export function registerMachineRpcHandlers(params: Readonly<{
       modelId: normalizedModelId,
       modelUpdatedAt: typeof modelUpdatedAt === 'number' ? modelUpdatedAt : undefined,
       sessionConfigOptionOverrides: normalizedSessionConfigOptionOverrides,
+      ...(auditDiscussionMode === 'off' || auditDiscussionMode === 'standard' || auditDiscussionMode === 'high'
+        ? { auditDiscussionMode }
+        : {}),
       windowsRemoteSessionLaunchMode,
       windowsRemoteSessionConsole,
       mcpSelection: normalizedMcpSelection,

@@ -1,4 +1,11 @@
-import { BackendTargetRefSchema, LlmTaskRunnerConfigV1Schema, buildSettingArtifacts, defineSettingDefinitions } from '@piggercode/protocol';
+import {
+    AuditDiscussionSettingsV1Schema,
+    BackendTargetRefSchema,
+    DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+    LlmTaskRunnerConfigV1Schema,
+    buildSettingArtifacts,
+    defineSettingDefinitions,
+} from '@piggercode/protocol';
 import { z } from 'zod';
 import { isAgentId } from '@/agents/registry/registryCore';
 
@@ -229,6 +236,12 @@ export const ACCOUNT_RUNTIME_SETTING_DEFINITIONS = defineSettingDefinitions({
             identityScope: 'person',
             serializeCurrentProperties: buildInstallablesPolicySummaryProperties,
         },
+    },
+    auditDiscussionSettingsV1: {
+        schema: AuditDiscussionSettingsV1Schema,
+        default: DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+        description: 'Per-tier (standard / high) model and reasoning effort presets across Claude, Codex, and Antigravity for adversarial audit discussion',
+        storageScope: 'account',
     },
 });
 

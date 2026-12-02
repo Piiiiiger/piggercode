@@ -155,7 +155,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
   flavor: 'claude',
   name: 'Claude Code',
   logPrefix: '[claude-terminal]',
-  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment }) => {
+  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment, audit, rotateAuditWiring }) => {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
     const claude = requireProviderCliLaunchSpec('claude', { processEnv: ambientBaseEnv });
     const statusLineCommand = await resolveCliStatuslineShellCommand('claude');
@@ -164,8 +164,13 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
     let activeChildEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...initialPreparedEnv };
 
     const buildChild = async (plan: TerminalChildPlan): Promise<NativeTerminalCliSpec> => {
+      const childAudit = plan.childEpoch > 1 && rotateAuditWiring ? await rotateAuditWiring() : audit;
       const composedInputEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...plan.preparedEnv };
       const env = claudeNativeTerminalEnv({ baseEnv: composedInputEnv, directory });
+      if (childAudit) {
+        env.PIGGERCODE_AUDIT_PROMPT_FILE = childAudit.promptFilePath;
+        env.PIGGERCODE_AUDIT_ENDPOINT_URL = childAudit.httpAuditUrl;
+      }
       activeChildEnv = env;
       const claudeConfigDir = resolveConfiguredClaudeConfigDir({ env });
       const projectDir = getProjectPath(directory, claudeConfigDir);
@@ -183,6 +188,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
         newClaudeSessionId: randomUUID,
         statusLineCommand,
         appendSystemPrompt: sharedFoldersPrompt,
+        ...(childAudit ? { audit: childAudit } : {}),
       });
       plan.hooks.onConversationId?.(launch.claudeSessionId);
       const transcriptPath = transcriptOf(launch.claudeSessionId);

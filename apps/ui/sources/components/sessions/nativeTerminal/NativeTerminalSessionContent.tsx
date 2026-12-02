@@ -5,7 +5,10 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 
 import { getAgentCore } from '@/agents/catalog/catalog';
+import { useOptionalAppPaneContext } from '@/components/appShell/panes/AppPaneProvider';
 import { SessionHeaderAccountMenu } from '@/components/sessions/actions/SessionHeaderAccountMenu';
+import { SessionAuditToolbarControl } from '@/components/sessions/auditDiscussion/SessionAuditToolbarControl';
+import { resolveSessionPaneScopeId } from '@/components/sessions/panes/sessionPaneScopeId';
 import { AgyAccountSwitchBanner } from '@/components/sessions/terminal/AgyAccountSwitchBanner';
 import type { EmbeddedTerminalRendererHandle } from '@/components/sessions/terminal/embeddedTerminalRendererHandle';
 import { useSessionEmbeddedTerminalPty } from '@/components/sessions/terminal/useSessionEmbeddedTerminalPty';
@@ -45,7 +48,7 @@ export const NativeTerminalSessionContent = React.memo(function NativeTerminalSe
         const agentId = resolveAgentIdFromSessionMetadata(storeState.sessions[props.sessionId]?.metadata);
         return agentId ? t(getAgentCore(agentId).displayNameKey) : 'CLI';
     });
-    if (state === 'running') return <NativeTerminalSessionPane sessionId={props.sessionId} agentName={agentName} viewFocused={props.viewFocused} />;
+    if (state === 'running') return <NativeTerminalSessionPane sessionId={props.sessionId} serverId={props.serverId} agentName={agentName} viewFocused={props.viewFocused} />;
     if (state === 'chat') return <NativeTerminalSessionChatRunning sessionId={props.sessionId} serverId={props.serverId} agentName={agentName} />;
     if (state === 'starting') return <NativeTerminalSessionStarting agentName={agentName} />;
     return <NativeTerminalSessionEnded sessionId={props.sessionId} serverId={props.serverId} />;
@@ -61,8 +64,10 @@ const NativeTerminalSessionStarting = React.memo(function NativeTerminalSessionS
     );
 });
 
-const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(props: Readonly<{ sessionId: string; agentName: string; viewFocused?: boolean }>) {
+const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(props: Readonly<{ sessionId: string; serverId: string | null; agentName: string; viewFocused?: boolean }>) {
     const terminalRef = React.useRef<EmbeddedTerminalRendererHandle | null>(null);
+    const paneContext = useOptionalAppPaneContext();
+    const scopeId = resolveSessionPaneScopeId(props.sessionId);
     const controller = useSessionEmbeddedTerminalPty({
         sessionId: props.sessionId,
         terminalKey: `session-attach:${props.sessionId}`,
@@ -74,6 +79,14 @@ const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(
     const explain = React.useCallback(() => {
         Modal.alert(t('sessionNativeTerminal.aboutTitle'), t('sessionNativeTerminal.aboutBody', { agent: agentName }));
     }, [agentName]);
+    const paneDispatch = paneContext?.dispatch ?? null;
+    const openAuditPanel = React.useMemo(() => {
+        if (!paneDispatch) return undefined;
+        return () => {
+            paneDispatch({ type: 'openRight', scopeId, tabId: 'audit' });
+            paneDispatch({ type: 'setRightTab', scopeId, tabId: 'audit' });
+        };
+    }, [paneDispatch, scopeId]);
 
     return (
         <View style={styles.fill}>
@@ -90,6 +103,11 @@ const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(
                             variant="toolbar"
                             testID="session-terminal-account-menu-trigger"
                             labelTestID="session-terminal-account-menu-label"
+                        />
+                        <SessionAuditToolbarControl
+                            sessionId={props.sessionId}
+                            serverId={props.serverId}
+                            onOpenAuditPanel={openAuditPanel}
                         />
                         <EmbeddedTerminalToolbarIconButton
                             icon="info"

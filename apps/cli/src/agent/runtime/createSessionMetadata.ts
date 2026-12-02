@@ -21,6 +21,8 @@ import {
     buildAcpSessionModeOverrideV1,
     buildModelOverrideV1,
     parseSessionMcpSelectionV1Json,
+    SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY,
+    SessionAuditModeSchema,
 } from '@piggercode/protocol';
 
 import type { AgentState, Metadata, PermissionMode } from '@/api/types';
@@ -101,7 +103,8 @@ function consumeSessionEnv(
         | typeof PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY
         | typeof PIGGERCODE_SESSION_CONNECTED_SERVICES_UPDATED_AT_ENV_KEY
         | typeof PIGGERCODE_SESSION_AGY_ACCOUNT_ASSIGNMENT_ENV_KEY
-        | typeof PIGGERCODE_SESSION_TERMINAL_ACCOUNT_ASSIGNMENT_ENV_KEY,
+        | typeof PIGGERCODE_SESSION_TERMINAL_ACCOUNT_ASSIGNMENT_ENV_KEY
+        | 'PIGGERCODE_SESSION_AUDIT_DISCUSSION_MODE',
 ): string | null {
     const raw = process.env[name];
     delete process.env[name];
@@ -198,6 +201,10 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
     const terminalAccountAssignmentV1 = parseSessionTerminalAccountAssignmentJson(
         consumeSessionEnv(PIGGERCODE_SESSION_TERMINAL_ACCOUNT_ASSIGNMENT_ENV_KEY),
     );
+    const rawAuditMode = consumeSessionEnv('PIGGERCODE_SESSION_AUDIT_DISCUSSION_MODE');
+    const parsedAuditMode = rawAuditMode ? SessionAuditModeSchema.safeParse(rawAuditMode.trim()) : null;
+    const initialAuditDiscussionMode =
+        parsedAuditMode?.success && parsedAuditMode.data !== 'off' ? parsedAuditMode.data : null;
     const sessionConfigOptionOverrides = parseSessionConfigOptionOverridesFromEnvironment();
     const sessionPath = resolveRequestedSessionDirectory({ requestedDirectory: opts.directory });
     const sessionWorkspaceLocationV1 = buildSessionWorkspaceLocationFromEnvironment({
@@ -268,6 +275,15 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
             : {}),
         ...(agyAccountAssignmentV1 ? { agyAccountAssignmentV1 } : {}),
         ...(terminalAccountAssignmentV1 ? { terminalAccountAssignmentV1 } : {}),
+        ...(initialAuditDiscussionMode
+            ? {
+                  [SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY]: {
+                      v: 1 as const,
+                      mode: initialAuditDiscussionMode,
+                      updatedAt: Date.now(),
+                  },
+              }
+            : {}),
     };
 
     const metadata = applySessionConfigOptionOverridesToMetadata(metadataBase, sessionConfigOptionOverrides);
