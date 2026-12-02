@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAgySignInScreen, readAgyInputBox, readAgyLimitNotices } from './agyScreen';
+import { readAgyInputBox, readAgyLimitNotices } from './agyScreen';
 
 const ESC = '\u001b';
 const RULE = '─'.repeat(100);
@@ -90,34 +90,5 @@ describe('readAgyLimitNotices', () => {
     expect(same).toEqual(first);
     expect(second).toHaveLength(2);
     expect(second[1]).not.toEqual(first[0]);
-  });
-});
-
-describe('isAgySignInScreen', () => {
-  it('recognises agy\'s sign-in method picker and Google OAuth paste screens', () => {
-    expect(isAgySignInScreen([
-      ` ${ESC}[1mWelcome to the Antigravity CLI. You are currently not signed in.${ESC}[0m`,
-      ' Select login method:',
-      ' > 1. Google OAuth',
-      '   2. Use a Google Cloud project',
-    ].join('\n'))).toBe(true);
-
-    expect(isAgySignInScreen([
-      ' Your browser should open automatically. If not:',
-      ' https://accounts.google.com/o/oauth2/auth?client_id=x.apps.googleusercontent.com&state=s1',
-      ' If you aren\'t automatically redirected, paste the authorization code below:',
-    ].join('\n'))).toBe(true);
-  });
-
-  it('does not match blank startup screens or active conversations that mention sign-in text above the input box', () => {
-    expect(isAgySignInScreen('')).toBe(false);
-    expect(isAgySignInScreen(' Antigravity CLI 1.5.21\n Loading...\n')).toBe(false);
-    expect(isAgySignInScreen(screen([`${ESC}[94m>${ESC}[39m ${ESC}[90mAuto mode`], {
-      above: [
-        'You are currently not signed in.',
-        'Select login method: 1. Google OAuth',
-        'https://accounts.google.com/o/oauth2/auth?client_id=x',
-      ],
-    }))).toBe(false);
   });
 });

@@ -36,6 +36,12 @@ const SIGNAL_HEARTBEAT_MS = 5_000;
  * Longer than the gap between a keystroke and the next capture (about one tick), short enough to never be noticed.
  */
 const INPUT_QUIET_MS = 5_000;
+/**
+ * How long a separate login may stay in `agent_state === 'authenticating'` (`TrySilentAuth` / OAuth token refresh,
+ * during which agy's `AuthModel` initially renders its login picker before the conversation input box is drawn)
+ * before counting as signed out (`needs_sign_in`).
+ */
+export const AGY_SILENT_AUTH_GRACE_MS = 10_000;
 
 /** What agy shows the runner, per process it started (`childEpoch` counts them from 1). */
 type ChildState = {
@@ -135,6 +141,8 @@ export function createAgySessionSwitcher(params: Readonly<{
   tickMs?: number;
   /** How long a started agy has to show its first state (default: the quota fetch deadline). */
   startupMs?: number;
+  /** How long `authenticating` may run once observed before counting as signed out (default: `AGY_SILENT_AUTH_GRACE_MS`). */
+  authenticatingGraceMs?: number;
 }>): AgySessionSwitcher {
   const now = params.now ?? Date.now;
   let control: NativeTerminalCliControl | null = null;
@@ -294,6 +302,7 @@ export function createAgySessionSwitcher(params: Readonly<{
 
   /** The first state of agy on a login has this long, as a read of a login's limits does (the quota fetch deadline). */
   const startupMs = params.startupMs ?? DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
+  const authenticatingGraceMs = params.authenticatingGraceMs ?? AGY_SILENT_AUTH_GRACE_MS;
 
   type Started = Readonly<
     | { kind: 'ended' }
@@ -335,7 +344,16 @@ export function createAgySessionSwitcher(params: Readonly<{
     let timer: NodeJS.Timeout | null = null;
     const deadline = bounded
       ? new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(false), startupMs);
+        timer = setTimeout(() => {
+          if (state.fields?.agentState === 'authenticating') {
+            // Once agy reached `authenticating`, `followAgyConversation` owns the silent-auth grace window;
+            // keep one outer safety ceiling only when no follower resolves `started` or `signIn`.
+            timer = setTimeout(() => resolve(false), authenticatingGraceMs + 2_000);
+            timer.unref?.();
+            return;
+          }
+          resolve(false);
+        }, startupMs);
         timer.unref?.();
       })
       : new Promise<boolean>(() => undefined);
@@ -363,16 +381,18 @@ export function createAgySessionSwitcher(params: Readonly<{
    */
   const recoverFromSignIn = async (bad: ChildState): Promise<void> => {
     const cli = control;
-    if (!cli || switching || stopped) return;
+    if (!cli || switching || stopped || bad.started) return;
     switching = true;
     let settle: (() => void) | null = null;
     try {
       let failed = bad;
       let useFallback = false;
       for (;;) {
+        if (failed.started) return;
         if (failed.needsSignIn) await reportUnusable(failed.accountId, failed.accountEntry);
-        if (cli.isEnding()) return;
+        if (cli.isEnding() || failed.started) return;
         const picked = useFallback ? null : await params.chooseAccount(modelId(failed));
+        if (cli.isEnding() || failed.started) return;
         const next = picked && picked.accountId !== failed.accountId ? picked : params.fallbackAccount;
         if (!next) return;
         const isFallback = next === params.fallbackAccount;

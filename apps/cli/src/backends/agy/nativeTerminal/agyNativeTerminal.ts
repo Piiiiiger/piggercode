@@ -49,8 +49,13 @@ import { logger } from '@/ui/logger';
 import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSessionDetectionEnv';
 import { openSqliteDatabaseSync, type SqliteDatabaseSync, type SqliteStatementSync } from '@/utils/sqlite/sqliteSync';
 
-import { createAgySessionSwitcher, type AgyChildPlan } from './agyAccountSwitcher';
-import { isAgySignInScreen } from './agyScreen';
+import {
+  AGY_SILENT_AUTH_GRACE_MS,
+  createAgySessionSwitcher,
+  type AgyChildPlan,
+} from './agyAccountSwitcher';
+
+export { AGY_SILENT_AUTH_GRACE_MS };
 
 /** The file the title command below keeps agy's state in, one per session. */
 export const AGY_STATE_FILE_ENV_VAR = 'PIGGERCODE_AGY_STATE_FILE';
@@ -79,11 +84,6 @@ const AGY_SESSION_SETTINGS = JSON.stringify(BASE_AGY_SESSION_SETTINGS);
 
 /** How often the state file is read: how late a notification can be, for one small read a second. */
 const STATE_READ_INTERVAL_MS = 1_000;
-/**
- * How long a separate login may stay in `agent_state === 'authenticating'` without rendering its sign-in screen
- * (`TrySilentAuth` / OAuth token refresh) before being treated as signed out; kept shorter than `startupMs` (15 s).
- */
-export const AGY_SILENT_AUTH_GRACE_MS = 10_000;
 
 /** The environment agy starts in, with the file its title command keeps its state in. */
 export function agyLaunchEnv(statePath: string): NodeJS.ProcessEnv {
@@ -372,7 +372,6 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
               onState: plan.hooks.onState,
               onAuthenticating: plan.hooks.onAuthenticating,
               authenticatingCounts: plan.accountId === AGY_DEFAULT_ACCOUNT_ID,
-              ...(pane ? { readScreen: () => pane.readScreen() } : {}),
               onStarted: () => {
                 reportStarted();
                 plan.hooks.onStarted();
@@ -619,8 +618,6 @@ export function followAgyConversation(params: Readonly<{
   onAuthenticating?: () => void;
   /** The default login is the owner's own: its sign-in screen is theirs to use, and counts as started. */
   authenticatingCounts?: boolean;
-  /** Reads the terminal pane so an interactive sign-in screen is distinguished immediately from `TrySilentAuth`. */
-  readScreen?: () => Promise<string | null>;
   /** How long silent startup authentication may stay in `authenticating` before counting as signed out. */
   authenticatingGraceMs?: number;
   now?: () => number;
@@ -650,7 +647,7 @@ export function followAgyConversation(params: Readonly<{
   let authenticatingSinceMs: number | null = null;
   let stopped = false;
 
-  const checkAuthenticating = async (report: boolean): Promise<void> => {
+  const checkAuthenticating = (report: boolean): void => {
     if (
       !report
       || startedReported
@@ -661,9 +658,7 @@ export function followAgyConversation(params: Readonly<{
     ) {
       return;
     }
-    const screen = params.readScreen ? await params.readScreen().catch(() => null) : null;
-    if (stopped || startedReported || authenticatingReported || currentAgentState !== 'authenticating') return;
-    if ((screen !== null && isAgySignInScreen(screen)) || nowFn() - authenticatingSinceMs >= authenticatingGraceMs) {
+    if (nowFn() - authenticatingSinceMs >= authenticatingGraceMs) {
       authenticatingReported = true;
       params.onAuthenticating?.();
     }
@@ -747,7 +742,7 @@ export function followAgyConversation(params: Readonly<{
           params.onStarted?.();
         }
       }
-      await checkAuthenticating(report);
+      checkAuthenticating(report);
       params.onState?.(stateFields);
       const accountUsage = readAgyAccountUsageFromStatus(state);
       if (accountUsage) params.reportAccountUsage?.(accountUsage);
@@ -767,7 +762,7 @@ export function followAgyConversation(params: Readonly<{
         stateTitle = title || null;
       }
     } else {
-      await checkAuthenticating(report);
+      checkAuthenticating(report);
     }
     if (stateConversationId) {
       // agy names a conversation some seconds after its first turn, with no state change to tell: ask its

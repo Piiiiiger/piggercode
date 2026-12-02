@@ -606,6 +606,49 @@ describe('agy native terminal launch on a login', () => {
       await stop();
     }
   });
+
+  it('keeps the chosen priority login when agy renders its initial sign-in menu during TrySilentAuth and then enters idle', async () => {
+    const signInFrameZero = [
+      ' Welcome back! You are currently not signed in.',
+      ' Select login method:',
+      ' > 1. Google OAuth',
+      '   2. Use a Google Cloud project',
+    ].join('\n');
+    const { deps, provider } = await setup({
+      isHomeAdopted: async () => true,
+      requestLaunchAccount: vi.fn(async () => ({ ok: true as const, accountId: 'a', accountHomeDir: '/logins/a', accountEntry: 'uid-a', unavailable: [] })),
+      createPane: () => ({
+        readScreen: async () => signInFrameZero,
+        typeLine: async () => true,
+      }),
+    });
+    const launch = await provider.planLaunch(planArgs);
+    await launch.beforeStart!();
+    const statePath = launch.env[AGY_STATE_FILE_ENV_VAR]!;
+    await showState(statePath, { conversation_id: '', agent_state: 'authenticating', email: null });
+    const server = fakeServerSession();
+    const control = {
+      session: server.session,
+      current: () => ({ exited: new Promise<number>(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined }),
+      replace: vi.fn(async () => ({ kind: 'ended' as const })),
+      readLastInputAt: async () => 0,
+      isEnding: () => false,
+    };
+    const stopSwitcher = launch.switcher!.start(control);
+    const started = vi.fn();
+    const stopFollow = launch.follow({ session: server.session, childPid: null, reportActivity: () => undefined, reportStarted: started });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      await showState(statePath, { conversation_id: FIRST, agent_state: 'idle', email: 'a@example.com' });
+      await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1), { timeout: 2_500 });
+      expect(deps.sendAccountSession).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'login_unusable', accountId: 'a' }));
+      expect(control.replace).not.toHaveBeenCalled();
+    } finally {
+      await stopFollow();
+      await stopSwitcher();
+      await rm(statePath.replace(/state\.json$/, ''), { recursive: true, force: true });
+    }
+  });
 });
 
 describe('followAgyConversation started and sign-in', () => {
@@ -613,7 +656,6 @@ describe('followAgyConversation started and sign-in', () => {
     states: ReadonlyArray<Record<string, unknown>>,
     options: Readonly<{
       authenticatingCounts?: boolean;
-      screen?: string | null;
       authenticatingGraceMs?: number;
       waitForAuthenticating?: boolean;
     }> = {},
@@ -631,7 +673,6 @@ describe('followAgyConversation started and sign-in', () => {
       onAuthenticating,
       onState,
       ...(options.authenticatingCounts ? { authenticatingCounts: true } : {}),
-      ...(options.screen !== undefined ? { readScreen: async () => options.screen! } : {}),
       ...(options.authenticatingGraceMs !== undefined ? { authenticatingGraceMs: options.authenticatingGraceMs } : {}),
       intervalMs: 10,
     });
@@ -664,32 +705,29 @@ describe('followAgyConversation started and sign-in', () => {
         { agent_state: 'authenticating', conversation_id: '', email: null },
         { agent_state: 'idle', conversation_id: FIRST, email: 'a@example.com' },
       ],
-      { screen: ' Antigravity CLI 1.5.21\n', authenticatingGraceMs: 5_000 },
+      { authenticatingGraceMs: 5_000 },
     );
     expect(result.onAuthenticating).not.toHaveBeenCalled();
     expect(result.onStarted).toHaveBeenCalledTimes(1);
   });
 
-  it('reports sign-in immediately once agy renders its sign-in screen, and only once', async () => {
-    const signInScreen = ' Welcome to the Antigravity CLI. You are currently not signed in.\n Select login method:\n > 1. Google OAuth\n';
-    const result = await run(
+  it('reports sign-in once after the silent-auth grace deadline, whether state.json updates once or repeatedly', async () => {
+    const singleWrite = await run(
+      [{ agent_state: 'authenticating', conversation_id: '', email: null }],
+      { authenticatingGraceMs: 25, waitForAuthenticating: true },
+    );
+    expect(singleWrite.onStarted).not.toHaveBeenCalled();
+    expect(singleWrite.onAuthenticating).toHaveBeenCalledTimes(1);
+
+    const repeatedWrites = await run(
       [
         { agent_state: 'authenticating', conversation_id: '', email: null },
         { agent_state: 'authenticating', conversation_id: '', email: null, x: 1 },
       ],
-      { screen: signInScreen, authenticatingGraceMs: 5_000, waitForAuthenticating: true },
+      { authenticatingGraceMs: 25, waitForAuthenticating: true },
     );
-    expect(result.onStarted).not.toHaveBeenCalled();
-    expect(result.onAuthenticating).toHaveBeenCalledTimes(1);
-  });
-
-  it('reports sign-in after the silent-auth grace deadline even if state.json is written only once without a readable screen', async () => {
-    const result = await run(
-      [{ agent_state: 'authenticating', conversation_id: '', email: null }],
-      { screen: null, authenticatingGraceMs: 25, waitForAuthenticating: true },
-    );
-    expect(result.onStarted).not.toHaveBeenCalled();
-    expect(result.onAuthenticating).toHaveBeenCalledTimes(1);
+    expect(repeatedWrites.onStarted).not.toHaveBeenCalled();
+    expect(repeatedWrites.onAuthenticating).toHaveBeenCalledTimes(1);
   });
 
   it('keeps today\'s behaviour for the default login, whose sign-in screen is the owner\'s to use', async () => {

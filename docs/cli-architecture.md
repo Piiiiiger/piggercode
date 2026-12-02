@@ -1317,8 +1317,9 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   `~/.config/antigravity`, then `setpriv` drops the capabilities; `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` (with
   `DBUS_SESSION_BUS_ADDRESS` unset) tells agy to read and write that token file directly without probing or sharing a
   desktop D-Bus keyring. Transient `agent_state: "authenticating"` during startup `TrySilentAuth` / OAuth token refresh
-  is given a 10 s grace window unless the pane renders agy's interactive sign-in screen (`isAgySignInScreen`), so silent
-  token refresh never falsely blacklists a signed-in login as `needs_sign_in`. `HOME`, the environment and the working
+  is given a 10 s grace window (`AGY_SILENT_AUTH_GRACE_MS`, because agy's `AuthModel` renders its sign-in menu on
+  the initial frame before `TrySilentAuth` completes), so silent token refresh never falsely blacklists a signed-in
+  login as `needs_sign_in`. `HOME`, the environment and the working
   folder stay, so the conversations (one store, the real one), settings, tools and `ssh`/`git` are the
   default login's; `sudo` cannot work inside (shown in the app as `sudoUnavailable`). Where the default
   login never signed in, an empty token file is created as the mount point (agy reads it as "not signed

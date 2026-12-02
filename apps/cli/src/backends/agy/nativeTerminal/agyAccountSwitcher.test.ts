@@ -451,6 +451,188 @@ describe('a login that needs signing in', () => {
     // `c` needed signing in too and the daemon named it again: the default login is the end of the line.
     expect(h.plans.map((plan) => plan.accountId)).toEqual(['c', 'default']);
   });
+
+  it('does not replace the running login if silent auth completes while chooseAccount is in flight', async () => {
+    let resolveNext: ((pick: { accountId: string; homeDir: string | null } | null) => void) | null = null;
+    const server = fakeServerSession();
+    const requests: AgyAccountSessionRequestV1[] = [];
+    const replace = vi.fn(async () => ({ kind: 'ended' as const }));
+    const { switcher, firstChildHooks } = createAgySessionSwitcher({
+      runnerKey: 'rk-late-start',
+      launchModelId: null,
+      initialAccount: { accountId: 'a', homeDir: '/logins/a', entry: 'uid-a' },
+      initialConversationId: null,
+      initialFirstPrompt: 'hello',
+      chooseAccount: () => new Promise((resolve) => {
+        resolveNext = resolve;
+      }),
+      fallbackAccount: null,
+      sendToDaemon: async (req) => {
+        requests.push(req);
+        return { ok: true };
+      },
+      pane: null,
+      buildChild: () => ({ cli: { command: 'agy', args: [] }, env: {}, follow: () => async () => undefined }),
+      tickMs: 50,
+    });
+    const control: NativeTerminalCliControl = {
+      session: server.session,
+      current: () => ({ exited: new Promise<number>(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined }),
+      replace,
+      readLastInputAt: async () => 0,
+      isEnding: () => false,
+    };
+    stops.push(switcher.start(control));
+
+    firstChildHooks.onAuthenticating();
+    await vi.waitFor(() => expect(resolveNext).not.toBeNull());
+    // Silent auth finishes right as the daemon answers with fallback account `b`.
+    firstChildHooks.onStarted();
+    resolveNext!({ accountId: 'b', homeDir: '/logins/b' });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(replace).not.toHaveBeenCalled();
+    expect(server.metadata().agyAccountId).toBe('a');
+  });
+
+  it('lets the authenticating grace window govern a switch target that reached authenticating before startupMs', async () => {
+    // Subcase 1: slow SSHFS startup reaches `authenticating` before `startupMs` (35 ms) and finishes silent auth at 60 ms.
+    const slowValidServer = fakeServerSession();
+    const slowValidPlans: AgyChildPlan[] = [];
+    const slowValidRequests: AgyAccountSessionRequestV1[] = [];
+    const slowValidDaemon = { signals: SWITCH_TO_B };
+    const slowValid = createAgySessionSwitcher({
+      runnerKey: 'rk-slow-valid',
+      launchModelId: null,
+      initialAccount: { accountId: 'a', homeDir: '/logins/a' },
+      initialConversationId: CONVERSATION,
+      initialFirstPrompt: null,
+      chooseAccount: async () => null,
+      fallbackAccount: null,
+      sendToDaemon: async (req) => {
+        slowValidRequests.push(req);
+        if (req.kind === 'signals') return slowValidDaemon.signals;
+        if (req.kind === 'confirm') return { ok: true, valid: true };
+        if (req.kind === 'result') slowValidDaemon.signals = { ok: true, decision: { action: 'none' } };
+        return { ok: true };
+      },
+      pane: { readScreen: async () => EMPTY_BOX, typeLine: async () => true },
+      buildChild: (plan) => {
+        slowValidPlans.push(plan);
+        return { cli: { command: 'agy', args: [] }, env: {}, follow: () => async () => undefined };
+      },
+      tickMs: 5,
+      startupMs: 35,
+    });
+    const slowValidControl: NativeTerminalCliControl = {
+      session: slowValidServer.session,
+      current: () => ({ exited: new Promise<number>(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined }),
+      replace: vi.fn(async () => {
+        const plan = slowValidPlans.at(-1)!;
+        let resolveStarted!: (ok: boolean) => void;
+        const started = new Promise<boolean>((resolve) => {
+          resolveStarted = resolve;
+        });
+        setTimeout(() => {
+          plan.hooks.onState({ conversationId: null, modelId: null, activity: null, agentState: 'authenticating' });
+        }, 10);
+        setTimeout(() => {
+          plan.hooks.onStarted();
+          plan.hooks.onState(IDLE);
+          resolveStarted(true);
+        }, 60);
+        return {
+          kind: 'running' as const,
+          cli: { exited: new Promise<number>(() => undefined), started, isRunning: () => true, settle: vi.fn() },
+        };
+      }),
+      readLastInputAt: async () => 0,
+      isEnding: () => false,
+    };
+    stops.push(slowValid.switcher.start(slowValidControl));
+    slowValid.firstChildHooks.onState(IDLE);
+    slowValid.firstChildHooks.onStarted();
+
+    await vi.waitFor(() => expect(slowValidServer.metadata().agyAccountSwitchV1).toMatchObject({
+      state: 'switched',
+      fromAccountId: 'a',
+      toAccountId: 'b',
+    }));
+    expect(slowValidRequests).toContainEqual({ kind: 'result', runnerKey: 'rk-slow-valid', requestId: 'r1', outcome: 'switched' });
+
+    // Subcase 2: slow SSHFS startup reaches `authenticating` before `startupMs` (35 ms) and hits `onAuthenticating` at 60 ms -> reports `needs_sign_in`.
+    const slowSignedOutServer = fakeServerSession();
+    const slowSignedOutPlans: AgyChildPlan[] = [];
+    const slowSignedOutRequests: AgyAccountSessionRequestV1[] = [];
+    const slowSignedOutDaemon = { signals: SWITCH_TO_B };
+    let signedOutAttempt = 0;
+    const slowSignedOut = createAgySessionSwitcher({
+      runnerKey: 'rk-slow-signed-out',
+      launchModelId: null,
+      initialAccount: { accountId: 'a', homeDir: '/logins/a' },
+      initialConversationId: CONVERSATION,
+      initialFirstPrompt: null,
+      chooseAccount: async () => null,
+      fallbackAccount: null,
+      sendToDaemon: async (req) => {
+        slowSignedOutRequests.push(req);
+        if (req.kind === 'signals') return slowSignedOutDaemon.signals;
+        if (req.kind === 'confirm') return { ok: true, valid: true };
+        if (req.kind === 'result') slowSignedOutDaemon.signals = { ok: true, decision: { action: 'none' } };
+        return { ok: true };
+      },
+      pane: { readScreen: async () => EMPTY_BOX, typeLine: async () => true },
+      buildChild: (plan) => {
+        slowSignedOutPlans.push(plan);
+        return { cli: { command: 'agy', args: [] }, env: {}, follow: () => async () => undefined };
+      },
+      tickMs: 5,
+      startupMs: 35,
+    });
+    const slowSignedOutControl: NativeTerminalCliControl = {
+      session: slowSignedOutServer.session,
+      current: () => ({ exited: new Promise<number>(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined }),
+      replace: vi.fn(async () => {
+        const plan = slowSignedOutPlans.at(-1)!;
+        signedOutAttempt += 1;
+        if (signedOutAttempt === 1) {
+          setTimeout(() => {
+            plan.hooks.onState({ conversationId: null, modelId: null, activity: null, agentState: 'authenticating' });
+          }, 10);
+          setTimeout(() => {
+            plan.hooks.onAuthenticating();
+          }, 60);
+          return {
+            kind: 'running' as const,
+            cli: { exited: new Promise<number>(() => undefined), started: new Promise<boolean>(() => undefined), isRunning: () => true, settle: vi.fn() },
+          };
+        }
+        plan.hooks.onStarted();
+        plan.hooks.onState(IDLE);
+        return {
+          kind: 'running' as const,
+          cli: { exited: new Promise<number>(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: vi.fn() },
+        };
+      }),
+      readLastInputAt: async () => 0,
+      isEnding: () => false,
+    };
+    stops.push(slowSignedOut.switcher.start(slowSignedOutControl));
+    slowSignedOut.firstChildHooks.onState(IDLE);
+    slowSignedOut.firstChildHooks.onStarted();
+
+    await vi.waitFor(() => expect(slowSignedOutServer.metadata().agyAccountSwitchV1).toMatchObject({
+      state: 'failed',
+      failure: 'target_start_failed',
+      toAccountId: 'b',
+    }));
+    expect(slowSignedOutRequests).toContainEqual({
+      kind: 'login_unusable',
+      runnerKey: 'rk-slow-signed-out',
+      accountId: 'b',
+      reason: 'needs_sign_in',
+    });
+  });
 });
 
 describe('once the real home joined the logins', () => {
