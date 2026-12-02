@@ -222,6 +222,214 @@ describe("rpcHandler", () => {
             expect.objectContaining({ type: "register", error: "Machine replaced" }),
         );
     });
+
+    it.each(["unregister", "disconnect"] as const)(
+        "does not publish or acknowledge a registration withdrawn via %s while machine admission is pending",
+        async (withdrawal) => {
+            const redisCoordinator = createRedisCoordinator();
+            createRpcRedisRegistryCoordinatorMock.mockReturnValue(redisCoordinator);
+            let finishAdmission!: (value: { revokedAt: Date | null; replacedByMachineId: string | null }) => void;
+            dbMockFns.machineFindFirst.mockImplementationOnce(
+                () => new Promise((resolve) => { finishAdmission = resolve; }),
+            );
+
+            const socket = createSocket({
+                id: "socket-1",
+                data: {
+                    clientType: "machine-scoped",
+                    machineId: "machine-1",
+                },
+            });
+            const method = "machine-1:example";
+            const userRpcListeners = new Map<string, Socket>();
+            const allRpcListeners = new Map<string, Map<string, Socket>>();
+
+            rpcHandler("user-1", socket as unknown as Socket, userRpcListeners, allRpcListeners, {
+                io: {} as Server,
+                redisRegistry: { enabled: false },
+            });
+
+            const registration = triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method });
+            expect(dbMockFns.machineFindFirst).toHaveBeenCalledTimes(1);
+
+            if (withdrawal === "unregister") {
+                await triggerSocketHandler(socket, SOCKET_RPC_EVENTS.UNREGISTER, { method });
+            } else {
+                socket.connected = false;
+                await triggerSocketHandler(socket, "disconnect");
+            }
+
+            finishAdmission({ revokedAt: null, replacedByMachineId: null });
+            await registration;
+
+            expect(userRpcListeners.has(method)).toBe(false);
+            expect(redisCoordinator.registerMethod).not.toHaveBeenCalled();
+            expect(socket.emit).not.toHaveBeenCalledWith(SOCKET_RPC_EVENTS.REGISTERED, { method });
+        },
+    );
+
+    it("ignores an older in-flight REGISTER when a replacement REGISTER for the same method arrives", async () => {
+        const redisCoordinator = createRedisCoordinator();
+        createRpcRedisRegistryCoordinatorMock.mockReturnValue(redisCoordinator);
+        let finishFirst!: (value: { revokedAt: Date | null; replacedByMachineId: string | null }) => void;
+        let finishSecond!: (value: { revokedAt: Date | null; replacedByMachineId: string | null }) => void;
+        dbMockFns.machineFindFirst
+            .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+            .mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+
+        const socket = createSocket({
+            id: "socket-1",
+            data: {
+                clientType: "machine-scoped",
+                machineId: "machine-1",
+            },
+        });
+        const method = "machine-1:example";
+        const userRpcListeners = new Map<string, Socket>();
+        const allRpcListeners = new Map<string, Map<string, Socket>>();
+
+        rpcHandler("user-1", socket as unknown as Socket, userRpcListeners, allRpcListeners, {
+            io: {} as Server,
+            redisRegistry: { enabled: false },
+        });
+
+        const first = triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method });
+        const second = triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method });
+        expect(dbMockFns.machineFindFirst).toHaveBeenCalledTimes(2);
+
+        finishSecond({ revokedAt: null, replacedByMachineId: null });
+        await second;
+        finishFirst({ revokedAt: new Date(), replacedByMachineId: null });
+        await first;
+
+        expect(userRpcListeners.get(method)).toBe(socket);
+        expect(redisCoordinator.registerMethod).toHaveBeenCalledTimes(1);
+        expect(socket.emit).toHaveBeenCalledWith(SOCKET_RPC_EVENTS.REGISTERED, { method });
+        expect(socket.emit).not.toHaveBeenCalledWith(
+            SOCKET_RPC_EVENTS.ERROR,
+            expect.objectContaining({ type: "register" }),
+        );
+    });
+
+    it.each(["unregister", "disconnect"] as const)(
+        "rolls back local and Redis registrations when withdrawn via %s while Redis publication is pending",
+        async (withdrawal) => {
+            let finishRedisRegister!: () => void;
+            let capturedOwnedMethods!: Set<string>;
+            const redisCoordinator = createRedisCoordinator({
+                enabled: true,
+                registerMethod: vi.fn(
+                    () => new Promise<void>((resolve) => { finishRedisRegister = resolve; }),
+                ),
+                removeSocketRegistration: vi.fn().mockResolvedValue(undefined),
+                stopRefreshLoopIfIdle: vi.fn().mockResolvedValue(undefined),
+            });
+            createRpcRedisRegistryCoordinatorMock.mockImplementationOnce((params: { ownedMethods: Set<string> }) => {
+                capturedOwnedMethods = params.ownedMethods;
+                return redisCoordinator;
+            });
+            dbMockFns.machineFindFirst.mockResolvedValueOnce({ revokedAt: null, replacedByMachineId: null });
+
+            const socket = createSocket({
+                id: "socket-1",
+                data: {
+                    clientType: "machine-scoped",
+                    machineId: "machine-1",
+                },
+            });
+            const newerSocket = createSocket({ id: "socket-2" });
+            const method = "machine-1:example";
+            const userRpcListeners = new Map<string, Socket>();
+            const allRpcListeners = new Map<string, Map<string, Socket>>();
+
+            rpcHandler("user-1", socket as unknown as Socket, userRpcListeners, allRpcListeners, {
+                io: {} as Server,
+                redisRegistry: { enabled: true, instanceId: "instance-1" },
+            });
+
+            const registration = triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method });
+            await vi.waitFor(() => {
+                expect(redisCoordinator.registerMethod).toHaveBeenCalledWith(method);
+            });
+
+            // Even if a reconnecting socket claims the method before withdrawal,
+            // socket-1 must never commit ownership or skip its CAS Redis/timer cleanup.
+            expect(userRpcListeners.has(method)).toBe(false);
+            userRpcListeners.set(method, newerSocket as unknown as Socket);
+            allRpcListeners.set("user-1", userRpcListeners);
+
+            if (withdrawal === "unregister") {
+                await triggerSocketHandler(socket, SOCKET_RPC_EVENTS.UNREGISTER, { method });
+            } else {
+                socket.connected = false;
+                await triggerSocketHandler(socket, "disconnect");
+            }
+            redisCoordinator.removeSocketRegistration.mockClear();
+
+            finishRedisRegister();
+            await registration;
+
+            expect(userRpcListeners.get(method)).toBe(newerSocket);
+            expect(capturedOwnedMethods.has(method)).toBe(false);
+            expect(redisCoordinator.removeSocketRegistration).toHaveBeenCalledWith("user-1", method, "socket-1");
+            expect(redisCoordinator.startRefreshLoopIfNeeded).not.toHaveBeenCalled();
+            expect(socket.emit).not.toHaveBeenCalledWith(SOCKET_RPC_EVENTS.REGISTERED, { method });
+        },
+    );
+
+    it("does not leave a socket registered when an older REGISTER is superseded during Redis publication by a revoked replacement REGISTER", async () => {
+        let finishRedisRegister!: () => void;
+        const redisCoordinator = createRedisCoordinator({
+            enabled: true,
+            registerMethod: vi.fn(
+                () => new Promise<void>((resolve) => { finishRedisRegister = resolve; }),
+            ),
+            removeSocketRegistration: vi.fn().mockResolvedValue(undefined),
+            stopRefreshLoopIfIdle: vi.fn().mockResolvedValue(undefined),
+        });
+        createRpcRedisRegistryCoordinatorMock.mockReturnValue(redisCoordinator);
+        let finishSecondAdmission!: (value: { revokedAt: Date | null; replacedByMachineId: string | null }) => void;
+        dbMockFns.machineFindFirst
+            .mockResolvedValueOnce({ revokedAt: null, replacedByMachineId: null })
+            .mockImplementationOnce(() => new Promise((resolve) => { finishSecondAdmission = resolve; }));
+
+        const socket = createSocket({
+            id: "socket-1",
+            data: {
+                clientType: "machine-scoped",
+                machineId: "machine-1",
+            },
+        });
+        const method = "machine-1:example";
+        const userRpcListeners = new Map<string, Socket>();
+        const allRpcListeners = new Map<string, Map<string, Socket>>();
+
+        rpcHandler("user-1", socket as unknown as Socket, userRpcListeners, allRpcListeners, {
+            io: {} as Server,
+            redisRegistry: { enabled: true, instanceId: "instance-1" },
+        });
+
+        const first = triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method });
+        await vi.waitFor(() => {
+            expect(redisCoordinator.registerMethod).toHaveBeenCalledTimes(1);
+        });
+
+        const second = triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method });
+        finishRedisRegister();
+        await first;
+
+        finishSecondAdmission({ revokedAt: new Date(), replacedByMachineId: null });
+        await second;
+
+        expect(userRpcListeners.has(method)).toBe(false);
+        expect(redisCoordinator.removeSocketRegistration).toHaveBeenCalledWith("user-1", method, "socket-1");
+        expect(redisCoordinator.startRefreshLoopIfNeeded).not.toHaveBeenCalled();
+        expect(socket.emit).toHaveBeenCalledWith(
+            SOCKET_RPC_EVENTS.ERROR,
+            expect.objectContaining({ type: "register", error: "Machine revoked" }),
+        );
+        expect(socket.emit).not.toHaveBeenCalledWith(SOCKET_RPC_EVENTS.REGISTERED, { method });
+    });
     it("removes only the socket mapping that failed during a forwarded RPC call", async () => {
         const redisCoordinator = createRedisCoordinator({
             enabled: true,

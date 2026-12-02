@@ -252,6 +252,8 @@ export function rpcHandler(
     },
 ) {
     const ownedMethods = new Set<string>();
+    const pendingRegistrations = new Map<string, symbol>();
+    const tentativeRedisRegistrations = new Set<string>();
     const redisRegistry = createRpcRedisRegistryCoordinator({
         config: ctx.redisRegistry,
         userId,
@@ -279,46 +281,76 @@ export function rpcHandler(
     };
 
     // RPC register - Register this socket as a listener for an RPC method
-    socket.on(SOCKET_RPC_EVENTS.REGISTER, async (data: any) => {
+    socket.on(SOCKET_RPC_EVENTS.REGISTER, async (data: { method?: unknown } | undefined) => {
+        const method = normalizeRpcMethodName(data?.method);
+
+        if (!method) {
+            socket.emit(SOCKET_RPC_EVENTS.ERROR, { type: 'register', error: 'Invalid method name' });
+            return;
+        }
+
+        if (
+            !canRegisterSessionScopedRpcMethod({ socket, method })
+            || !canRegisterMachineScopedRpcMethod(socket, method)
+        ) {
+            socket.emit(SOCKET_RPC_EVENTS.ERROR, { type: 'register', error: 'Forbidden' });
+            return;
+        }
+
+        // Machine validation can yield to an unregister, disconnect, or replacement REGISTER.
+        const registration = Symbol();
+        pendingRegistrations.set(method, registration);
         try {
-            const method = normalizeRpcMethodName(data?.method);
-
-            if (!method) {
-                socket.emit(SOCKET_RPC_EVENTS.ERROR, { type: 'register', error: 'Invalid method name' });
-                return;
-            }
-
-            if (
-                !canRegisterSessionScopedRpcMethod({ socket, method })
-                || !canRegisterMachineScopedRpcMethod(socket, method)
-            ) {
-                socket.emit(SOCKET_RPC_EVENTS.ERROR, { type: 'register', error: 'Forbidden' });
-                return;
-            }
-
             const machineId = readMachineScopedSocketMachineId(socket);
             if (machineId) {
                 const currentMachine = await validateCurrentMachineSocket({ accountId: userId, machineId });
+                if (pendingRegistrations.get(method) !== registration) return;
                 if (!currentMachine.ok) {
-                    socket.emit(SOCKET_RPC_EVENTS.ERROR, {
-                        type: 'register',
-                        error: formatCurrentMachineSocketError(currentMachine.reason),
-                    });
+                    if (socket.connected) {
+                        socket.emit(SOCKET_RPC_EVENTS.ERROR, {
+                            type: 'register',
+                            error: formatCurrentMachineSocketError(currentMachine.reason),
+                        });
+                    }
                     return;
                 }
+            }
+            if (!socket.connected) return;
+
+            tentativeRedisRegistrations.add(method);
+            await redisRegistry.registerMethod(method);
+            if (pendingRegistrations.get(method) !== registration || !socket.connected) {
+                if (!ownedMethods.has(method) && (!pendingRegistrations.has(method) || !socket.connected)) {
+                    tentativeRedisRegistrations.delete(method);
+                    await redisRegistry.removeSocketRegistration(userId, method, socket.id);
+                    await redisRegistry.stopRefreshLoopIfIdle();
+                }
+                return;
             }
 
             // Register this socket as the listener for this method
             const listeners = resolveUserRpcListeners('ensure');
             listeners.set(method, socket);
             ownedMethods.add(method);
-            await redisRegistry.registerMethod(method);
+            tentativeRedisRegistrations.delete(method);
             redisRegistry.startRefreshLoopIfNeeded();
 
             socket.emit(SOCKET_RPC_EVENTS.REGISTERED, { method });
         } catch (error) {
             log({ module: 'websocket', level: 'error' }, `Error in rpc-register: ${error}`);
-            socket.emit(SOCKET_RPC_EVENTS.ERROR, { type: 'register', error: 'Internal error' });
+            if (pendingRegistrations.get(method) === registration && socket.connected) {
+                socket.emit(SOCKET_RPC_EVENTS.ERROR, { type: 'register', error: 'Internal error' });
+            }
+        } finally {
+            if (pendingRegistrations.get(method) === registration) {
+                pendingRegistrations.delete(method);
+                if (!ownedMethods.has(method) && tentativeRedisRegistrations.delete(method)) {
+                    await redisRegistry.removeSocketRegistration(userId, method, socket.id).catch((cleanupError) => {
+                        log({ module: 'websocket', level: 'error' }, `Error cleaning up tentative rpc-register: ${cleanupError}`);
+                    });
+                    await redisRegistry.stopRefreshLoopIfIdle();
+                }
+            }
         }
     });
 
@@ -332,13 +364,18 @@ export function rpcHandler(
                 return;
             }
 
+            pendingRegistrations.delete(method);
+            const wasOwned = ownedMethods.delete(method);
+            const wasTentative = tentativeRedisRegistrations.delete(method);
             const listeners = resolveUserRpcListeners('get');
-            if (listeners.get(method) === socket) {
+            const wasListener = listeners.get(method) === socket;
+            if (wasListener) {
                 listeners.delete(method);
-                ownedMethods.delete(method);
+                pruneUserRpcListenerMapIfEmpty(allRpcListeners, userId, listeners);
+            }
+            if (wasListener || wasOwned || wasTentative) {
                 await redisRegistry.removeSocketRegistration(userId, method, socket.id);
                 await redisRegistry.stopRefreshLoopIfIdle();
-                pruneUserRpcListenerMapIfEmpty(allRpcListeners, userId, listeners);
             }
 
             socket.emit(SOCKET_RPC_EVENTS.UNREGISTERED, { method });
@@ -844,6 +881,7 @@ export function rpcHandler(
             cancelActiveSocketRpcCall({ io: ctx.io, active });
         }
         activeCancellations.clear();
+        pendingRegistrations.clear();
         const listeners = resolveUserRpcListeners('get');
         const methodsToRemove: string[] = [];
         for (const [method, registeredSocket] of listeners.entries()) {
@@ -854,8 +892,14 @@ export function rpcHandler(
 
         if (methodsToRemove.length > 0) {
             methodsToRemove.forEach(method => listeners.delete(method));
-            ownedMethods.clear();
-            void redisRegistry.cleanupMethodsForSocket(userId, methodsToRemove, socket.id);
+        }
+        const redisMethodsToCleanup = Array.from(
+            new Set([...methodsToRemove, ...ownedMethods, ...tentativeRedisRegistrations]),
+        );
+        ownedMethods.clear();
+        tentativeRedisRegistrations.clear();
+        if (redisMethodsToCleanup.length > 0) {
+            void redisRegistry.cleanupMethodsForSocket(userId, redisMethodsToCleanup, socket.id);
         }
 
         pruneUserRpcListenerMapIfEmpty(allRpcListeners, userId, listeners);
