@@ -151,4 +151,50 @@ describe('runTmuxAttach', () => {
     expect(killed).toHaveBeenCalled();
   });
 
+
+  it("runs both ignore setup commands and inherited attach-session from / without PWD", async () => {
+    const originalPwd = process.env.PWD;
+    process.env.PWD = "/mnt/stalled-sshfs/project";
+    const recorded: Array<{ stdio: unknown; cwd: unknown; pwd: unknown }> = [];
+    try {
+      await runTmuxAttach(
+        {
+          sessionId: "sid-cwd",
+          terminal: { mode: "tmux", requested: "tmux", tmux: { target: "happy:window-1" } },
+        },
+        {
+          isTmuxAvailableFn: async () => true,
+          insideTmux: false,
+          spawnProcessFn: ((_cmd: string, _args?: readonly string[], opts?: import("node:child_process").SpawnOptions) => {
+            recorded.push({
+              stdio: opts?.stdio,
+              cwd: opts?.cwd,
+              pwd: (opts?.env as NodeJS.ProcessEnv | undefined)?.PWD,
+            });
+            const listeners: Record<string, Array<(code: number) => void>> = {};
+            queueMicrotask(() => {
+              for (const listener of listeners.exit ?? []) listener(0);
+            });
+            return {
+              once(event: string, listener: (code: number) => void) {
+                (listeners[event] ??= []).push(listener);
+                return this;
+              },
+              kill: () => true,
+            } as unknown as ReturnType<typeof import("node:child_process").spawn>;
+          }) as typeof import("node:child_process").spawn,
+        },
+      );
+
+      expect(recorded.some((r) => r.stdio === "ignore")).toBe(true);
+      expect(recorded.some((r) => r.stdio === "inherit")).toBe(true);
+      for (const call of recorded) {
+        expect(call.cwd).toBe("/");
+        expect(call.pwd).toBeUndefined();
+      }
+    } finally {
+      if (originalPwd === undefined) delete process.env.PWD;
+      else process.env.PWD = originalPwd;
+    }
+  });
 });

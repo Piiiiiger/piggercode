@@ -144,7 +144,7 @@ export function createTmuxTerminalHostAdapter(params?: Readonly<{
       });
       return result;
     } catch {
-      logger.warn('[TMUX] Input capture failed', { target });
+      logger.warnFile('[TMUX] Input capture failed', { target });
       return {
         stable: false,
         currentInput: '',

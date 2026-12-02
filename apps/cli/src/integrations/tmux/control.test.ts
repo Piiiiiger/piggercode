@@ -167,4 +167,25 @@ describe('createTmuxTerminalControlPort', () => {
       reason: 'timeout',
     });
   });
+
+  it('skips the second display-message cursor query when includeCursor is false', async () => {
+    const calls: string[][] = [];
+    const executor: TmuxControlCommandExecutor = async (args) => {
+      calls.push([...args]);
+      return ok('prompt line\n');
+    };
+    const port = createTmuxTerminalControlPort({ executor, target: TARGET, nowMs: () => 99 });
+
+    const result = await port.captureScreen({ includeCursor: false });
+
+    expect(calls).toEqual([['capture-pane', '-p', '-e', '-t', TARGET]]);
+    expect(result).toEqual({
+      status: 'captured',
+      capture: {
+        text: 'prompt line',
+        capturedAtMs: 99,
+        hostKind: 'tmux',
+      },
+    });
+  });
 });

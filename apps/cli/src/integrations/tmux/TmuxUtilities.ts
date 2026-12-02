@@ -1,4 +1,6 @@
 import { spawn, type SpawnOptions } from 'child_process';
+import { isAbsolute, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { logger } from '@/ui/logger';
 import type { TerminalHostLaunchFailure } from '@/integrations/terminalHost/_types';
@@ -7,6 +9,7 @@ import {
   buildPosixShellCommand,
   isTmuxWindowIndexConflict,
   normalizeExitCode,
+  prepareTmuxClientProcess,
   readNonNegativeIntegerEnv,
   readPositiveIntegerEnv,
   resolveTmuxCommandTimeoutMs,
@@ -200,7 +203,7 @@ export class TmuxUtilities {
         const windowId = createdWindow[1];
         const localPolicy = await this.executeCommand([...baseCmd, 'show-options', '-w', '-t', windowId, 'window-size'], options);
         if (!localPolicy || localPolicy.returncode !== 0) {
-          logger.warn('[TMUX] Failed to read detached window sizing policy', { windowId, stderr: localPolicy?.stderr });
+          logger.warnFile('[TMUX] Failed to read detached window sizing policy', { windowId, stderr: localPolicy?.stderr });
           return result;
         }
         const restorePolicy = localPolicy.stdout.trim() === 'window-size latest'
@@ -212,10 +215,10 @@ export class TmuxUtilities {
         ], options);
         if (!sizing || sizing.returncode !== 0) {
           // Creation succeeded; do not convert this into a retryable launch error.
-          logger.warn('[TMUX] Failed to reconcile detached window geometry', { windowId: createdWindow[1], stderr: sizing?.stderr });
+          logger.warnFile('[TMUX] Failed to reconcile detached window geometry', { windowId: createdWindow[1], stderr: sizing?.stderr });
         }
       } else if (result.returncode === 0) {
-        logger.warn('[TMUX] Created window ID missing; detached geometry was not reconciled');
+        logger.warnFile('[TMUX] Created window ID missing; detached geometry was not reconciled');
       }
     }
     return result;
@@ -257,28 +260,32 @@ export class TmuxUtilities {
         ...(this.tmuxCommandEnv ?? {}),
         ...(spawnOptions.env ?? {}),
       };
+      const hasSocketPath = args.slice(0, TmuxUtilities.commandIndex(args)).includes('-S');
       // If we are intentionally targeting a specific tmux server (via TMUX_TMPDIR or -S socket),
       // do not inherit an ambient tmux client context from the parent process.
       // Keeping TMUX/TMUX_PANE can cause tmux to connect to the wrong server, ignoring TMUX_TMPDIR.
-      if (typeof mergedEnv.TMUX_TMPDIR === 'string' && mergedEnv.TMUX_TMPDIR.trim().length > 0) {
-        delete (mergedEnv as Record<string, unknown>).TMUX;
-        delete (mergedEnv as Record<string, unknown>).TMUX_PANE;
-      } else if (typeof this.tmuxSocketPath === 'string' && this.tmuxSocketPath.trim().length > 0) {
+      if (
+        (typeof mergedEnv.TMUX_TMPDIR === 'string' && mergedEnv.TMUX_TMPDIR.trim().length > 0)
+        || (typeof this.tmuxSocketPath === 'string' && this.tmuxSocketPath.trim().length > 0)
+        || hasSocketPath
+      ) {
         delete (mergedEnv as Record<string, unknown>).TMUX;
         delete (mergedEnv as Record<string, unknown>).TMUX_PANE;
       }
 
+      const clientProcess = prepareTmuxClientProcess(mergedEnv);
       const commandTimeoutMs = timeoutMs ?? resolveTmuxCommandTimeoutMs();
       logger.debug('[TMUX] Command starting', {
         operation: TmuxUtilities.operationName(args),
         timeoutMs: commandTimeoutMs,
-        hasSocketPath: args.slice(0, TmuxUtilities.commandIndex(args)).includes('-S'),
+        hasSocketPath,
       });
       const child = spawn(args[0], args.slice(1), {
         stdio: stdin !== undefined ? ['pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
         shell: false,
         ...spawnOptions,
-        env: mergedEnv,
+        cwd: clientProcess.cwd,
+        env: clientProcess.env,
       });
 
       if (stdin !== undefined) {
@@ -313,9 +320,8 @@ export class TmuxUtilities {
           } catch {
             killRequested = false;
           } finally {
-            const operationIndex = args[1] === '-S' ? 3 : 1;
-            logger.warn('[TMUX] Command timed out', {
-              operation: args[operationIndex] ?? 'unknown',
+            logger.warnFile('[TMUX] Command timed out', {
+              operation: TmuxUtilities.operationName(args),
               timeoutMs: commandTimeoutMs,
               pid: child.pid ?? null,
               killRequested,
@@ -628,7 +634,8 @@ export class TmuxUtilities {
 
       // Add working directory if specified
       if (options.cwd) {
-        const cwdPath = typeof options.cwd === 'string' ? options.cwd : options.cwd.pathname;
+        const rawCwd = typeof options.cwd === 'string' ? options.cwd : fileURLToPath(options.cwd);
+        const cwdPath = isAbsolute(rawCwd) ? rawCwd : resolve(rawCwd);
         baseCreateWindowArgs.push('-c', cwdPath);
       }
 
@@ -646,13 +653,13 @@ export class TmuxUtilities {
         for (const [key, value] of Object.entries(env)) {
           // Skip undefined/null values with warning
           if (value === undefined || value === null) {
-            logger.warn(`[TMUX] Skipping undefined/null environment variable: ${key}`);
+            logger.warnFile(`[TMUX] Skipping undefined/null environment variable: ${key}`);
             continue;
           }
 
           // Validate variable name (tmux accepts standard env var names)
           if (!/^[A-Z_][A-Z0-9_]*$/i.test(key)) {
-            logger.warn(`[TMUX] Skipping invalid environment variable name: ${key}`);
+            logger.warnFile(`[TMUX] Skipping invalid environment variable name: ${key}`);
             continue;
           }
 
@@ -807,7 +814,7 @@ export class TmuxUtilities {
         }
       }
       logger.debug('[TMUX] Failed to spawn in tmux:', error);
-      logger.infoFile('[WARN] [TMUX] Runner creation failed', { launchDisposition, cleanupIncomplete });
+      logger.warnFile('[TMUX] Runner creation failed', { launchDisposition, cleanupIncomplete });
       return {
         success: false,
         launchDisposition,

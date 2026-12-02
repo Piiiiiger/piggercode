@@ -10,6 +10,7 @@ import {
   agyLaunchEnv,
 } from '@/backends/agy/nativeTerminal/agyNativeTerminal';
 import { requireProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
+import { prepareTmuxClientProcess } from '@/integrations/tmux';
 import { logger } from '@/ui/logger';
 
 import { AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR } from './agyAccountNamespace';
@@ -35,7 +36,12 @@ const SEPARATE_LOGIN_ENV = [
 export type RunTmux = (args: readonly string[], env: NodeJS.ProcessEnv) => Promise<string>;
 
 export const runTmuxCommand: RunTmux = async (args, env) => {
-  const { stdout } = await execFileAsync('tmux', [...args], { env, timeout: TMUX_COMMAND_TIMEOUT_MS });
+  const clientProcess = prepareTmuxClientProcess(env);
+  const { stdout } = await execFileAsync('tmux', [...args], {
+    cwd: clientProcess.cwd,
+    env: clientProcess.env,
+    timeout: TMUX_COMMAND_TIMEOUT_MS,
+  });
   return stdout;
 };
 

@@ -270,7 +270,6 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
     }
   };
 
-  let current = startCli({ cli: params.cli, env: params.env, follow: params.follow });
   // While a replacement is being decided the CLI exiting does not end the session (see `settle`).
   type Hold = Readonly<{ promise: Promise<void>; release: () => void }>;
   // In an object, so what is read where the session waits is what the closures last wrote.
@@ -295,135 +294,155 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
       mine?.release();
     },
   });
-  const replace: NativeTerminalCliControl['replace'] = async (spec) => {
-    if (stopping || ended || (!held.hold && !current.running)) return { kind: 'ended' };
-    // Prepared before anything is stopped: a failure leaves the running CLI as it was.
-    try {
-      await spec.beforeStart?.();
-    } catch (error) {
-      logger.infoFile(`${params.logPrefix} Could not prepare the replacement CLI`, error instanceof Error ? error.message : String(error));
-      return { kind: 'failed' };
-    }
-    if (stopping || ended || (!held.hold && !current.running)) return { kind: 'ended' };
-    const mine = takeHold();
-    const old = current;
-    old.retired = true;
-    await stopCliProcess(old);
-    await old.stopFollowing();
-    // A stop from the app wins: nothing starts once the session is ending.
-    if (stopping || ended) {
-      mine.release();
-      if (held.hold === mine) held.hold = null;
-      return { kind: 'ended' };
-    }
-    try {
-      await spec.beforeSpawn?.();
-    } catch (error) {
-      logger.infoFile(`${params.logPrefix} Refusing to spawn replacement CLI`, error instanceof Error ? error.message : String(error));
-      return {
-        kind: 'running',
-        cli: {
-          exited: Promise.resolve(1),
-          started: Promise.resolve(false),
-          isRunning: () => false,
-          settle: () => {
-            if (held.hold === mine) held.hold = null;
-            mine.release();
-          },
-        },
-      };
-    }
-    if (stopping || ended) {
-      mine.release();
-      if (held.hold === mine) held.hold = null;
-      return { kind: 'ended' };
-    }
-    current = startCli(spec);
-    return { kind: 'running', cli: handleOf(current, mine) };
-  };
 
+  const releaseConsole = logger.holdConsole();
+  let current: RunningCli | null = null;
   let stopSwitcher: (() => Promise<void>) | null = null;
+  let idleStopCheck: NodeJS.Timeout | null = null;
+  let termination!: ReturnType<typeof registerRunnerTerminationHandlers>;
+  let exitCode: number;
+  try {
+    current = startCli({ cli: params.cli, env: params.env, follow: params.follow });
 
-  // A CLI left unused for longer than the account allows is stopped the way the app stops it: its
-  // input box showing with nothing running, and nobody typing into it. Whatever cannot be told (the
-  // account's choice, the CLI's state, typing) keeps the session running.
-  const readLastInputAt = params.readLastInputAt ?? (() => readTerminalLastInputAt());
-  // The latest typing seen at any look, so a view closed right after typing still counts it.
-  let lastSeenInputAt = 0;
-  const stopIfUnused = async (): Promise<void> => {
-    if (activity.quietSince() === null) return;
-    const inputAt = await readLastInputAt();
-    if (inputAt === null) return;
-    lastSeenInputAt = Math.max(lastSeenInputAt, inputAt);
-    // Read after the look, so a choice changed meanwhile ("never", a longer time) counts.
-    const known = params.readAccountSettings();
-    const stopAfterMinutes = known ? resolveSessionIdleStopAfterMinutes(known.settings) : null;
-    const quietSince = activity.quietSince();
-    if (stopAfterMinutes === null || quietSince === null || stopping) return;
-    if (Date.now() - Math.max(quietSince, lastSeenInputAt) < stopAfterMinutes * 60_000) return;
-    logger.infoFile(`${params.logPrefix} The CLI sat unused for ${stopAfterMinutes} min: stopping the session`);
-    termination.requestTermination({ kind: 'killSession' });
-  };
-  let idleCheckRunning = false;
-  const idleStopCheck = setInterval(() => {
-    if (idleCheckRunning || stopping) return;
-    idleCheckRunning = true;
-    void stopIfUnused()
-      .catch((error) => logger.infoFile(`${params.logPrefix} Could not check whether the CLI is unused`, error))
-      .finally(() => {
-        idleCheckRunning = false;
-      });
-  }, IDLE_STOP_CHECK_INTERVAL_MS);
-  idleStopCheck.unref?.();
+    const replace: NativeTerminalCliControl['replace'] = async (spec) => {
+      if (stopping || ended || !current || (!held.hold && !current.running)) return { kind: 'ended' };
+      // Prepared before anything is stopped: a failure leaves the running CLI as it was.
+      try {
+        await spec.beforeStart?.();
+      } catch (error) {
+        logger.infoFile(`${params.logPrefix} Could not prepare the replacement CLI`, error instanceof Error ? error.message : String(error));
+        return { kind: 'failed' };
+      }
+      if (stopping || ended || !current || (!held.hold && !current.running)) return { kind: 'ended' };
+      const mine = takeHold();
+      const old = current;
+      old.retired = true;
+      await stopCliProcess(old);
+      await old.stopFollowing();
+      // A stop from the app wins: nothing starts once the session is ending.
+      if (stopping || ended) {
+        mine.release();
+        if (held.hold === mine) held.hold = null;
+        return { kind: 'ended' };
+      }
+      try {
+        await spec.beforeSpawn?.();
+      } catch (error) {
+        logger.infoFile(`${params.logPrefix} Refusing to spawn replacement CLI`, error instanceof Error ? error.message : String(error));
+        return {
+          kind: 'running',
+          cli: {
+            exited: Promise.resolve(1),
+            started: Promise.resolve(false),
+            isRunning: () => false,
+            settle: () => {
+              if (held.hold === mine) held.hold = null;
+              mine.release();
+            },
+          },
+        };
+      }
+      if (stopping || ended) {
+        mine.release();
+        if (held.hold === mine) held.hold = null;
+        return { kind: 'ended' };
+      }
+      current = startCli(spec);
+      return { kind: 'running', cli: handleOf(current, mine) };
+    };
 
-  const termination = registerRunnerTerminationHandlers({
-    process: params.process,
-    exit: params.exit,
-    sessionExitReport: { sessionId: session.sessionId },
-    onTerminate: async () => {
-      stopping = true;
-      clearInterval(idleStopCheck);
-      const last = current;
-      await stopCliProcess(last);
-      // A replacement waiting on this CLI to start now sees it exited and, finding the session ending, starts nothing.
-      held.hold?.release();
-      held.hold = null;
-      await stopSwitcher?.();
-      clearInterval(heartbeat);
-      await last.stopFollowing();
-      await activity.end();
-      await session.sendSessionDeath();
-      await session.close();
-    },
-  });
-  registerKillSessionHandler(session.rpcHandlerManager, async () => {
-    termination.requestTermination({ kind: 'killSession' });
-    await termination.whenTerminated;
-  });
-  if (params.switcher) {
-    stopSwitcher = params.switcher.start({
-      session,
-      current: () => handleOf(current, null),
-      replace,
-      isEnding: () => stopping || ended,
-      readLastInputAt,
-      stopSession: () => {
-        termination.requestTermination({ kind: 'killSession' });
+    // A CLI left unused for longer than the account allows is stopped the way the app stops it: its
+    // input box showing with nothing running, and nobody typing into it. Whatever cannot be told (the
+    // account's choice, the CLI's state, typing) keeps the session running.
+    const readLastInputAt = params.readLastInputAt ?? (() => readTerminalLastInputAt());
+    // The latest typing seen at any look, so a view closed right after typing still counts it.
+    let lastSeenInputAt = 0;
+    const stopIfUnused = async (): Promise<void> => {
+      if (activity.quietSince() === null) return;
+      const inputAt = await readLastInputAt();
+      if (inputAt === null) return;
+      lastSeenInputAt = Math.max(lastSeenInputAt, inputAt);
+      // Read after the look, so a choice changed meanwhile ("never", a longer time) counts.
+      const known = params.readAccountSettings();
+      const stopAfterMinutes = known ? resolveSessionIdleStopAfterMinutes(known.settings) : null;
+      const quietSince = activity.quietSince();
+      if (stopAfterMinutes === null || quietSince === null || stopping) return;
+      if (Date.now() - Math.max(quietSince, lastSeenInputAt) < stopAfterMinutes * 60_000) return;
+      logger.infoFile(`${params.logPrefix} The CLI sat unused for ${stopAfterMinutes} min: stopping the session`);
+      termination.requestTermination({ kind: 'killSession' });
+    };
+    let idleCheckRunning = false;
+    idleStopCheck = setInterval(() => {
+      if (idleCheckRunning || stopping) return;
+      idleCheckRunning = true;
+      void stopIfUnused()
+        .catch((error) => logger.infoFile(`${params.logPrefix} Could not check whether the CLI is unused`, error))
+        .finally(() => {
+          idleCheckRunning = false;
+        });
+    }, IDLE_STOP_CHECK_INTERVAL_MS);
+    idleStopCheck.unref?.();
+
+    termination = registerRunnerTerminationHandlers({
+      process: params.process,
+      exit: params.exit,
+      sessionExitReport: { sessionId: session.sessionId },
+      onTerminate: async () => {
+        stopping = true;
+        if (idleStopCheck) clearInterval(idleStopCheck);
+        const last = current;
+        if (last) await stopCliProcess(last);
+        // A replacement waiting on this CLI to start now sees it exited and, finding the session ending, starts nothing.
+        held.hold?.release();
+        held.hold = null;
+        await stopSwitcher?.();
+        clearInterval(heartbeat);
+        if (last) await last.stopFollowing();
+        await activity.end();
+        await session.sendSessionDeath();
+        await session.close();
       },
     });
-  }
+    registerKillSessionHandler(session.rpcHandlerManager, async () => {
+      termination.requestTermination({ kind: 'killSession' });
+      await termination.whenTerminated;
+    });
+    if (params.switcher) {
+      stopSwitcher = params.switcher.start({
+        session,
+        current: () => handleOf(current!, null),
+        replace,
+        isEnding: () => stopping || ended,
+        readLastInputAt,
+        stopSession: () => {
+          termination.requestTermination({ kind: 'killSession' });
+        },
+      });
+    }
 
-  let exitCode: number;
-  for (;;) {
-    exitCode = await current.exited;
-    if (!held.hold) break;
-    await held.hold.promise;
+    for (;;) {
+      exitCode = await current.exited;
+      if (!held.hold) break;
+      await held.hold.promise;
+    }
+  } catch (error) {
+    stopping = true;
+    if (idleStopCheck) clearInterval(idleStopCheck);
+    clearInterval(heartbeat);
+    if (current) {
+      await stopCliProcess(current);
+      await current.stopFollowing().catch(() => undefined);
+    }
+    await stopSwitcher?.().catch(() => undefined);
+    throw error;
+  } finally {
+    releaseConsole();
   }
   ended = true;
   logger.debug(`${params.logPrefix} The CLI exited with code ${exitCode}`);
   // The user quit the CLI: its report goes out while the screen below shows, and is done before the
   // timed shutdown starts, so a slow relay cannot cut the session's end short.
-  const exitReported = stopping ? Promise.resolve() : current.stopFollowing().then(() => activity.cliExited(exitCode));
+  const exitReported = stopping ? Promise.resolve() : current!.stopFollowing().then(() => activity.cliExited(exitCode));
   if (exitCode !== 0 && params.holdFailedExit) {
     await Promise.race([params.holdFailedExit(exitCode), termination.whenTerminated]);
   }

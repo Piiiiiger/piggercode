@@ -461,4 +461,79 @@ describe('logger', () => {
         expect(process.listenerCount('exit')).toBe(exitListenersAfterFirstImport);
         expect(process.listenerCount('uncaughtExceptionMonitor')).toBe(uncaughtListenersAfterFirstImport);
     });
+
+    it("writes warnFile entries under PIGGERCODE_LOG_LEVEL=warn without touching console", async () => {
+        process.env.PIGGERCODE_LOG_LEVEL = "warn";
+        const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+        const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        try {
+            const { logger } = (await import("@/ui/logger")) as typeof import("@/ui/logger") & {
+                logger: { warnFile: (msg: string, ...args: unknown[]) => void };
+            };
+            expect(typeof logger.warnFile).toBe("function");
+            logger.warnFile("[TMUX] Command timed out", { operation: "list-clients" });
+            logger.flushSync();
+
+            expect(logSpy).not.toHaveBeenCalled();
+            expect(errSpy).not.toHaveBeenCalled();
+            const content = readFileSync(logger.getLogPath(), "utf8");
+            expect(content).toContain("[WARN] [TMUX] Command timed out");
+            expect(content).toContain('"operation":"list-clients"');
+        } finally {
+            logSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
+
+    it("silences console output across info, warn, remote-logging banner, and DEBUG file write errors while holdConsole is active", async () => {
+        process.env.DEBUG = "1";
+        process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING = "1";
+        process.env.PIGGERCODE_SERVER_URL = "http://127.0.0.1:9";
+        const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+        const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        try {
+            const mod1 = (await import("@/ui/logger")) as typeof import("@/ui/logger") & {
+                logger: { holdConsole: () => () => void };
+            };
+            logSpy.mockClear();
+            errSpy.mockClear();
+
+            expect(typeof mod1.logger.holdConsole).toBe("function");
+            const release1 = mod1.logger.holdConsole();
+            const release2 = mod1.logger.holdConsole();
+
+            mod1.logger.info("[TEST] held info");
+            mod1.logger.warn("[TEST] held warn");
+
+            // Reload module while hold is active: constructor remote-logging banner and reloaded instance must also stay silent.
+            vi.resetModules();
+            // Point logsDir at a file so BufferedFileAppender triggers onWriteError under DEBUG=1.
+            const blockedHome = join(tempDir, "blocked-home");
+            mkdirSync(blockedHome, { recursive: true });
+            writeFileSync(join(blockedHome, "logs"), "not-a-directory", "utf8");
+            process.env.PIGGERCODE_HOME_DIR = blockedHome;
+
+            const mod2 = (await import("@/ui/logger")) as typeof import("@/ui/logger");
+            mod2.logger.warn("[TEST] reloaded warn under blocked file");
+            mod2.logger.flushSync();
+
+            expect(logSpy).not.toHaveBeenCalled();
+            expect(errSpy).not.toHaveBeenCalled();
+
+            // Idempotent & nested release semantics.
+            release1();
+            release1();
+            mod2.logger.warn("[TEST] still held by release2");
+            expect(logSpy).not.toHaveBeenCalled();
+
+            release2();
+            mod2.logger.warn("[TEST] visible after all holds released");
+            expect(logSpy).toHaveBeenCalledTimes(1);
+        } finally {
+            delete process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING;
+            delete process.env.PIGGERCODE_SERVER_URL;
+            logSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
 });

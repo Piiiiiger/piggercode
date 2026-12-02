@@ -203,6 +203,25 @@ describe('TmuxUtilities.spawnInTmux', () => {
         expect(tIndex).toBeLessThan(commandIndex);
     });
 
+    it('decodes file URL cwd with spaces and resolves relative cwd strings for -c', async () => {
+        const tmux = new FakeTmuxUtilities();
+        await tmux.spawnInTmux(
+            ['echo', 'hello'],
+            { sessionName: 'my-session', windowName: 'url-win', cwd: new URL('file:///tmp/my%20folder') },
+            {},
+        );
+        const urlCall = tmux.calls.find((call) => call.cmd[0] === 'new-window' && call.cmd.includes('url-win'));
+        expect(urlCall?.cmd).toEqual(expect.arrayContaining(['-c', '/tmp/my folder']));
+
+        await tmux.spawnInTmux(
+            ['echo', 'hello'],
+            { sessionName: 'my-session', windowName: 'rel-win', cwd: 'relative/sub' },
+            {},
+        );
+        const relCall = tmux.calls.find((call) => call.cmd[0] === 'new-window' && call.cmd.includes('rel-win'));
+        expect(relCall?.cmd).toEqual(expect.arrayContaining(['-c', `${process.cwd()}/relative/sub`]));
+    });
+
     it('creates tmux windows detached so existing attached clients keep their active window', async () => {
         const tmux = new FakeTmuxUtilities();
 

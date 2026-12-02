@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 
 
-import { isTmuxAvailable, normalizeExitCode, resolveTmuxCommandTimeoutMs } from '@/integrations/tmux';
+import { isTmuxAvailable, normalizeExitCode, prepareTmuxClientProcess, resolveTmuxCommandTimeoutMs } from '@/integrations/tmux';
 import { logger } from '@/ui/logger';
 
 import { createTerminalAttachPlan } from './terminalAttachPlan';
@@ -20,9 +20,11 @@ function spawnTmux(params: {
   return new Promise((resolve) => {
     // Match `TmuxUtilities.clientArgs`: `-u` keeps tmux in UTF-8 mode even when the daemon
     // started under systemd/launchd/cron with `LANG=C` or no locale environment.
+    const clientProcess = prepareTmuxClientProcess(params.env);
     const child = spawnProcess('tmux', ['-u', ...params.args], {
       stdio: params.stdio,
-      env: params.env,
+      cwd: clientProcess.cwd,
+      env: clientProcess.env,
       shell: false,
     });
 

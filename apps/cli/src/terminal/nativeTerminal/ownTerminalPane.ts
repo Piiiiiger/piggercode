@@ -32,7 +32,7 @@ export function createOwnTerminalPane(params: Readonly<{
   });
   return {
     readScreen: async () => {
-      const result = await port.captureScreen();
+      const result = await port.captureScreen({ includeCursor: false });
       return result.status === 'captured' ? result.capture.styledText ?? result.capture.text : null;
     },
     readCapture: async () => {

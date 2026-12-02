@@ -327,9 +327,32 @@ type LoggerFlushHookState = {
   flushers: Set<() => void>
 }
 
+type LoggerConsoleHoldState = {
+  count: number
+}
+
 declare global {
   // eslint-disable-next-line no-var
   var __PIGGERCODE_LOGGER_FLUSH_HOOK_STATE__: LoggerFlushHookState | undefined
+  // eslint-disable-next-line no-var
+  var __PIGGERCODE_LOGGER_CONSOLE_HOLD_STATE__: LoggerConsoleHoldState | undefined
+}
+
+function getLoggerConsoleHoldState(): LoggerConsoleHoldState {
+  if (!globalThis.__PIGGERCODE_LOGGER_CONSOLE_HOLD_STATE__) {
+    globalThis.__PIGGERCODE_LOGGER_CONSOLE_HOLD_STATE__ = { count: 0 }
+  }
+  return globalThis.__PIGGERCODE_LOGGER_CONSOLE_HOLD_STATE__
+}
+
+function emitLoggerConsoleLog(...args: unknown[]): void {
+  if (getLoggerConsoleHoldState().count > 0) return
+  writeConsoleLogBestEffort(...args)
+}
+
+function emitLoggerConsoleError(...args: unknown[]): void {
+  if (getLoggerConsoleHoldState().count > 0) return
+  writeConsoleErrorBestEffort(...args)
 }
 
 function getLoggerFlushHookState(): LoggerFlushHookState {
@@ -394,7 +417,7 @@ class Logger {
     if (process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING
       && process.env.PIGGERCODE_SERVER_URL) {
       this.dangerouslyUnencryptedServerLoggingUrl = process.env.PIGGERCODE_SERVER_URL
-      writeConsoleLogBestEffort(chalk.yellow('[REMOTE LOGGING] Sending logs to server for AI debugging'))
+      emitLoggerConsoleLog(chalk.yellow('[REMOTE LOGGING] Sending logs to server for AI debugging'))
     }
   }
 
@@ -501,10 +524,29 @@ class Logger {
     }
   }
 
-  warn(message: string, ...args: unknown[]): void {
-    this.logToConsole('warn', '', message, ...args)
+  warnFile(message: string, ...args: unknown[]): void {
     if (!this.warnFileEnabled) return
     this.logToFile(`[${this.localTimezoneTimestamp()}]`, `[WARN] ${message}`, ...args)
+  }
+
+  warn(message: string, ...args: unknown[]): void {
+    this.logToConsole('warn', '', message, ...args)
+    this.warnFile(message, ...args)
+  }
+
+  /**
+   * Silence all Logger console writes while a child TUI owns the terminal (`stdio: 'inherit'`),
+   * keeping file logging intact. Returns an idempotent release callback.
+   */
+  holdConsole(): () => void {
+    const state = getLoggerConsoleHoldState()
+    state.count += 1
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      state.count = Math.max(0, state.count - 1)
+    }
   }
 
   /**
@@ -548,28 +590,28 @@ class Logger {
   private logToConsole(level: 'debug' | 'error' | 'info' | 'warn', prefix: string, message: string, ...args: unknown[]): void {
     switch (level) {
       case 'debug': {
-        writeConsoleLogBestEffort(chalk.gray(prefix), message, ...args)
+        emitLoggerConsoleLog(chalk.gray(prefix), message, ...args)
         break
       }
 
       case 'error': {
-        writeConsoleErrorBestEffort(chalk.red(prefix), message, ...args)
+        emitLoggerConsoleError(chalk.red(prefix), message, ...args)
         break
       }
 
       case 'info': {
-        writeConsoleLogBestEffort(chalk.blue(prefix), message, ...args)
+        emitLoggerConsoleLog(chalk.blue(prefix), message, ...args)
         break
       }
 
       case 'warn': {
-        writeConsoleLogBestEffort(chalk.yellow(prefix), message, ...args)
+        emitLoggerConsoleLog(chalk.yellow(prefix), message, ...args)
         break
       }
 
       default: {
         this.debug('Unknown log level:', level)
-        writeConsoleLogBestEffort(chalk.blue(prefix), message, ...args)
+        emitLoggerConsoleLog(chalk.blue(prefix), message, ...args)
         break
       }
     }
@@ -637,7 +679,7 @@ class Logger {
     // Never throw from logging: log files are best-effort and should not break the CLI.
     // When DEBUG is set, surface the first write failure for easier debugging.
     if (process.env.DEBUG && !this.hasLoggedFileWriteError) {
-      writeConsoleErrorBestEffort('[DEV MODE ONLY] Failed to append to log file:', error)
+      emitLoggerConsoleError('[DEV MODE ONLY] Failed to append to log file:', error)
       this.hasLoggedFileWriteError = true
     }
     // In production (and after the first DEBUG warning), fail silently to avoid disturbing the session.

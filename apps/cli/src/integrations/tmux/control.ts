@@ -44,13 +44,17 @@ function sanitizeStderr(stderr: string): string {
   return stderr.replace(/\s+/g, ' ').trim().slice(0, 240);
 }
 
+export type TmuxTerminalControlPort = Omit<TerminalControlPort, 'captureScreen'> & Readonly<{
+  captureScreen(options?: Readonly<{ includeCursor?: boolean }>): Promise<TerminalControlCaptureResult>;
+}>;
+
 export function createTmuxTerminalControlPort(params: Readonly<{
   executor: TmuxControlCommandExecutor;
   target: string;
   chunkSize?: number;
   timeoutMs?: number;
   nowMs?: () => number;
-}>): TerminalControlPort {
+}>): TmuxTerminalControlPort {
   const { executor, target } = params;
   const chunkSize = Math.max(1, Math.trunc(params.chunkSize ?? resolveTmuxSendKeysChunkSize()));
   const nowMs = params.nowMs ?? Date.now;
@@ -104,16 +108,19 @@ export function createTmuxTerminalControlPort(params: Readonly<{
       }
       return outcomeToSendResult(await exec(['send-keys', '-t', target, named]));
     },
-    async captureScreen(): Promise<TerminalControlCaptureResult> {
+    async captureScreen(options?: Readonly<{ includeCursor?: boolean }>): Promise<TerminalControlCaptureResult> {
       const outcome = await exec(['capture-pane', '-p', '-e', '-t', target]);
       if (outcome.kind === 'host_dead') return { status: 'host_dead', recoverable: false };
       if (outcome.kind === 'failed') {
         return outcome.detail !== undefined
           ? { status: 'failed', reason: outcome.reason, detail: outcome.detail }
-            : { status: 'failed', reason: outcome.reason };
+          : { status: 'failed', reason: outcome.reason };
       }
-      const cursorOutcome = await exec(['display-message', '-p', '-t', target, '#{cursor_x}\t#{cursor_y}']);
-      const cursor = cursorOutcome.kind === 'ok' ? parseTmuxCursorPosition(cursorOutcome.result.stdout) : null;
+      let cursor = null;
+      if (options?.includeCursor !== false) {
+        const cursorOutcome = await exec(['display-message', '-p', '-t', target, '#{cursor_x}\t#{cursor_y}']);
+        cursor = cursorOutcome.kind === 'ok' ? parseTmuxCursorPosition(cursorOutcome.result.stdout) : null;
+      }
       return {
         status: 'captured',
         capture: buildTerminalControlCapture({

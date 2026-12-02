@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AGY_STATE_FILE_ENV_VAR } from '@/backends/agy/nativeTerminal/agyNativeTerminal';
 
-import { probeAgyAccountUsage } from './probeAgyAccountUsage';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { probeAgyAccountUsage, runTmuxCommand } from './probeAgyAccountUsage';
 
 const STATUS = {
   email: 'someone@example.com',
@@ -173,5 +176,21 @@ describe('probeAgyAccountUsage', () => {
     });
     await expect(probeAgyAccountUsage({ ...options, runTmux })).resolves.toBeNull();
     expect(runTmux.mock.calls.at(-1)?.[0]).toContain('kill-server');
+  });
+
+  it('runs the real tmux client helper from / with PWD stripped', async () => {
+    const binDir = await mkdtemp(join(tmpdir(), 'agy-tmux-bin-'));
+    try {
+      const fakeTmuxBin = join(binDir, 'tmux');
+      await writeFile(fakeTmuxBin, `#!${process.execPath}\nprocess.stdout.write(process.cwd() + "|" + (process.env.PWD ?? "<unset>") + "\\n");\n`);
+      await chmod(fakeTmuxBin, 0o755);
+      const out = await runTmuxCommand(['list-sessions'], {
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        PWD: '/mnt/stalled-sshfs/agy',
+      });
+      expect(out.trim()).toBe('/|<unset>');
+    } finally {
+      await rm(binDir, { recursive: true, force: true });
+    }
   });
 });

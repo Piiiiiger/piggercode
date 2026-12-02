@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { buildPosixShellCommand } from '@/utils/posixShellCommand';
 
 export function readNonNegativeIntegerEnv(name: string, fallback: number): number {
@@ -40,3 +41,28 @@ export function normalizeExitCode(code: number | null): number {
 }
 
 export { buildPosixShellCommand };
+
+function resolveClientPathEnv(rawPath: string | undefined, getBaseCwd: () => string): string | undefined {
+  if (typeof rawPath !== 'string' || rawPath.length === 0) return rawPath;
+  const parts = rawPath.split(':');
+  if (parts.every((part) => part.startsWith('/'))) return rawPath;
+  const baseCwd = getBaseCwd();
+  return parts.map((part) => (part.startsWith('/') ? part : resolve(baseCwd, part || '.'))).join(':');
+}
+
+/**
+ * Every tmux client runs from `/` without `PWD`: tmux 3.x resolves `$PWD` (`realpath`) in the client
+ * and synchronously checks the client cwd (`access`) in the single-threaded server, so inheriting a
+ * directory on a stalled network/FUSE mount blocks the client or freezes the entire server.
+ */
+export function prepareTmuxClientProcess(
+  env: NodeJS.ProcessEnv,
+  options?: Readonly<{ getBaseCwd?: () => string }>,
+): Readonly<{ cwd: '/'; env: NodeJS.ProcessEnv }> {
+  const { PWD: _ignoredPwd, ...rest } = env;
+  const resolvedPath = resolveClientPathEnv(rest.PATH, options?.getBaseCwd ?? (() => process.cwd()));
+  if (resolvedPath !== rest.PATH) {
+    rest.PATH = resolvedPath;
+  }
+  return { cwd: '/', env: rest };
+}

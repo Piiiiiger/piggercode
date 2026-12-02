@@ -547,4 +547,92 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     expect(await lines(cwd)).toContain("first-start");
   });
 
+
+  it("silences logger console writes while the CLI owns the terminal and across replacement gaps, then restores console before holdFailedExit", async () => {
+    const { logger } = await import("@/ui/logger");
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const cwd = await tempDir();
+    const server = fakeServerSession();
+    try {
+      const { switcher, done } = switcherThat(async (control) => {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        logger.warn("[TEST] during first child");
+        const replaced = await control.replace({
+          ...logging("second", cwd),
+          beforeSpawn: async () => {
+            // Between old CLI exit and new CLI spawn: terminal is still owned by the session.
+            logger.warn("[TEST] during replacement gap");
+          },
+          cli: { command: process.execPath, args: ["-e", "process.exit(2)"] },
+        });
+        if (replaced.kind === "running") replaced.cli.settle();
+      });
+
+      let consoleCallsBeforeHoldFailedExit = -1;
+      const { done: finished } = runWith({
+        server,
+        cwd,
+        script: "trap \"exit 0\" TERM; while :; do sleep 0.05; done",
+        switcher,
+        holdFailedExit: async () => {
+          consoleCallsBeforeHoldFailedExit = logSpy.mock.calls.length;
+          logger.info("[TEST] visible during holdFailedExit");
+        },
+      });
+
+      await finished;
+      await done();
+
+      expect(consoleCallsBeforeHoldFailedExit).toBe(0);
+      expect(logSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("stops an already-spawned CLI before releasing console silence when switcher.start throws synchronously", async () => {
+    const { logger } = await import("@/ui/logger");
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const cwd = await tempDir();
+    const server = fakeServerSession();
+    let childPidSeen: number | null = null;
+    try {
+      const brokenSwitcher: NativeTerminalCliSwitcher = {
+        start: (control) => {
+          // Child is already spawned; throwing here must stop it before releasing console silence.
+          void control;
+          throw new Error("switcher_boom");
+        },
+      };
+
+      const done = runNativeTerminalSession({
+        session: server.session,
+        cli: { command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"] },
+        cwd,
+        env: { ...process.env },
+        follow: ({ childPid }) => {
+          childPidSeen = childPid;
+          if (typeof childPid === "number") startedCliPids.add(childPid);
+          return async () => undefined;
+        },
+        switcher: brokenSwitcher,
+        agentId: "claude",
+        notifications: fakePushService().notifications(),
+        readAccountSettings: () => null,
+        readLastInputAt: async () => 0,
+        process: new EventEmitter(),
+        exit: vi.fn(),
+        logPrefix: "[test-terminal]",
+      });
+
+      await expect(done).rejects.toThrow("switcher_boom");
+      expect(typeof childPidSeen).toBe("number");
+      // Child must already be dead once runNativeTerminalSession unwinds and releases console silence.
+      expect(() => process.kill(childPidSeen!, 0)).toThrow();
+      logger.warn("[TEST] console restored after unwind");
+      expect(logSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
 });
