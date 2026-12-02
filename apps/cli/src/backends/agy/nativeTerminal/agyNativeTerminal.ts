@@ -18,6 +18,7 @@ import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSess
 import { resolveTerminalSharedFoldersPromptState } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
 import {
+  AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR,
   AGY_LOGIN_LINK_ENV_VAR,
   AGY_LOGIN_UID_ENV_VAR,
   prepareAgyLoginMountPoints,
@@ -49,6 +50,7 @@ import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSe
 import { openSqliteDatabaseSync, type SqliteDatabaseSync, type SqliteStatementSync } from '@/utils/sqlite/sqliteSync';
 
 import { createAgySessionSwitcher, type AgyChildPlan } from './agyAccountSwitcher';
+import { isAgySignInScreen } from './agyScreen';
 
 /** The file the title command below keeps agy's state in, one per session. */
 export const AGY_STATE_FILE_ENV_VAR = 'PIGGERCODE_AGY_STATE_FILE';
@@ -77,6 +79,11 @@ const AGY_SESSION_SETTINGS = JSON.stringify(BASE_AGY_SESSION_SETTINGS);
 
 /** How often the state file is read: how late a notification can be, for one small read a second. */
 const STATE_READ_INTERVAL_MS = 1_000;
+/**
+ * How long a separate login may stay in `agent_state === 'authenticating'` without rendering its sign-in screen
+ * (`TrySilentAuth` / OAuth token refresh) before being treated as signed out; kept shorter than `startupMs` (15 s).
+ */
+export const AGY_SILENT_AUTH_GRACE_MS = 10_000;
 
 /** The environment agy starts in, with the file its title command keeps its state in. */
 export function agyLaunchEnv(statePath: string): NodeJS.ProcessEnv {
@@ -214,6 +221,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
       const account = await chooseAccount(controls.modelId?.trim() || null);
       if (!account) throw new Error(noLoginMessage(refusal));
       const statusLineCommand = (await deps.resolveStatusLineCommand?.()) ?? null;
+      const pane = deps.createPane();
       const buildChild = (plan: AgyChildPlan): NativeTerminalCliSpec => {
         const launch = planAgyNativeTerminalLaunch({
           resumeConversationId: plan.conversationId,
@@ -227,6 +235,12 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         const stateDir = join(tmpdir(), `piggercode-agy-${randomUUID()}`);
         const statePath = join(stateDir, 'state.json');
         const env = agyLaunchEnv(statePath);
+        if (plan.accountHomeDir) {
+          env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR] = '1';
+          delete env.DBUS_SESSION_BUS_ADDRESS;
+        } else {
+          delete env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR];
+        }
         if (plan.accountHomeDir && deps.resolveAccountLinkPath) {
           env[AGY_LOGIN_LINK_ENV_VAR] = deps.resolveAccountLinkPath(plan.accountId);
         } else {
@@ -282,6 +296,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
               onState: plan.hooks.onState,
               onAuthenticating: plan.hooks.onAuthenticating,
               authenticatingCounts: plan.accountId === AGY_DEFAULT_ACCOUNT_ID,
+              ...(pane ? { readScreen: () => pane.readScreen() } : {}),
               onStarted: () => {
                 reportStarted();
                 plan.hooks.onStarted();
@@ -306,7 +321,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         fallbackAccount,
         ...(deps.isAccountGone ? { isAccountGone: deps.isAccountGone } : {}),
         sendToDaemon: deps.sendAccountSession,
-        pane: deps.createPane(),
+        pane,
         buildChild,
       });
       const first = buildChild({
@@ -528,11 +543,18 @@ export function followAgyConversation(params: Readonly<{
   onAuthenticating?: () => void;
   /** The default login is the owner's own: its sign-in screen is theirs to use, and counts as started. */
   authenticatingCounts?: boolean;
+  /** Reads the terminal pane so an interactive sign-in screen is distinguished immediately from `TrySilentAuth`. */
+  readScreen?: () => Promise<string | null>;
+  /** How long silent startup authentication may stay in `authenticating` before counting as signed out. */
+  authenticatingGraceMs?: number;
+  now?: () => number;
   /** Reads the state file (the file system; replaced in tests). */
   readState?: (path: string) => Promise<string>;
   intervalMs?: number;
 }>): () => Promise<void> {
   const { session } = params;
+  const nowFn = params.now ?? Date.now;
+  const authenticatingGraceMs = params.authenticatingGraceMs ?? AGY_SILENT_AUTH_GRACE_MS;
   const readState = params.readState ?? ((path: string) => readFile(path, 'utf8'));
   const titles = createAgyConversationTitleReader(params.conversationIndexPath);
   // From agy's newest whole state: its conversation and a title the user set there.
@@ -548,6 +570,28 @@ export function followAgyConversation(params: Readonly<{
   let unknownReported = false;
   let startedReported = false;
   let authenticatingReported = false;
+  let currentAgentState: string | null = null;
+  let authenticatingSinceMs: number | null = null;
+  let stopped = false;
+
+  const checkAuthenticating = async (report: boolean): Promise<void> => {
+    if (
+      !report
+      || startedReported
+      || authenticatingReported
+      || currentAgentState !== 'authenticating'
+      || params.authenticatingCounts
+      || authenticatingSinceMs === null
+    ) {
+      return;
+    }
+    const screen = params.readScreen ? await params.readScreen().catch(() => null) : null;
+    if (stopped || startedReported || authenticatingReported || currentAgentState !== 'authenticating') return;
+    if ((screen !== null && isAgySignInScreen(screen)) || nowFn() - authenticatingSinceMs >= authenticatingGraceMs) {
+      authenticatingReported = true;
+      params.onAuthenticating?.();
+    }
+  };
   const reportUnknown = (): void => {
     if (unknownReported) return;
     unknownReported = true;
@@ -617,17 +661,17 @@ export function followAgyConversation(params: Readonly<{
       }
       lastRaw = raw;
       const stateFields = readAgyStateFields(state);
+      currentAgentState = stateFields.agentState;
       if (!startedReported) {
         if (stateFields.agentState === 'authenticating' && !params.authenticatingCounts) {
-          if (!authenticatingReported) {
-            authenticatingReported = true;
-            params.onAuthenticating?.();
-          }
+          authenticatingSinceMs ??= nowFn();
         } else if (stateFields.agentState !== 'initializing') {
+          authenticatingSinceMs = null;
           startedReported = true;
           params.onStarted?.();
         }
       }
+      await checkAuthenticating(report);
       params.onState?.(stateFields);
       const accountUsage = readAgyAccountUsageFromStatus(state);
       if (accountUsage) params.reportAccountUsage?.(accountUsage);
@@ -646,6 +690,8 @@ export function followAgyConversation(params: Readonly<{
         const title = typeof fields.conversation_title === 'string' ? fields.conversation_title.trim() : '';
         stateTitle = title || null;
       }
+    } else {
+      await checkAuthenticating(report);
     }
     if (stateConversationId) {
       // agy names a conversation some seconds after its first turn, with no state change to tell: ask its
@@ -655,7 +701,6 @@ export function followAgyConversation(params: Readonly<{
     if (record) recordShown();
   };
 
-  let stopped = false;
   let running: Promise<void> | null = null;
   let timer: NodeJS.Timeout | null = null;
   const schedule = (delayMs: number) => {

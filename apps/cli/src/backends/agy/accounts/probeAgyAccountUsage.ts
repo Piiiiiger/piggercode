@@ -12,6 +12,7 @@ import {
 import { requireProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
 import { logger } from '@/ui/logger';
 
+import { AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR } from './agyAccountNamespace';
 import { readAgyAccountUsageFromStatus, type AgyAccountUsageReading } from './readAgyAccountUsageFromStatus';
 
 const execFileAsync = promisify(execFile);
@@ -73,7 +74,12 @@ export function probeEnv(statePath: string, homeDir: string, separateRuntimeDir:
   delete env.TMUX;
   delete env.TMUX_PANE;
   // An empty folder, so a client that looks for the desktop's bus in the default place finds none.
-  if (separateRuntimeDir) env.XDG_RUNTIME_DIR = separateRuntimeDir;
+  if (separateRuntimeDir) {
+    env.XDG_RUNTIME_DIR = separateRuntimeDir;
+    env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR] = '1';
+  } else {
+    delete env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR];
+  }
   env.HOME = homeDir;
   env.TERM = 'xterm-256color';
   env[AGY_STATE_FILE_ENV_VAR] = statePath;

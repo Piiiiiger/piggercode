@@ -132,3 +132,18 @@ export function readAgyLimitNotices(screen: string): string[] {
   }
   return notices;
 }
+
+const SIGN_IN_URL_OR_PROMPT =
+  /https:\/\/accounts\.google\.com\/o\/oauth2\/|You are currently not signed in\.|paste the authorization code below/iu;
+
+/**
+ * Whether agy's screen shows its interactive sign-in flow rather than silent startup authentication (`TrySilentAuth`)
+ * or an open conversation. Once the `>` input box is on screen, any sign-in text above it belongs to conversation history.
+ */
+export function isAgySignInScreen(screen: string): boolean {
+  const plainLines = screen.split('\n').map(stripEscapes);
+  if (findInputBox(plainLines) !== null) return false;
+  const plain = plainLines.join('\n');
+  if (SIGN_IN_URL_OR_PROMPT.test(plain)) return true;
+  return /Select login method/iu.test(plain) && /Google OAuth/iu.test(plain);
+}

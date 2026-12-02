@@ -26,6 +26,8 @@ export const agyCredentialDir = (homeDir: string): string => join(homeDir, ...AG
  */
 export const AGY_LOGIN_LINK_ENV_VAR = 'PIGGERCODE_AGY_LOGIN_LINK';
 export const AGY_LOGIN_UID_ENV_VAR = 'PIGGERCODE_AGY_LOGIN_UID';
+/** Tells agy to read and write its OAuth token file directly instead of probing or using a desktop D-Bus keyring. */
+export const AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR = 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE';
 
 const NAMESPACE_SCRIPT = [
   `{ [ -z "\${${AGY_LOGIN_LINK_ENV_VAR}:-}" ] || [ "$(readlink -f -- "$${AGY_LOGIN_LINK_ENV_VAR}")" = "$1" ]; }`,

@@ -530,19 +530,28 @@ describe('agy native terminal launch on a login', () => {
     expect(launch.switcher).toBeDefined();
   });
 
-  it('wraps agy in the login namespace for another login, binding only its two login locations', async () => {
-    const { home, provider } = await setup({
-      requestLaunchAccount: async () => ({ ok: true as const, accountId: 'b', accountHomeDir: '/logins/b', unavailable: [] }),
-    });
-    const launch = await provider.planLaunch({ ...planArgs, resumeId: FIRST });
-    expect(launch.cli.command).toBe('unshare');
-    expect(launch.cli.args).toContain('/logins/b');
-    expect(launch.cli.args).toContain(`--conversation=${FIRST}`);
-    expect(launch.cli.args[launch.cli.args.indexOf('/logins/b') + 1]).toBe('/opt/agy');
-    // The real home gets what the login's files are bound over; its conversations are not touched.
-    await launch.beforeStart!();
-    expect(await readFile(join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'utf8')).toBe('');
-    await rm(launch.env[AGY_STATE_FILE_ENV_VAR]!.replace(/state\.json$/, ''), { recursive: true, force: true });
+  it('wraps agy in the login namespace for another login, binding only its two login locations and forcing file token storage', async () => {
+    vi.stubEnv('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/run/user/1000/bus');
+    vi.stubEnv('XDG_RUNTIME_DIR', '/run/user/1000');
+    try {
+      const { home, provider } = await setup({
+        requestLaunchAccount: async () => ({ ok: true as const, accountId: 'b', accountHomeDir: '/logins/b', unavailable: [] }),
+      });
+      const launch = await provider.planLaunch({ ...planArgs, resumeId: FIRST });
+      expect(launch.cli.command).toBe('unshare');
+      expect(launch.cli.args).toContain('/logins/b');
+      expect(launch.cli.args).toContain(`--conversation=${FIRST}`);
+      expect(launch.cli.args[launch.cli.args.indexOf('/logins/b') + 1]).toBe('/opt/agy');
+      expect(launch.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
+      expect(launch.env.DBUS_SESSION_BUS_ADDRESS).toBeUndefined();
+      expect(launch.env.XDG_RUNTIME_DIR).toBe('/run/user/1000');
+      // The real home gets what the login's files are bound over; its conversations are not touched.
+      await launch.beforeStart!();
+      expect(await readFile(join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'utf8')).toBe('');
+      await rm(launch.env[AGY_STATE_FILE_ENV_VAR]!.replace(/state\.json$/, ''), { recursive: true, force: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('starts nothing on the real home once it joined the logins, even from a rolled-back daemon or when removed before start', async () => {
@@ -600,7 +609,15 @@ describe('agy native terminal launch on a login', () => {
 });
 
 describe('followAgyConversation started and sign-in', () => {
-  async function run(states: ReadonlyArray<Record<string, unknown>>, options: Readonly<{ authenticatingCounts?: boolean }> = {}) {
+  async function run(
+    states: ReadonlyArray<Record<string, unknown>>,
+    options: Readonly<{
+      authenticatingCounts?: boolean;
+      screen?: string | null;
+      authenticatingGraceMs?: number;
+      waitForAuthenticating?: boolean;
+    }> = {},
+  ) {
     const statePath = join(await tempDir(), 'state.json');
     const onStarted = vi.fn();
     const onAuthenticating = vi.fn();
@@ -614,6 +631,8 @@ describe('followAgyConversation started and sign-in', () => {
       onAuthenticating,
       onState,
       ...(options.authenticatingCounts ? { authenticatingCounts: true } : {}),
+      ...(options.screen !== undefined ? { readScreen: async () => options.screen! } : {}),
+      ...(options.authenticatingGraceMs !== undefined ? { authenticatingGraceMs: options.authenticatingGraceMs } : {}),
       intervalMs: 10,
     });
     try {
@@ -621,6 +640,9 @@ describe('followAgyConversation started and sign-in', () => {
         const before = onState.mock.calls.length;
         await showState(statePath, state);
         await vi.waitFor(() => expect(onState.mock.calls.length).toBeGreaterThan(before));
+      }
+      if (options.waitForAuthenticating) {
+        await vi.waitFor(() => expect(onAuthenticating).toHaveBeenCalledTimes(1));
       }
     } finally {
       await stop();
@@ -636,8 +658,36 @@ describe('followAgyConversation started and sign-in', () => {
     expect(both.onAuthenticating).not.toHaveBeenCalled();
   });
 
-  it('is not started on agy\'s sign-in screen, and says so once', async () => {
-    const result = await run([{ agent_state: 'authenticating', conversation_id: '', email: null }, { agent_state: 'authenticating', conversation_id: '', email: null, x: 1 }]);
+  it('does not treat transient silent startup authenticating as needs_sign_in when agy proceeds to idle', async () => {
+    const result = await run(
+      [
+        { agent_state: 'authenticating', conversation_id: '', email: null },
+        { agent_state: 'idle', conversation_id: FIRST, email: 'a@example.com' },
+      ],
+      { screen: ' Antigravity CLI 1.5.21\n', authenticatingGraceMs: 5_000 },
+    );
+    expect(result.onAuthenticating).not.toHaveBeenCalled();
+    expect(result.onStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports sign-in immediately once agy renders its sign-in screen, and only once', async () => {
+    const signInScreen = ' Welcome to the Antigravity CLI. You are currently not signed in.\n Select login method:\n > 1. Google OAuth\n';
+    const result = await run(
+      [
+        { agent_state: 'authenticating', conversation_id: '', email: null },
+        { agent_state: 'authenticating', conversation_id: '', email: null, x: 1 },
+      ],
+      { screen: signInScreen, authenticatingGraceMs: 5_000, waitForAuthenticating: true },
+    );
+    expect(result.onStarted).not.toHaveBeenCalled();
+    expect(result.onAuthenticating).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports sign-in after the silent-auth grace deadline even if state.json is written only once without a readable screen', async () => {
+    const result = await run(
+      [{ agent_state: 'authenticating', conversation_id: '', email: null }],
+      { screen: null, authenticatingGraceMs: 25, waitForAuthenticating: true },
+    );
     expect(result.onStarted).not.toHaveBeenCalled();
     expect(result.onAuthenticating).toHaveBeenCalledTimes(1);
   });

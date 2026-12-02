@@ -150,6 +150,7 @@ describe('probeAgyAccountUsage', () => {
     }
     expect(env.XDG_RUNTIME_DIR).not.toBe('/run/user/1000');
     expect(env.XDG_RUNTIME_DIR?.startsWith(dirname(String(env[AGY_STATE_FILE_ENV_VAR])))).toBe(true);
+    expect(env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
     expect(env.HTTPS_PROXY).toBe('http://proxy.example:8080');
     expect(env.PATH).toBe(process.env.PATH);
 
@@ -162,6 +163,7 @@ describe('probeAgyAccountUsage', () => {
       isRunning: realHome.isRunning,
     });
     expect(realHome.calls[0]?.env.XDG_CONFIG_HOME).toBe('/home/main/.config');
+    expect(realHome.calls[0]?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
   });
 
   it('is no reading when tmux cannot start it, and still tries to clean up', async () => {
