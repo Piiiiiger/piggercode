@@ -49,6 +49,9 @@ export type AccountUsageCardProps = Readonly<{
     /** Priority tier (0 default, larger integers chosen first); shown when editable or non-zero. */
     priority?: number;
     onEditPriority?: () => void;
+    /** Whether the account currently has a user-defined remark/label. */
+    hasCustomLabel?: boolean;
+    onEditLabel?: () => void;
 }>;
 
 const stylesheet = StyleSheet.create((theme) => ({
@@ -287,6 +290,22 @@ export const AccountUsageCard = React.memo(function AccountUsageCard(props: Acco
                         <Text style={styles.providerText} numberOfLines={1}>{props.providerLabel}</Text>
                     </View>
                     <View style={styles.headSpacer} />
+                    {props.onEditLabel ? (
+                        <Pressable
+                            testID={`${testID}:label`}
+                            hitSlop={7}
+                            style={({ pressed }) => [styles.priorityPill, pressed && styles.actionPressed]}
+                            onPress={props.onEditLabel}
+                            accessibilityRole="button"
+                            accessibilityLabel={t('connectedServices.overview.editRemarkAccount', {
+                                account: props.title,
+                            })}
+                        >
+                            <Text style={[styles.priorityText, props.hasCustomLabel && styles.priorityTextActive]} numberOfLines={1}>
+                                {t('connectedServices.overview.remarkBadge')}
+                            </Text>
+                        </Pressable>
+                    ) : null}
                     {showPriority ? (
                         props.onEditPriority ? (
                             <Pressable

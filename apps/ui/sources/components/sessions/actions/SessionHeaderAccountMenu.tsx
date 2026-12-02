@@ -20,12 +20,14 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { useConnectedServiceQuotaBadges } from '@/hooks/server/connectedServices/useConnectedServiceQuotaBadges';
 import {
-    formatAgyAccountWithSlot,
     formatAgyLowestRemainingPercent,
     useMachineAgyAccounts,
 } from '@/hooks/server/connectedServices/useMachineAgyAccounts';
 import { Modal } from '@/modal';
-import { agyAccountLabel } from '@/sync/domains/connectedServices/agyAccountLabel';
+import {
+    agyAccountLabel,
+    resolveAgyAccountRemark,
+} from '@/sync/domains/connectedServices/agyAccountLabel';
 import {
     readAgyAccountAssignment,
     readAgyAccountId,
@@ -227,10 +229,28 @@ export function useSessionAccountMenuModel(params: Readonly<{
         [isTerminalConnectedAgent, liveSession?.metadata, resolvedAgentId],
     );
 
+    const labelForAgyAccount = React.useCallback((account: Readonly<{
+        accountId: string;
+        accountEntry?: string;
+        email?: string | null;
+    }>): string => {
+        const remark = resolveAgyAccountRemark({
+            labelsByKey: connectedServicesProfileLabelByKey,
+            machineId,
+            accountId: account.accountId,
+            accountEntry: account.accountEntry,
+        });
+        return agyAccountLabel({
+            accountId: account.accountId,
+            email: account.email,
+            label: remark,
+        });
+    }, [connectedServicesProfileLabelByKey, machineId]);
+
     const labelForAgyId = React.useCallback((id: string): string => {
         const match = agyAccounts.find((account) => account.accountId === id);
-        return match ? formatAgyAccountWithSlot(match) : agyAccountLabel({ accountId: id });
-    }, [agyAccounts]);
+        return match ? labelForAgyAccount(match) : labelForAgyAccount({ accountId: id });
+    }, [agyAccounts, labelForAgyAccount]);
 
     const labelForTerminalProfile = React.useCallback((serviceId: ConnectedServiceId | null, profileId: string): string => {
         return resolveTerminalConnectedProfileLabel({
@@ -380,18 +400,30 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 ),
             });
 
+            const agyTitleCounts = new Map<string, number>();
+            for (const account of orderedAgyAccounts) {
+                const title = labelForAgyAccount(account);
+                agyTitleCounts.set(title, (agyTitleCounts.get(title) ?? 0) + 1);
+            }
+
             for (const account of orderedAgyAccounts) {
                 const isSelected = agyAssignment?.mode === 'account' && agyAssignment.accountId === account.accountId;
+                const title = labelForAgyAccount(account);
                 const pct = formatAgyLowestRemainingPercent(account);
                 const prio = account.priority ?? 0;
                 const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
-                const subtitle = prioBadge && pct
-                    ? `${prioBadge} · ${pct} remaining`
-                    : (prioBadge ?? (pct ? `${pct} remaining` : undefined));
+                const duplicateTitle = (agyTitleCounts.get(title) ?? 0) > 1;
+                const disambiguator = duplicateTitle && account.email && account.email !== title ? account.email : null;
+                const subtitleParts = [
+                    disambiguator,
+                    prioBadge,
+                    pct ? `${pct} remaining` : null,
+                ].filter(Boolean);
+                const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined;
                 items.push({
                     id: `agy:${account.accountId}`,
                     testID: `session-header-account-item:${account.accountId}`,
-                    title: formatAgyAccountWithSlot(account),
+                    title,
                     subtitle,
                     icon: (
                         <Icon
@@ -409,7 +441,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
                     items.push({
                         id: `agy:${fallbackId}`,
                         testID: `session-header-account-item:${fallbackId}`,
-                        title: agyAccountLabel({ accountId: fallbackId }),
+                        title: labelForAgyId(fallbackId),
                         disabled: true,
                         icon: (
                             <Icon
@@ -491,10 +523,17 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 });
             }
 
+            const terminalTitleCounts = new Map<string, number>();
+            for (const { option } of selectableTerminalProfiles) {
+                const title = formatConnectedProfileOptionLabel(option);
+                terminalTitleCounts.set(title, (terminalTitleCounts.get(title) ?? 0) + 1);
+            }
+
             for (const { serviceId, option } of selectableTerminalProfiles) {
                 const isSelected = terminalAssignment?.mode === 'profile'
                     && terminalAssignment.serviceId === serviceId
                     && terminalAssignment.profileId === option.profileId;
+                const title = formatConnectedProfileOptionLabel(option);
                 const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
                 const prio = resolveConnectedServiceProfilePriority({
                     prioritiesByKey: connectedServicesProfilePriorityByKey,
@@ -502,11 +541,14 @@ export function useSessionAccountMenuModel(params: Readonly<{
                     profileId: option.profileId,
                 });
                 const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
+                const email = (option.providerEmail ?? '').trim();
+                const disambiguator = (terminalTitleCounts.get(title) ?? 0) > 1 && email && email !== title ? email : null;
+                const subtitleParts = [disambiguator, prioBadge].filter(Boolean);
                 items.push({
                     id: `terminal:profile:${serviceId}:${option.profileId}`,
                     testID: `session-header-account-item:${serviceId}:${option.profileId}`,
-                    title: formatConnectedProfileOptionLabel(option),
-                    subtitle: prioBadge ? `${prioBadge} · ${option.profileId}` : option.profileId,
+                    title,
+                    subtitle: subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined,
                     rightElement: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
                     icon: (
                         <Icon
@@ -560,6 +602,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
         isDirectLinkedSession,
         isLegacyRunningChatSession,
         isTerminalConnectedAgent,
+        labelForAgyAccount,
         labelForAgyId,
         labelForTerminalProfile,
         liveSession,

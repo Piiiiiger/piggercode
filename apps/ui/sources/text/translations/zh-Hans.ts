@@ -2362,6 +2362,8 @@ export const zhHans: TranslationStructure = {
       priorityBadge: ({ priority }: { priority: string }) => `优先级 ${priority}`,
       editPriorityAccount: ({ account, priority }: { account: string; priority: string }) =>
         `设置 ${account} 的优先级（当前 ${priority}）`,
+      remarkBadge: "备注",
+      editRemarkAccount: ({ account }: { account: string }) => `编辑 ${account} 的备注`,
       tabAll: "全部",
       tabGemini: "Gemini",
       tabOther: "其他",
@@ -2538,6 +2540,10 @@ export const zhHans: TranslationStructure = {
       priorityInvalidTitle: "优先级无效",
       priorityInvalidBody: "请输入整数（留空按 0 处理）。",
       prioritySaveFailed: "没能保存优先级。这台电脑可能离线，或者 CLI 太旧，请更新后再试。",
+      remarkPromptTitle: "设置备注",
+      remarkPromptBody: ({ account }: { account: string }) =>
+        `为 ${account} 设置备注名称（留空则默认显示账号名）。`,
+      remarkPromptPlaceholder: "例如：主力号、工作号",
     },
     oauthLoopback: {
       title: ({ service }: { service: string }) => `在浏览器登录 ${service}`,

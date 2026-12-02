@@ -3,7 +3,12 @@ import { Pressable, ScrollView, View, useWindowDimensions, type LayoutChangeEven
 import { SvgXml } from 'react-native-svg';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
-import { AGY_DEFAULT_ACCOUNT_ID, isConnectedServiceSubscriptionLogin, type ConnectedServiceId } from '@piggercode/protocol';
+import {
+    AGY_DEFAULT_ACCOUNT_ID,
+    isConnectedServiceSubscriptionLogin,
+    type AgyAccountUsageV1,
+    type ConnectedServiceId,
+} from '@piggercode/protocol';
 
 import { getAgentCore } from '@/agents/catalog/catalog';
 import { PROVIDER_LOGO_SVG_XML } from '@/agents/registry/providerLogoSvgXml';
@@ -308,6 +313,8 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
     /** Resolves once the person answered and, when they confirmed, the account is gone or the removal failed. */
     onRemoveAccount: (serviceId: ConnectedServiceId, profileId: string) => Promise<void>;
     onSetAccountPriority?: (serviceId: ConnectedServiceId, profileId: string, priority: number) => void;
+    onSetAccountLabel?: (serviceId: ConnectedServiceId, profileId: string, label: string | null) => void;
+    onSetAgyAccountLabel?: (machineId: string, account: AgyAccountUsageV1, label: string | null) => void;
     onAddGeminiLogin: (machine: Readonly<{ machineId: string; machineName: string }>) => void;
 }>) {
     const { theme } = useUnistyles();
@@ -332,9 +339,14 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
     // Gemini readings land every half minute; the other cards keep their entries and do not draw again.
     const agyEntries = React.useMemo(() => buildAgyAccountEntries({
         agyMachines: agy.machines,
-        agyAccountTitle: agyAccountLabel,
+        labelsByKey: props.labelsByKey,
+        agyAccountTitle: (account, customLabel) => agyAccountLabel({
+            accountId: account.accountId,
+            email: account.email,
+            label: customLabel,
+        }),
         agyServiceLabel: t('connectedServices.overview.tabGemini'),
-    }), [agy.machines]);
+    }), [agy.machines, props.labelsByKey]);
     const entries = React.useMemo(() => orderAccountEntries(connectedEntries, agyEntries), [agyEntries, connectedEntries]);
     const counts = React.useMemo(() => countAccountsByTab(entries), [entries]);
     const tabs = React.useMemo(() => resolveVisibleAccountTabs(counts), [counts]);
@@ -402,6 +414,7 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
     );
 
     // Signing in again is adding the same Google account again: the machine then signs that login in again in place.
+    const { onRemoveAccount, onSetAccountLabel, onSetAccountPriority, onSetAgyAccountLabel } = props;
     const reauthAgy = React.useCallback((entry: AgyAccountEntry) => onAddGeminiLogin(entry.machine), [onAddGeminiLogin]);
     const removeAgy = React.useCallback((entry: AgyAccountEntry) => {
         void (async () => {
@@ -420,12 +433,15 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
                     ...(entry.account.accountEntry ? { accountEntry: entry.account.accountEntry } : {}),
                 },
             });
+            if (step.kind === 'removed') {
+                onSetAgyAccountLabel?.(entry.machine.machineId, entry.account, null);
+            }
             // The list comes from the machine: read it again either way, so the page shows what is there.
             requestAgyAccountUsageRead();
             markRemoving(entry.key, false);
             if (step.kind !== 'removed') await Modal.alert(t('common.error'), t('connectedServices.agyLogin.removeFailed'));
         })();
-    }, [markRemoving]);
+    }, [markRemoving, onSetAgyAccountLabel]);
     const [savingPriorityKeys, setSavingPriorityKeys] = React.useState<ReadonlySet<string>>(() => new Set());
     const savingPriorityRef = React.useRef(new Set<string>());
     const editAgyPriority = React.useCallback((entry: AgyAccountEntry) => {
@@ -478,7 +494,43 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
             }
         })();
     }, []);
-    const { onRemoveAccount, onSetAccountPriority } = props;
+    const editAgyLabel = React.useCallback((entry: AgyAccountEntry) => {
+        if (!onSetAgyAccountLabel) return;
+        void (async () => {
+            const accountIdentity = entry.account.email?.trim()
+                || agyAccountLabel({ accountId: entry.account.accountId });
+            const raw = await Modal.prompt(
+                t('connectedServices.agyLogin.remarkPromptTitle'),
+                t('connectedServices.agyLogin.remarkPromptBody', { account: accountIdentity }),
+                {
+                    placeholder: t('connectedServices.agyLogin.remarkPromptPlaceholder'),
+                    defaultValue: entry.customLabel ?? '',
+                    confirmText: t('common.save'),
+                    cancelText: t('common.cancel'),
+                },
+            );
+            if (typeof raw !== 'string') return;
+            onSetAgyAccountLabel(entry.machine.machineId, entry.account, raw.trim() || null);
+        })();
+    }, [onSetAgyAccountLabel]);
+    const editConnectedLabel = React.useCallback((entry: ConnectedAccountEntry) => {
+        if (!onSetAccountLabel) return;
+        void (async () => {
+            const accountIdentity = entry.identityLabel ?? entry.title;
+            const raw = await Modal.prompt(
+                t('connectedServices.agyLogin.remarkPromptTitle'),
+                t('connectedServices.agyLogin.remarkPromptBody', { account: accountIdentity }),
+                {
+                    placeholder: t('connectedServices.agyLogin.remarkPromptPlaceholder'),
+                    defaultValue: entry.customLabel ?? '',
+                    confirmText: t('common.save'),
+                    cancelText: t('common.cancel'),
+                },
+            );
+            if (typeof raw !== 'string') return;
+            onSetAccountLabel(entry.serviceId, entry.profileId, raw.trim() || null);
+        })();
+    }, [onSetAccountLabel]);
     const editConnectedPriority = React.useCallback((entry: ConnectedAccountEntry) => {
         if (!onSetAccountPriority) return;
         void (async () => {
@@ -536,6 +588,7 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
                             ? editConnectedPriority
                             : undefined
                     }
+                    onEditLabel={onSetAccountLabel && !removing.has(entry.key) ? editConnectedLabel : undefined}
                     isRemoving={removing.has(entry.key)}
                     registerRefresh={registerRefresh}
                 />
@@ -557,6 +610,7 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
                             ? editAgyPriority
                             : undefined
                     }
+                    onEditLabel={onSetAgyAccountLabel && !removing.has(entry.key) ? editAgyLabel : undefined}
                     isRemoving={removing.has(entry.key)}
                     registerRefresh={registerRefresh}
                 />

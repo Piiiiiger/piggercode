@@ -39,11 +39,12 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
     onReauth: ConnectedAccountAction;
     onRemove: ConnectedAccountAction;
     onEditPriority?: (entry: ConnectedAccountEntry) => void;
+    onEditLabel?: (entry: ConnectedAccountEntry) => void;
     isRemoving: boolean;
     registerRefresh: RegisterAccountRefresh;
 }>) {
     const { theme } = useUnistyles();
-    const { entry, onEditPriority, onManage, onReauth, onRemove, registerRefresh } = props;
+    const { entry, onEditLabel, onEditPriority, onManage, onReauth, onRemove, registerRefresh } = props;
     const needsReauth = shouldHideQuotaForCredentialStatus(entry.rawStatus);
     const hook = useConnectedServiceQuotaSnapshot({
         serviceId: entry.serviceId,
@@ -68,6 +69,7 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
     const handleReauth = React.useCallback(() => onReauth(entry.serviceId, entry.profileId), [entry.profileId, entry.serviceId, onReauth]);
     const handleRemove = React.useCallback(() => onRemove(entry.serviceId, entry.profileId), [entry.profileId, entry.serviceId, onRemove]);
     const handleEditPriority = React.useCallback(() => onEditPriority?.(entry), [entry, onEditPriority]);
+    const handleEditLabel = React.useCallback(() => onEditLabel?.(entry), [entry, onEditLabel]);
     // Signing in again is a browser sign-in; a pasted key or token is replaced on the account's own page.
     const canReauth = entry.credentialKind === 'oauth' && getConnectedServiceRegistryEntry(entry.serviceId)?.supportsOauth === true;
 
@@ -105,6 +107,8 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
             onRemove={handleRemove}
             priority={entry.priority}
             onEditPriority={onEditPriority ? handleEditPriority : undefined}
+            hasCustomLabel={Boolean(entry.customLabel)}
+            onEditLabel={onEditLabel ? handleEditLabel : undefined}
             isRemoving={props.isRemoving}
             onManage={handleManage}
         />
@@ -166,11 +170,12 @@ export const AgyAccountCard = React.memo(function AgyAccountCard(props: Readonly
     onReauth?: (entry: AgyAccountEntry) => void;
     onRemove?: (entry: AgyAccountEntry) => void;
     onEditPriority?: (entry: AgyAccountEntry) => void;
+    onEditLabel?: (entry: AgyAccountEntry) => void;
     isRemoving: boolean;
     registerRefresh: RegisterAccountRefresh;
 }>) {
     const { theme } = useUnistyles();
-    const { entry, onEditPriority, onReauth, onRemove, refreshAccount, registerRefresh } = props;
+    const { entry, onEditLabel, onEditPriority, onReauth, onRemove, refreshAccount, registerRefresh } = props;
     const { machineId } = entry.machine;
     const { accountId } = entry.account;
     const canRefresh = entry.machine.status === 'ok';
@@ -189,8 +194,11 @@ export const AgyAccountCard = React.memo(function AgyAccountCard(props: Readonly
     const handleReauth = React.useCallback(() => onReauth?.(entry), [entry, onReauth]);
     const handleRemove = React.useCallback(() => onRemove?.(entry), [entry, onRemove]);
     const handleEditPriority = React.useCallback(() => onEditPriority?.(entry), [entry, onEditPriority]);
+    const handleEditLabel = React.useCallback(() => onEditLabel?.(entry), [entry, onEditLabel]);
     const { planTier, observedAtMs, meters, priority } = entry.account;
     const label = seenLabel(entry);
+    const baseSubtitle = planTier ? t('connectedServices.account.planEmailSubtitle', { plan: planTier, email: label }) : label;
+    const subtitle = entry.identityLabel ? `${entry.identityLabel} · ${baseSubtitle}` : baseSubtitle;
 
     return (
         <AccountUsageCard
@@ -198,7 +206,7 @@ export const AgyAccountCard = React.memo(function AgyAccountCard(props: Readonly
             brandXml={PROVIDER_LOGO_SVG_XML.agy?.(theme) ?? null}
             providerLabel={props.providerLabel}
             title={entry.title}
-            subtitle={planTier ? t('connectedServices.account.planEmailSubtitle', { plan: planTier, email: label }) : label}
+            subtitle={subtitle}
             body={observedAtMs === null ? 'idle' : 'meters'}
             meters={toCardMeters(meters.map(toQuotaMeter), props.nowMs)}
             note={t('connectedServices.overview.unreachableHint')}
@@ -210,6 +218,8 @@ export const AgyAccountCard = React.memo(function AgyAccountCard(props: Readonly
             onRemove={onRemove ? handleRemove : undefined}
             priority={priority ?? 0}
             onEditPriority={onEditPriority ? handleEditPriority : undefined}
+            hasCustomLabel={Boolean(entry.customLabel)}
+            onEditLabel={onEditLabel ? handleEditLabel : undefined}
             isRemoving={props.isRemoving}
         />
     );

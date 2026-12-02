@@ -7,6 +7,7 @@ import {
 
 import { resolveAgentIdFromConnectedServiceId } from '@/agents/registry/registryCore';
 import type { AgyMachineUsage } from '@/hooks/server/connectedServices/useAgyAccountUsage';
+import { resolveAgyAccountRemark } from '@/sync/domains/connectedServices/agyAccountLabel';
 import {
     resolveConnectedServiceProfileLabel,
     resolveConnectedServiceProfilePriority,
@@ -42,6 +43,7 @@ export type ConnectedAccountEntry = AccountEntryBase & Readonly<{
     kind: 'connected';
     serviceId: ConnectedServiceId;
     profileId: string;
+    customLabel: string | null;
     identityLabel: string | null;
     rawStatus: unknown;
     /** How it signed in: a browser sign-in can be done again from the card; a pasted key or token cannot. */
@@ -54,6 +56,8 @@ export type AgyAccountEntry = AccountEntryBase & Readonly<{
     kind: 'agy';
     machine: AgyMachineUsage;
     account: AgyAccountUsageV1;
+    customLabel: string | null;
+    identityLabel: string | null;
 }>;
 
 export type AccountEntry = ConnectedAccountEntry | AgyAccountEntry;
@@ -81,15 +85,20 @@ export function buildConnectedAccountEntries(params: Readonly<{
     return params.services.flatMap((service) => service.profiles
         .filter((profile) => profile.profileId.trim().length > 0)
         .map((profile, order): ConnectedAccountEntry => {
+            const customLabel = resolveConnectedServiceProfileLabel({
+                labelsByKey: params.labelsByKey,
+                serviceId: service.serviceId,
+                profileId: profile.profileId,
+            });
+            const providerEmail = typeof profile.providerEmail === 'string' ? profile.providerEmail.trim() : '';
             const identity = resolveConnectedServiceProfileIdentityDisplay({
                 profileId: profile.profileId,
-                label: resolveConnectedServiceProfileLabel({
-                    labelsByKey: params.labelsByKey,
-                    serviceId: service.serviceId,
-                    profileId: profile.profileId,
-                }),
-                providerEmail: typeof profile.providerEmail === 'string' ? profile.providerEmail : '',
+                label: customLabel,
+                providerEmail,
             });
+            const identityLabel = customLabel && providerEmail && providerEmail !== customLabel
+                ? providerEmail
+                : null;
             return {
                 kind: 'connected',
                 key: `${service.serviceId}:${profile.profileId}`,
@@ -97,7 +106,8 @@ export function buildConnectedAccountEntries(params: Readonly<{
                 serviceId: service.serviceId,
                 profileId: profile.profileId,
                 title: identity.primaryLabel,
-                identityLabel: identity.secondaryLabel ?? null,
+                customLabel,
+                identityLabel,
                 rawStatus: profile.status,
                 credentialKind: profile.kind === 'oauth' || profile.kind === 'token' ? profile.kind : null,
                 health: deriveAccountHealth({
@@ -123,13 +133,22 @@ export function buildConnectedAccountEntries(params: Readonly<{
 /** Each machine's Gemini logins, as the machine lists them: its real home's login first. */
 export function buildAgyAccountEntries(params: Readonly<{
     agyMachines: readonly AgyMachineUsage[];
-    agyAccountTitle: (account: AgyAccountUsageV1) => string;
+    labelsByKey?: Parameters<typeof resolveAgyAccountRemark>[0]['labelsByKey'];
+    agyAccountTitle: (account: AgyAccountUsageV1, customLabel: string | null) => string;
     agyServiceLabel: string;
 }>): readonly AgyAccountEntry[] {
     return params.agyMachines
         .flatMap((machine) => machine.accounts.map((account) => ({ machine, account })))
         .map(({ machine, account }, order): AgyAccountEntry => {
-            const title = params.agyAccountTitle(account);
+            const customLabel = resolveAgyAccountRemark({
+                labelsByKey: params.labelsByKey,
+                machineId: machine.machineId,
+                accountId: account.accountId,
+                accountEntry: account.accountEntry,
+            });
+            const title = params.agyAccountTitle(account, customLabel);
+            const email = typeof account.email === 'string' ? account.email.trim() : '';
+            const identityLabel = customLabel && email && email !== customLabel ? email : null;
             return {
                 kind: 'agy',
                 key: `agy:${machine.machineId}:${account.accountId}`,
@@ -137,8 +156,10 @@ export function buildAgyAccountEntries(params: Readonly<{
                 machine,
                 account,
                 title,
+                customLabel,
+                identityLabel,
                 health: 'healthy',
-                searchText: searchTextOf([title, account.email, machine.machineName, params.agyServiceLabel]),
+                searchText: searchTextOf([title, customLabel, account.email, machine.machineName, params.agyServiceLabel]),
                 priority: account.priority ?? 0,
                 order,
             };

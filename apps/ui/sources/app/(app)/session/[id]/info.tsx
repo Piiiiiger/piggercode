@@ -31,7 +31,11 @@ import { DEFAULT_AGENT_ID, getAgentCore, resolveAgentIdFromFlavor } from '@/agen
 import { AgentIcon } from '@/agents/registry/AgentIcon';
 import { SessionInfoAccountItem } from '@/components/sessions/actions/SessionHeaderAccountMenu';
 import { getSessionStorageKind } from '@/sync/domains/session/sessionStorageKind';
-import { agyAccountLabel } from '@/sync/domains/connectedServices/agyAccountLabel';
+import { useCachedMachineAgyAccounts } from '@/hooks/server/connectedServices/useMachineAgyAccounts';
+import {
+    agyAccountLabel,
+    resolveAgyAccountRemark,
+} from '@/sync/domains/connectedServices/agyAccountLabel';
 import { readAgyAccountAssignment, readAgyAccountId } from '@/sync/domains/connectedServices/agyAccountSwitch';
 import {
     readActiveTerminalConnectedSelection,
@@ -473,20 +477,46 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
     const agyAssignment = readAgyAccountAssignment(session.metadata);
     const accountProfile = useProfile();
     const connectedServicesProfileLabelByKey = useSetting('connectedServicesProfileLabelByKey');
+    const agyMachineId = React.useMemo(() => {
+        if (agentId !== 'agy') return null;
+        const displayMachineId = readDisplayMachineTargetForSession({
+            sessionId: session.id,
+            metadata: session.metadata,
+        })?.machineId;
+        if (typeof displayMachineId === 'string' && displayMachineId.trim()) return displayMachineId.trim();
+        const rawMachineId = session.metadata?.machineId;
+        return typeof rawMachineId === 'string' && rawMachineId.trim() ? rawMachineId.trim() : null;
+    }, [agentId, session.id, session.metadata]);
+    const cachedAgyAccounts = useCachedMachineAgyAccounts(agyMachineId);
     const sessionAccountRow = React.useMemo((): Readonly<{ title: string; detail: string }> | null => {
         if (agentId === 'agy') {
+            const formatAgyId = (id: string): string => {
+                const match = cachedAgyAccounts.find((account) => account.accountId === id);
+                const remark = resolveAgyAccountRemark({
+                    labelsByKey: connectedServicesProfileLabelByKey,
+                    machineId: agyMachineId,
+                    accountId: id,
+                    accountEntry: match?.accountEntry,
+                });
+                return agyAccountLabel({
+                    accountId: id,
+                    email: match?.email,
+                    label: remark,
+                });
+            };
             if (agyAssignment?.mode === 'account') {
                 return {
                     title: t('sessionInfo.agyAccount'),
-                    detail: agyAccountLabel({ accountId: agyAccountId ?? agyAssignment.accountId }),
+                    detail: formatAgyId(agyAccountId ?? agyAssignment.accountId),
                 };
             }
             if (agyAccountId) {
+                const formatted = formatAgyId(agyAccountId);
                 return {
                     title: t('sessionInfo.agyAccount'),
                     detail: agyAssignment?.mode === 'auto'
-                        ? t('sessionInfo.sessionAccountAutoPrefix', { account: agyAccountLabel({ accountId: agyAccountId }) })
-                        : agyAccountLabel({ accountId: agyAccountId }),
+                        ? t('sessionInfo.sessionAccountAutoPrefix', { account: formatted })
+                        : formatted,
                 };
             }
             if (agyAssignment?.mode === 'auto') {
@@ -538,7 +568,7 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
             };
         }
         return null;
-    }, [accountProfile?.connectedServicesV2, agentId, agyAccountId, agyAssignment, connectedServicesProfileLabelByKey, session.metadata]);
+    }, [accountProfile?.connectedServicesV2, agentId, agyAccountId, agyAssignment, agyMachineId, cachedAgyAccounts, connectedServicesProfileLabelByKey, session.metadata]);
     const canMutateSessionAccount = !session.accessLevel
         || session.accessLevel === 'edit'
         || session.accessLevel === 'admin';

@@ -175,6 +175,11 @@ Before adding dual writers, parallel persisted formats, rollout modes, operator 
   prompt; when a session is stopped (`RPC_METHOD_NOT_AVAILABLE`), the app writes the assignment directly to
   session metadata (`agyAccountAssignmentV1` / `terminalAccountAssignmentV1` + monotonic
   `connectedServicesUpdatedAt`) so the next reopen applies it.
+- User-defined Gemini (`agy`) account remarks are stored in `AccountSettings.connectedServicesProfileLabelByKey`
+  under `agy/<encodeURIComponent(machineId + ':' + accountEntry)>` (or `machineId:accountId` only when `accountEntry`
+  is absent, such as an unadopted `default` login), without falling back to the slot key once `accountEntry` is present.
+  Older CLIs require no update because remarks are UI-only; if an unadopted `default` login is later adopted into an
+  entry-backed login by the daemon, any remark set before adoption must be re-entered on the adopted card.
 
 ### Connected-service reader support in 0.2 development
 

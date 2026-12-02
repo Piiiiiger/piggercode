@@ -220,7 +220,8 @@ describe('SessionItem conversation account menu', () => {
         expect(moreMenu).toBeDefined();
 
         const accountItem = moreMenu!.props.items.find((entry: any) => entry.id === SESSION_ROW_ACCOUNT_MENU_ITEM_ID);
-        expect(accountItem.subtitle).toContain('a · alice@x.com');
+        expect(accountItem.subtitle).toContain('alice@x.com');
+        expect(accountItem.subtitle).not.toContain('a · ');
         expect(accountItem.submenu.items.map((entry: any) => entry.id)).toEqual([
             'agy:auto',
             'agy:a',

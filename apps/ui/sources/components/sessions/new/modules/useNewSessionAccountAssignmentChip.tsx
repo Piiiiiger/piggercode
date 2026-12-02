@@ -30,29 +30,26 @@ import {
 } from '@/components/ui/selectionList';
 import { useConnectedServiceQuotaBadges } from '@/hooks/server/connectedServices/useConnectedServiceQuotaBadges';
 import {
-    formatAgyAccountWithSlot,
     formatAgyLowestRemainingPercent,
     useMachineAgyAccounts,
 } from '@/hooks/server/connectedServices/useMachineAgyAccounts';
 import {
+    agyAccountLabel,
+    resolveAgyAccountRemark,
+} from '@/sync/domains/connectedServices/agyAccountLabel';
+import {
     connectedServiceProfileKey,
     resolveConnectedServiceProfilePriority,
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
-import { resolvePrimaryServiceIdForTerminalAgent } from '@/sync/domains/connectedServices/terminalAccountSwitch';
+import {
+    formatConnectedProfileOptionLabel,
+    resolvePrimaryServiceIdForTerminalAgent,
+} from '@/sync/domains/connectedServices/terminalAccountSwitch';
 import { useProfile } from '@/sync/store/hooks';
 import { t } from '@/text';
 
 export const NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY = 'agyAccountAssignmentV1' as const;
 export const NEW_SESSION_TERMINAL_ASSIGNMENT_OPTION_KEY = 'terminalAccountAssignmentV1' as const;
-
-function resolveProfileDisplayLabel(option: ConnectedServicesProfileOption): string {
-    const label = (option.label ?? '').trim();
-    const email = (option.providerEmail ?? '').trim();
-    if (label && email && label !== email) return `${label} · ${email}`;
-    if (label) return label;
-    if (email) return email;
-    return option.profileId;
-}
 
 export function useNewSessionAccountAssignmentChip(params: Readonly<{
     agentId: string;
@@ -244,6 +241,24 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
         };
     }, [effectiveTerminalAssignment, params.defaultBindingsPayload, selectableTerminalProfiles, terminalServices]);
 
+    const formatAgyAccountTitle = React.useCallback((account: Readonly<{
+        accountId: string;
+        accountEntry?: string;
+        email?: string | null;
+    }>): string => {
+        const remark = resolveAgyAccountRemark({
+            labelsByKey: params.settings.connectedServicesProfileLabelByKey,
+            machineId: params.targetMachineId,
+            accountId: account.accountId,
+            accountEntry: account.accountEntry,
+        });
+        return agyAccountLabel({
+            accountId: account.accountId,
+            email: account.email,
+            label: remark,
+        });
+    }, [params.settings.connectedServicesProfileLabelByKey, params.targetMachineId]);
+
     const chipData = React.useMemo(() => {
         if (isAgy) {
             if (agyAccounts.length === 0) return null;
@@ -251,12 +266,18 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                 ? agyAccounts.find((a) => a.accountId === effectiveAgyAssignment.accountId) ?? null
                 : null;
             const label = selectedAccount
-                ? formatAgyAccountWithSlot(selectedAccount)
+                ? formatAgyAccountTitle(selectedAccount)
                 : t('sessionInfo.accountAuto');
             const stabilityKey = JSON.stringify({
                 agent: 'agy',
                 sel: effectiveAgyAssignment?.mode === 'account' ? effectiveAgyAssignment.accountId : 'auto',
-                accounts: orderedAgyAccounts.map((a) => [a.accountId, a.email, a.priority ?? 0, formatAgyLowestRemainingPercent(a)]),
+                accounts: orderedAgyAccounts.map((a) => [
+                    a.accountId,
+                    a.email,
+                    formatAgyAccountTitle(a),
+                    a.priority ?? 0,
+                    formatAgyLowestRemainingPercent(a),
+                ]),
             });
             return {
                 label,
@@ -271,7 +292,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             const label = mode === 'native'
                 ? t('sessionInfo.accountNative')
                 : selectedProfile
-                    ? resolveProfileDisplayLabel(selectedProfile.option)
+                    ? formatConnectedProfileOptionLabel(selectedProfile.option)
                     : t('sessionInfo.accountAuto');
             const stabilityKey = JSON.stringify({
                 agent: normalizedAgentId,
@@ -303,6 +324,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
         agyAccounts.length,
         agyAccounts,
         effectiveAgyAssignment,
+        formatAgyAccountTitle,
         isAgy,
         isTerminalConnectedAgent,
         normalizedAgentId,
@@ -331,17 +353,27 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                         } satisfies AgyAccountAssignmentV1);
                     },
                 });
+                const agyTitleCounts = new Map<string, number>();
+                for (const account of orderedAgyAccounts) {
+                    const title = formatAgyAccountTitle(account);
+                    agyTitleCounts.set(title, (agyTitleCounts.get(title) ?? 0) + 1);
+                }
                 for (const account of orderedAgyAccounts) {
                     const selected = effectiveAgyAssignment?.mode === 'account' && effectiveAgyAssignment.accountId === account.accountId;
+                    const title = formatAgyAccountTitle(account);
                     const pct = formatAgyLowestRemainingPercent(account);
                     const prio = account.priority ?? 0;
                     const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
-                    const subtitle = prioBadge && pct
-                        ? `${prioBadge} · ${pct} remaining`
-                        : (prioBadge ?? (pct ? `${pct} remaining` : undefined));
+                    const disambiguator = (agyTitleCounts.get(title) ?? 0) > 1 && account.email && account.email !== title ? account.email : null;
+                    const subtitleParts = [
+                        disambiguator,
+                        prioBadge,
+                        pct ? `${pct} remaining` : null,
+                    ].filter(Boolean);
+                    const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined;
                     options.push({
                         id: `agy-account:${account.accountId}`,
-                        label: formatAgyAccountWithSlot(account),
+                        label: title,
                         subtitle,
                         icon: renderCheckIcon(selected),
                         onSelect: () => {
@@ -379,10 +411,16 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                         },
                     });
                 }
+                const terminalTitleCounts = new Map<string, number>();
+                for (const { option } of selectableTerminalProfiles) {
+                    const title = formatConnectedProfileOptionLabel(option);
+                    terminalTitleCounts.set(title, (terminalTitleCounts.get(title) ?? 0) + 1);
+                }
                 for (const { serviceId, option } of selectableTerminalProfiles) {
                     const selected = mode === 'profile'
                         && selectedProfile?.serviceId === serviceId
                         && selectedProfile?.option.profileId === option.profileId;
+                    const title = formatConnectedProfileOptionLabel(option);
                     const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
                     const prio = resolveConnectedServiceProfilePriority({
                         prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
@@ -390,10 +428,13 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                         profileId: option.profileId,
                     });
                     const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
+                    const email = (option.providerEmail ?? '').trim();
+                    const disambiguator = (terminalTitleCounts.get(title) ?? 0) > 1 && email && email !== title ? email : null;
+                    const subtitleParts = [disambiguator, prioBadge].filter(Boolean);
                     options.push({
                         id: `terminal-account:${serviceId}:${option.profileId}`,
-                        label: resolveProfileDisplayLabel(option),
-                        subtitle: prioBadge ? `${prioBadge} · ${option.profileId}` : option.profileId,
+                        label: title,
+                        subtitle: subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined,
                         icon: renderCheckIcon(selected),
                         rightAccessory: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
                         onSelect: () => {
@@ -455,6 +496,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
         );
     }, [
         effectiveAgyAssignment,
+        formatAgyAccountTitle,
         isAgy,
         isTerminalConnectedAgent,
         orderedAgyAccounts,

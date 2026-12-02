@@ -35,9 +35,17 @@ vi.mock('@/components/ui/buttons/RoundButton', () => ({
 
 // The session RPC is the machine boundary; the real op and mapping run above it.
 const rpc = vi.hoisted(() => ({ call: vi.fn() }));
+const cachedAgyAccountsState = vi.hoisted(() => ({ accounts: [] as any[] }));
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/sessionRpcWithPreferredSessionScope', () => ({
     sessionRpcWithPreferredSessionScope: rpc.call,
 }));
+vi.mock('@/hooks/server/connectedServices/useMachineAgyAccounts', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/hooks/server/connectedServices/useMachineAgyAccounts')>();
+    return {
+        ...actual,
+        useCachedMachineAgyAccounts: () => cachedAgyAccountsState.accounts,
+    };
+});
 
 import { storage } from '@/sync/domains/state/storageStore';
 import { AgyAccountSwitchBanner } from './AgyAccountSwitchBanner';
@@ -61,6 +69,7 @@ describe('AgyAccountSwitchBanner', () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
         vi.setSystemTime(NOW);
         rpc.call.mockReset();
+        cachedAgyAccountsState.accounts = [];
     });
     afterEach(() => {
         vi.useRealTimers();
@@ -86,14 +95,36 @@ describe('AgyAccountSwitchBanner', () => {
         });
         const text = (await renderBanner()).getTextContent();
         expect(text).toContain('terminalEmbedded.agyAccount.waitingLow');
-        expect(text).toContain('connectedServices.agyUsage.namedAccount');
+        expect(text).toContain('connectedServices.agyUsage.unknownAccount');
         expect(text).toContain('terminalEmbedded.agyAccount.waitingFor.draft');
 
-        setMetadata({ agyAccountSwitchV1: { v: 1, state: 'waiting', reason: 'exhausted', toAccountId: 'b', updatedAtMs: NOW } });
-        expect((await renderBanner()).getTextContent()).toContain('terminalEmbedded.agyAccount.waitingExhausted');
+        cachedAgyAccountsState.accounts = [
+            { accountId: 'a', accountEntry: 'uid-a', email: 'alice@x.com', meters: [] },
+            { accountId: 'b', accountEntry: 'uid-b', email: 'bob@x.com', meters: [] },
+        ];
+        storage.setState((state) => ({
+            ...state,
+            settings: {
+                ...state.settings,
+                connectedServicesProfileLabelByKey: { 'agy/m1%3Auid-a': '主力号' },
+            },
+        }));
+        setMetadata({
+            machineId: 'm1',
+            agyAccountSwitchV1: { v: 1, state: 'waiting', reason: 'exhausted', toAccountId: 'b', updatedAtMs: NOW },
+        });
+        const emailText = (await renderBanner()).getTextContent();
+        expect(emailText).toContain('terminalEmbedded.agyAccount.waitingExhausted');
+        expect(emailText).toContain('bob@x.com');
 
-        setMetadata({ agyAccountSwitchV1: { v: 1, state: 'waiting', reason: 'priority', toAccountId: 'a', waitingFor: 'idle', updatedAtMs: NOW } });
-        expect((await renderBanner()).getTextContent()).toContain('terminalEmbedded.agyAccount.waitingPriority');
+        setMetadata({
+            machineId: 'm1',
+            agyAccountSwitchV1: { v: 1, state: 'waiting', reason: 'priority', toAccountId: 'a', waitingFor: 'idle', updatedAtMs: NOW },
+        });
+        const remarkText = (await renderBanner()).getTextContent();
+        expect(remarkText).toContain('terminalEmbedded.agyAccount.waitingPriority');
+        expect(remarkText).toContain('主力号');
+        expect(remarkText).not.toContain('alice@x.com');
     });
 
     it('shows the earliest reset as local HH:MM when all accounts are used up', async () => {
@@ -343,7 +374,8 @@ describe('AgyAccountSwitchBanner', () => {
             const switchedText = (await renderBanner()).getTextContent();
             expect(switchedText).toContain('terminalEmbedded.agyAccount.switched');
             expect(switchedText).toContain('sessionInfo.accountNative');
-            expect(switchedText).toContain('Work Team · dev@work.io');
+            expect(switchedText).toContain('Work Team');
+            expect(switchedText).not.toContain('dev@work.io');
 
             rpc.call.mockResolvedValue({ ok: true });
             setMetadata({

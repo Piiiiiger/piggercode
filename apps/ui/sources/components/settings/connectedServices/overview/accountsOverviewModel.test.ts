@@ -190,4 +190,34 @@ describe('Gemini priority ordering and input parsing', () => {
         expect(parseAgyAccountPriorityInput('abc')).toBeNull();
         expect(parseAgyAccountPriorityInput('99999999999999999999')).toBeNull();
     });
+
+    it('uses custom remarks as Gemini card titles while preserving underlying email in identityLabel and searchText', () => {
+        const remarked = buildAgyAccountEntries({
+            agyMachines: [{
+                ...MACHINE,
+                accounts: [
+                    { accountId: 'a', accountEntry: 'uid-a', email: 'alice@example.com', planTier: 'Pro', observedAtMs: 1, meters: [] },
+                    { accountId: 'b', accountEntry: 'uid-b', email: 'bob@example.com', planTier: null, observedAtMs: 1, meters: [] },
+                ],
+            }],
+            labelsByKey: {
+                'agy/vm%3Auid-a': '主力号',
+            },
+            agyAccountTitle: (account, label) => label ?? account.email ?? `login ${account.accountId}`,
+            agyServiceLabel: 'Gemini',
+        });
+
+        expect(remarked[0]).toMatchObject({
+            title: '主力号',
+            customLabel: '主力号',
+            identityLabel: 'alice@example.com',
+        });
+        expect(remarked[1]).toMatchObject({
+            title: 'bob@example.com',
+            customLabel: null,
+            identityLabel: null,
+        });
+        expect(filterAccountEntries(remarked, 'agy', 'alice@example.com').map((e) => e.title)).toEqual(['主力号']);
+        expect(filterAccountEntries(remarked, 'agy', '主力号').map((e) => e.title)).toEqual(['主力号']);
+    });
 });

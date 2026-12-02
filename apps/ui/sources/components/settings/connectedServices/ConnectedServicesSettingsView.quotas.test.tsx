@@ -742,6 +742,83 @@ describe('ConnectedServicesSettingsView quotas', () => {
         },
       });
     });
+
+    it('lets Gemini and Codex cards set or clear custom remarks in account settings without requiring a CLI update', async () => {
+      modalPromptSpy.mockReset();
+      modalConfirmSpy.mockReset();
+      applySettingsSpy.mockReset();
+      machineState.current = [{ id: 'vm', active: true, metadata: { displayName: 'vm', platform: 'linux' } }];
+      const listed = [
+        { ...account('a', 'first@example.com', 0.8), accountEntry: 'u-first' },
+      ];
+      // Even when `canAddLogins` is absent (e.g. CLI 0.3.64 or older), remark editing works via AccountSettings.
+      machineRpcSpy.mockImplementation(async ({ method }) => {
+        if (method === RPC_METHODS.DAEMON_AGY_ACCOUNT_LOGIN) {
+          return { ok: true, action: 'remove' };
+        }
+        return { ok: true, accounts: listed, canAddLogins: true };
+      });
+      profileState.connectedServicesV2 = [{
+        serviceId: 'openai-codex',
+        profiles: [
+          { profileId: 'a', status: 'connected', providerEmail: 'codex@example.com', kind: 'oauth' },
+        ],
+      }];
+      useSettingsSpy.mockReturnValue({
+        ...createDefaultSettings(),
+        connectedServicesProfileLabelByKey: {},
+      });
+
+      const root = await renderPage();
+      modalPromptSpy.mockResolvedValueOnce('  主力 Gemini  ');
+      const agyLabelButton = byTestId(root, 'connected-services-index:usage:agy:vm:a:label')
+        .find((node) => typeof node.props.onPress === 'function');
+      expect(agyLabelButton).toBeDefined();
+      await renderer.act(async () => {
+        agyLabelButton!.props.onPress();
+      });
+      await flushHookEffects({ cycles: 4, turns: 1 });
+
+      expect(applySettingsSpy).toHaveBeenCalledWith({
+        connectedServicesProfileLabelByKey: {
+          'agy/vm%3Au-first': '主力 Gemini',
+        },
+      });
+
+      applySettingsSpy.mockReset();
+      modalPromptSpy.mockResolvedValueOnce('Codex 主号');
+      const codexLabelButton = byTestId(root, 'connected-services-index:usage:openai-codex:a:label')
+        .find((node) => typeof node.props.onPress === 'function');
+      expect(codexLabelButton).toBeDefined();
+      await renderer.act(async () => {
+        codexLabelButton!.props.onPress();
+      });
+      await flushHookEffects({ cycles: 4, turns: 1 });
+
+      expect(applySettingsSpy).toHaveBeenCalledWith({
+        connectedServicesProfileLabelByKey: {
+          'agy/vm%3Au-first': '主力 Gemini',
+          'openai-codex/a': 'Codex 主号',
+        },
+      });
+
+      // Removing the Gemini account also prunes its remark without dropping other remarks.
+      applySettingsSpy.mockReset();
+      modalConfirmSpy.mockResolvedValueOnce(true);
+      const removeButton = byTestId(root, 'connected-services-index:usage:agy:vm:a:remove')
+        .find((node) => typeof node.props.onPress === 'function');
+      expect(removeButton).toBeDefined();
+      await renderer.act(async () => {
+        removeButton!.props.onPress();
+      });
+      await flushHookEffects({ cycles: 4, turns: 1 });
+
+      expect(applySettingsSpy).toHaveBeenCalledWith({
+        connectedServicesProfileLabelByKey: {
+          'openai-codex/a': 'Codex 主号',
+        },
+      });
+    });
   });
 
   it('requires acknowledgement before enabling shared provider state as a global default', async () => {

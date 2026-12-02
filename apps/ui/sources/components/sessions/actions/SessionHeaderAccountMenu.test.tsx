@@ -170,7 +170,8 @@ describe('SessionHeaderAccountMenu', () => {
         };
 
         const screen = await renderScreen(<SessionHeaderAccountMenu sessionId="s-agy" session={mockState.session} />);
-        expect(screen.findByTestId('session-header-account-menu-label')?.props.children).toContain('a · alice@x.com');
+        expect(screen.findByTestId('session-header-account-menu-label')?.props.children).toContain('alice@x.com');
+        expect(screen.findByTestId('session-header-account-menu-label')?.props.children).not.toContain('a · ');
 
         const dropdown = screen.root.findByType('DropdownMenu' as any);
         expect(dropdown.props.items.map((i: any) => i.id)).toEqual(['agy:auto', 'agy:a', 'agy:b', 'agy:manage']);
@@ -205,7 +206,8 @@ describe('SessionHeaderAccountMenu', () => {
             />,
         );
         expect(toolbarScreen.findByTestId('session-terminal-account-menu-trigger')).not.toBeNull();
-        expect(toolbarScreen.findByTestId('session-terminal-account-menu-label')?.props.children).toContain('a · alice@x.com');
+        expect(toolbarScreen.findByTestId('session-terminal-account-menu-label')?.props.children).toContain('alice@x.com');
+        expect(toolbarScreen.findByTestId('session-terminal-account-menu-label')?.props.children).not.toContain('a · ');
 
         mockState.session = { ...mockState.session, active: false };
         const endedScreen = await renderScreen(
@@ -250,7 +252,7 @@ describe('SessionHeaderAccountMenu', () => {
         };
 
         const screen = await renderScreen(<SessionHeaderAccountMenu sessionId="s-codex" session={mockState.session} />);
-        expect(screen.findByTestId('session-header-account-menu-label')?.props.children).toBe('Work · dev@co.io');
+        expect(screen.findByTestId('session-header-account-menu-label')?.props.children).toBe('Work');
 
         const dropdown = screen.root.findByType('DropdownMenu' as any);
         expect(dropdown.props.items.map((i: any) => i.id)).toEqual([
@@ -419,6 +421,37 @@ describe('SessionHeaderAccountMenu', () => {
         expect(codexHook.getCurrent().items.find((item) => item.id === 'terminal:profile:openai-codex:second')?.subtitle)
             .toContain('connectedServices.overview.priorityBadge');
         expect(codexHook.getCurrent().items.find((item) => item.id === 'terminal:profile:openai-codex:first')?.subtitle)
-            .toBe('first');
+            .toBeUndefined();
+    });
+
+    it('uses custom remarks for agy accounts when set, defaults to email without a/b prefix, and disambiguates duplicate remarks', async () => {
+        mockState.agyAccounts = [
+            { accountId: 'a', accountEntry: 'uid-a', email: 'alice@x.com', priority: 10, meters: [{ meterId: 'gemini-5h', remainingFraction: 0.68, resetAtMs: null }] },
+            { accountId: 'b', accountEntry: 'uid-b', email: 'bob@x.com', priority: 0, meters: [{ meterId: 'gemini-5h', remainingFraction: 0.52, resetAtMs: null }] },
+        ];
+        mockState.labelsByKey = {
+            'agy/m1%3Auid-a': '主力号',
+        };
+        const base = createSessionFixture({ id: 's-remark', active: true });
+        mockState.session = {
+            ...base,
+            active: true,
+            metadata: { ...base.metadata!, nativeTerminal: true, flavor: 'agy', machineId: 'm1', agyAccountId: 'a' },
+        };
+
+        const hook = await renderHook(() => useSessionAccountMenuModel({ sessionId: 's-remark' }));
+        expect(hook.getCurrent().pillLabel).toContain('主力号');
+        expect(hook.getCurrent().pillLabel).not.toContain('alice@x.com');
+        expect(hook.getCurrent().items.find((item) => item.id === 'agy:a')?.title).toBe('主力号');
+        expect(hook.getCurrent().items.find((item) => item.id === 'agy:b')?.title).toBe('bob@x.com');
+
+        // When two accounts share the same remark, disambiguate with email in subtitle.
+        mockState.labelsByKey = {
+            'agy/m1%3Auid-a': '工作号',
+            'agy/m1%3Auid-b': '工作号',
+        };
+        await hook.rerender();
+        expect(hook.getCurrent().items.find((item) => item.id === 'agy:a')?.subtitle).toContain('alice@x.com');
+        expect(hook.getCurrent().items.find((item) => item.id === 'agy:b')?.subtitle).toContain('bob@x.com');
     });
 });

@@ -38,8 +38,18 @@ vi.mock('@/utils/runtime/isRuntimeActive', () => ({
 
 import {
     resetMachineAgyAccountsCacheForTests,
+    useCachedMachineAgyAccounts,
     useMachineAgyAccounts,
 } from './useMachineAgyAccounts';
+
+function PassiveConsumer(props: Readonly<{ machineId: string; id: string }>) {
+    const accounts = useCachedMachineAgyAccounts(props.machineId);
+    return React.createElement('PassiveConsumer', {
+        testID: props.id,
+        count: accounts.length,
+        emails: accounts.map((a) => a.email ?? '').join(','),
+    });
+}
 
 function Consumer(props: Readonly<{ machineId: string; id: string }>) {
     const accounts = useMachineAgyAccounts(props.machineId, true);
@@ -120,5 +130,31 @@ describe('useMachineAgyAccounts', () => {
             await Promise.resolve();
         });
         expect(thirdScreen.findByTestId('c-3')?.props.count).toBe(0);
+    });
+
+    it('keeps useCachedMachineAgyAccounts passive on mount and updates when an active consumer refreshes', async () => {
+        const passiveOnly = await renderScreen(
+            React.createElement(PassiveConsumer, { machineId: 'm-passive', id: 'p-1' }),
+        );
+        await act(async () => {
+            await Promise.resolve();
+        });
+        expect(readUsageSpy).not.toHaveBeenCalled();
+        expect(passiveOnly.findByTestId('p-1')?.props.count).toBe(0);
+        passiveOnly.tree.unmount();
+
+        const combined = await renderScreen(
+            React.createElement(
+                React.Fragment,
+                null,
+                React.createElement(PassiveConsumer, { machineId: 'm-passive', id: 'p-live' }),
+                React.createElement(Consumer, { machineId: 'm-passive', id: 'c-live' }),
+            ),
+        );
+        await act(async () => {
+            await Promise.resolve();
+        });
+        expect(readUsageSpy).toHaveBeenCalledTimes(1);
+        expect(combined.findByTestId('p-live')?.props.emails).toBe('a@x.com,b@x.com');
     });
 });

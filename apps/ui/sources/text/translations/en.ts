@@ -2316,6 +2316,8 @@ export const en = {
             priorityBadge: ({ priority }: { priority: string }) => `Priority ${priority}`,
             editPriorityAccount: ({ account, priority }: { account: string; priority: string }) =>
                 `Set priority for ${account} (currently ${priority})`,
+            remarkBadge: 'Label',
+            editRemarkAccount: ({ account }: { account: string }) => `Edit label for ${account}`,
             tabAll: 'All',
             tabGemini: 'Gemini',
             tabOther: 'Other',
@@ -2488,6 +2490,10 @@ export const en = {
             priorityInvalidTitle: 'Invalid priority',
             priorityInvalidBody: 'Enter a whole number (leave blank for 0).',
             prioritySaveFailed: 'Could not save the priority. The computer may be offline, or its CLI too old: update it and try again.',
+            remarkPromptTitle: 'Set label',
+            remarkPromptBody: ({ account }: { account: string }) =>
+                `Enter a custom label for ${account} (leave blank to use the default account name).`,
+            remarkPromptPlaceholder: 'e.g. Primary, Work',
         },
         oauthLoopback: {
             title: ({ service }: { service: string }) => `Sign in to ${service} in your browser`,

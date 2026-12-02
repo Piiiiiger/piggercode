@@ -73,9 +73,8 @@ export function formatConnectedProfileOptionLabel(
     option: Pick<ConnectedServicesProfileOption, 'profileId' | 'label' | 'providerEmail'>,
 ): string {
     const label = (option.label ?? '').trim();
-    const email = (option.providerEmail ?? '').trim();
-    if (label && email && label !== email) return `${label} · ${email}`;
     if (label) return label;
+    const email = (option.providerEmail ?? '').trim();
     if (email) return email;
     return option.profileId;
 }

@@ -6,7 +6,11 @@ import { AGY_DEFAULT_ACCOUNT_ID } from '@piggercode/protocol';
 import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { Text } from '@/components/ui/text/Text';
 import { embeddedTerminalPaneStyles } from '@/components/terminal/embedded/embeddedTerminalPaneStyles';
-import { agyAccountLabel } from '@/sync/domains/connectedServices/agyAccountLabel';
+import { useCachedMachineAgyAccounts } from '@/hooks/server/connectedServices/useMachineAgyAccounts';
+import {
+    agyAccountLabel,
+    resolveAgyAccountRemark,
+} from '@/sync/domains/connectedServices/agyAccountLabel';
 import {
     AGY_SWITCHED_BANNER_VISIBLE_MS,
     readAgyAccountId,
@@ -20,6 +24,7 @@ import {
 } from '@/sync/domains/connectedServices/terminalAccountSwitch';
 import { storage } from '@/sync/domains/state/storageStore';
 import { confirmAgyAccountSwitch } from '@/sync/ops/agyAccountSwitch';
+import { readDisplayMachineTargetForSession } from '@/sync/ops/sessionMachineTarget';
 import { confirmTerminalAccountSwitch } from '@/sync/ops/terminalAccountSwitch';
 import { t } from '@/text';
 
@@ -133,6 +138,20 @@ export const AgyAccountSwitchBanner = React.memo(function AgyAccountSwitchBanner
             ? agyState
             : null;
 
+    const agyMachineId = React.useMemo(() => {
+        if (activeSource !== 'agy' || !metadata) return null;
+        const displayMachineId = readDisplayMachineTargetForSession({
+            sessionId: props.sessionId,
+            metadata,
+        })?.machineId;
+        if (typeof displayMachineId === 'string' && displayMachineId.trim()) {
+            return displayMachineId.trim();
+        }
+        const rawMachineId = (metadata as { machineId?: unknown }).machineId;
+        return typeof rawMachineId === 'string' && rawMachineId.trim() ? rawMachineId.trim() : null;
+    }, [activeSource, metadata, props.sessionId]);
+    const cachedAgyAccounts = useCachedMachineAgyAccounts(agyMachineId);
+
     const formatName = React.useCallback((id: string | undefined): string => {
         if (!id) return t('terminalEmbedded.agyAccount.otherAccount');
         if (activeSource === 'terminal') {
@@ -144,8 +163,19 @@ export const AgyAccountSwitchBanner = React.memo(function AgyAccountSwitchBanner
                 profileId: id,
             });
         }
-        return agyAccountLabel({ accountId: id });
-    }, [activeSource, connectedServicesV2, labelsByKey, terminalState?.serviceId]);
+        const match = cachedAgyAccounts.find((account) => account.accountId === id);
+        const remark = resolveAgyAccountRemark({
+            labelsByKey,
+            machineId: agyMachineId,
+            accountId: id,
+            accountEntry: match?.accountEntry,
+        });
+        return agyAccountLabel({
+            accountId: id,
+            email: match?.email,
+            label: remark,
+        });
+    }, [activeSource, agyMachineId, cachedAgyAccounts, connectedServicesV2, labelsByKey, terminalState?.serviceId]);
 
     const requestId = state?.requestId ?? null;
     const [pendingRequestId, setPendingRequestId] = React.useState<string | null>(null);

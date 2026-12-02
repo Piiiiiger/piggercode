@@ -17,10 +17,13 @@ import { isAgentOffered } from '@/agents/catalog/enabled';
 import {
     ConnectedServicesProviderStateSharingSettingsV1Schema,
     buildConnectedServicesDefaultAuthSettingsPatch,
+    connectedServiceProfileSettingsKey,
     setConnectedServiceProfilePriorityInRecord,
+    type AgyAccountUsageV1,
     type ConnectedServicesDefaultAuthByAgentIdV1,
     type ConnectedServiceId,
 } from '@piggercode/protocol';
+import { setAgyAccountRemarkInRecord } from '@/sync/domains/connectedServices/agyAccountLabel';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { useServerFeaturesRuntimeSnapshot } from '@/sync/domains/features/featureDecisionRuntime';
 import { isTauriDesktop } from '@/utils/platform/tauri';
@@ -159,6 +162,36 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
     });
   }, [applySettings, settings.connectedServicesProfilePriorityByKey]);
 
+  const latestLabelsByKeyRef = React.useRef(settings.connectedServicesProfileLabelByKey);
+  latestLabelsByKeyRef.current = settings.connectedServicesProfileLabelByKey;
+
+  const setAccountLabel = React.useCallback((serviceId: ConnectedServiceId, profileId: string, label: string | null) => {
+    const next: Record<string, string> = {};
+    for (const [k, v] of Object.entries(latestLabelsByKeyRef.current ?? {})) {
+      if (typeof v === 'string') next[k] = v;
+    }
+    const encodedKey = connectedServiceProfileSettingsKey({ serviceId, profileId });
+    const legacyKey = `${String(serviceId).trim()}/${String(profileId).trim()}`;
+    delete next[encodedKey];
+    delete next[legacyKey];
+    const trimmed = label?.trim() ?? '';
+    if (trimmed) next[encodedKey] = trimmed;
+    latestLabelsByKeyRef.current = next;
+    applySettings({ connectedServicesProfileLabelByKey: next });
+  }, [applySettings]);
+
+  const setAgyAccountLabel = React.useCallback((machineId: string, account: AgyAccountUsageV1, label: string | null) => {
+    const next = setAgyAccountRemarkInRecord({
+      labelsByKey: latestLabelsByKeyRef.current,
+      machineId,
+      accountId: account.accountId,
+      accountEntry: account.accountEntry,
+      label,
+    });
+    latestLabelsByKeyRef.current = next;
+    applySettings({ connectedServicesProfileLabelByKey: next });
+  }, [applySettings]);
+
   const addGeminiLogin = React.useCallback((machine: Readonly<{ machineId: string; machineName: string }>) => {
     router.push({
       pathname: '/settings/connected-services/agy-login',
@@ -237,6 +270,8 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
         onReauthAccount={reauthAccount}
         onRemoveAccount={removeAccount}
         onSetAccountPriority={setAccountPriority}
+        onSetAccountLabel={setAccountLabel}
+        onSetAgyAccountLabel={setAgyAccountLabel}
         onAddGeminiLogin={addGeminiLogin}
       />
       <ItemGroup
