@@ -1,6 +1,7 @@
 import { io } from 'socket.io-client';
 import { ConnectedServiceIdSchema, CONNECTED_SERVICE_READER_SUPPORT_SOCKET_AUTH_FIELD } from '@piggercode/protocol';
 
+import { log } from '@/log';
 import { canonicalizeServerUrl } from '@/sync/domains/server/url/serverUrlCanonical';
 import { resolveSocketIoTransports } from '@/sync/runtime/socketIoTransports';
 import { applyUiClientUpgradeRequired } from '@/sync/runtime/clientCompatibility/uiClientUpgradeRequired';
@@ -26,7 +27,7 @@ type SocketLike = Readonly<{
 
 type ReachabilityDeps = Readonly<{
     startReachability: (params: Readonly<{ serverUrl: string; token: string }>) => Promise<void>;
-    waitForReachable: (params: Readonly<{ serverUrl: string; token: string; timeoutMs: number }>) => Promise<void>;
+    waitForReachable: (params: Readonly<{ serverUrl: string; token: string; timeoutMs: number; signal?: AbortSignal }>) => Promise<void>;
     reportUnreachable: (serverUrl: string, error: unknown) => void;
     subscribeNetworkAllowed: (listener: (allowed: boolean) => void) => () => void;
 }>;
@@ -43,8 +44,9 @@ type PoolEntry = {
     token: string;
     socket: SocketLike;
     inUseCount: number;
-    connectInFlight: Promise<void> | null;
+    connectInFlight: { controller: AbortController; result: Promise<void> } | null;
     intentionalDisconnect: boolean;
+    intentionalDisconnectTimer: ReturnType<typeof setTimeout> | null;
     idleDisconnectTimer: ReturnType<typeof setTimeout> | null;
 };
 
@@ -112,7 +114,14 @@ function readScopedRpcSocketIdleDisconnectMsFromEnv(): number {
     return parsed;
 }
 
-async function connectSocketWithTimeout(socket: SocketLike, timeoutMs: number): Promise<void> {
+class ScopedRpcSocketConnectionTimeoutError extends Error {
+    constructor() {
+        super('Scoped RPC socket connection timeout');
+    }
+}
+
+async function connectSocketWithTimeout(socket: SocketLike, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) throw new Error('Scoped RPC socket connection aborted');
     if (socket.connected) return;
     await new Promise<void>((resolve, reject) => {
         let settled = false;
@@ -120,13 +129,14 @@ async function connectSocketWithTimeout(socket: SocketLike, timeoutMs: number): 
             if (settled) return;
             settled = true;
             cleanup();
-            reject(new Error('Scoped RPC socket connection timeout'));
+            reject(new ScopedRpcSocketConnectionTimeoutError());
         }, Math.max(1, timeoutMs));
 
         const cleanup = () => {
             clearTimeout(timeoutId);
             socket.off('connect', onConnect);
             socket.off('connect_error', onConnectError);
+            signal?.removeEventListener('abort', onAbort);
         };
 
         const onConnect = () => {
@@ -144,8 +154,20 @@ async function connectSocketWithTimeout(socket: SocketLike, timeoutMs: number): 
             reject(error instanceof Error ? error : new Error('Scoped RPC socket connection failed'));
         };
 
+        const onAbort = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(new Error('Scoped RPC socket connection aborted'));
+        };
+
         socket.on('connect', onConnect);
         socket.on('connect_error', onConnectError);
+        signal?.addEventListener('abort', onAbort, { once: true });
+        if (signal?.aborted) {
+            onAbort();
+            return;
+        }
         try {
             socket.connect();
         } catch (error) {
@@ -186,6 +208,7 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
                     serverUrl: params.serverUrl,
                     token: params.token,
                     timeoutMs: params.timeoutMs,
+                    signal: params.signal,
                 });
             },
             reportUnreachable: reportServerUnreachable,
@@ -200,21 +223,39 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
 
     const buildKey = (serverUrl: string, token: string) => `${serverUrl}::${getOrCreateTokenCacheKey(token)}`;
 
-    const stopEntrySocket = async (entry: PoolEntry): Promise<void> => {
+    const clearIntentionalDisconnectFlag = (entry: PoolEntry): void => {
+        if (entry.intentionalDisconnectTimer) {
+            clearTimeout(entry.intentionalDisconnectTimer);
+            entry.intentionalDisconnectTimer = null;
+        }
+        entry.intentionalDisconnect = false;
+    };
+
+    const stopEntrySocket = (entry: PoolEntry): void => {
         if (entry.idleDisconnectTimer) {
             clearTimeout(entry.idleDisconnectTimer);
             entry.idleDisconnectTimer = null;
         }
+        // A physical disconnect during the handshake does not emit a namespace
+        // disconnect event. Retire the pending attempt before it can be rejoined.
+        const attempt = entry.connectInFlight;
+        entry.connectInFlight = null;
+        attempt?.controller.abort();
+        if (entry.intentionalDisconnectTimer) {
+            clearTimeout(entry.intentionalDisconnectTimer);
+            entry.intentionalDisconnectTimer = null;
+        }
         entry.intentionalDisconnect = true;
         try {
             entry.socket.disconnect();
-        } catch {
-            // ignore
+        } catch (error) {
+            log.log(`[serverScopedRpcSocketPool] Failed to disconnect pooled socket: ${error instanceof Error ? error.message : String(error)}`);
         }
         // socket.io-client disconnect events are not guaranteed to be synchronous; keep the
         // intentional disconnect flag set briefly so we don't report an expected disconnect
         // as an unreachable server signal.
-        setTimeout(() => {
+        entry.intentionalDisconnectTimer = setTimeout(() => {
+            entry.intentionalDisconnectTimer = null;
             entry.intentionalDisconnect = false;
         }, INTENTIONAL_DISCONNECT_FLAG_RESET_MS);
     };
@@ -227,13 +268,13 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
             entry.idleDisconnectTimer = null;
         }
         if (idleMs === 0) {
-            void stopEntrySocket(entry);
+            stopEntrySocket(entry);
             return;
         }
         entry.idleDisconnectTimer = setTimeout(() => {
             entry.idleDisconnectTimer = null;
             if (entry.inUseCount > 0) return;
-            void stopEntrySocket(entry);
+            stopEntrySocket(entry);
         }, idleMs);
     };
 
@@ -250,12 +291,16 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
             inUseCount: 0,
             connectInFlight: null,
             intentionalDisconnect: false,
+            intentionalDisconnectTimer: null,
             idleDisconnectTimer: null,
         };
 
+        socket.on('connect', () => {
+            clearIntentionalDisconnectFlag(entry);
+        });
         socket.on('disconnect', (reason: unknown) => {
             if (entry.intentionalDisconnect) {
-                entry.intentionalDisconnect = false;
+                clearIntentionalDisconnectFlag(entry);
                 return;
             }
             deps.reachability.reportUnreachable(serverUrl, new Error(typeof reason === 'string' ? reason : 'socket disconnect'));
@@ -274,20 +319,30 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
 
     const ensureConnected = async (entry: PoolEntry, timeoutMs: number): Promise<void> => {
         if (entry.socket.connected) return;
-        if (entry.connectInFlight) {
-            await entry.connectInFlight;
-            return;
-        }
-        const run = (async () => {
+        if (entry.connectInFlight) return await entry.connectInFlight.result;
+
+        const controller = new AbortController();
+        const { signal } = controller;
+        const result = (async () => {
             await deps.reachability.startReachability({ serverUrl: entry.serverUrl, token: entry.token });
-            await deps.reachability.waitForReachable({ serverUrl: entry.serverUrl, token: entry.token, timeoutMs });
-            await connectSocketWithTimeout(entry.socket, timeoutMs);
+            if (signal.aborted) throw new Error('Scoped RPC socket connection aborted');
+            await deps.reachability.waitForReachable({ serverUrl: entry.serverUrl, token: entry.token, timeoutMs, signal });
+            try {
+                await connectSocketWithTimeout(entry.socket, timeoutMs, signal);
+            } catch (error) {
+                // Socket.IO can retain a manager in "opening" after our deadline.
+                if (error instanceof ScopedRpcSocketConnectionTimeoutError && !signal.aborted) {
+                    stopEntrySocket(entry);
+                }
+                throw error;
+            }
         })();
-        entry.connectInFlight = run;
+        const attempt = { controller, result };
+        entry.connectInFlight = attempt;
         try {
-            await run;
+            await result;
         } finally {
-            if (entry.connectInFlight === run) {
+            if (entry.connectInFlight === attempt) {
                 entry.connectInFlight = null;
             }
         }
@@ -335,11 +390,9 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
     };
 
     const stopAll = async (): Promise<void> => {
-        const entries = Array.from(entriesByKey.values());
-        await Promise.allSettled(entries.map(async (entry) => {
-            entry.inUseCount = 0;
-            await stopEntrySocket(entry);
-        }));
+        for (const entry of entriesByKey.values()) {
+            stopEntrySocket(entry);
+        }
     };
 
     const resetForTests = () => {
@@ -347,6 +400,8 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
         detachNetworkAllowedListener = null;
         for (const entry of entriesByKey.values()) {
             if (entry.idleDisconnectTimer) clearTimeout(entry.idleDisconnectTimer);
+            clearIntentionalDisconnectFlag(entry);
+            entry.connectInFlight?.controller.abort();
         }
         entriesByKey.clear();
     };

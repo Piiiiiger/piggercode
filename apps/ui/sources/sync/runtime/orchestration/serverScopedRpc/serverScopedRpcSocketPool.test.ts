@@ -278,3 +278,137 @@ describe('serverScopedRpcSocketPool', () => {
         pool.resetForTests();
     });
 });
+
+describe('serverScopedRpcSocketPool Android reconnect wedge regression', () => {
+    // Socket.IO ignores connect() while its manager is opening. A suspended
+    // handshake need not report an error before the pool needs to retry it.
+    function createWedgeableSocket() {
+        const { socket, connectSpy, disconnectSpy, emitEvent } = createFakeSocket();
+        let managerState: 'closed' | 'opening' | 'open' = 'closed';
+        let blackholeNext = true;
+        connectSpy.mockImplementation(() => {
+            if (managerState !== 'closed') return;
+            managerState = 'opening';
+            if (blackholeNext) {
+                blackholeNext = false;
+                return;
+            }
+            managerState = 'open';
+            socket.connected = true;
+            emitEvent('connect');
+        });
+        disconnectSpy.mockImplementation(() => {
+            managerState = 'closed';
+            socket.connected = false;
+            emitEvent('disconnect', 'io client disconnect');
+        });
+        return { socket, disconnectSpy };
+    }
+
+    it('resets a wedged pooled socket after a connect timeout without false unreachable reports so the next acquire reconnects', async () => {
+        vi.useFakeTimers();
+        const { socket } = createWedgeableSocket();
+        const reportUnreachableSpy = vi.fn();
+        const pool = createServerScopedRpcSocketPool({
+            createSocket: () => socket,
+            reachability: {
+                waitForReachable: async () => {},
+                startReachability: async () => {},
+                reportUnreachable: reportUnreachableSpy,
+                subscribeNetworkAllowed: () => () => {},
+            },
+            readIdleDisconnectMs: () => 5000,
+        });
+
+        const scope = { serverUrl: 'https://server.example.test', token: 'token-a', timeoutMs: 1000 };
+        let client: ScopedSocketClient | undefined;
+        try {
+            const firstAttempt = pool.acquire(scope);
+            const firstAssertion = expect(firstAttempt).rejects.toThrow('Scoped RPC socket connection timeout');
+            await vi.advanceTimersByTimeAsync(1000);
+            await firstAssertion;
+
+            expect(reportUnreachableSpy).not.toHaveBeenCalled();
+
+            client = await pool.acquire(scope);
+            await expect(client.emitWithAck('rpc-call', {})).resolves.toEqual({ ok: true });
+        } finally {
+            client?.disconnect();
+            await pool.stopAll();
+            pool.resetForTests();
+            vi.useRealTimers();
+        }
+    });
+
+    it('starts a new handshake on resume while the interrupted acquisition would still be pending', async () => {
+        vi.useFakeTimers();
+        const { socket } = createWedgeableSocket();
+        let setNetworkAllowed = (_allowed: boolean) => {};
+        const pool = createServerScopedRpcSocketPool({
+            createSocket: () => socket,
+            reachability: {
+                waitForReachable: async () => {},
+                startReachability: async () => {},
+                reportUnreachable: () => {},
+                subscribeNetworkAllowed: (listener) => {
+                    setNetworkAllowed = listener;
+                    return () => {};
+                },
+            },
+            readIdleDisconnectMs: () => 5_000,
+        });
+        const scope = { serverUrl: 'https://server.example.test', token: 'token-a', timeoutMs: 1_000 };
+        try {
+            const interrupted = pool.acquire(scope).catch((error: unknown) => error);
+            await vi.advanceTimersByTimeAsync(0);
+
+            setNetworkAllowed(false);
+            setNetworkAllowed(true);
+            const resumed = pool.acquire({ ...scope, timeoutMs: 100 }).catch((error: unknown) => error);
+            await vi.advanceTimersByTimeAsync(100);
+
+            const stillPending = Symbol('still pending');
+            const result = await Promise.race([resumed, Promise.resolve(stillPending)]);
+            expect(result).toMatchObject({ emitWithAck: expect.any(Function) });
+            expect(await Promise.race([interrupted, Promise.resolve(stillPending)])).toBeInstanceOf(Error);
+        } finally {
+            await pool.stopAll();
+            pool.resetForTests();
+            vi.useRealTimers();
+        }
+    });
+
+    it('keeps inUseCount balanced across stopAll so an older holder releasing later does not disconnect a newly acquired socket', async () => {
+        const { socket, disconnectSpy } = createFakeSocket();
+        const pool = createServerScopedRpcSocketPool({
+            createSocket: () => socket,
+            reachability: {
+                waitForReachable: async () => {},
+                startReachability: async () => {},
+                reportUnreachable: () => {},
+                subscribeNetworkAllowed: () => () => {},
+            },
+            readIdleDisconnectMs: () => 0,
+        });
+        const scope = { serverUrl: 'https://server.example.test', token: 'token-a', timeoutMs: 1_000 };
+        try {
+            const olderHolder = await pool.acquire(scope);
+            await pool.stopAll();
+            expect(disconnectSpy).toHaveBeenCalledTimes(1);
+
+            const newerHolder = await pool.acquire(scope);
+            expect(socket.connected).toBe(true);
+
+            // Releasing the pre-stopAll handle must decrement only its own lease, leaving newerHolder connected.
+            olderHolder.disconnect();
+            expect(disconnectSpy).toHaveBeenCalledTimes(1);
+            expect(socket.connected).toBe(true);
+
+            newerHolder.disconnect();
+            expect(disconnectSpy).toHaveBeenCalledTimes(2);
+        } finally {
+            await pool.stopAll();
+            pool.resetForTests();
+        }
+    });
+});
