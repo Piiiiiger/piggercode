@@ -15,6 +15,66 @@ pub(crate) struct DesktopPetOverlayMacMouseSettings {
     pub(crate) accepts_mouse_moved_events: bool,
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES: usize = 1 << 0;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE: usize = 1 << 1;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_MANAGED: usize = 1 << 2;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_TRANSIENT: usize = 1 << 3;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_STATIONARY: usize = 1 << 4;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_PARTICIPATES_IN_CYCLE: usize = 1 << 5;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_IGNORES_CYCLE: usize = 1 << 6;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY: usize = 1 << 7;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_NONE: usize = 1 << 9;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_ALLOWS_TILING: usize = 1 << 11;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_DISALLOWS_TILING: usize = 1 << 12;
+
+#[cfg(target_os = "macos")]
+const _: () = {
+    use objc2_app_kit::NSWindowCollectionBehavior;
+    assert!(NSWindowCollectionBehavior::CanJoinAllSpaces.0 == MACOS_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES);
+    assert!(NSWindowCollectionBehavior::MoveToActiveSpace.0 == MACOS_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE);
+    assert!(NSWindowCollectionBehavior::Managed.0 == MACOS_COLLECTION_BEHAVIOR_MANAGED);
+    assert!(NSWindowCollectionBehavior::Transient.0 == MACOS_COLLECTION_BEHAVIOR_TRANSIENT);
+    assert!(NSWindowCollectionBehavior::Stationary.0 == MACOS_COLLECTION_BEHAVIOR_STATIONARY);
+    assert!(NSWindowCollectionBehavior::ParticipatesInCycle.0 == MACOS_COLLECTION_BEHAVIOR_PARTICIPATES_IN_CYCLE);
+    assert!(NSWindowCollectionBehavior::IgnoresCycle.0 == MACOS_COLLECTION_BEHAVIOR_IGNORES_CYCLE);
+    assert!(NSWindowCollectionBehavior::FullScreenPrimary.0 == MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY);
+    assert!(NSWindowCollectionBehavior::FullScreenAuxiliary.0 == MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY);
+    assert!(NSWindowCollectionBehavior::FullScreenNone.0 == MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_NONE);
+    assert!(NSWindowCollectionBehavior::FullScreenAllowsTiling.0 == MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_ALLOWS_TILING);
+    assert!(NSWindowCollectionBehavior::FullScreenDisallowsTiling.0 == MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_DISALLOWS_TILING);
+};
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn resolve_pet_overlay_macos_collection_behavior_bits(existing_bits: usize) -> usize {
+    let cleared_conflicts = existing_bits
+        & !(MACOS_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE
+            | MACOS_COLLECTION_BEHAVIOR_MANAGED
+            | MACOS_COLLECTION_BEHAVIOR_TRANSIENT
+            | MACOS_COLLECTION_BEHAVIOR_PARTICIPATES_IN_CYCLE
+            | MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY
+            | MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_NONE
+            | MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_ALLOWS_TILING);
+    cleared_conflicts
+        | MACOS_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES
+        | MACOS_COLLECTION_BEHAVIOR_STATIONARY
+        | MACOS_COLLECTION_BEHAVIOR_IGNORES_CYCLE
+        | MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY
+        | MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_DISALLOWS_TILING
+}
+
 pub(crate) fn resolve_pet_overlay_macos_mouse_settings(
     is_macos: bool,
 ) -> Option<DesktopPetOverlayMacMouseSettings> {
@@ -219,7 +279,7 @@ pub(crate) fn ensure_pet_overlay_window<R: Runtime>(
     if let Some(window) = app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) {
         let _ = window.set_always_on_top(always_on_top);
         let _ = window.set_visible_on_all_workspaces(true);
-        apply_pet_overlay_macos_mouse_settings(&window)?;
+        apply_pet_overlay_macos_window_settings(&window)?;
         navigate_pet_overlay_window_to_route(&window)?;
         return Ok(window);
     }
@@ -247,13 +307,13 @@ pub(crate) fn ensure_pet_overlay_window<R: Runtime>(
     window
         .set_background_color(spec.background_color)
         .map_err(|error| error.to_string())?;
-    apply_pet_overlay_macos_mouse_settings(&window)?;
+    apply_pet_overlay_macos_window_settings(&window)?;
     navigate_pet_overlay_window_to_route(&window)?;
     Ok(window)
 }
 
 #[cfg(target_os = "macos")]
-fn apply_pet_overlay_macos_mouse_settings<R: Runtime>(
+pub(crate) fn apply_pet_overlay_macos_window_settings<R: Runtime>(
     window: &WebviewWindow<R>,
 ) -> Result<(), String> {
     let Some(settings) = resolve_pet_overlay_macos_mouse_settings(true) else {
@@ -263,11 +323,16 @@ fn apply_pet_overlay_macos_mouse_settings<R: Runtime>(
     let ns_window: &objc2_app_kit::NSWindow = unsafe { &*ns_window_ptr.cast() };
     ns_window.setAcceptsMouseMovedEvents(settings.accepts_mouse_moved_events);
     ns_window.setHidesOnDeactivate(false);
+    ns_window.setCanHide(false);
+    let next_behavior = objc2_app_kit::NSWindowCollectionBehavior(
+        resolve_pet_overlay_macos_collection_behavior_bits(ns_window.collectionBehavior().0),
+    );
+    ns_window.setCollectionBehavior(next_behavior);
     Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
-fn apply_pet_overlay_macos_mouse_settings<R: Runtime>(
+pub(crate) fn apply_pet_overlay_macos_window_settings<R: Runtime>(
     _window: &WebviewWindow<R>,
 ) -> Result<(), String> {
     Ok(())
@@ -379,6 +444,44 @@ mod tests {
             production_source.contains("set_visible_on_all_workspaces(true)"),
             "reused pet overlay windows should re-assert all-Spaces visibility",
         );
+        assert!(
+            production_source.contains("setCanHide(false)"),
+            "macOS pet overlay should resist NSApplication hide (Cmd+H)",
+        );
+        assert!(
+            production_source.contains("setCollectionBehavior("),
+            "macOS pet overlay should apply stationary collection behavior",
+        );
+    }
+
+    #[test]
+    fn macos_collection_behavior_keeps_overlay_stationary_across_spaces_and_clears_conflicting_bits() {
+        let preserved_extra_bit = 1 << 17;
+        let conflicting_initial = MACOS_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE
+            | MACOS_COLLECTION_BEHAVIOR_MANAGED
+            | MACOS_COLLECTION_BEHAVIOR_TRANSIENT
+            | MACOS_COLLECTION_BEHAVIOR_PARTICIPATES_IN_CYCLE
+            | MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY
+            | MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_NONE
+            | MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_ALLOWS_TILING
+            | preserved_extra_bit;
+
+        let resolved = resolve_pet_overlay_macos_collection_behavior_bits(conflicting_initial);
+
+        assert_ne!(resolved & MACOS_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES, 0);
+        assert_ne!(resolved & MACOS_COLLECTION_BEHAVIOR_STATIONARY, 0);
+        assert_ne!(resolved & MACOS_COLLECTION_BEHAVIOR_IGNORES_CYCLE, 0);
+        assert_ne!(resolved & MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY, 0);
+        assert_ne!(resolved & MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_DISALLOWS_TILING, 0);
+        assert_ne!(resolved & preserved_extra_bit, 0);
+
+        assert_eq!(resolved & MACOS_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE, 0);
+        assert_eq!(resolved & MACOS_COLLECTION_BEHAVIOR_MANAGED, 0);
+        assert_eq!(resolved & MACOS_COLLECTION_BEHAVIOR_TRANSIENT, 0);
+        assert_eq!(resolved & MACOS_COLLECTION_BEHAVIOR_PARTICIPATES_IN_CYCLE, 0);
+        assert_eq!(resolved & MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY, 0);
+        assert_eq!(resolved & MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_NONE, 0);
+        assert_eq!(resolved & MACOS_COLLECTION_BEHAVIOR_FULL_SCREEN_ALLOWS_TILING, 0);
     }
 
     #[test]

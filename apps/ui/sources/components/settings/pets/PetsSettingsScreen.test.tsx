@@ -41,11 +41,14 @@ type TestPetsSelectedPetOverride =
     | { kind: 'happierManagedLocal'; sourceKey: string };
 const localSettingsState = vi.hoisted(() => ({
     petsDetectCodexPets: true,
+    petsEnabledOverride: 'inherit' as 'inherit' | 'enabled' | 'disabled',
+    desktopPetOverlayEnabledOverride: 'inherit' as 'inherit' | 'enabled' | 'disabled',
     petsSelectedPetOverride: { kind: 'inherit' } as TestPetsSelectedPetOverride,
     petsCompanionSizeScale: 1,
 }));
 const accountSettingsState = vi.hoisted(() => ({
     petsEnabled: false,
+    petsDesktopOverlayDefaultEnabled: true,
 }));
 
 const applySettingsSpy = vi.hoisted(() => vi.fn());
@@ -315,16 +318,16 @@ vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
                 ...settingsDefaults,
                 petsEnabled: accountSettingsState.petsEnabled,
                 petsSelectedPetRef: { kind: 'builtIn', petId: 'blink' },
-                petsDesktopOverlayDefaultEnabled: true,
+                petsDesktopOverlayDefaultEnabled: accountSettingsState.petsDesktopOverlayDefaultEnabled,
                 petsDesktopOverlayDefaultVisibilityMode: 'attentionOrActive',
             }),
             useLocalSettings: () => ({
                 ...localSettingsDefaults,
-                petsEnabledOverride: 'inherit',
+                petsEnabledOverride: localSettingsState.petsEnabledOverride,
                 petsSelectedPetOverride: localSettingsState.petsSelectedPetOverride,
                 petsCompanionSizeScale: localSettingsState.petsCompanionSizeScale,
                 petsDetectCodexPets: localSettingsState.petsDetectCodexPets,
-                desktopPetOverlayEnabledOverride: 'inherit',
+                desktopPetOverlayEnabledOverride: localSettingsState.desktopPetOverlayEnabledOverride,
                 desktopPetOverlayVisibilityModeOverride: 'inherit',
                 desktopPetOverlayAnchor: 'bottomRight',
                 desktopPetOverlayOffset: { x: 0, y: 0 },
@@ -389,9 +392,12 @@ describe('PetsSettingsScreen', () => {
         featureState.syncEnabled = false;
         tauriDesktopState.current = true;
         localSettingsState.petsDetectCodexPets = true;
+        localSettingsState.petsEnabledOverride = 'inherit';
+        localSettingsState.desktopPetOverlayEnabledOverride = 'inherit';
         localSettingsState.petsSelectedPetOverride = { kind: 'inherit' };
         localSettingsState.petsCompanionSizeScale = 1;
         accountSettingsState.petsEnabled = false;
+        accountSettingsState.petsDesktopOverlayDefaultEnabled = true;
         applySettingsSpy.mockClear();
         applyLocalSettingsSpy.mockClear();
         machineRpcWithServerScopeMock.mockReset();
@@ -933,6 +939,7 @@ describe('PetsSettingsScreen', () => {
 
         expect(applySettingsSpy).toHaveBeenCalledWith({
             petsSelectedPetRef: { kind: 'accountPet', accountPetId: accountPet.accountPetId },
+            petsEnabled: true,
         });
     });
 
@@ -957,6 +964,7 @@ describe('PetsSettingsScreen', () => {
 
         expect(applySettingsSpy).toHaveBeenCalledWith({
             petsSelectedPetRef: { kind: 'accountPet', accountPetId: accountPet.accountPetId },
+            petsEnabled: true,
         });
         expect(applyLocalSettingsSpy).toHaveBeenCalledWith({
             petsSelectedPetOverride: { kind: 'inherit' },
@@ -1041,6 +1049,7 @@ describe('PetsSettingsScreen', () => {
                 kind: 'happierManagedLocal',
                 sourceKey: importedLocalPet.sourceKey,
             },
+            petsEnabledOverride: 'enabled',
         });
         expect(upsertLocalPetSourceSpy).toHaveBeenCalledWith(expect.objectContaining({
             kind: 'happierManagedLocal',
@@ -1579,6 +1588,7 @@ describe('PetsSettingsScreen', () => {
         });
         expect(applySettingsSpy).toHaveBeenCalledWith({
             petsSelectedPetRef: { kind: 'accountPet', accountPetId: accountPet.accountPetId },
+            petsEnabled: true,
         });
         expect(screen.findByTestId(accountPetTestIds.source)).not.toBeNull();
     });
@@ -1645,5 +1655,84 @@ describe('PetsSettingsScreen', () => {
         expect(deviceOverrideMenu?.props.itemTrigger?.itemProps?.testID).toBeUndefined();
         const desktopOverrideMenu = screen.findAllByType('DropdownMenu')[1];
         expect(desktopOverrideMenu?.props.itemTrigger?.itemProps?.testID).toBeUndefined();
+    });
+
+    it('enables this device pet visibility and re-opens a closed desktop overlay when clicking a saved local pet tile', async () => {
+        localPetSourcesState.current = {
+            [importedLocalPetMetadata.sourceKey]: importedLocalPetMetadata,
+        };
+        accountSettingsState.petsEnabled = false;
+        localSettingsState.petsEnabledOverride = 'inherit';
+        localSettingsState.desktopPetOverlayEnabledOverride = 'disabled';
+
+        const { PetsSettingsScreen } = await import('./PetsSettingsScreen');
+        const screen = await renderScreen(<PetsSettingsScreen />);
+
+        await screen.pressByTestIdAsync(importedLocalPetTestIds.source);
+
+        expect(applyLocalSettingsSpy).toHaveBeenCalledWith({
+            petsSelectedPetOverride: {
+                kind: 'happierManagedLocal',
+                sourceKey: importedLocalPetMetadata.sourceKey,
+            },
+            petsEnabledOverride: 'enabled',
+            desktopPetOverlayEnabledOverride: 'inherit',
+        });
+    });
+
+    it('enables pets on this device and clears a disabled overlay override when turning desktop overlay controls on', async () => {
+        accountSettingsState.petsEnabled = false;
+        accountSettingsState.petsDesktopOverlayDefaultEnabled = false;
+        localSettingsState.petsEnabledOverride = 'inherit';
+        localSettingsState.desktopPetOverlayEnabledOverride = 'disabled';
+
+        const { PetsSettingsScreen } = await import('./PetsSettingsScreen');
+        const screen = await renderScreen(<PetsSettingsScreen />);
+
+        const overlayDefaultItem = findSettingsItemByTestId(screen, 'settings-pets-desktop-overlay-enabled');
+        const overlaySwitch = overlayDefaultItem?.findAll((node) => typeof node.props?.onValueChange === 'function')[0] ?? null;
+        expect(overlaySwitch).not.toBeNull();
+
+        await act(async () => {
+            overlaySwitch?.props.onValueChange?.(true);
+        });
+
+        expect(applySettingsSpy).toHaveBeenCalledWith({ petsDesktopOverlayDefaultEnabled: true });
+        expect(applyLocalSettingsSpy).toHaveBeenCalledWith({
+            desktopPetOverlayEnabledOverride: 'inherit',
+            petsEnabledOverride: 'enabled',
+        });
+
+        applyLocalSettingsSpy.mockClear();
+        const desktopOverrideMenu = screen.findAllByType('DropdownMenu')[1];
+        await act(async () => {
+            desktopOverrideMenu?.props.onSelect?.('enabled');
+        });
+
+        expect(applyLocalSettingsSpy).toHaveBeenCalledWith({
+            desktopPetOverlayEnabledOverride: 'enabled',
+            petsEnabledOverride: 'enabled',
+        });
+    });
+
+    it('clears blocking disabled overrides when re-enabling pets from the top-level toggle', async () => {
+        localSettingsState.petsEnabledOverride = 'disabled';
+        localSettingsState.desktopPetOverlayEnabledOverride = 'disabled';
+
+        const { PetsSettingsScreen } = await import('./PetsSettingsScreen');
+        const screen = await renderScreen(<PetsSettingsScreen />);
+
+        invokeTestInstanceHandler(
+            screen.findByTestId('settings-pets-enabled'),
+            'onValueChange',
+            true,
+            'settings-pets-enabled',
+        );
+
+        expect(applySettingsSpy).toHaveBeenCalledWith({ petsEnabled: true });
+        expect(applyLocalSettingsSpy).toHaveBeenCalledWith({
+            petsEnabledOverride: 'inherit',
+            desktopPetOverlayEnabledOverride: 'inherit',
+        });
     });
 });

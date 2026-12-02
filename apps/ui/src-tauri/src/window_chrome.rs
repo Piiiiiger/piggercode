@@ -358,6 +358,7 @@ pub async fn desktop_minimize_window(window: Window) -> Result<bool, String> {
     }
 
     window.minimize().map_err(|error| error.to_string())?;
+    crate::pet_overlay::on_main_window_backgrounded(window.app_handle());
     let _ = window.emit(
         DESKTOP_WINDOW_STATE_EVENT,
         resolve_desktop_window_state_payload_for_window(&window),
@@ -402,6 +403,7 @@ pub async fn desktop_close_window(window: Window) -> Result<bool, String> {
     match resolve_desktop_window_close_strategy(window.label()) {
         DesktopWindowCloseStrategy::Hide => {
             window.hide().map_err(|error| error.to_string())?;
+            crate::pet_overlay::on_main_window_backgrounded(window.app_handle());
         }
         DesktopWindowCloseStrategy::Close => {
             window.close().map_err(|error| error.to_string())?;
@@ -485,11 +487,20 @@ fn configure_main_window(app: &tauri::AppHandle, window: &WebviewWindow) {
     let close_strategy = resolve_desktop_window_close_strategy(window.label());
     if close_strategy == DesktopWindowCloseStrategy::Hide {
         let window_for_close = window.clone();
-        window.on_window_event(move |event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        window.on_window_event(move |event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window_for_close.hide();
+                crate::pet_overlay::on_main_window_backgrounded(window_for_close.app_handle());
             }
+            WindowEvent::Focused(false) => {
+                if window_for_close.is_minimized().unwrap_or(false)
+                    || !window_for_close.is_visible().unwrap_or(true)
+                {
+                    crate::pet_overlay::on_main_window_backgrounded(window_for_close.app_handle());
+                }
+            }
+            _ => {}
         });
     }
 

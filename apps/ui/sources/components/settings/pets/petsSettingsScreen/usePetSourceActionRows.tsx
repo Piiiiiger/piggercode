@@ -27,7 +27,7 @@ import type {
 } from './types';
 
 type UsePetSourceActionRowsParams = Readonly<{
-    applyLocalSettings: (patch: { petsSelectedPetOverride: PetSelectedPetOverride }) => void;
+    selectLocalPet: (sourceKey: string) => void;
     detectedPetRows: readonly DetectedPet[];
     importAccountPet: (pet: DetectedPet) => void | Promise<void>;
     importLocalPet: (pet: DetectedPet) => void | Promise<void>;
@@ -103,12 +103,7 @@ export function usePetSourceActionRows(params: UsePetSourceActionRowsParams): Re
             && params.petsSelectedPetOverride.sourceKey === pet.sourceKey,
         sourceTestID: sourceRowTestId('local', pet.sourceKey),
         actions: renderLocalPetActions(pet),
-        onPress: () => params.applyLocalSettings({
-            petsSelectedPetOverride: {
-                kind: 'happierManagedLocal',
-                sourceKey: pet.sourceKey,
-            },
-        }),
+        onPress: () => params.selectLocalPet(pet.sourceKey),
     })), [params, renderLocalPetActions]);
 
     const detectedPetTileRows = React.useMemo(() => {

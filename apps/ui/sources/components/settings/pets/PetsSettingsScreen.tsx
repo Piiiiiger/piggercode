@@ -41,7 +41,13 @@ import { PetsAccountSettingsSection } from './petsSettingsScreen/PetsAccountSett
 import { PetsDesktopOverlaySettingsSection } from './petsSettingsScreen/PetsDesktopOverlaySettingsSection';
 import { PetsLocalLibrarySection } from './petsSettingsScreen/PetsLocalLibrarySection';
 import {
+    buildActivateAccountPetPatches,
+    buildActivateLocalPetLocalSettingsPatch,
+    buildDesktopOverlayDefaultEnabledLocalSettingsPatch,
+    buildDesktopOverlayOverrideLocalSettingsPatch,
+    buildEnablePetsSwitchLocalSettingsPatch,
     buildImportPayload,
+    buildPetsDeviceOverrideLocalSettingsPatch,
     isDetectedPet,
     isManagedLocalPet,
     isRpcMethodNotAvailableError,
@@ -62,6 +68,7 @@ import type {
     LocalPetImportDiagnostic,
     LocalPetRemovalDiagnostic,
     LocalDevicePetRow,
+    PetEnabledOverride,
 } from './petsSettingsScreen/types';
 
 /** What the last detection found and the machine that found it: its previews and imports go back to that machine. */
@@ -208,6 +215,50 @@ function RelayPetsSettings() {
         return subscribeCodexPetRefresh(runPendingRefresh);
     }, [discoverPets]);
 
+    const selectLocalPet = React.useCallback((sourceKey: string) => {
+        applyLocalSettings(buildActivateLocalPetLocalSettingsPatch({
+            sourceKey,
+            accountPetsEnabled: settings.petsEnabled,
+            petsEnabledOverride: localSettings.petsEnabledOverride,
+            showDesktopOverlaySettings,
+            accountDesktopOverlayDefaultEnabled: settings.petsDesktopOverlayDefaultEnabled,
+            desktopPetOverlayEnabledOverride: localSettings.desktopPetOverlayEnabledOverride,
+        }));
+    }, [
+        applyLocalSettings,
+        localSettings.desktopPetOverlayEnabledOverride,
+        localSettings.petsEnabledOverride,
+        settings.petsDesktopOverlayDefaultEnabled,
+        settings.petsEnabled,
+        showDesktopOverlaySettings,
+    ]);
+
+    const activateAccountPet = React.useCallback((accountPetId: string, clearLocalSelectionOverride: boolean) => {
+        const { settingsPatch, localSettingsPatch } = buildActivateAccountPetPatches({
+            accountPetId,
+            accountPetsEnabled: settings.petsEnabled,
+            petsEnabledOverride: localSettings.petsEnabledOverride,
+            petsSelectedPetOverride: localSettings.petsSelectedPetOverride,
+            clearLocalSelectionOverride,
+            showDesktopOverlaySettings,
+            accountDesktopOverlayDefaultEnabled: settings.petsDesktopOverlayDefaultEnabled,
+            desktopPetOverlayEnabledOverride: localSettings.desktopPetOverlayEnabledOverride,
+        });
+        applySettings(settingsPatch);
+        if (localSettingsPatch) {
+            applyLocalSettings(localSettingsPatch);
+        }
+    }, [
+        applyLocalSettings,
+        applySettings,
+        localSettings.desktopPetOverlayEnabledOverride,
+        localSettings.petsEnabledOverride,
+        localSettings.petsSelectedPetOverride,
+        settings.petsDesktopOverlayDefaultEnabled,
+        settings.petsEnabled,
+        showDesktopOverlaySettings,
+    ]);
+
     const importLocalPet = React.useCallback(async (candidate: DiscoveredPetPackageV1) => {
         const target = discovery.target;
         if (!target) return;
@@ -242,19 +293,14 @@ function RelayPetsSettings() {
                 storage.getState().upsertLocalPetSource(metadata);
                 setImportedLocalPets((pets) => upsertByKey(pets, metadata, (pet) => pet.sourceKey));
             }
-            applyLocalSettings({
-                petsSelectedPetOverride: {
-                    kind: 'happierManagedLocal',
-                    sourceKey: importedPet.sourceKey,
-                },
-            });
+            selectLocalPet(importedPet.sourceKey);
         } catch {
             setLocalImportDiagnostic({ code: 'daemon_import_failed' });
             setImportedLocalPets((pets) => pets);
         } finally {
             importingLocalPetKeysRef.current.delete(importKey);
         }
-    }, [applyLocalSettings, discovery.target]);
+    }, [discovery.target, selectLocalPet]);
 
     const importAccountPet = React.useCallback(async (candidate: DiscoveredPetPackageV1) => {
         const target = discovery.target;
@@ -280,15 +326,13 @@ function RelayPetsSettings() {
             const pet = parsed.account.pet;
             storage.getState().upsertAccountPet(pet);
             setImportedAccountPets((pets) => upsertByKey(pets, pet, (entry) => entry.accountPetId));
-            applySettings({
-                petsSelectedPetRef: { kind: 'accountPet', accountPetId: pet.accountPetId },
-            });
+            activateAccountPet(pet.accountPetId, false);
         } catch {
             setImportedAccountPets((pets) => pets);
         } finally {
             importingAccountPetKeysRef.current.delete(importKey);
         }
-    }, [applySettings, discovery.target, syncEnabled]);
+    }, [activateAccountPet, discovery.target, syncEnabled]);
 
     const removeLocalPet = React.useCallback(async (pet: LocalDevicePetRow) => {
         if (removingLocalPetSourceKeysRef.current.has(pet.sourceKey)) return;
@@ -333,16 +377,70 @@ function RelayPetsSettings() {
     }, [applyLocalSettings, machines]);
 
     const handleSelectAccountPet = React.useCallback((accountPetId: string) => {
-        applySettings({
-            petsSelectedPetRef: {
-                kind: 'accountPet',
-                accountPetId,
-            },
+        activateAccountPet(accountPetId, true);
+    }, [activateAccountPet]);
+
+    const handlePetsEnabledChange = React.useCallback((enabled: boolean) => {
+        applySettings({ petsEnabled: enabled });
+        if (!enabled) return;
+        const localPatch = buildEnablePetsSwitchLocalSettingsPatch({
+            petsEnabledOverride: localSettings.petsEnabledOverride,
+            showDesktopOverlaySettings,
+            accountDesktopOverlayDefaultEnabled: settings.petsDesktopOverlayDefaultEnabled,
+            desktopPetOverlayEnabledOverride: localSettings.desktopPetOverlayEnabledOverride,
         });
-        if (localSettings.petsSelectedPetOverride.kind !== 'inherit') {
-            applyLocalSettings({ petsSelectedPetOverride: { kind: 'inherit' } });
+        if (localPatch) {
+            applyLocalSettings(localPatch);
         }
-    }, [applyLocalSettings, applySettings, localSettings.petsSelectedPetOverride.kind]);
+    }, [
+        applyLocalSettings,
+        applySettings,
+        localSettings.desktopPetOverlayEnabledOverride,
+        localSettings.petsEnabledOverride,
+        settings.petsDesktopOverlayDefaultEnabled,
+        showDesktopOverlaySettings,
+    ]);
+
+    const handlePetsEnabledOverrideChange = React.useCallback((override: PetEnabledOverride) => {
+        applyLocalSettings(buildPetsDeviceOverrideLocalSettingsPatch({
+            override,
+            showDesktopOverlaySettings,
+            accountDesktopOverlayDefaultEnabled: settings.petsDesktopOverlayDefaultEnabled,
+            desktopPetOverlayEnabledOverride: localSettings.desktopPetOverlayEnabledOverride,
+        }));
+    }, [
+        applyLocalSettings,
+        localSettings.desktopPetOverlayEnabledOverride,
+        settings.petsDesktopOverlayDefaultEnabled,
+        showDesktopOverlaySettings,
+    ]);
+
+    const handleDesktopOverlayDefaultEnabledChange = React.useCallback((enabled: boolean) => {
+        applySettings({ petsDesktopOverlayDefaultEnabled: enabled });
+        if (!enabled) return;
+        const localPatch = buildDesktopOverlayDefaultEnabledLocalSettingsPatch({
+            accountPetsEnabled: settings.petsEnabled,
+            petsEnabledOverride: localSettings.petsEnabledOverride,
+            desktopPetOverlayEnabledOverride: localSettings.desktopPetOverlayEnabledOverride,
+        });
+        if (localPatch) {
+            applyLocalSettings(localPatch);
+        }
+    }, [
+        applyLocalSettings,
+        applySettings,
+        localSettings.desktopPetOverlayEnabledOverride,
+        localSettings.petsEnabledOverride,
+        settings.petsEnabled,
+    ]);
+
+    const handleDesktopOverlayOverrideChange = React.useCallback((override: PetEnabledOverride) => {
+        applyLocalSettings(buildDesktopOverlayOverrideLocalSettingsPatch({
+            override,
+            accountPetsEnabled: settings.petsEnabled,
+            petsEnabledOverride: localSettings.petsEnabledOverride,
+        }));
+    }, [applyLocalSettings, localSettings.petsEnabledOverride, settings.petsEnabled]);
 
     const handleResetDesktopPetOverlayPosition = React.useCallback(() => {
         applyLocalSettings({
@@ -355,7 +453,7 @@ function RelayPetsSettings() {
     }, [applyLocalSettings]);
 
     const { detectedPetTileRows, localSelectorRows } = usePetSourceActionRows({
-        applyLocalSettings,
+        selectLocalPet,
         detectedPetRows,
         importAccountPet,
         importLocalPet,
@@ -393,8 +491,8 @@ function RelayPetsSettings() {
                 deviceOverrideOpen={deviceOverrideOpen}
                 onDeviceOverrideOpenChange={setDeviceOverrideOpen}
                 onCompanionSizeScaleChange={(value) => applyLocalSettings({ petsCompanionSizeScale: value })}
-                onPetsEnabledChange={(value) => applySettings({ petsEnabled: value })}
-                onPetsEnabledOverrideChange={(override) => applyLocalSettings({ petsEnabledOverride: override })}
+                onPetsEnabledChange={handlePetsEnabledChange}
+                onPetsEnabledOverrideChange={handlePetsEnabledOverrideChange}
                 overrideItems={overrideItems}
                 petsEnabled={settings.petsEnabled}
                 petsEnabledOverride={localSettings.petsEnabledOverride}
@@ -431,8 +529,8 @@ function RelayPetsSettings() {
                     desktopOverlayVisibilityModeOpen={desktopOverlayVisibilityModeOpen}
                     desktopPetOverlayEnabledOverride={localSettings.desktopPetOverlayEnabledOverride}
                     desktopPetOverlayVisibilityModeOverride={localSettings.desktopPetOverlayVisibilityModeOverride}
-                    onDefaultEnabledChange={(value) => applySettings({ petsDesktopOverlayDefaultEnabled: value })}
-                    onDesktopOverlayOverrideChange={(override) => applyLocalSettings({ desktopPetOverlayEnabledOverride: override })}
+                    onDefaultEnabledChange={handleDesktopOverlayDefaultEnabledChange}
+                    onDesktopOverlayOverrideChange={handleDesktopOverlayOverrideChange}
                     onDesktopOverlayOverrideOpenChange={setDesktopOverlayOverrideOpen}
                     onDesktopOverlayVisibilityModeOverrideChange={(override) => applyLocalSettings({ desktopPetOverlayVisibilityModeOverride: override })}
                     onDesktopOverlayVisibilityModeOpenChange={setDesktopOverlayVisibilityModeOpen}

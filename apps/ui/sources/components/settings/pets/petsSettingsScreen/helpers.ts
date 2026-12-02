@@ -12,7 +12,14 @@ import type {
     LocalDevicePetRow,
     ManagedLocalPet,
     PetEnabledOverride,
+    PetSelectedPetOverride,
 } from './types';
+
+export type PetVisibilityLocalSettingsPatch = {
+    petsSelectedPetOverride?: PetSelectedPetOverride;
+    petsEnabledOverride?: PetEnabledOverride;
+    desktopPetOverlayEnabledOverride?: PetEnabledOverride;
+};
 
 const PET_ENABLED_OVERRIDE_IDS = new Set(['inherit', 'enabled', 'disabled']);
 const DESKTOP_PET_OVERLAY_VISIBILITY_MODE_OVERRIDE_IDS = new Set([
@@ -28,6 +35,174 @@ export const REMOVE_FROM_DEVICE_ACTION_ID = 'remove-from-device';
 
 export function isPetEnabledOverride(value: string): value is PetEnabledOverride {
     return PET_ENABLED_OVERRIDE_IDS.has(value);
+}
+
+export function resolveEffectivePetOverrideEnabled(
+    override: PetEnabledOverride,
+    inherited: boolean,
+): boolean {
+    if (override === 'enabled') return true;
+    if (override === 'disabled') return false;
+    return inherited;
+}
+
+function resolveEnablePetOverrideValue(inherited: boolean): PetEnabledOverride {
+    return inherited ? 'inherit' : 'enabled';
+}
+
+export function buildActivateLocalPetLocalSettingsPatch(params: Readonly<{
+    sourceKey: string;
+    accountPetsEnabled: boolean;
+    petsEnabledOverride: PetEnabledOverride;
+    showDesktopOverlaySettings: boolean;
+    accountDesktopOverlayDefaultEnabled: boolean;
+    desktopPetOverlayEnabledOverride: PetEnabledOverride;
+}>): PetVisibilityLocalSettingsPatch {
+    const patch: PetVisibilityLocalSettingsPatch = {
+        petsSelectedPetOverride: {
+            kind: 'happierManagedLocal',
+            sourceKey: params.sourceKey,
+        },
+    };
+    if (!resolveEffectivePetOverrideEnabled(params.petsEnabledOverride, params.accountPetsEnabled)) {
+        patch.petsEnabledOverride = resolveEnablePetOverrideValue(params.accountPetsEnabled);
+    }
+    if (
+        params.showDesktopOverlaySettings
+        && !resolveEffectivePetOverrideEnabled(
+            params.desktopPetOverlayEnabledOverride,
+            params.accountDesktopOverlayDefaultEnabled,
+        )
+    ) {
+        patch.desktopPetOverlayEnabledOverride = resolveEnablePetOverrideValue(
+            params.accountDesktopOverlayDefaultEnabled,
+        );
+    }
+    return patch;
+}
+
+export function buildActivateAccountPetPatches(params: Readonly<{
+    accountPetId: string;
+    accountPetsEnabled: boolean;
+    petsEnabledOverride: PetEnabledOverride;
+    petsSelectedPetOverride: PetSelectedPetOverride;
+    clearLocalSelectionOverride: boolean;
+    showDesktopOverlaySettings: boolean;
+    accountDesktopOverlayDefaultEnabled: boolean;
+    desktopPetOverlayEnabledOverride: PetEnabledOverride;
+}>): Readonly<{
+    settingsPatch: {
+        petsSelectedPetRef: { kind: 'accountPet'; accountPetId: string };
+        petsEnabled?: true;
+    };
+    localSettingsPatch: PetVisibilityLocalSettingsPatch | null;
+}> {
+    const settingsPatch: {
+        petsSelectedPetRef: { kind: 'accountPet'; accountPetId: string };
+        petsEnabled?: true;
+    } = {
+        petsSelectedPetRef: {
+            kind: 'accountPet',
+            accountPetId: params.accountPetId,
+        },
+        ...(params.accountPetsEnabled ? {} : { petsEnabled: true }),
+    };
+    const localPatch: PetVisibilityLocalSettingsPatch = {};
+    if (params.clearLocalSelectionOverride && params.petsSelectedPetOverride.kind !== 'inherit') {
+        localPatch.petsSelectedPetOverride = { kind: 'inherit' };
+    }
+    if (params.petsEnabledOverride === 'disabled') {
+        localPatch.petsEnabledOverride = 'inherit';
+    }
+    if (
+        params.showDesktopOverlaySettings
+        && !resolveEffectivePetOverrideEnabled(
+            params.desktopPetOverlayEnabledOverride,
+            params.accountDesktopOverlayDefaultEnabled,
+        )
+    ) {
+        localPatch.desktopPetOverlayEnabledOverride = resolveEnablePetOverrideValue(
+            params.accountDesktopOverlayDefaultEnabled,
+        );
+    }
+    return {
+        settingsPatch,
+        localSettingsPatch: Object.keys(localPatch).length > 0 ? localPatch : null,
+    };
+}
+
+export function buildEnablePetsSwitchLocalSettingsPatch(params: Readonly<{
+    petsEnabledOverride: PetEnabledOverride;
+    showDesktopOverlaySettings: boolean;
+    accountDesktopOverlayDefaultEnabled: boolean;
+    desktopPetOverlayEnabledOverride: PetEnabledOverride;
+}>): PetVisibilityLocalSettingsPatch | null {
+    const localPatch: PetVisibilityLocalSettingsPatch = {};
+    if (params.petsEnabledOverride === 'disabled') {
+        localPatch.petsEnabledOverride = 'inherit';
+    }
+    if (params.showDesktopOverlaySettings && params.desktopPetOverlayEnabledOverride === 'disabled') {
+        localPatch.desktopPetOverlayEnabledOverride = resolveEnablePetOverrideValue(
+            params.accountDesktopOverlayDefaultEnabled,
+        );
+    }
+    return Object.keys(localPatch).length > 0 ? localPatch : null;
+}
+
+export function buildPetsDeviceOverrideLocalSettingsPatch(params: Readonly<{
+    override: PetEnabledOverride;
+    showDesktopOverlaySettings: boolean;
+    accountDesktopOverlayDefaultEnabled: boolean;
+    desktopPetOverlayEnabledOverride: PetEnabledOverride;
+}>): PetVisibilityLocalSettingsPatch {
+    const localPatch: PetVisibilityLocalSettingsPatch = {
+        petsEnabledOverride: params.override,
+    };
+    if (
+        params.override === 'enabled'
+        && params.showDesktopOverlaySettings
+        && !resolveEffectivePetOverrideEnabled(
+            params.desktopPetOverlayEnabledOverride,
+            params.accountDesktopOverlayDefaultEnabled,
+        )
+    ) {
+        localPatch.desktopPetOverlayEnabledOverride = resolveEnablePetOverrideValue(
+            params.accountDesktopOverlayDefaultEnabled,
+        );
+    }
+    return localPatch;
+}
+
+export function buildDesktopOverlayDefaultEnabledLocalSettingsPatch(params: Readonly<{
+    accountPetsEnabled: boolean;
+    petsEnabledOverride: PetEnabledOverride;
+    desktopPetOverlayEnabledOverride: PetEnabledOverride;
+}>): PetVisibilityLocalSettingsPatch | null {
+    const localPatch: PetVisibilityLocalSettingsPatch = {};
+    if (params.desktopPetOverlayEnabledOverride === 'disabled') {
+        localPatch.desktopPetOverlayEnabledOverride = 'inherit';
+    }
+    if (!resolveEffectivePetOverrideEnabled(params.petsEnabledOverride, params.accountPetsEnabled)) {
+        localPatch.petsEnabledOverride = resolveEnablePetOverrideValue(params.accountPetsEnabled);
+    }
+    return Object.keys(localPatch).length > 0 ? localPatch : null;
+}
+
+export function buildDesktopOverlayOverrideLocalSettingsPatch(params: Readonly<{
+    override: PetEnabledOverride;
+    accountPetsEnabled: boolean;
+    petsEnabledOverride: PetEnabledOverride;
+}>): PetVisibilityLocalSettingsPatch {
+    const localPatch: PetVisibilityLocalSettingsPatch = {
+        desktopPetOverlayEnabledOverride: params.override,
+    };
+    if (
+        params.override === 'enabled'
+        && !resolveEffectivePetOverrideEnabled(params.petsEnabledOverride, params.accountPetsEnabled)
+    ) {
+        localPatch.petsEnabledOverride = resolveEnablePetOverrideValue(params.accountPetsEnabled);
+    }
+    return localPatch;
 }
 
 export function isDesktopPetOverlayVisibilityModeOverride(

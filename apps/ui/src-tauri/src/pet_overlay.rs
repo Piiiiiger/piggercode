@@ -36,10 +36,10 @@ use self::storage::{
     resolve_pet_overlay_drag_offset_path, sanitize_drag_offset, PersistedPetOverlayDragOffset,
 };
 use self::window_lifecycle::{
-    ensure_pet_overlay_window, park_pet_overlay_window_offscreen,
-    resolve_pet_overlay_available_monitor_rects, resolve_pet_overlay_ignore_cursor_events,
-    resolve_pet_overlay_monitor_rect_with_id, set_pet_overlay_window_frame,
-    show_pet_overlay_window_if_hidden,
+    apply_pet_overlay_macos_window_settings, ensure_pet_overlay_window,
+    park_pet_overlay_window_offscreen, resolve_pet_overlay_available_monitor_rects,
+    resolve_pet_overlay_ignore_cursor_events, resolve_pet_overlay_monitor_rect_with_id,
+    set_pet_overlay_window_frame, show_pet_overlay_window_if_hidden,
 };
 
 pub(crate) const PET_OVERLAY_WINDOW_LABEL: &str = "pet_overlay";
@@ -192,17 +192,46 @@ pub fn register<R: Runtime + 'static>(app: &mut App<R>) -> tauri::Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MainWindowOverlayOwnership {
+    Visible,
+    Backgrounded,
+    Absent,
+}
+
+fn resolve_main_window_overlay_ownership<R: Runtime>(
+    app: &AppHandle<R>,
+) -> MainWindowOverlayOwnership {
+    let Some(main_window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        return MainWindowOverlayOwnership::Absent;
+    };
+    let is_visible = main_window.is_visible().unwrap_or(true);
+    let is_minimized = main_window.is_minimized().unwrap_or(false);
+    if is_visible && !is_minimized {
+        MainWindowOverlayOwnership::Visible
+    } else {
+        MainWindowOverlayOwnership::Backgrounded
+    }
+}
+
 fn resolve_sync_desktop_pet_overlay_caller_action(
     caller_label: &str,
-    main_window_present: bool,
+    main_window_ownership: MainWindowOverlayOwnership,
     policy_enabled: bool,
 ) -> SyncDesktopPetOverlayCallerAction {
     if caller_label == PET_OVERLAY_WINDOW_LABEL {
-        if main_window_present {
-            return SyncDesktopPetOverlayCallerAction::IgnoreWhileMainWindowOwnsOverlay;
-        }
-        if !policy_enabled {
-            return SyncDesktopPetOverlayCallerAction::DestroyStandaloneOverlay;
+        match main_window_ownership {
+            MainWindowOverlayOwnership::Visible => {
+                return SyncDesktopPetOverlayCallerAction::IgnoreWhileMainWindowOwnsOverlay;
+            }
+            MainWindowOverlayOwnership::Backgrounded => {
+                return SyncDesktopPetOverlayCallerAction::ApplyPayload;
+            }
+            MainWindowOverlayOwnership::Absent => {
+                if !policy_enabled {
+                    return SyncDesktopPetOverlayCallerAction::DestroyStandaloneOverlay;
+                }
+            }
         }
     }
     SyncDesktopPetOverlayCallerAction::ApplyPayload
@@ -294,9 +323,22 @@ pub(crate) fn retain_for_menu_bar(app: &AppHandle) -> bool {
     };
     if retain && should_show {
         let _ = window.set_always_on_top(always_on_top);
+        let _ = window.set_visible_on_all_workspaces(true);
+        let _ = apply_pet_overlay_macos_window_settings(&window);
         let _ = show_pet_overlay_window_if_hidden(&window);
     }
     retain
+}
+
+/// Re-asserts an enabled pet overlay's native visibility and hands live sync ownership to the
+/// overlay window while the main window is hidden or minimized (where WebKit throttles timers).
+pub(crate) fn on_main_window_backgrounded(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if retain_for_menu_bar(&handle) {
+            notify_menu_bar_mode_changed(&handle, true);
+        }
+    });
 }
 
 pub(crate) fn notify_menu_bar_mode_changed(app: &AppHandle, active: bool) {
@@ -654,7 +696,7 @@ pub fn sync_desktop_pet_overlay_state<R: Runtime>(
 
     match resolve_sync_desktop_pet_overlay_caller_action(
         caller_window.label(),
-        app.get_webview_window(MAIN_WINDOW_LABEL).is_some(),
+        resolve_main_window_overlay_ownership(&app),
         payload.policy.enabled,
     ) {
         SyncDesktopPetOverlayCallerAction::IgnoreWhileMainWindowOwnsOverlay => return Ok(()),
@@ -2020,23 +2062,59 @@ mod tests {
     #[test]
     fn enforces_single_writer_ownership_between_main_and_standalone_overlay_sync() {
         assert_eq!(
-            resolve_sync_desktop_pet_overlay_caller_action("main", true, true),
+            resolve_sync_desktop_pet_overlay_caller_action(
+                "main",
+                MainWindowOverlayOwnership::Visible,
+                true,
+            ),
             SyncDesktopPetOverlayCallerAction::ApplyPayload,
         );
         assert_eq!(
-            resolve_sync_desktop_pet_overlay_caller_action("main", true, false),
+            resolve_sync_desktop_pet_overlay_caller_action(
+                "main",
+                MainWindowOverlayOwnership::Visible,
+                false,
+            ),
             SyncDesktopPetOverlayCallerAction::ApplyPayload,
         );
         assert_eq!(
-            resolve_sync_desktop_pet_overlay_caller_action(PET_OVERLAY_WINDOW_LABEL, true, true),
+            resolve_sync_desktop_pet_overlay_caller_action(
+                PET_OVERLAY_WINDOW_LABEL,
+                MainWindowOverlayOwnership::Visible,
+                true,
+            ),
             SyncDesktopPetOverlayCallerAction::IgnoreWhileMainWindowOwnsOverlay,
         );
         assert_eq!(
-            resolve_sync_desktop_pet_overlay_caller_action(PET_OVERLAY_WINDOW_LABEL, false, true),
+            resolve_sync_desktop_pet_overlay_caller_action(
+                PET_OVERLAY_WINDOW_LABEL,
+                MainWindowOverlayOwnership::Backgrounded,
+                true,
+            ),
             SyncDesktopPetOverlayCallerAction::ApplyPayload,
         );
         assert_eq!(
-            resolve_sync_desktop_pet_overlay_caller_action(PET_OVERLAY_WINDOW_LABEL, false, false),
+            resolve_sync_desktop_pet_overlay_caller_action(
+                PET_OVERLAY_WINDOW_LABEL,
+                MainWindowOverlayOwnership::Backgrounded,
+                false,
+            ),
+            SyncDesktopPetOverlayCallerAction::ApplyPayload,
+        );
+        assert_eq!(
+            resolve_sync_desktop_pet_overlay_caller_action(
+                PET_OVERLAY_WINDOW_LABEL,
+                MainWindowOverlayOwnership::Absent,
+                true,
+            ),
+            SyncDesktopPetOverlayCallerAction::ApplyPayload,
+        );
+        assert_eq!(
+            resolve_sync_desktop_pet_overlay_caller_action(
+                PET_OVERLAY_WINDOW_LABEL,
+                MainWindowOverlayOwnership::Absent,
+                false,
+            ),
             SyncDesktopPetOverlayCallerAction::DestroyStandaloneOverlay,
         );
     }
