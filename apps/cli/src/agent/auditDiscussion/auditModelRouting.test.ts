@@ -365,4 +365,109 @@ describe('auditModelRouting (U1b)', () => {
     }
     expect(activeLeases).toBe(0);
   });
+
+  it('routes explicit slotsByTier selections (explicit provider+model+effort, high 1-slot off, and explicit same-provider custom model)', async () => {
+    const calls: Array<{ slotId: string; agentId: string; modelId?: string; effort?: string | null; prompt: string }> = [];
+    const customSettings: AuditDiscussionSettingsV1 = {
+      ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      defaultEnabled: true,
+      slotsByTier: {
+        standard: {
+          slot1: {
+            targetMode: 'provider',
+            agentId: 'codex',
+            modelMode: 'custom',
+            modelId: 'gpt-5.4',
+            sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+              updatedAt: 1,
+              overrides: { reasoning_effort: { updatedAt: 1, value: 'high' } },
+            }),
+          },
+        },
+        high: {
+          slot1: {
+            targetMode: 'provider',
+            agentId: 'claude',
+            modelMode: 'custom',
+            modelId: 'claude-opus-4-6',
+            sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+              updatedAt: 1,
+              overrides: { reasoning_effort: { updatedAt: 1, value: 'high' } },
+            }),
+          },
+          slot2: {
+            targetMode: 'off',
+            modelMode: 'auto',
+          },
+        },
+      },
+    } as any;
+
+    const executor = createAuditRoundExecutor({
+      getSettings: () => customSettings,
+      getPrimaryModelInfo: () => ({ modelId: 'gpt-5.4', reasoningEffort: 'medium' }),
+      leaseAdapter: {
+        listCandidates: async (agentId) => [{ accountId: `${agentId}-1`, lowestRemainingPercent: 80 }],
+        acquireLease: async ({ agentId }) => ({
+          accountId: `${agentId}-1`,
+          lowestRemainingPercent: 80,
+          release: async () => undefined,
+        }),
+      },
+      runPrompt: async (p) => {
+        calls.push({
+          slotId: p.slotId,
+          agentId: p.agentId,
+          modelId: p.modelId,
+          effort: p.sessionConfigOptionOverrides?.overrides?.reasoning_effort?.value as string | undefined ?? null,
+          prompt: p.prompt,
+        });
+        return '{"verdict":"no_material_issues","summary":"ok","points":[]}';
+      },
+    });
+
+    // 1. Primary is codex, standard slot1 explicitly chose codex gpt-5.4 (high) -> honors custom codex + marks sameProviderAdversarial!
+    const stdRes = await executor({
+      sessionId: 'sess-slot',
+      discussionId: 'disc-slot-1',
+      primaryAgentId: 'codex',
+      tier: 'standard',
+      round: 1,
+      approvedReserveKeys: [],
+      buildPrompt: ({ sameProviderAdversarial }) => `same=${sameProviderAdversarial}`,
+      signal: new AbortController().signal,
+    });
+    expect(stdRes).toHaveLength(1);
+    expect(stdRes[0]?.outcome).toBe('succeeded');
+    if (stdRes[0]?.outcome === 'succeeded') {
+      expect(stdRes[0].participant.effectiveAgentId).toBe('codex');
+      expect(stdRes[0].participant.effectiveModelId).toBe('gpt-5.4');
+      expect(stdRes[0].participant.effectiveReasoningEffort).toBe('high');
+      expect(stdRes[0].participant.sameProviderAdversarial).toBe(true);
+      expect(stdRes[0].participant.badges).toContain('same_provider_adversarial');
+    }
+    expect(calls[0]?.prompt).toBe('same=true');
+
+    // 2. High tier with slot2 = 'off' runs ONLY auditor-1 (claude-opus-4-6)
+    calls.length = 0;
+    const highSingle = await executor({
+      sessionId: 'sess-slot',
+      discussionId: 'disc-slot-2',
+      primaryAgentId: 'agy',
+      tier: 'high',
+      round: 1,
+      approvedReserveKeys: [],
+      buildPrompt: ({ sameProviderAdversarial }) => `same=${sameProviderAdversarial}`,
+      signal: new AbortController().signal,
+    });
+    expect(highSingle).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      slotId: 'auditor-1',
+      agentId: 'claude',
+      modelId: 'claude-opus-4-6',
+      effort: 'high',
+      prompt: 'same=false',
+    });
+  });
 });

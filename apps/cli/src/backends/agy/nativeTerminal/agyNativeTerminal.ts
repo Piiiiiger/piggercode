@@ -229,7 +229,7 @@ async function materializeAgySessionAuditCustomizations(params: Readonly<{
     '',
     'Invoke the session audit coordinator via shell commands (uses `$PIGGERCODE_AUDIT_ENDPOINT_URL` in your environment):',
     '',
-    `- Start: \`${cliPrefix} session audit start --input-json '<json>' --json\``,
+    `- Start (auto-classify tier="standard"|"high"): \`${cliPrefix} session audit start --input-json '<json>' --json\``,
     `- Wait (<=45s per poll): \`${cliPrefix} session audit wait --input-json '<json>' --json\``,
     `- Reply (revise / defend with path+lines / ask_user): \`${cliPrefix} session audit reply --input-json '<json>' --json\``,
     `- Status (read-only): \`${cliPrefix} session audit status --input-json '{}' --json\``,

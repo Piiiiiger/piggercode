@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   AuditEvidenceRefV1Schema,
   AuditPointSeveritySchema,
+  isSessionAuditEnabled,
   type AuditAgentId,
   type AuditBriefV1,
   type AuditDiscussionLedgerV1,
@@ -309,13 +310,21 @@ export function buildSessionAuditTurnPromptContent(params: Readonly<{
     );
   }
 
-  if (mode === 'standard' || mode === 'high') {
+  if (isSessionAuditEnabled(mode)) {
+    const fixedTierHint =
+      mode === 'high' || mode === 'standard'
+        ? ` (default tier="${mode}" unless task scope warrants upgrading to "high")`
+        : '';
     blocks.push(
       [
         `[PIGGERCODE_AUDIT_MODE=${mode}]`,
-        `Adversarial Audit Discussion is ENABLED (${mode} importance tier) for this session.`,
-        'Before editing repository source files for any non-trivial implementation, bug fix, or architectural change:',
-        '1. Inspect the relevant canonical owners first, then call MCP tool `audit_start` with `{ requestId, brief }` (`kind`: "proposal" or "diff", `goal`, `ownerPaths`, `summary`, `risksOrAssumptions`).',
+        `Adversarial Audit Discussion is ENABLED for this session${fixedTierHint}.`,
+        'Automatically classify each user request before modifying repository source files:',
+        '- Direct execution (DO NOT start audit): pure Q&A, explanations, read-only diagnosis, status checks, or trivial 1-line copy/typo tweaks.',
+        '- `"tier": "standard"` (normal task): routine feature additions, localized bug fixes, single-module refactors, or UI adjustments.',
+        '- `"tier": "high"` (high-importance task): multi-package or architectural changes, protocol/schema/persistence/migration changes, auth/security/process-lifecycle logic, or high-blast-radius refactors.',
+        'Workflow for `"standard"` and `"high"` tasks:',
+        '1. Inspect the relevant canonical owners first, then call `audit_start` with `{ "requestId": "<unique-id>", "tier": "standard" | "high", "brief": { "kind": "proposal" | "diff", "goal": "...", "ownerPaths": [...], "summary": "...", "risksOrAssumptions": [...] } }`.',
         '2. Poll `audit_wait({ discussionId, afterRevision, timeoutSeconds: 45 })` until status leaves `"running"`.',
         '3. If status is `"awaiting_primary"`, evaluate every open blocker/major point critically (do NOT blindly concede — apply the Deletion Test, revise real flaws, `defend` sound designs with workspace `path` + `lineStart..lineEnd` evidence, or `ask_user` on product tradeoffs) via `audit_reply`, then `audit_wait` again.',
         '4. If status is `"awaiting_user"`, summarize the open disagreement briefly and stop your turn so the user can decide in the Audit Panel.',

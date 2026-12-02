@@ -2719,10 +2719,10 @@ In development source, native terminal sessions (`claude`, `codex`, and `agy`) h
 session-scoped adversarial audit discussion coordinator (`apps/cli/src/agent/auditDiscussion/AuditDiscussionService.ts`)
 above the replaceable provider child process in `runNativeTerminalSession.ts`:
 
-- **Single ledger writer and crash self-healing.** `AuditDiscussionService` persists
+- **Single ledger writer, ON/OFF session mode with agent task-tier classification, and crash self-healing.** `AuditDiscussionService` persists
   `AuditDiscussionLedgerV1` at `<activeServerDir>/sessions/<sessionId>/audit-ledger.json`
-  and projects compact `auditDiscussionModeV1` / `auditDiscussionSummaryV1` onto session
-  metadata. Reopening a session atomically converts any leftover `status: 'running'`
+  and projects compact `auditDiscussionModeV1` (`'off' | 'on'`, preserving compatibility with `'standard' | 'high'`) and `auditDiscussionSummaryV1` onto session
+  metadata. When enabled (`mode !== 'off'`), the primary agent classifies non-trivial coding work into `tier: "standard"` (1 auditor slot, up to 2 rounds) or `tier: "high"` (up to 2 auditor slots configured in `auditDiscussionSettingsV1.slotsByTier`, up to 3 rounds) on `audit_start`. Reopening a session atomically converts any leftover `status: 'running'`
   ledger from an interrupted runner into `incomplete` while preserving completed
   findings, `committedMutations`, pending user decisions, and any unacknowledged
   `finalDirective`.

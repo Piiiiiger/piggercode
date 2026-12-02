@@ -6,35 +6,68 @@ import {
   AuditDiscussionLedgerV1Schema,
   AuditDiscussionSettingsV1Schema,
   AuditReplyInputV1Schema,
+  AuditStartInputV1Schema,
   AuditWaitInputV1Schema,
   DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
   SESSION_RPC_METHODS,
+  SessionAuditModeSchema,
   buildAcpConfigOptionOverridesV1,
   coerceAuditDiscussionSettingsV1,
+  isSessionAuditEnabled,
 } from '../index.js';
 
 describe('auditDiscussion protocol contracts', () => {
-  it('exposes canonical session audit RPC methods and reserve floor constant', () => {
+  it('exposes canonical session audit RPC methods, on/off session mode, and agent-classified start tier', () => {
     expect(AUDIT_RESERVE_FLOOR_PERCENT).toBe(15);
     expect(AUDIT_WAIT_MAX_TIMEOUT_SECONDS).toBe(45);
     expect(SESSION_RPC_METHODS.SESSION_AUDIT_SET_MODE).toBe('session.audit.setMode');
     expect(SESSION_RPC_METHODS.SESSION_AUDIT_GET).toBe('session.audit.get');
     expect(SESSION_RPC_METHODS.SESSION_AUDIT_DECIDE).toBe('session.audit.decide');
     expect(SESSION_RPC_METHODS.SESSION_AUDIT_ABORT).toBe('session.audit.abort');
+
+    expect(SessionAuditModeSchema.parse('on')).toBe('on');
+    expect(SessionAuditModeSchema.parse('off')).toBe('off');
+    // Backward compatibility with persisted 0.3.77/0.3.78 session modes
+    expect(SessionAuditModeSchema.parse('standard')).toBe('standard');
+    expect(SessionAuditModeSchema.parse('high')).toBe('high');
+    expect(isSessionAuditEnabled('off')).toBe(false);
+    expect(isSessionAuditEnabled('on')).toBe(true);
+    expect(isSessionAuditEnabled('standard')).toBe(true);
+    expect(isSessionAuditEnabled('high')).toBe(true);
+
+    const parsedStart = AuditStartInputV1Schema.parse({
+      requestId: 'req-1',
+      tier: 'high',
+      brief: {
+        kind: 'proposal',
+        goal: 'Refactor session protocol',
+        ownerPaths: ['packages/protocol/src/rpc.ts'],
+        summary: 'Add tier routing',
+        risksOrAssumptions: [],
+      },
+    });
+    expect(parsedStart.tier).toBe('high');
   });
 
-  it('validates 3x2 provider tier presets, allowing reasoning_effort on claude/codex while rejecting it on agy', () => {
+  it('validates tier-based auditor slots (standard 1 slot, high up to 2 slots), defaultEnabled, and agy effort restrictions', () => {
     expect(AuditDiscussionSettingsV1Schema.parse(DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1)).toEqual(
       DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
     );
+    expect(DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.defaultEnabled).toBe(false);
+    expect(DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.slotsByTier.standard.slot1.targetMode).toBe('auto');
+    expect(DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.slotsByTier.high.slot1.targetMode).toBe('auto');
+    expect(DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.slotsByTier.high.slot2.targetMode).toBe('auto');
 
-    const validCustom = {
-      v: 1 as const,
-      presetsByTier: {
+    const validSlotSettings = {
+      ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      defaultEnabled: true,
+      slotsByTier: {
         standard: {
-          claude: {
-            mode: 'custom' as const,
-            modelId: 'claude-sonnet-4-6',
+          slot1: {
+            targetMode: 'provider' as const,
+            agentId: 'codex' as const,
+            modelMode: 'custom' as const,
+            modelId: 'gpt-5.4',
             sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
               updatedAt: 100,
               overrides: {
@@ -42,9 +75,13 @@ describe('auditDiscussion protocol contracts', () => {
               },
             }),
           },
-          codex: {
-            mode: 'custom' as const,
-            modelId: 'gpt-5.4',
+        },
+        high: {
+          slot1: {
+            targetMode: 'provider' as const,
+            agentId: 'claude' as const,
+            modelMode: 'custom' as const,
+            modelId: 'claude-opus-4-6',
             sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
               updatedAt: 100,
               overrides: {
@@ -52,24 +89,37 @@ describe('auditDiscussion protocol contracts', () => {
               },
             }),
           },
-          agy: {
-            mode: 'custom' as const,
-            modelId: 'gemini-4-carbon-low',
+          slot2: {
+            targetMode: 'off' as const,
+            modelMode: 'auto' as const,
           },
         },
-        high: DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.presetsByTier.high,
       },
     };
-    expect(AuditDiscussionSettingsV1Schema.safeParse(validCustom).success).toBe(true);
+    expect(AuditDiscussionSettingsV1Schema.safeParse(validSlotSettings).success).toBe(true);
 
-    const invalidAgyEffort = {
-      ...validCustom,
-      presetsByTier: {
-        ...validCustom.presetsByTier,
+    // Slot 1 cannot be turned 'off' (disabling audit is owned by the session ON/OFF switch)
+    const invalidOffSlot1 = {
+      ...validSlotSettings,
+      slotsByTier: {
+        ...validSlotSettings.slotsByTier,
         standard: {
-          ...validCustom.presetsByTier.standard,
-          agy: {
-            mode: 'custom' as const,
+          slot1: { targetMode: 'off' as const, modelMode: 'auto' as const },
+        },
+      },
+    };
+    expect(AuditDiscussionSettingsV1Schema.safeParse(invalidOffSlot1).success).toBe(false);
+
+    // Antigravity (agy) embeds effort in modelId and rejects reasoning_effort overrides in slots
+    const invalidAgySlotEffort = {
+      ...validSlotSettings,
+      slotsByTier: {
+        ...validSlotSettings.slotsByTier,
+        standard: {
+          slot1: {
+            targetMode: 'provider' as const,
+            agentId: 'agy' as const,
+            modelMode: 'custom' as const,
             modelId: 'gemini-4-carbon-high',
             sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
               updatedAt: 100,
@@ -81,25 +131,13 @@ describe('auditDiscussion protocol contracts', () => {
         },
       },
     };
-    expect(AuditDiscussionSettingsV1Schema.safeParse(invalidAgyEffort).success).toBe(false);
+    expect(AuditDiscussionSettingsV1Schema.safeParse(invalidAgySlotEffort).success).toBe(false);
 
-    const coerced = coerceAuditDiscussionSettingsV1(invalidAgyEffort);
-    expect(coerced.presetsByTier.standard.agy.modelId).toBe('gemini-4-carbon-high');
-    expect(coerced.presetsByTier.standard.agy.sessionConfigOptionOverrides).toBeUndefined();
-
-    const customMissingModel = {
-      ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
-      presetsByTier: {
-        ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.presetsByTier,
-        high: {
-          ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.presetsByTier.high,
-          codex: {
-            mode: 'custom' as const,
-          },
-        },
-      },
-    };
-    expect(AuditDiscussionSettingsV1Schema.safeParse(customMissingModel).success).toBe(false);
+    const coerced = coerceAuditDiscussionSettingsV1(invalidAgySlotEffort);
+    expect(coerced.defaultEnabled).toBe(true);
+    expect(coerced.slotsByTier.standard.slot1.agentId).toBe('agy');
+    expect(coerced.slotsByTier.standard.slot1.modelId).toBe('gemini-4-carbon-high');
+    expect(coerced.slotsByTier.standard.slot1.sessionConfigOptionOverrides).toBeUndefined();
   });
 
   it('enforces action-specific fields on audit_reply and <=45s bound on audit_wait', () => {

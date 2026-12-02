@@ -2,7 +2,10 @@ import { resolveAgentIdFromSessionMetadata, resolveVendorResumeIdFromSessionMeta
 import {
     AgyAccountAssignmentV1Schema,
     ConnectedServiceBindingsV1Schema,
+    SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY,
+    SessionAuditDiscussionModeV1Schema,
     TerminalAccountAssignmentV1Schema,
+    type SessionAuditMode,
 } from '@piggercode/protocol';
 
 import { agentSupportsNativeTerminalSessions, getAgentCore } from '@/agents/registry/registryCore';
@@ -19,6 +22,7 @@ export function buildTerminalReopenOptions(params: Readonly<{
     machineId: string;
     directory: string;
     serverId: string | null;
+    auditDiscussionMode?: SessionAuditMode;
 }>): ResumeSessionOptions | null {
     const metadata = params.session.metadata;
     const agentId = resolveAgentIdFromSessionMetadata(metadata);
@@ -28,6 +32,12 @@ export function buildTerminalReopenOptions(params: Readonly<{
     const agyAssign = AgyAccountAssignmentV1Schema.safeParse(metaRecord?.agyAccountAssignmentV1);
     const termAssign = TerminalAccountAssignmentV1Schema.safeParse(metaRecord?.terminalAccountAssignmentV1);
     const bindings = ConnectedServiceBindingsV1Schema.safeParse(metaRecord?.connectedServices);
+    const persistedAuditMode = SessionAuditDiscussionModeV1Schema.safeParse(
+        metaRecord?.[SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY],
+    );
+    const effectiveAuditMode =
+        params.auditDiscussionMode
+        ?? (persistedAuditMode.success ? persistedAuditMode.data.mode : undefined);
     const updatedAt = typeof metaRecord?.connectedServicesUpdatedAt === 'number' && Number.isFinite(metaRecord.connectedServicesUpdatedAt)
         ? metaRecord.connectedServicesUpdatedAt
         : undefined;
@@ -42,5 +52,6 @@ export function buildTerminalReopenOptions(params: Readonly<{
         ...(termAssign.success ? { terminalAccountAssignmentV1: termAssign.data } : {}),
         ...(bindings.success ? { connectedServices: bindings.data } : {}),
         ...(bindings.success && updatedAt !== undefined ? { connectedServicesUpdatedAt: updatedAt } : {}),
+        ...(effectiveAuditMode ? { auditDiscussionMode: effectiveAuditMode } : {}),
     };
 }

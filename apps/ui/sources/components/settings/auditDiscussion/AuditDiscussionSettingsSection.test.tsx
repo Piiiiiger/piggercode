@@ -18,15 +18,16 @@ const discoverMachineModelsSpy = vi.hoisted(() =>
     value: {
       availableModels: [
         {
-          id: 'claude-opus-5-5',
-          name: 'Opus 5.5',
+          id: 'gpt-5.4',
+          name: 'GPT-5.4',
           modelOptions: [
             {
               id: 'reasoning_effort',
               name: 'Thinking',
               type: 'select',
-              currentValue: 'high',
+              currentValue: 'medium',
               options: [
+                { value: 'low', name: 'Low' },
                 { value: 'medium', name: 'Medium' },
                 { value: 'high', name: 'High' },
                 { value: 'xhigh', name: 'XHigh' },
@@ -97,6 +98,10 @@ vi.mock('@/components/ui/lists/Item', () => ({
   Item: (props: any) => React.createElement('Item', props, props.rightElement ?? null, props.children ?? null),
 }));
 
+vi.mock('@/components/ui/forms/Switch', () => ({
+  Switch: (props: any) => React.createElement('Switch', props),
+}));
+
 vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
   DropdownMenu: (props: any) => React.createElement('DropdownMenu', props),
 }));
@@ -105,7 +110,7 @@ vi.mock('@/components/ui/icons/Icon', () => ({
   Icon: (props: any) => React.createElement('Icon', props),
 }));
 
-describe('AuditDiscussionSettingsSection (U4)', () => {
+describe('AuditDiscussionSettingsSection (Tier Auditor Slots)', () => {
   beforeEach(() => {
     discoverMachineModelsSpy.mockClear();
     settingsState.values = {
@@ -115,75 +120,99 @@ describe('AuditDiscussionSettingsSection (U4)', () => {
     };
   });
 
-  it('mounts all 6 provider-tier presets with zero preflight model probes while closed, saves model+effort with referential stability, and hides reasoning_effort for agy', async () => {
+  it('configures defaultEnabled and standard/high auditor slots with zero unopened model probes, hides effort for agy, and allows disabling high slot2', async () => {
     const { AuditDiscussionSettingsSection } = await import('./AuditDiscussionSettingsSection');
     const screen = await renderSettingsView(React.createElement(AuditDiscussionSettingsSection));
 
-    // I6: Unopened dropdowns MUST issue zero discoverMachineModels RPCs!
+    // Unopened dropdowns MUST issue zero discoverMachineModels RPCs!
     expect(discoverMachineModelsSpy).not.toHaveBeenCalled();
 
-    const dropdownsInitial = screen.root.findAllByType('DropdownMenu' as any);
-    // 6 model dropdowns (standard/high x claude/codex/agy) when all are Auto
-    expect(dropdownsInitial).toHaveLength(6);
+    // Toggle defaultEnabled switch
+    const defaultSwitch = screen.root
+      .findAllByType('Switch' as any)
+      .find((node) => node.props.testID === 'audit-default-enabled-switch');
+    expect(defaultSwitch).toBeDefined();
 
-    const highClaudeModelMenu = dropdownsInitial.find(
-      (node) => node.props.itemTrigger?.itemProps?.testID === 'audit-preset-high-claude-model-trigger',
-    );
-    expect(highClaudeModelMenu).toBeDefined();
-
-    // Opening the dropdown enables lazy model discovery
+    const prevSlotsRef = (settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1).slotsByTier;
     await act(async () => {
-      highClaudeModelMenu!.props.onOpenChange(true);
+      defaultSwitch!.props.onValueChange(true);
+    });
+    const afterDefaultSave = settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1;
+    expect(afterDefaultSave.defaultEnabled).toBe(true);
+    expect(afterDefaultSave.slotsByTier).toBe(prevSlotsRef);
+
+    // Select Codex on standard slot1
+    const stdTargetMenu = screen.root
+      .findAllByType('DropdownMenu' as any)
+      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-standard-slot1-target-trigger');
+    expect(stdTargetMenu).toBeDefined();
+
+    await act(async () => {
+      stdTargetMenu!.props.onSelect('codex');
+    });
+    expect(discoverMachineModelsSpy).not.toHaveBeenCalled();
+
+    // Now model dropdown appears for standard slot1; opening it triggers lazy model probe
+    const stdModelMenu = screen.root
+      .findAllByType('DropdownMenu' as any)
+      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-standard-slot1-model-trigger');
+    expect(stdModelMenu).toBeDefined();
+
+    await act(async () => {
+      stdModelMenu!.props.onOpenChange(true);
     });
     expect(discoverMachineModelsSpy).toHaveBeenCalledTimes(1);
 
-    const prevStandardRef = (settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1)
-      .presetsByTier.standard;
-
-    // Select custom model on high/claude
     await act(async () => {
-      highClaudeModelMenu!.props.onSelect('claude-opus-5-5');
+      stdModelMenu!.props.onSelect('gpt-5.4');
     });
 
-    const afterModelSave = settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1;
-    expect(afterModelSave.presetsByTier.high.claude.mode).toBe('custom');
-    expect(afterModelSave.presetsByTier.high.claude.modelId).toBe('claude-opus-5-5');
-    // Unchanged `standard` tier reference preserved!
-    expect(afterModelSave.presetsByTier.standard).toBe(prevStandardRef);
-
-    // Effort dropdown now renders for custom high/claude
-    const effortDropdown = screen.root
+    const stdEffortMenu = screen.root
       .findAllByType('DropdownMenu' as any)
-      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-preset-high-claude-effort-trigger');
-    expect(effortDropdown).toBeDefined();
+      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-standard-slot1-effort-trigger');
+    expect(stdEffortMenu).toBeDefined();
 
     await act(async () => {
-      effortDropdown!.props.onSelect('xhigh');
+      stdEffortMenu!.props.onSelect('high');
     });
 
-    const afterEffortSave = settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1;
+    const afterStdSave = settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1;
+    expect(afterStdSave.slotsByTier.standard.slot1).toMatchObject({
+      targetMode: 'provider',
+      agentId: 'codex',
+      modelMode: 'custom',
+      modelId: 'gpt-5.4',
+    });
     expect(
-      afterEffortSave.presetsByTier.high.claude.sessionConfigOptionOverrides?.overrides.reasoning_effort?.value,
-    ).toBe('xhigh');
+      afterStdSave.slotsByTier.standard.slot1.sessionConfigOptionOverrides?.overrides.reasoning_effort?.value,
+    ).toBe('high');
 
-    // Select custom model on high/agy -> agy MUST NOT render a reasoning_effort dropdown!
-    const highAgyModelMenu = screen.root
+    // Select agy on high slot1 -> custom model -> MUST NOT render effort picker!
+    const highSlot1Target = screen.root
       .findAllByType('DropdownMenu' as any)
-      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-preset-high-agy-model-trigger');
-    expect(highAgyModelMenu).toBeDefined();
-
+      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-high-slot1-target-trigger');
     await act(async () => {
-      highAgyModelMenu!.props.onSelect('gemini-4-carbon-high');
+      highSlot1Target!.props.onSelect('agy');
     });
-
-    const afterAgySave = settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1;
-    expect(afterAgySave.presetsByTier.high.agy).toEqual({
-      mode: 'custom',
-      modelId: 'gemini-4-carbon-high',
-    });
-    const agyEffortDropdown = screen.root
+    const highSlot1Model = screen.root
       .findAllByType('DropdownMenu' as any)
-      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-preset-high-agy-effort-trigger');
-    expect(agyEffortDropdown).toBeUndefined();
+      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-high-slot1-model-trigger');
+    await act(async () => {
+      highSlot1Model!.props.onSelect('gemini-4-carbon-high');
+    });
+    const highSlot1Effort = screen.root
+      .findAllByType('DropdownMenu' as any)
+      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-high-slot1-effort-trigger');
+    expect(highSlot1Effort).toBeUndefined();
+
+    // Disable high slot2 ('off')
+    const highSlot2Target = screen.root
+      .findAllByType('DropdownMenu' as any)
+      .find((node) => node.props.itemTrigger?.itemProps?.testID === 'audit-slot-high-slot2-target-trigger');
+    await act(async () => {
+      highSlot2Target!.props.onSelect('off');
+    });
+    const afterHighSave = settingsState.values.auditDiscussionSettingsV1 as AuditDiscussionSettingsV1;
+    expect(afterHighSave.slotsByTier.high.slot2.targetMode).toBe('off');
   });
 });

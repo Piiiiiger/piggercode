@@ -157,7 +157,7 @@ export class AuditDiscussionService {
         const parsed = AuditSessionStateFileV1Schema.safeParse(raw);
         if (parsed.success) {
           let fileState = parsed.data;
-          if (this.deps.initialMode !== undefined && fileState.mode === 'off' && !fileState.current) {
+          if (this.deps.initialMode !== undefined) {
             fileState = { ...fileState, mode: this.deps.initialMode };
           }
           // Self-heal crashed `running` ledger on reopen -> atomic transition to `incomplete` (I4)
@@ -382,7 +382,7 @@ export class AuditDiscussionService {
 
     // 5. Archive previous terminal discussion and start Round 1 asynchronously
     const nowMs = this.now();
-    const tier: AuditImportanceTier = this.state.mode === 'high' ? 'high' : 'standard';
+    const tier: AuditImportanceTier = input.tier ?? (this.state.mode === 'high' ? 'high' : 'standard');
     const maxRounds = tier === 'high' ? 3 : 2;
     const discussionId = `audit_${randomUUID()}`;
 

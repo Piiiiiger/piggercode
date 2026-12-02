@@ -1,16 +1,17 @@
 import * as React from 'react';
-import { useUnistyles } from 'react-native-unistyles';
-import type { SessionAuditMode } from '@piggercode/protocol';
+import { Pressable, View } from 'react-native';
+import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { isSessionAuditEnabled } from '@piggercode/protocol';
 
-import { DropdownMenu } from '@/components/ui/forms/dropdown/DropdownMenu';
+import { EmbeddedTerminalToolbarIconButton } from '@/components/terminal/embedded/EmbeddedTerminalToolbarIconButton';
+import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { Icon } from '@/components/ui/icons/Icon';
-import { sessionAuditSetMode } from '@/sync/ops/sessionAuditDiscussion';
+import { Text } from '@/components/ui/text/Text';
+import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
-import { fireAndForget } from '@/utils/system/fireAndForget';
 
+import { toggleSessionAuditEnabled } from './toggleSessionAuditEnabled';
 import { useSessionAuditSummary } from './useSessionAuditSummary';
-
-const OPEN_AUDIT_PANEL_ITEM_ID = '__open_audit_panel__';
 
 export const SessionAuditToolbarControl = React.memo(function SessionAuditToolbarControl(
   props: Readonly<{
@@ -20,104 +21,143 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
   }>,
 ) {
   const { theme } = useUnistyles();
-  const [open, setOpen] = React.useState(false);
+  const [switching, setSwitching] = React.useState(false);
   const summary = useSessionAuditSummary(props.sessionId);
-  const currentMode: SessionAuditMode = summary?.mode ?? 'off';
+
+  const enabled = isSessionAuditEnabled(summary?.mode);
   const pendingCount = summary?.pendingUserDecisionCount ?? 0;
+  const isRunningRound = summary?.status === 'running' || summary?.status === 'awaiting_primary';
 
-  const modeLabel =
-    currentMode === 'high'
-      ? t('auditDiscussion.modes.high')
-      : currentMode === 'standard'
-        ? t('auditDiscussion.modes.standard')
-        : t('auditDiscussion.modes.off');
-
-  const items = React.useMemo(() => {
-    const base = [
-      {
-        id: 'off',
-        title: t('auditDiscussion.modes.off'),
-        subtitle: t('auditDiscussion.modeDescriptions.off'),
-      },
-      {
-        id: 'standard',
-        title: t('auditDiscussion.modes.standard'),
-        subtitle: t('auditDiscussion.modeDescriptions.standard'),
-      },
-      {
-        id: 'high',
-        title: t('auditDiscussion.modes.high'),
-        subtitle: t('auditDiscussion.modeDescriptions.high'),
-      },
-    ];
-    if (props.onOpenAuditPanel) {
-      return [
-        ...base,
-        {
-          id: OPEN_AUDIT_PANEL_ITEM_ID,
-          title: t('auditDiscussion.panel.tabLabel'),
-          subtitle:
-            pendingCount > 0
-              ? t('auditDiscussion.status.awaitingUserDisagreement')
-              : undefined,
-        },
-      ];
+  const pillLabel = React.useMemo(() => {
+    if (switching) {
+      return t('auditDiscussion.toolbar.reconnecting');
     }
-    return base;
-  }, [pendingCount, props.onOpenAuditPanel]);
+    if (pendingCount > 0) {
+      return t('auditDiscussion.toolbar.awaitingDecision', { count: pendingCount });
+    }
+    if (enabled && isRunningRound) {
+      return t('auditDiscussion.toolbar.discussing', {
+        round: Math.max(1, summary?.round ?? 1),
+        maxRounds: Math.max(2, summary?.maxRounds ?? 2),
+      });
+    }
+    return enabled ? t('auditDiscussion.toolbar.enabled') : t('auditDiscussion.toolbar.disabled');
+  }, [enabled, isRunningRound, pendingCount, summary?.maxRounds, summary?.round, switching]);
 
-  const handleSelect = React.useCallback(
-    (selectedId: string) => {
-      setOpen(false);
-      if (selectedId === OPEN_AUDIT_PANEL_ITEM_ID) {
-        props.onOpenAuditPanel?.();
-        return;
-      }
-      if (selectedId !== 'off' && selectedId !== 'standard' && selectedId !== 'high') return;
-      fireAndForget(
-        sessionAuditSetMode(props.sessionId, { mode: selectedId }, { serverId: props.serverId }),
-        { tag: 'SessionAuditToolbarControl.setMode' },
-      );
-    },
-    [props],
-  );
+  const handleTogglePress = React.useCallback(() => {
+    if (switching) return;
+    if (pendingCount > 0 && props.onOpenAuditPanel) {
+      props.onOpenAuditPanel();
+      return;
+    }
+    setSwitching(true);
+    void toggleSessionAuditEnabled({
+      sessionId: props.sessionId,
+      enabled: !enabled,
+      serverId: props.serverId,
+    }).finally(() => {
+      setSwitching(false);
+    });
+  }, [enabled, pendingCount, props, switching]);
 
   const iconColor =
     pendingCount > 0
       ? theme.colors.state.warning.foreground
-      : currentMode !== 'off'
+      : enabled
         ? theme.colors.accent.indigo
         : theme.colors.text.secondary;
 
+  const pillBackground =
+    pendingCount > 0
+      ? theme.colors.state.warning.background
+      : enabled
+        ? theme.colors.surface.elevated
+        : 'transparent';
+
+  const pillBorder =
+    pendingCount > 0
+      ? theme.colors.state.warning.border
+      : enabled
+        ? theme.colors.accent.indigo
+        : theme.colors.border.default;
+
+  const textColor =
+    pendingCount > 0
+      ? theme.colors.state.warning.foreground
+      : enabled
+        ? theme.colors.text.primary
+        : theme.colors.text.secondary;
+
   return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={setOpen}
-      variant="selectable"
-      search={false}
-      selectedId={currentMode}
-      showCategoryTitles={false}
-      matchTriggerWidth={false}
-      connectToTrigger={true}
-      rowKind="item"
-      itemTrigger={{
-        title: `${t('auditDiscussion.title')} · ${modeLabel}`,
-        icon: (
-          <Icon
-            name="shield-check"
-            size={16}
-            weight={currentMode !== 'off' || pendingCount > 0 ? 'fill' : 'regular'}
-            color={iconColor}
-          />
-        ),
-        showSelectedSubtitle: false,
-        itemProps: {
-          testID: 'session-native-terminal-audit-toggle',
-          accessibilityLabel: `${t('auditDiscussion.title')}: ${modeLabel}`,
-        },
-      }}
-      items={items as any}
-      onSelect={handleSelect}
-    />
+    <View style={styles.row}>
+      <Pressable
+        testID="session-native-terminal-audit-toggle"
+        accessibilityRole="button"
+        accessibilityState={{ selected: enabled, busy: switching }}
+        accessibilityLabel={pillLabel}
+        onPress={handleTogglePress}
+        style={({ pressed }) => [
+          styles.toolbarPill,
+          {
+            backgroundColor: pillBackground,
+            borderColor: pillBorder,
+            opacity: pressed ? 0.72 : 1,
+          },
+        ]}
+      >
+        <View style={styles.pillInner}>
+          {switching ? (
+            <ActivitySpinner size="small" color={iconColor} />
+          ) : (
+            <Icon
+              name="shield-check"
+              size={14}
+              weight={enabled || pendingCount > 0 ? 'fill' : 'regular'}
+              color={iconColor}
+            />
+          )}
+          <Text numberOfLines={1} style={[styles.toolbarPillText, { color: textColor }]}>
+            {pillLabel}
+          </Text>
+        </View>
+      </Pressable>
+      {props.onOpenAuditPanel ? (
+        <EmbeddedTerminalToolbarIconButton
+          icon="sliders-horizontal"
+          testID="session-native-terminal-audit-open-panel"
+          accessibilityLabel={t('auditDiscussion.toolbar.openSettings')}
+          onPress={props.onOpenAuditPanel}
+        />
+      ) : null}
+    </View>
   );
 });
+
+const styles = StyleSheet.create(() => ({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  toolbarPill: {
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    flexShrink: 1,
+  },
+  pillInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minWidth: 0,
+  },
+  toolbarPillText: {
+    fontSize: 12,
+    lineHeight: 16,
+    flexShrink: 1,
+    minWidth: 0,
+    ...Typography.default('semiBold'),
+  },
+}));

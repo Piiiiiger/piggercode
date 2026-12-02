@@ -27,6 +27,7 @@ import {
   rejectUndispatchedSessionAgentTransition,
   SessionConnectedServiceAuthSwitchRpcParamsSchema,
   SessionAgentTransitionBriefPreviewRequestV1Schema,
+  SessionAuditModeSchema,
   SessionContinuationInspectionBatchRequestV1Schema,
   SessionContinuationInspectionBatchResultV1Schema,
   SessionContinuationInspectionRequestV1Schema,
@@ -929,7 +930,7 @@ export function registerMachineRpcHandlers(params: Readonly<{
       modelId: normalizedModelId,
       modelUpdatedAt: typeof modelUpdatedAt === 'number' ? modelUpdatedAt : undefined,
       sessionConfigOptionOverrides: normalizedSessionConfigOptionOverrides,
-      ...(auditDiscussionMode === 'off' || auditDiscussionMode === 'standard' || auditDiscussionMode === 'high'
+      ...(SessionAuditModeSchema.safeParse(auditDiscussionMode).success
         ? { auditDiscussionMode }
         : {}),
       windowsRemoteSessionLaunchMode,

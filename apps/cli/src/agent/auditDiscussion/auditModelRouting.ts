@@ -3,6 +3,7 @@ import {
   AUDIT_AGENT_IDS,
   AUDIT_RESERVE_FLOOR_PERCENT,
   buildAcpConfigOptionOverridesV1,
+  coerceAuditDiscussionSettingsV1,
   hasNonNullReasoningEffortOverride,
   type AcpConfigOptionOverridesV1,
   type AuditAgentId,
@@ -11,6 +12,7 @@ import {
   type AuditImportanceTier,
   type AuditParticipantRecordV1,
   type AuditProviderPresetV1,
+  type AuditSlotConfigV1,
 } from '@piggercode/protocol';
 
 import type { AuditRoundExecutor, AuditRoundSlotExecutionResult } from './AuditDiscussionService';
@@ -349,6 +351,7 @@ export function createAuditRoundExecutor(deps: Readonly<{
     slotId: string;
     requestedAgentId: AuditAgentId;
     candidateAgentId: AuditAgentId;
+    explicitPreset?: AuditProviderPresetV1 | null;
     sameProviderAdversarial: boolean;
     crossFallbackUsed: boolean;
     tier: AuditImportanceTier;
@@ -424,19 +427,25 @@ export function createAuditRoundExecutor(deps: Readonly<{
           }
         }
 
-        const selection = params.sameProviderAdversarial
-          ? resolveSameProviderAdversarialConfig({
-              agentId: params.candidateAgentId,
-              tier: params.tier,
-              primaryModelInfo: params.primaryModelInfo,
-              availableModels: lease.availableModels ?? candidateAccount.availableModels,
-            })
-          : resolveAuditPresetForAccount({
-              agentId: params.candidateAgentId,
-              tier: params.tier,
-              preset: params.settings.presetsByTier[params.tier][params.candidateAgentId],
-              availableModels: lease.availableModels ?? candidateAccount.availableModels,
-            });
+        if (params.sameProviderAdversarial) {
+          extraBadges.push('same_provider_adversarial');
+        }
+        const effectivePreset =
+          params.explicitPreset ?? params.settings.presetsByTier[params.tier][params.candidateAgentId];
+        const selection =
+          params.sameProviderAdversarial && effectivePreset.mode !== 'custom'
+            ? resolveSameProviderAdversarialConfig({
+                agentId: params.candidateAgentId,
+                tier: params.tier,
+                primaryModelInfo: params.primaryModelInfo,
+                availableModels: lease.availableModels ?? candidateAccount.availableModels,
+              })
+            : resolveAuditPresetForAccount({
+                agentId: params.candidateAgentId,
+                tier: params.tier,
+                preset: effectivePreset,
+                availableModels: lease.availableModels ?? candidateAccount.availableModels,
+              });
 
         const badges = Array.from(new Set<AuditBadgeCode>([...selection.badges, ...extraBadges]));
         const prompt = params.buildPrompt({ sameProviderAdversarial: params.sameProviderAdversarial });
@@ -499,80 +508,219 @@ export function createAuditRoundExecutor(deps: Readonly<{
     };
   };
 
-  return async (params) => {
-    const [settings, primaryModelInfo] = await Promise.all([
-      Promise.resolve(deps.getSettings()),
-      Promise.resolve(deps.getPrimaryModelInfo()),
-    ]);
+  const slotToExplicitPreset = (slot: AuditSlotConfigV1): AuditProviderPresetV1 | null => {
+    if (slot.targetMode !== 'provider') return null;
+    if (slot.modelMode === 'custom' && slot.modelId) {
+      return {
+        mode: 'custom',
+        modelId: slot.modelId,
+        ...(slot.sessionConfigOptionOverrides
+          ? { sessionConfigOptionOverrides: slot.sessionConfigOptionOverrides }
+          : {}),
+      };
+    }
+    return { mode: 'auto' };
+  };
 
-    const crossProviders = AUDIT_AGENT_IDS.filter((id) => id !== params.primaryAgentId);
-
-    if (params.tier === 'standard') {
-      const firstCross = crossProviders[0]!;
-      const secondCross = crossProviders[1]!;
-
-      const res1 = await trySingleProviderAttempt({
-        slotId: 'auditor-1',
-        requestedAgentId: firstCross,
-        candidateAgentId: firstCross,
-        sameProviderAdversarial: false,
+  const runSingleSlotWithCascade = async (params: Readonly<{
+    slotId: string;
+    slotConfig: AuditSlotConfigV1;
+    crossProviders: readonly AuditAgentId[];
+    primaryAgentId: AuditAgentId;
+    tier: AuditImportanceTier;
+    round: number;
+    sessionId: string;
+    discussionId: string;
+    approvedReserveKeys: readonly string[];
+    settings: AuditDiscussionSettingsV1;
+    primaryModelInfo: AuditPrimaryModelInfo;
+    buildPrompt: (ctx: Readonly<{ sameProviderAdversarial: boolean }>) => string;
+    signal: AbortSignal;
+  }>): Promise<AuditRoundSlotExecutionResult> => {
+    if (params.slotConfig.targetMode === 'provider' && params.slotConfig.agentId) {
+      const chosen = params.slotConfig.agentId;
+      const isSame = chosen === params.primaryAgentId;
+      const primaryAttempt = await trySingleProviderAttempt({
+        slotId: params.slotId,
+        requestedAgentId: chosen,
+        candidateAgentId: chosen,
+        explicitPreset: slotToExplicitPreset(params.slotConfig),
+        sameProviderAdversarial: isSame,
         crossFallbackUsed: false,
         tier: params.tier,
         round: params.round,
         sessionId: params.sessionId,
         discussionId: params.discussionId,
         approvedReserveKeys: params.approvedReserveKeys,
-        settings,
-        primaryModelInfo,
+        settings: params.settings,
+        primaryModelInfo: params.primaryModelInfo,
         buildPrompt: params.buildPrompt,
         signal: params.signal,
       });
-      if (res1.outcome !== 'unavailable') return [res1];
+      if (primaryAttempt.outcome !== 'unavailable') return primaryAttempt;
 
-      const res2 = await trySingleProviderAttempt({
-        slotId: 'auditor-1',
-        requestedAgentId: firstCross,
-        candidateAgentId: secondCross,
-        sameProviderAdversarial: false,
-        crossFallbackUsed: true,
-        tier: params.tier,
-        round: params.round,
-        sessionId: params.sessionId,
-        discussionId: params.discussionId,
-        approvedReserveKeys: params.approvedReserveKeys,
-        settings,
-        primaryModelInfo,
-        buildPrompt: params.buildPrompt,
-        signal: params.signal,
-      });
-      if (res2.outcome !== 'unavailable') return [res2];
+      for (const fallbackCross of params.crossProviders) {
+        if (fallbackCross === chosen) continue;
+        const crossRes = await trySingleProviderAttempt({
+          slotId: params.slotId,
+          requestedAgentId: chosen,
+          candidateAgentId: fallbackCross,
+          sameProviderAdversarial: false,
+          crossFallbackUsed: true,
+          tier: params.tier,
+          round: params.round,
+          sessionId: params.sessionId,
+          discussionId: params.discussionId,
+          approvedReserveKeys: params.approvedReserveKeys,
+          settings: params.settings,
+          primaryModelInfo: params.primaryModelInfo,
+          buildPrompt: params.buildPrompt,
+          signal: params.signal,
+        });
+        if (crossRes.outcome !== 'unavailable') return crossRes;
+      }
 
-      const sameRes = await trySingleProviderAttempt({
-        slotId: 'auditor-1',
-        requestedAgentId: firstCross,
-        candidateAgentId: params.primaryAgentId,
-        sameProviderAdversarial: true,
-        crossFallbackUsed: true,
-        tier: params.tier,
-        round: params.round,
-        sessionId: params.sessionId,
-        discussionId: params.discussionId,
-        approvedReserveKeys: params.approvedReserveKeys,
-        settings,
-        primaryModelInfo,
-        buildPrompt: params.buildPrompt,
-        signal: params.signal,
-      });
-      return [sameRes];
+      if (!isSame) {
+        return trySingleProviderAttempt({
+          slotId: params.slotId,
+          requestedAgentId: chosen,
+          candidateAgentId: params.primaryAgentId,
+          sameProviderAdversarial: true,
+          crossFallbackUsed: true,
+          tier: params.tier,
+          round: params.round,
+          sessionId: params.sessionId,
+          discussionId: params.discussionId,
+          approvedReserveKeys: params.approvedReserveKeys,
+          settings: params.settings,
+          primaryModelInfo: params.primaryModelInfo,
+          buildPrompt: params.buildPrompt,
+          signal: params.signal,
+        });
+      }
+      return primaryAttempt;
     }
 
-    // `high` tier: launch both cross-providers in parallel first
-    const [crossA, crossB] = await Promise.all([
+    const firstCross = params.crossProviders[0]!;
+    const secondCross = params.crossProviders[1]!;
+
+    const res1 = await trySingleProviderAttempt({
+      slotId: params.slotId,
+      requestedAgentId: firstCross,
+      candidateAgentId: firstCross,
+      sameProviderAdversarial: false,
+      crossFallbackUsed: false,
+      tier: params.tier,
+      round: params.round,
+      sessionId: params.sessionId,
+      discussionId: params.discussionId,
+      approvedReserveKeys: params.approvedReserveKeys,
+      settings: params.settings,
+      primaryModelInfo: params.primaryModelInfo,
+      buildPrompt: params.buildPrompt,
+      signal: params.signal,
+    });
+    if (res1.outcome !== 'unavailable') return res1;
+
+    const res2 = await trySingleProviderAttempt({
+      slotId: params.slotId,
+      requestedAgentId: firstCross,
+      candidateAgentId: secondCross,
+      sameProviderAdversarial: false,
+      crossFallbackUsed: true,
+      tier: params.tier,
+      round: params.round,
+      sessionId: params.sessionId,
+      discussionId: params.discussionId,
+      approvedReserveKeys: params.approvedReserveKeys,
+      settings: params.settings,
+      primaryModelInfo: params.primaryModelInfo,
+      buildPrompt: params.buildPrompt,
+      signal: params.signal,
+    });
+    if (res2.outcome !== 'unavailable') return res2;
+
+    return trySingleProviderAttempt({
+      slotId: params.slotId,
+      requestedAgentId: firstCross,
+      candidateAgentId: params.primaryAgentId,
+      sameProviderAdversarial: true,
+      crossFallbackUsed: true,
+      tier: params.tier,
+      round: params.round,
+      sessionId: params.sessionId,
+      discussionId: params.discussionId,
+      approvedReserveKeys: params.approvedReserveKeys,
+      settings: params.settings,
+      primaryModelInfo: params.primaryModelInfo,
+      buildPrompt: params.buildPrompt,
+      signal: params.signal,
+    });
+  };
+
+  return async (params) => {
+    const [rawSettings, primaryModelInfo] = await Promise.all([
+      Promise.resolve(deps.getSettings()),
+      Promise.resolve(deps.getPrimaryModelInfo()),
+    ]);
+    const settings = coerceAuditDiscussionSettingsV1(rawSettings);
+    const crossProviders = AUDIT_AGENT_IDS.filter((id) => id !== params.primaryAgentId);
+
+    if (params.tier === 'standard') {
+      const single = await runSingleSlotWithCascade({
+        slotId: 'auditor-1',
+        slotConfig: settings.slotsByTier.standard.slot1,
+        crossProviders,
+        primaryAgentId: params.primaryAgentId,
+        tier: params.tier,
+        round: params.round,
+        sessionId: params.sessionId,
+        discussionId: params.discussionId,
+        approvedReserveKeys: params.approvedReserveKeys,
+        settings,
+        primaryModelInfo,
+        buildPrompt: params.buildPrompt,
+        signal: params.signal,
+      });
+      return [single];
+    }
+
+    const highSlot1 = settings.slotsByTier.high.slot1;
+    const highSlot2 = settings.slotsByTier.high.slot2;
+
+    if (highSlot2.targetMode === 'off') {
+      const singleHigh = await runSingleSlotWithCascade({
+        slotId: 'auditor-1',
+        slotConfig: highSlot1,
+        crossProviders,
+        primaryAgentId: params.primaryAgentId,
+        tier: params.tier,
+        round: params.round,
+        sessionId: params.sessionId,
+        discussionId: params.discussionId,
+        approvedReserveKeys: params.approvedReserveKeys,
+        settings,
+        primaryModelInfo,
+        buildPrompt: params.buildPrompt,
+        signal: params.signal,
+      });
+      return [singleHigh];
+    }
+
+    const explicit1 = highSlot1.targetMode === 'provider' && highSlot1.agentId ? highSlot1.agentId : null;
+    const explicit2 = highSlot2.targetMode === 'provider' && highSlot2.agentId ? highSlot2.agentId : null;
+    const target1 =
+      explicit1 ?? crossProviders.find((id) => id !== explicit2) ?? crossProviders[0]!;
+    const target2 =
+      explicit2 ?? crossProviders.find((id) => id !== target1) ?? crossProviders[1] ?? crossProviders[0]!;
+
+    const [slotA, slotB] = await Promise.all([
       trySingleProviderAttempt({
         slotId: 'auditor-1',
-        requestedAgentId: crossProviders[0]!,
-        candidateAgentId: crossProviders[0]!,
-        sameProviderAdversarial: false,
+        requestedAgentId: target1,
+        candidateAgentId: target1,
+        explicitPreset: slotToExplicitPreset(highSlot1),
+        sameProviderAdversarial: target1 === params.primaryAgentId,
         crossFallbackUsed: false,
         tier: params.tier,
         round: params.round,
@@ -586,9 +734,10 @@ export function createAuditRoundExecutor(deps: Readonly<{
       }),
       trySingleProviderAttempt({
         slotId: 'auditor-2',
-        requestedAgentId: crossProviders[1]!,
-        candidateAgentId: crossProviders[1]!,
-        sameProviderAdversarial: false,
+        requestedAgentId: target2,
+        candidateAgentId: target2,
+        explicitPreset: slotToExplicitPreset(highSlot2),
+        sameProviderAdversarial: target2 === params.primaryAgentId,
         crossFallbackUsed: false,
         tier: params.tier,
         round: params.round,
@@ -602,14 +751,24 @@ export function createAuditRoundExecutor(deps: Readonly<{
       }),
     ]);
 
-    if (crossA.outcome === 'succeeded' && crossB.outcome === 'succeeded') {
-      return [crossA, crossB];
+    if (slotA.outcome === 'succeeded' && slotB.outcome === 'succeeded') {
+      return [slotA, slotB];
     }
 
-    // If one or both cross-providers failed, spawn at most ONE isolated same-provider adversarial auditor
-    const failedSlotId = crossA.outcome !== 'succeeded' ? 'auditor-1' : 'auditor-2';
-    const failedRequestedId =
-      crossA.outcome !== 'succeeded' ? crossProviders[0]! : crossProviders[1]!;
+    const primaryAlreadySucceeded =
+      (slotA.outcome === 'succeeded' && slotA.participant.effectiveAgentId === params.primaryAgentId)
+      || (slotB.outcome === 'succeeded' && slotB.participant.effectiveAgentId === params.primaryAgentId);
+
+    if (primaryAlreadySucceeded) {
+      const outputs: AuditRoundSlotExecutionResult[] = [];
+      if (slotA.outcome === 'succeeded') outputs.push(slotA);
+      if (slotB.outcome === 'succeeded') outputs.push(slotB);
+      if (outputs.length === 0) outputs.push(slotA);
+      return outputs;
+    }
+
+    const failedSlotId = slotA.outcome !== 'succeeded' ? 'auditor-1' : 'auditor-2';
+    const failedRequestedId = slotA.outcome !== 'succeeded' ? target1 : target2;
 
     const sameFallback = await trySingleProviderAttempt({
       slotId: failedSlotId,
@@ -629,8 +788,8 @@ export function createAuditRoundExecutor(deps: Readonly<{
     });
 
     const outputs: AuditRoundSlotExecutionResult[] = [];
-    if (crossA.outcome === 'succeeded') outputs.push(crossA);
-    if (crossB.outcome === 'succeeded') outputs.push(crossB);
+    if (slotA.outcome === 'succeeded') outputs.push(slotA);
+    if (slotB.outcome === 'succeeded') outputs.push(slotB);
     outputs.push(sameFallback);
     return outputs;
   };

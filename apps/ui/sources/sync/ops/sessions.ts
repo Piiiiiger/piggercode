@@ -183,6 +183,7 @@ export interface ResumeSessionOptions {
      */
     modelId?: string;
     modelUpdatedAt?: number;
+    auditDiscussionMode?: import('@piggercode/protocol').SessionAuditMode;
     /**
      * Internal daemon freshness barrier. Resume callers should normally omit this and let
      * `resumeSession` capture a freshly flushed account-settings version at the RPC boundary.
@@ -347,6 +348,7 @@ async function runResumeSession(
             ...(typeof agentModeUpdatedAt === 'number' ? { agentModeUpdatedAt } : {}),
             ...(modelId ? { modelId } : {}),
             ...(typeof modelUpdatedAt === 'number' ? { modelUpdatedAt } : {}),
+            ...(options.auditDiscussionMode ? { auditDiscussionMode: options.auditDiscussionMode } : {}),
             ...(typeof accountSettingsVersionHint === 'number' ? { accountSettingsVersionHint } : {}),
             ...(typeof initialTranscriptAfterSeq === 'number' ? { initialTranscriptAfterSeq } : {}),
             ...(executionAuthorization ? { executionAuthorization } : {}),

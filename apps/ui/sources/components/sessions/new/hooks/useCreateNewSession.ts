@@ -31,7 +31,7 @@ import type { NewSessionPromptStore } from '@/components/sessions/new/hooks/scre
 import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
 import { getMachineCapabilitiesSnapshot } from '@/hooks/server/useMachineCapabilitiesCache';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
-import { SPAWN_SESSION_ERROR_CODES, type ActionOperationSnapshotV1, type BackendTargetRefV1, type SessionAuditMode, type WindowsRemoteSessionLaunchMode } from '@piggercode/protocol';
+import { SPAWN_SESSION_ERROR_CODES, coerceAuditDiscussionSettingsV1, type ActionOperationSnapshotV1, type BackendTargetRefV1, type SessionAuditMode, type WindowsRemoteSessionLaunchMode } from '@piggercode/protocol';
 import type { AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
 import type { SessionSpawnSourceContextV1 } from '@piggercode/protocol';
 import { parsePermissionIntentAlias } from '@piggercode/agents';
@@ -731,10 +731,20 @@ export function useCreateNewSession(params: Readonly<{
                 rollbackActualPath = actualPath;
 
                 const rawNewSessionAuditMode = current.agentNewSessionOptions?.auditDiscussionMode;
-                const auditDiscussionMode: SessionAuditMode | undefined =
-                    rawNewSessionAuditMode === 'standard' || rawNewSessionAuditMode === 'high'
+                const defaultAuditEnabled = coerceAuditDiscussionSettingsV1(
+                    storage.getState().settings?.auditDiscussionSettingsV1,
+                ).defaultEnabled;
+                const resolvedNewSessionAuditMode: SessionAuditMode =
+                    rawNewSessionAuditMode === 'off'
+                    || rawNewSessionAuditMode === 'on'
+                    || rawNewSessionAuditMode === 'standard'
+                    || rawNewSessionAuditMode === 'high'
                         ? rawNewSessionAuditMode
-                        : undefined;
+                        : defaultAuditEnabled
+                            ? 'on'
+                            : 'off';
+                const auditDiscussionMode: SessionAuditMode | undefined =
+                    resolvedNewSessionAuditMode !== 'off' ? resolvedNewSessionAuditMode : undefined;
 
                 const spawnOptions = {
                     ...buildSpawnSessionOptionsFromAuthoringDraft({

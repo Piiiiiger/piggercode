@@ -16,7 +16,8 @@ import type { NewSessionTranscriptStorage } from '@/components/sessions/new/modu
 import { t } from '@/text';
 import { createAuditDiscussionModeActionChip } from '@/components/sessions/agentInput/definitions/createAuditDiscussionModeActionChip';
 import { createNewSessionLinkedFilesActionChip } from '@/components/sessions/agentInput/definitions/createLinkedFilesActionChip';
-import type { SessionAuditMode } from '@piggercode/protocol';
+import { coerceAuditDiscussionSettingsV1, type SessionAuditMode } from '@piggercode/protocol';
+import { useSetting } from '@/sync/domains/state/storage';
 import type { MachineSpawnReadiness } from '@/sync/domains/machines/identity/resolveMachineSpawnReadiness';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
 
@@ -202,9 +203,18 @@ export function useNewSessionAgentInputPresentation(params: Readonly<{
         windowsTerminalAvailable: params.windowsTerminalAvailable,
         onWindowsRemoteSessionLaunchModeChange: params.setWindowsRemoteSessionLaunchModeOverride,
     });
+    const rawAuditSettings = useSetting('auditDiscussionSettingsV1');
+    const defaultAuditEnabled = React.useMemo(
+        () => coerceAuditDiscussionSettingsV1(rawAuditSettings).defaultEnabled,
+        [rawAuditSettings],
+    );
     const rawAuditMode = params.agentOptionState?.auditDiscussionMode;
     const selectedAuditMode: SessionAuditMode =
-        rawAuditMode === 'standard' || rawAuditMode === 'high' ? rawAuditMode : 'off';
+        rawAuditMode === 'off' || rawAuditMode === 'on' || rawAuditMode === 'standard' || rawAuditMode === 'high'
+            ? rawAuditMode
+            : defaultAuditEnabled
+                ? 'on'
+                : 'off';
     const handleAuditModeChange = React.useCallback(
         (nextMode: SessionAuditMode) => {
             params.setAgentOptionStateForCurrentAgent('auditDiscussionMode', nextMode);

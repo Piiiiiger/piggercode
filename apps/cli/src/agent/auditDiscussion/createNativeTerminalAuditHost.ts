@@ -52,11 +52,22 @@ export type NativeTerminalAuditHost = Readonly<{
   dispose: () => Promise<void>;
 }>;
 
-function resolveInitialAuditModeFromMetadata(metadata: Metadata | null | undefined): SessionAuditMode {
-  if (!metadata) return 'off';
-  const raw = (metadata as Record<string, unknown>)[SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY];
-  const parsed = SessionAuditDiscussionModeV1Schema.safeParse(raw);
-  return parsed.success ? parsed.data.mode : 'off';
+function resolveInitialAuditModeFromMetadata(
+  attachedMetadata: Metadata | null | undefined,
+  initialMetadata: Metadata | null | undefined,
+): SessionAuditMode {
+  const parseCandidate = (meta: Metadata | null | undefined) => {
+    if (!meta) return null;
+    const raw = (meta as Record<string, unknown>)[SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY];
+    const parsed = SessionAuditDiscussionModeV1Schema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  };
+  const attached = parseCandidate(attachedMetadata);
+  const initial = parseCandidate(initialMetadata);
+  if (initial && attached) {
+    return initial.updatedAt >= attached.updatedAt ? initial.mode : attached.mode;
+  }
+  return (initial ?? attached)?.mode ?? 'off';
 }
 
 export async function createNativeTerminalAuditHost(): Promise<NativeTerminalAuditHost> {
@@ -131,8 +142,8 @@ export async function createNativeTerminalAuditHost(): Promise<NativeTerminalAud
     launchWiring: currentWiring,
 
     bindSession: async (params) => {
-      const attachedMeta = params.session.getMetadataSnapshot?.() ?? params.initialMetadata;
-      const initialMode = resolveInitialAuditModeFromMetadata(attachedMeta);
+      const attachedMeta = params.session.getMetadataSnapshot?.() ?? null;
+      const initialMode = resolveInitialAuditModeFromMetadata(attachedMeta, params.initialMetadata);
       const ledgerFilePath = join(
         configuration.activeServerDir,
         'sessions',

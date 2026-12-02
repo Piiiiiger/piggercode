@@ -422,6 +422,7 @@ export function readSessionAuditDiscussionSummaryFromMetadata(
 export const AuditStartInputV1Schema = z
   .object({
     requestId: z.string().trim().min(1).max(200),
+    tier: AuditImportanceTierSchema.optional(),
     brief: AuditBriefV1Schema,
   })
   .passthrough();

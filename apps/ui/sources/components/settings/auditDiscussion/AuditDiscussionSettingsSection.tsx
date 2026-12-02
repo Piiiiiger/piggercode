@@ -1,24 +1,26 @@
 import * as React from 'react';
 import {
-  AUDIT_AGENT_IDS,
   coerceAuditDiscussionSettingsV1,
-  type AuditAgentId,
   type AuditDiscussionSettingsV1,
-  type AuditImportanceTier,
-  type AuditProviderPresetV1,
+  type AuditSlotConfigV1,
 } from '@piggercode/protocol';
 
 import { resolvePreferredMachineId } from '@/components/settings/pickers/resolvePreferredMachineId';
+import { Switch } from '@/components/ui/forms/Switch';
+import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { useSetting, useSettingMutable } from '@/sync/domains/state/storage';
 import { useAllMachines } from '@/sync/store/hooks';
 import { t } from '@/text';
 
-import { AuditProviderTierPresetPicker } from './AuditProviderTierPresetPicker';
+import { AuditSlotPresetPicker } from './AuditProviderTierPresetPicker';
 
-function presetsEqual(a: AuditProviderPresetV1, b: AuditProviderPresetV1): boolean {
+function slotsEqual(a: AuditSlotConfigV1, b: AuditSlotConfigV1): boolean {
   if (a === b) return true;
-  if (a.mode !== b.mode || a.modelId !== b.modelId) return false;
+  if (a.targetMode !== b.targetMode) return false;
+  if ((a.agentId ?? null) !== (b.agentId ?? null)) return false;
+  if (a.modelMode !== b.modelMode) return false;
+  if ((a.modelId ?? null) !== (b.modelId ?? null)) return false;
   const effA = a.sessionConfigOptionOverrides?.overrides?.reasoning_effort?.value ?? null;
   const effB = b.sessionConfigOptionOverrides?.overrides?.reasoning_effort?.value ?? null;
   return effA === effB;
@@ -47,53 +49,95 @@ export const AuditDiscussionSettingsSection = React.memo(function AuditDiscussio
       rawSettings
       && typeof rawSettings === 'object'
       && !Array.isArray(rawSettings)
-      && (rawSettings as Partial<AuditDiscussionSettingsV1>).presetsByTier
+      && (rawSettings as Partial<AuditDiscussionSettingsV1>).slotsByTier
         ? (rawSettings as AuditDiscussionSettingsV1)
         : null;
     const baseline = prevRef.current ?? rawCandidate;
-    if (!baseline) {
+    if (!baseline || !baseline.slotsByTier) {
       prevRef.current = parsed;
       return parsed;
     }
 
-    const reconcileTier = (tier: AuditImportanceTier) => {
-      const nextTier = parsed.presetsByTier[tier];
-      const baseTier = baseline.presetsByTier?.[tier];
-      if (!baseTier) return nextTier;
-      const claude = presetsEqual(baseTier.claude, nextTier.claude) ? baseTier.claude : nextTier.claude;
-      const codex = presetsEqual(baseTier.codex, nextTier.codex) ? baseTier.codex : nextTier.codex;
-      const agy = presetsEqual(baseTier.agy, nextTier.agy) ? baseTier.agy : nextTier.agy;
-      if (claude === baseTier.claude && codex === baseTier.codex && agy === baseTier.agy) {
-        return baseTier;
-      }
-      return { claude, codex, agy };
-    };
+    const baseStdSlot1 = baseline.slotsByTier.standard?.slot1;
+    const nextStdSlot1 =
+      baseStdSlot1 && slotsEqual(baseStdSlot1, parsed.slotsByTier.standard.slot1)
+        ? baseStdSlot1
+        : parsed.slotsByTier.standard.slot1;
+    const standard =
+      nextStdSlot1 === baseStdSlot1 ? baseline.slotsByTier.standard : { slot1: nextStdSlot1 };
 
-    const standard = reconcileTier('standard');
-    const high = reconcileTier('high');
-    if (standard === baseline.presetsByTier?.standard && high === baseline.presetsByTier?.high) {
+    const baseHighSlot1 = baseline.slotsByTier.high?.slot1;
+    const baseHighSlot2 = baseline.slotsByTier.high?.slot2;
+    const nextHighSlot1 =
+      baseHighSlot1 && slotsEqual(baseHighSlot1, parsed.slotsByTier.high.slot1)
+        ? baseHighSlot1
+        : parsed.slotsByTier.high.slot1;
+    const nextHighSlot2 =
+      baseHighSlot2 && slotsEqual(baseHighSlot2, parsed.slotsByTier.high.slot2)
+        ? baseHighSlot2
+        : parsed.slotsByTier.high.slot2;
+    const high =
+      nextHighSlot1 === baseHighSlot1 && nextHighSlot2 === baseHighSlot2
+        ? baseline.slotsByTier.high
+        : { slot1: nextHighSlot1, slot2: nextHighSlot2 };
+
+    const slotsByTier =
+      standard === baseline.slotsByTier.standard && high === baseline.slotsByTier.high
+        ? baseline.slotsByTier
+        : { standard, high };
+
+    if (
+      slotsByTier === baseline.slotsByTier
+      && parsed.defaultEnabled === baseline.defaultEnabled
+    ) {
       prevRef.current = baseline;
       return baseline;
     }
+
     const next: AuditDiscussionSettingsV1 = {
-      v: 1,
-      presetsByTier: { standard, high },
+      ...parsed,
+      slotsByTier,
+      presetsByTier: baseline.presetsByTier ?? parsed.presetsByTier,
     };
     prevRef.current = next;
     return next;
   }, [rawSettings]);
 
-  const updatePreset = React.useCallback(
-    (tier: AuditImportanceTier, agentId: AuditAgentId, nextPreset: AuditProviderPresetV1) => {
-      const currentTier = settings.presetsByTier[tier];
-      if (presetsEqual(currentTier[agentId], nextPreset)) return;
+  const handleToggleDefaultEnabled = React.useCallback(
+    (nextEnabled: boolean) => {
+      if (settings.defaultEnabled === nextEnabled) return;
       setRawSettings({
-        v: 1,
-        presetsByTier: {
-          ...settings.presetsByTier,
-          [tier]: {
-            ...currentTier,
-            [agentId]: nextPreset,
+        ...settings,
+        defaultEnabled: nextEnabled,
+      });
+    },
+    [setRawSettings, settings],
+  );
+
+  const updateStandardSlot1 = React.useCallback(
+    (nextSlot: AuditSlotConfigV1) => {
+      if (slotsEqual(settings.slotsByTier.standard.slot1, nextSlot)) return;
+      setRawSettings({
+        ...settings,
+        slotsByTier: {
+          ...settings.slotsByTier,
+          standard: { slot1: nextSlot },
+        },
+      });
+    },
+    [setRawSettings, settings],
+  );
+
+  const updateHighSlot = React.useCallback(
+    (slotKey: 'slot1' | 'slot2', nextSlot: AuditSlotConfigV1) => {
+      if (slotsEqual(settings.slotsByTier.high[slotKey], nextSlot)) return;
+      setRawSettings({
+        ...settings,
+        slotsByTier: {
+          ...settings.slotsByTier,
+          high: {
+            ...settings.slotsByTier.high,
+            [slotKey]: nextSlot,
           },
         },
       });
@@ -104,37 +148,64 @@ export const AuditDiscussionSettingsSection = React.memo(function AuditDiscussio
   return (
     <>
       <ItemGroup
+        title={t('auditDiscussion.settings.defaultBehaviorGroupTitle')}
+        footer={t('auditDiscussion.settings.defaultBehaviorGroupFooter')}
+      >
+        <Item
+          testID="audit-default-enabled-item"
+          title={t('auditDiscussion.settings.defaultEnabledTitle')}
+          subtitle={t('auditDiscussion.settings.defaultEnabledSubtitle')}
+          showChevron={false}
+          onPress={() => handleToggleDefaultEnabled(!settings.defaultEnabled)}
+          rightElement={
+            <Switch
+              testID="audit-default-enabled-switch"
+              value={settings.defaultEnabled}
+              onValueChange={handleToggleDefaultEnabled}
+            />
+          }
+        />
+      </ItemGroup>
+      <ItemGroup
         title={t('auditDiscussion.settings.standardGroupTitle')}
         footer={t('auditDiscussion.settings.standardGroupFooter')}
       >
-        {AUDIT_AGENT_IDS.map((agentId) => (
-          <AuditProviderTierPresetPicker
-            key={`standard-${agentId}`}
-            tier="standard"
-            agentId={agentId}
-            value={settings.presetsByTier.standard[agentId]}
-            onChange={(next) => updatePreset('standard', agentId, next)}
-            preflightMachineId={preflightMachineId}
-            popoverBoundaryRef={props.popoverBoundaryRef}
-          />
-        ))}
+        <AuditSlotPresetPicker
+          tier="standard"
+          slotKey="slot1"
+          title={t('auditDiscussion.settings.standardSlot1Title')}
+          subtitle={t('auditDiscussion.settings.standardSlot1Subtitle')}
+          value={settings.slotsByTier.standard.slot1}
+          onChange={updateStandardSlot1}
+          preflightMachineId={preflightMachineId}
+          popoverBoundaryRef={props.popoverBoundaryRef}
+        />
       </ItemGroup>
-
       <ItemGroup
         title={t('auditDiscussion.settings.highGroupTitle')}
         footer={t('auditDiscussion.settings.highGroupFooter')}
       >
-        {AUDIT_AGENT_IDS.map((agentId) => (
-          <AuditProviderTierPresetPicker
-            key={`high-${agentId}`}
-            tier="high"
-            agentId={agentId}
-            value={settings.presetsByTier.high[agentId]}
-            onChange={(next) => updatePreset('high', agentId, next)}
-            preflightMachineId={preflightMachineId}
-            popoverBoundaryRef={props.popoverBoundaryRef}
-          />
-        ))}
+        <AuditSlotPresetPicker
+          tier="high"
+          slotKey="slot1"
+          title={t('auditDiscussion.settings.highSlot1Title')}
+          subtitle={t('auditDiscussion.settings.highSlot1Subtitle')}
+          value={settings.slotsByTier.high.slot1}
+          onChange={(next) => updateHighSlot('slot1', next)}
+          preflightMachineId={preflightMachineId}
+          popoverBoundaryRef={props.popoverBoundaryRef}
+        />
+        <AuditSlotPresetPicker
+          tier="high"
+          slotKey="slot2"
+          allowOff={true}
+          title={t('auditDiscussion.settings.highSlot2Title')}
+          subtitle={t('auditDiscussion.settings.highSlot2Subtitle')}
+          value={settings.slotsByTier.high.slot2}
+          onChange={(next) => updateHighSlot('slot2', next)}
+          preflightMachineId={preflightMachineId}
+          popoverBoundaryRef={props.popoverBoundaryRef}
+        />
       </ItemGroup>
     </>
   );

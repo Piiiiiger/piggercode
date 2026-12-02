@@ -1,3 +1,5 @@
+import type { SessionAuditMode } from '@piggercode/protocol';
+
 import { stopSessionAndWaitUntilEnded } from '@/components/sessions/sessionStopArchiveFlow';
 import { Modal } from '@/modal';
 import { storage } from '@/sync/domains/state/storage';
@@ -11,6 +13,7 @@ import { buildTerminalReopenOptions } from './nativeTerminalSessions';
 export async function reopenSessionAsTerminal(params: Readonly<{
     sessionId: string;
     serverId: string | null;
+    auditDiscussionMode?: SessionAuditMode;
 }>): Promise<boolean> {
     const session = storage.getState().sessions[params.sessionId];
     const target = readMachineControlTargetForSession(params.sessionId);
@@ -24,6 +27,7 @@ export async function reopenSessionAsTerminal(params: Readonly<{
         machineId: target.machineId,
         directory: target.basePath,
         serverId: params.serverId,
+        ...(params.auditDiscussionMode ? { auditDiscussionMode: params.auditDiscussionMode } : {}),
     });
     if (!options) {
         Modal.alert(t('common.error'), t('session.resumeFailed'));
@@ -44,6 +48,27 @@ export async function reopenSessionAsTerminal(params: Readonly<{
 export async function switchChatSessionToTerminal(params: Readonly<{
     sessionId: string;
     serverId: string | null;
+}>): Promise<boolean> {
+    const problem = await stopSessionAndWaitUntilEnded({
+        sessionId: params.sessionId,
+        stopSession: () => sessionStopWithServerScope(params.sessionId, { serverId: params.serverId }),
+        stopErrorMessage: t('sessionNativeTerminal.switchFailed'),
+    });
+    if (problem) {
+        Modal.alert(t('common.error'), problem);
+        return false;
+    }
+    return reopenSessionAsTerminal(params);
+}
+
+/**
+ * Seamlessly restarts a pre-upgrade terminal runner onto the current CLI while resuming the exact
+ * same conversation and applying the requested audit discussion mode.
+ */
+export async function reconnectTerminalSessionForAuditMode(params: Readonly<{
+    sessionId: string;
+    serverId: string | null;
+    auditDiscussionMode: SessionAuditMode;
 }>): Promise<boolean> {
     const problem = await stopSessionAndWaitUntilEnded({
         sessionId: params.sessionId,

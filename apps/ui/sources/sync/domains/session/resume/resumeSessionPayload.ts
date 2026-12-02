@@ -3,12 +3,14 @@ import {
     AgyAccountAssignmentV1Schema,
     BackendTargetRefSchema,
     SessionAttachMetadataIdentityPolicySchema,
+    SessionAuditModeSchema,
     SessionAuthoringValueV1Schema,
     SessionInitialGoalRequestV1Schema,
     SpawnSessionExecutionAuthorizationSchema,
     TerminalAccountAssignmentV1Schema,
     type AgyAccountAssignmentV1,
     type SessionAttachMetadataIdentityPolicy,
+    type SessionAuditMode,
     type BackendTargetRefV1,
     type SessionInitialGoalRequestV1,
     type SessionAuthoringValueV1,
@@ -40,6 +42,7 @@ export type ResumeHappySessionRpcParams = {
     agentModeUpdatedAt?: number;
     modelId?: string;
     modelUpdatedAt?: number;
+    auditDiscussionMode?: SessionAuditMode;
     accountSettingsVersionHint?: number;
     initialTranscriptAfterSeq?: number;
     executionAuthorization?: import('@piggercode/protocol').SpawnSessionExecutionAuthorization;
@@ -70,6 +73,7 @@ const ResumeHappySessionRpcParamsSchema = z.object({
     agentModeUpdatedAt: z.number().optional(),
     modelId: z.string().min(1).optional(),
     modelUpdatedAt: z.number().optional(),
+    auditDiscussionMode: SessionAuditModeSchema.optional(),
     accountSettingsVersionHint: z.number().int().min(0).optional(),
     initialTranscriptAfterSeq: z.number().int().min(0).optional(),
     executionAuthorization: SpawnSessionExecutionAuthorizationSchema.optional(),

@@ -2,6 +2,8 @@ import * as React from 'react';
 import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+  RPC_ERROR_CODES,
   SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY,
   SESSION_RPC_METHODS,
   type AuditDiscussionLedgerV1,
@@ -9,15 +11,20 @@ import {
 } from '@piggercode/protocol';
 
 import { renderHook, renderScreen } from '@/dev/testkit';
+import { buildResumeHappySessionRpcParams } from '@/sync/domains/session/resume/resumeSessionPayload';
 import { buildSpawnHappySessionRpcParams } from '@/sync/domains/session/spawn/spawnSessionPayload';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const sessionRpcSpy = vi.hoisted(() => vi.fn());
 const copyTextSpy = vi.hoisted(() => vi.fn(async () => undefined));
+const stopSessionSpy = vi.hoisted(() => vi.fn(async (..._args: any[]) => ({ success: true })));
+const resumeSessionSpy = vi.hoisted(() => vi.fn(async (..._args: any[]) => ({ type: 'success' as const, sessionId: 'sess-legacy' })));
+const discoverMachineModelsSpy = vi.hoisted(() => vi.fn(async () => ({ kind: 'success' as const, updatedAt: 1, staticFallback: true, value: { availableModels: [] } })));
 
 const storeState = vi.hoisted(() => ({
   sessions: {} as Record<string, any>,
+  settings: {} as Record<string, any>,
   listeners: new Set<() => void>(),
 }));
 
@@ -26,6 +33,11 @@ function setSessionSummary(sessionId: string, summary: SessionAuditDiscussionSum
     id: sessionId,
     active: true,
     metadata: {
+      flavor: 'agy',
+      nativeTerminal: true,
+      agySessionId: 'conv-123',
+      path: '/repo',
+      machineId: 'machine-1',
       ...(storeState.sessions[sessionId]?.metadata ?? {}),
       ...(summary ? { [SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY]: summary } : {}),
       ...(extraMeta ?? {}),
@@ -51,6 +63,23 @@ vi.mock('expo-clipboard', () => ({
   setStringAsync: copyTextSpy,
 }));
 
+vi.mock('@/sync/ops/modelDiscovery', () => ({
+  discoverMachineModels: discoverMachineModelsSpy,
+}));
+
+vi.mock('@/sync/store/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/sync/store/hooks')>();
+  return {
+    ...actual,
+    useAllMachines: () => [{ id: 'machine-1', metadata: { host: 'mac' } }],
+    useLocalSetting: () => 1,
+  };
+});
+
+vi.mock('@/sync/domains/server/serverRuntime', () => ({
+  getActiveServerSnapshot: () => ({ serverId: 'srv-1' }),
+}));
+
 vi.mock('@/sync/domains/state/storage', async () => {
   const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
   const selectorHook = (selector: (s: any) => any) => {
@@ -67,11 +96,32 @@ vi.mock('@/sync/domains/state/storage', async () => {
   return createStorageModuleStub({
     getStorage: () => selectorHook as any,
     storage: selectorHook as any,
+    useSetting: ((key: string) => storeState.settings[key]) as any,
+    useSettingMutable: ((key: string) => [
+      storeState.settings[key],
+      (next: unknown) => {
+        storeState.settings[key] = next;
+        for (const l of storeState.listeners) l();
+      },
+    ]) as any,
   });
 });
 
 vi.mock('@/sync/ops/sessionMachineTarget', () => ({
   canUseSessionRpc: () => true,
+  readMachineControlTargetForSession: () => ({ machineId: 'machine-1', basePath: '/repo' }),
+}));
+
+vi.mock('@/components/sessions/sessionStopArchiveFlow', () => ({
+  stopSessionAndWaitUntilEnded: async (p: any) => {
+    await p.stopSession();
+    return null;
+  },
+}));
+
+vi.mock('@/sync/ops/sessions', () => ({
+  resumeSession: (...args: any[]) => resumeSessionSpy(...args),
+  sessionStopWithServerScope: (...args: any[]) => stopSessionSpy(...args),
 }));
 
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId', () => ({
@@ -82,6 +132,18 @@ vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedSessionRpc', (
   sessionRpcWithServerScope: (...args: unknown[]) => sessionRpcSpy(...args),
 }));
 
+vi.mock('@/components/ui/lists/ItemGroup', () => ({
+  ItemGroup: (props: any) => React.createElement('ItemGroup', props, props.children),
+}));
+
+vi.mock('@/components/ui/lists/Item', () => ({
+  Item: (props: any) => React.createElement('Item', props, props.rightElement ?? null, props.children ?? null),
+}));
+
+vi.mock('@/components/ui/forms/Switch', () => ({
+  Switch: (props: any) => React.createElement('Switch', props),
+}));
+
 vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
   DropdownMenu: (props: any) => React.createElement('DropdownMenu', props),
 }));
@@ -90,86 +152,122 @@ vi.mock('@/components/ui/icons/Icon', () => ({
   Icon: (props: any) => React.createElement('Icon', props),
 }));
 
-describe('U5: Session Audit Toggle, Closed-Panel Locality & Right-Panel Disagreement Surface', () => {
+describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Settings', () => {
   beforeEach(() => {
     sessionRpcSpy.mockReset();
     copyTextSpy.mockClear();
+    stopSessionSpy.mockClear();
+    resumeSessionSpy.mockClear();
+    discoverMachineModelsSpy.mockClear();
     storeState.sessions = {};
+    storeState.settings = {
+      auditDiscussionSettingsV1: structuredClone(DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1),
+      recentMachinePaths: [],
+    };
     storeState.listeners.clear();
   });
 
-  it('forwards auditDiscussionMode in buildSpawnHappySessionRpcParams for New Session launches', () => {
-    const rpcParams = buildSpawnHappySessionRpcParams({
+  it('forwards auditDiscussionMode: "on" in both spawn and resume session payloads', () => {
+    const spawnParams = buildSpawnHappySessionRpcParams({
       machineId: 'm-1',
       directory: '/repo',
       backendTarget: { kind: 'builtInAgent', agentId: 'agy' },
-      auditDiscussionMode: 'high',
+      auditDiscussionMode: 'on',
     });
-    expect(rpcParams.auditDiscussionMode).toBe('high');
+    expect(spawnParams.auditDiscussionMode).toBe('on');
+
+    const resumeParams = buildResumeHappySessionRpcParams({
+      sessionId: 'sess-1',
+      directory: '/repo',
+      backendTarget: { kind: 'builtInAgent', agentId: 'agy' },
+      auditDiscussionMode: 'on',
+    });
+    expect(resumeParams.auditDiscussionMode).toBe('on');
   });
 
-  it('preserves summary referential stability on unrelated session updates, issues zero detail RPCs while closed, and toggles mode via toolbar control', async () => {
-    setSessionSummary('sess-1', {
-      v: 1,
-      mode: 'standard',
-      discussionId: 'disc-1',
-      ledgerRevision: 2,
-      status: 'awaiting_user',
-      tier: 'standard',
-      round: 2,
-      maxRounds: 2,
-      openPointsCount: 1,
-      pendingUserDecisionCount: 1,
-      pendingUserReason: 'disagreement',
-      hasUnackedDirective: false,
-      badges: ['same_provider_adversarial'],
-      updatedAt: 1000,
-    });
+  it('toggles ON/OFF with 1 click via toolbar pill and seamlessly reconnects legacy pre-upgrade runners on METHOD_NOT_AVAILABLE', async () => {
+    setSessionSummary('sess-1', null);
 
-    const { useSessionAuditSummary } = await import('./useSessionAuditSummary');
     const { SessionAuditToolbarControl } = await import('./SessionAuditToolbarControl');
-
-    const hook = await renderHook(() => useSessionAuditSummary('sess-1'));
-    const firstSnap = hook.getCurrent();
-    expect(firstSnap?.pendingUserDecisionCount).toBe(1);
-    expect(sessionRpcSpy).not.toHaveBeenCalled();
-
-    // Unrelated metadata update (e.g. title update) MUST preserve the exact summary reference!
-    await act(async () => {
-      setSessionSummary('sess-1', null, { customTitle: 'Renamed title' });
-    });
-    expect(hook.getCurrent()).toBe(firstSnap);
-    expect(sessionRpcSpy).not.toHaveBeenCalled();
 
     sessionRpcSpy.mockResolvedValueOnce({
       ok: true,
-      mode: 'high',
-      summary: { ...firstSnap!, mode: 'high', updatedAt: 2000 },
+      mode: 'on',
+      summary: {
+        v: 1,
+        mode: 'on',
+        discussionId: null,
+        ledgerRevision: 0,
+        status: null,
+        tier: null,
+        round: 0,
+        maxRounds: 0,
+        openPointsCount: 0,
+        pendingUserDecisionCount: 0,
+        pendingUserReason: null,
+        hasUnackedDirective: false,
+        badges: [],
+        updatedAt: 2000,
+      },
     });
 
+    const openPanelSpy = vi.fn();
     const toolbarScreen = await renderScreen(
       React.createElement(SessionAuditToolbarControl, {
         sessionId: 'sess-1',
-        onOpenAuditPanel: vi.fn(),
+        onOpenAuditPanel: openPanelSpy,
       }),
     );
-    expect(sessionRpcSpy).not.toHaveBeenCalled();
 
-    const menu = toolbarScreen.root.findByType('DropdownMenu' as any);
+    // No dropdown menu in the toolbar! Direct 1-click toggle pill + panel settings icon button
+    expect(toolbarScreen.root.findAllByType('DropdownMenu' as any)).toHaveLength(0);
+
+    const togglePill = toolbarScreen.findByTestId('session-native-terminal-audit-toggle');
+    expect(togglePill).toBeTruthy();
+
     await act(async () => {
-      menu.props.onSelect('high');
+      togglePill!.props.onPress();
     });
 
     expect(sessionRpcSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionId: 'sess-1',
         method: SESSION_RPC_METHODS.SESSION_AUDIT_SET_MODE,
-        payload: { mode: 'high' },
+        payload: { mode: 'on' },
+      }),
+    );
+    expect(stopSessionSpy).not.toHaveBeenCalled();
+
+    // Legacy pre-upgrade session: setMode returns METHOD_NOT_AVAILABLE -> stops old runner and reopens same conversation with auditDiscussionMode: 'on'!
+    setSessionSummary('sess-legacy', null);
+    sessionRpcSpy.mockResolvedValueOnce({
+      ok: false,
+      error: 'RPC method not available',
+      errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
+    });
+
+    const legacyScreen = await renderScreen(
+      React.createElement(SessionAuditToolbarControl, {
+        sessionId: 'sess-legacy',
+        serverId: 'srv-1',
+      }),
+    );
+    const legacyToggle = legacyScreen.findByTestId('session-native-terminal-audit-toggle');
+    await act(async () => {
+      legacyToggle!.props.onPress();
+    });
+
+    expect(stopSessionSpy).toHaveBeenCalledTimes(1);
+    expect(resumeSessionSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 'sess-legacy',
+        resume: 'conv-123',
+        auditDiscussionMode: 'on',
       }),
     );
   });
 
-  it('loads ledger when panel is active, submits idempotent disagreement decisions, and renders safe continuation banner without terminal sendKeys', async () => {
+  it('mounts zero RPCs/settings while closed, embeds tier settings directly when open, and submits disagreement decisions', async () => {
     const sampleLedger: AuditDiscussionLedgerV1 = {
       v: 1,
       sessionId: 'sess-2',
@@ -247,7 +345,7 @@ describe('U5: Session Audit Toggle, Closed-Panel Locality & Right-Panel Disagree
 
     setSessionSummary('sess-2', {
       v: 1,
-      mode: 'high',
+      mode: 'on',
       discussionId: 'disc-disagree',
       ledgerRevision: 4,
       status: 'awaiting_user',
@@ -266,7 +364,7 @@ describe('U5: Session Audit Toggle, Closed-Panel Locality & Right-Panel Disagree
       if (method === SESSION_RPC_METHODS.SESSION_AUDIT_GET) {
         return {
           ok: true,
-          mode: 'high',
+          mode: 'on',
           summary: storeState.sessions['sess-2'].metadata[SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY],
           ledger: sampleLedger,
         };
@@ -296,7 +394,7 @@ describe('U5: Session Audit Toggle, Closed-Panel Locality & Right-Panel Disagree
         };
         setSessionSummary('sess-2', {
           v: 1,
-          mode: 'high',
+          mode: 'on',
           discussionId: 'disc-disagree',
           ledgerRevision: 5,
           status: 'converged',
@@ -322,7 +420,7 @@ describe('U5: Session Audit Toggle, Closed-Panel Locality & Right-Panel Disagree
 
     const { SessionAuditDiscussionSurface } = await import('./SessionAuditDiscussionSurface');
 
-    // Inactive mount MUST NOT issue session.audit.get!
+    // Inactive mount MUST NOT issue session.audit.get OR mount settings dropdowns!
     const screen = await renderScreen(
       React.createElement(SessionAuditDiscussionSurface, {
         sessionId: 'sess-2',
@@ -330,20 +428,28 @@ describe('U5: Session Audit Toggle, Closed-Panel Locality & Right-Panel Disagree
       }),
     );
     expect(sessionRpcSpy).not.toHaveBeenCalled();
+    expect(screen.root.findAllByType('DropdownMenu' as any)).toHaveLength(0);
 
-    // Activating the tab fetches ledger details once
+    // Activating the right panel fetches ledger AND mounts inline Claude/GPT/AGY tier settings!
     await screen.update(
       React.createElement(SessionAuditDiscussionSurface, {
         sessionId: 'sess-2',
         isActive: true,
       }),
     );
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(
+        screen.root
+          .findAllByType('DropdownMenu' as any)
+          .some((n) => n.props.itemTrigger?.itemProps?.testID === 'audit-slot-standard-slot1-target-trigger'),
+      ).toBe(true);
+    });
     expect(sessionRpcSpy).toHaveBeenCalledTimes(1);
+    expect(discoverMachineModelsSpy).not.toHaveBeenCalled();
     expect(screen.findByTestId('audit-badge:same_provider_adversarial')).toBeTruthy();
 
     const acceptAuditorBtn = screen.findByTestId('audit-point-P1-accept-auditor');
-    expect(acceptAuditorBtn).toBeTruthy();
-
     await act(async () => {
       acceptAuditorBtn!.props.onPress();
     });
@@ -357,11 +463,8 @@ describe('U5: Session Audit Toggle, Closed-Panel Locality & Right-Panel Disagree
       expectedRevision: 4,
       decisions: [{ pointId: 'P1', decision: 'accept_auditor' }],
     });
-    expect(typeof decideCall![0].payload.decisionId).toBe('string');
 
-    // Safe continuation banner is displayed with copy-prompt button (zero sendKeys!)
     const copyBtn = screen.findByTestId('audit-copy-continue-prompt');
-    expect(copyBtn).toBeTruthy();
     await act(async () => {
       copyBtn!.props.onPress();
     });

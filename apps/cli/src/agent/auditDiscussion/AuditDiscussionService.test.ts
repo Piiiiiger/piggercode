@@ -664,4 +664,73 @@ describe('AuditDiscussionService (U1a)', () => {
     // Old discussion remains inspectable by explicit discussionId
     expect(recovered.status({ discussionId: 'disc-crashed' }).ledger?.status).toBe('incomplete');
   });
+
+  it('supports simple ON mode where the primary agent classifies task importance per start(tier)', async () => {
+    const observedTiers: string[] = [];
+    const service = new AuditDiscussionService({
+      sessionId: 'sess-on',
+      primaryAgentId: 'agy',
+      workspaceRoot,
+      ledgerFilePath,
+      promptFilePath,
+      initialMode: 'on' as any,
+      executeRound: async (params) => {
+        observedTiers.push(params.tier);
+        return [
+          {
+            outcome: 'succeeded',
+            participant: {
+              slotId: 'auditor-1',
+              requestedAgentId: 'codex',
+              effectiveAgentId: 'codex',
+              effectiveModelId: 'gpt-5.4',
+              sameProviderAdversarial: false,
+              badges: [],
+            },
+            rawOutput: JSON.stringify({
+              verdict: 'no_material_issues',
+              summary: 'Approved.',
+              points: [],
+            }),
+          },
+        ];
+      },
+    });
+
+    const promptText = readFileSync(promptFilePath, 'utf8');
+    expect(promptText).toContain('PIGGERCODE_AUDIT_MODE=on');
+    expect(promptText).toContain('"tier": "standard" | "high"');
+
+    const startedHigh = await service.start({
+      requestId: 'req-auto-high',
+      tier: 'high',
+      brief: {
+        kind: 'proposal',
+        goal: 'Cross-package protocol change',
+        ownerPaths: ['src/owner.ts'],
+        summary: 'High-impact change',
+        risksOrAssumptions: [],
+      },
+    } as any);
+    expect(startedHigh.status).toBe('running');
+
+    const firstWait = await service.wait({
+      discussionId: startedHigh.discussionId!,
+      afterRevision: 0,
+      timeoutSeconds: 10,
+    });
+    const finalSnap =
+      firstWait.status === 'running'
+        ? await service.wait({
+            discussionId: startedHigh.discussionId!,
+            afterRevision: firstWait.revision!,
+            timeoutSeconds: 10,
+          })
+        : firstWait;
+
+    expect(finalSnap.status).toBe('converged');
+    expect(finalSnap.ledger?.tier).toBe('high');
+    expect(finalSnap.ledger?.maxRounds).toBe(3);
+    expect(observedTiers).toEqual(['high']);
+  });
 });

@@ -282,8 +282,8 @@ export type CodexNativeTerminalAuditLaunchConfig = Readonly<{
 }>;
 
 const CODEX_AUDIT_DEVELOPER_INSTRUCTIONS = [
-  'When session audit discussion is enabled, call `mcp__piggercode__audit_start` before non-trivial repository edits, poll `mcp__piggercode__audit_wait(timeoutSeconds=45)`, respond to open blocker/major points with `mcp__piggercode__audit_reply` (applying the Deletion Test rather than blindly conceding), and acknowledge any human `finalDirective` via `mcp__piggercode__audit_ack` before proceeding.',
-  'When session audit mode is off, `mcp__piggercode__audit_start` returns `{"status":"disabled"}` immediately with zero overhead.',
+  'Before modifying repository files on a non-trivial task, classify task importance (`"standard"` for routine features/bugfixes; `"high"` for architectural, protocol/persistence, security, or multi-package changes; skip audit for Q&A, diagnosis, or 1-line copy tweaks) and call `mcp__piggercode__audit_start` with `{ requestId, tier, brief }`.',
+  'If `audit_start` returns `{"status":"disabled"}`, session audit is off — proceed directly with zero further audit calls; otherwise poll `mcp__piggercode__audit_wait(timeoutSeconds=45)`, respond via `mcp__piggercode__audit_reply` (applying the Deletion Test rather than blindly conceding), and acknowledge any human `finalDirective` via `mcp__piggercode__audit_ack`.',
 ].join('\n');
 
 const CODEX_AUTO_APPROVED_AUDIT_TOOLS = [

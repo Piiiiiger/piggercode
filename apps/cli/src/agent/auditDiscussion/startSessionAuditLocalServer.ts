@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
   AuditAckInputV1Schema,
   AuditBriefV1Schema,
+  AuditImportanceTierSchema,
   AuditPrimaryReplyItemInputV1Schema,
   AuditReplyInputV1Schema,
   AuditStartInputV1Schema,
@@ -101,9 +102,10 @@ function createAuditMcpServerForRequest(
     'audit_start',
     {
       description:
-        'Start an adversarial multi-model read-only audit discussion for the current proposal or diff (idempotent by requestId; returns status="disabled" immediately when session audit mode is off).',
+        'Start an adversarial multi-model read-only audit discussion for the current proposal or diff (classify task importance via tier="standard"|"high"; returns status="disabled" immediately when session audit mode is off).',
       inputSchema: {
         requestId: z.string().min(1).max(200),
+        tier: AuditImportanceTierSchema.optional(),
         brief: AuditBriefV1Schema,
       },
     },
