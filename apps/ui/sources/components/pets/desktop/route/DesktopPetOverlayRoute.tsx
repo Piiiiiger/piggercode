@@ -37,6 +37,7 @@ import {
     PetCompanionSurface,
     type PetCompanionSurfaceContextMenuEvent,
 } from '@/components/pets/render/PetCompanionSurface';
+import { usePetSpriteHitMasks } from '@/components/pets/render/petSpriteHitMask';
 import { usePetSpritesheetSourceResult } from '@/components/pets/render/usePetSpritesheetSource';
 import { useAnnounceDesktopPetOverlayPetAvailability } from '@/components/pets/desktop/bridge/desktopPetOverlayPetAvailability';
 import { useSelectedPetPackage } from '@/components/pets/source/useSelectedPetPackage';
@@ -162,12 +163,13 @@ function normalizeNativeLayoutState(layout: unknown): DesktopPetOverlayNativeLay
     if (!windowRecord || typeof windowRecord !== 'object') return null;
     const windowSize = windowRecord as Record<string, unknown>;
     const mascot = normalizeNativeLayoutRect(record.mascot);
-    const controls = normalizeNativeLayoutRect(record.controls);
+    const hasExplicitControls = record.controls !== null && record.controls !== undefined;
+    const controls = hasExplicitControls ? normalizeNativeLayoutRect(record.controls) : null;
     if (
         typeof windowSize.width !== 'number'
         || typeof windowSize.height !== 'number'
         || !mascot
-        || !controls
+        || (hasExplicitControls && !controls)
     ) {
         return null;
     }
@@ -406,6 +408,7 @@ function DesktopPetOverlayRouteWithNativeActivity(props: DesktopPetOverlayRouteB
     if (!activity) {
         return (
             <View
+                pointerEvents="box-none"
                 style={[
                     styles.root,
                     { width: geometry.windowWidth, height: geometry.windowHeight },
@@ -486,6 +489,8 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
     // failed) must not take presses. Until then the active owner keeps this window click-through.
     const petVisible = selectedPetPackage.enabled && selectedPetPackage.source !== null && spritesheet.source !== null;
     const spritesheetSource = spritesheet.source;
+    const spriteHitMasks = usePetSpriteHitMasks(spritesheetSource);
+    const activeMascotHitMask = spriteHitMasks?.byState[activity.state]?.mask ?? null;
     useAnnounceDesktopPetOverlayPetAvailability(!petVisible);
     React.useEffect(() => {
         onPetVisibleChange?.(petVisible);
@@ -674,7 +679,7 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
                     + DESKTOP_PET_OVERLAY_TRAY_GAP_PX,
             },
         ];
-    const contextActionsStyle = resolvedNativeLayoutState
+    const contextActionsStyle = resolvedNativeLayoutState?.controls
         ? rectStyle({
             ...resolvedNativeLayoutState.controls,
             width: resolvedNativeLayoutState.controls.width || CONTEXT_ACTION_SIZE_PX,
@@ -698,6 +703,7 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
         hasTrayItems,
         geometry,
         windowSize,
+        mascotHitMask: activeMascotHitMask,
         elementResolver: props.measurementElementResolver,
         onMeasuredLayoutChange: props.onMeasuredLayoutChange,
         onElementMetricsChange: (metrics) => {
@@ -708,6 +714,7 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
     return (
         <View
             ref={rootRef}
+            pointerEvents="box-none"
             style={[
                 styles.root,
                 { width: windowSize.width, height: windowSize.height },

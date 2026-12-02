@@ -3,6 +3,7 @@ import {
     View,
     type LayoutChangeEvent,
     type StyleProp,
+    type ViewProps,
     type ViewStyle,
 } from 'react-native';
 
@@ -87,11 +88,27 @@ export function pointIntersectsPetNoDragRegions(
 
 export function PetNoDragRegion(props: Readonly<{
     children?: React.ReactNode;
+    enabled?: boolean;
+    pointerEvents?: ViewProps['pointerEvents'];
     style?: StyleProp<ViewStyle>;
     testID?: string;
 }>): React.ReactElement {
     const id = React.useId();
+    const enabled = props.enabled !== false;
+    const lastMeasuredRectRef = React.useRef<Omit<PetNoDragRegionRect, 'id'> | null>(null);
     const { registerRegion, unregisterRegion } = React.useContext(PetNoDragRegionContext);
+
+    React.useEffect(() => {
+        if (!enabled) {
+            unregisterRegion(id);
+            return undefined;
+        }
+        const lastMeasured = lastMeasuredRectRef.current;
+        if (lastMeasured) {
+            registerRegion({ id, ...lastMeasured });
+        }
+        return undefined;
+    }, [enabled, id, registerRegion, unregisterRegion]);
 
     React.useEffect(() => () => {
         unregisterRegion(id);
@@ -99,19 +116,23 @@ export function PetNoDragRegion(props: Readonly<{
 
     const handleLayout = React.useCallback((event: LayoutChangeEvent) => {
         const layout = event.nativeEvent.layout;
-        registerRegion({
-            id,
+        const measured = {
             x: layout.x,
             y: layout.y,
             width: layout.width,
             height: layout.height,
-        });
-    }, [id, registerRegion]);
+        };
+        lastMeasuredRectRef.current = measured;
+        if (enabled) {
+            registerRegion({ id, ...measured });
+        }
+    }, [enabled, id, registerRegion]);
 
     // Native drag suppression uses measured registrations; web uses data-pet-no-drag DOM markers.
     return (
         <View
             testID={props.testID}
+            pointerEvents={props.pointerEvents ?? 'box-none'}
             style={props.style}
             onLayout={handleLayout}
         >

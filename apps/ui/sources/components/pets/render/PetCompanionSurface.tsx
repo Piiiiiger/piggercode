@@ -21,6 +21,7 @@ import {
 import { resolvePetAnimationStateDurationMs } from '@/components/pets/animation/resolvePetAnimationTimeline';
 import { PetCompanionState } from '@/components/pets/render/PetCompanionState';
 import { PetSprite } from '@/components/pets/render/PetSprite';
+import type { PetSpriteHitBounds } from '@/components/pets/render/petSpriteHitMask';
 import { usePetAnimatedFrame } from '@/components/pets/render/usePetAnimatedFrame';
 
 const PET_TAP_REACTION_STATE = 'jumping' satisfies PetAnimationStateV1;
@@ -40,6 +41,7 @@ export type PetCompanionSurfaceProps = Readonly<{
     reducedMotion?: boolean;
     active?: boolean;
     stateStyle?: StyleProp<ViewStyle>;
+    hitBounds?: PetSpriteHitBounds | null;
     spriteTestID: string;
     hitboxTestID: string;
     dragTargetRef?: React.Ref<View>;
@@ -252,8 +254,28 @@ export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.Reac
         onLongPress();
     }, [onLongPress, shouldSuppressPress]);
 
+    const hitBounds = props.hitBounds;
+    const hitboxBoundsStyle = React.useMemo<ViewStyle>(() => {
+        if (!hitBounds) {
+            return styles.hitboxFull;
+        }
+        return {
+            position: 'absolute',
+            left: `${hitBounds.leftRatio * 100}%`,
+            top: `${hitBounds.topRatio * 100}%`,
+            width: `${hitBounds.widthRatio * 100}%`,
+            height: `${hitBounds.heightRatio * 100}%`,
+        };
+    }, [hitBounds]);
+
     return (
         <PetCompanionState state={effectiveState} style={props.stateStyle}>
+            <PetSprite
+                testID={props.spriteTestID}
+                frame={frame}
+                spritesheetSource={props.spritesheetSource}
+                scale={props.scale}
+            />
             <Pressable
                 {...hitboxDataProps}
                 {...webPointerHandlers}
@@ -263,15 +285,8 @@ export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.Reac
                 accessibilityLabel={props.accessibilityLabel}
                 onPress={triggerTapReaction}
                 onLongPress={onLongPress ? handleLongPress : undefined}
-                style={styles.hitbox}
-            >
-                <PetSprite
-                    testID={props.spriteTestID}
-                    frame={frame}
-                    spritesheetSource={props.spritesheetSource}
-                    scale={props.scale}
-                />
-            </Pressable>
+                style={[styles.hitbox, hitboxBoundsStyle]}
+            />
         </PetCompanionState>
     );
 }
@@ -279,5 +294,12 @@ export function PetCompanionSurface(props: PetCompanionSurfaceProps): React.Reac
 const styles = StyleSheet.create({
     hitbox: {
         backgroundColor: 'transparent',
+    } satisfies ViewStyle,
+    hitboxFull: {
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
     } satisfies ViewStyle,
 });

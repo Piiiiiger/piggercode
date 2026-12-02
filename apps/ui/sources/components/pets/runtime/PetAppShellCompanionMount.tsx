@@ -26,6 +26,7 @@ import {
     usePetPointerDragSession,
 } from '@/components/pets/interaction/usePetPointerDragSession';
 import { PetCompanionSurface } from '@/components/pets/render/PetCompanionSurface';
+import { usePetSpriteHitMasks } from '@/components/pets/render/petSpriteHitMask';
 import {
     resolvePetCompanionOverlayMetrics,
     type PetCompanionOverlayMetrics,
@@ -154,6 +155,7 @@ function PetAppShellCompanionRuntime(props: Readonly<{
     const { theme } = useUnistyles();
     const petsCompanionSizeScale = useLocalSetting('petsCompanionSizeScale');
     const spritesheetSource = props.spritesheetSource;
+    const spriteHitMasks = usePetSpriteHitMasks(spritesheetSource);
     const drag = useAppShellPetDrag();
     const mascotAnchorRef = React.useRef<View>(null);
     const geometry = React.useMemo(
@@ -245,6 +247,7 @@ function PetAppShellCompanionRuntime(props: Readonly<{
                     state={drag.dragState ?? activity.state}
                     reducedMotion={reducedMotion}
                     active={runtimeActive}
+                    hitBounds={spriteHitMasks?.byState[drag.dragState ?? activity.state]?.tightBounds ?? null}
                     stateStyle={{
                         width: drag.metrics.spriteWidth,
                         height: drag.metrics.spriteHeight,

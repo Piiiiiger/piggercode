@@ -11,12 +11,14 @@ type PetCompanionStateDataProps = ViewProps & Readonly<{
 export type PetCompanionStateProps = Readonly<{
     state: PetAnimationStateV1;
     children?: React.ReactNode;
+    pointerEvents?: ViewProps['pointerEvents'];
     style?: StyleProp<ViewStyle>;
 }>;
 
 export function PetCompanionState(props: PetCompanionStateProps): React.ReactElement {
     const dataProps: PetCompanionStateDataProps = {
         testID: 'pet-companion-state',
+        pointerEvents: props.pointerEvents ?? 'box-none',
         dataSet: { petState: props.state },
         'data-pet-state': props.state,
         style: props.style,

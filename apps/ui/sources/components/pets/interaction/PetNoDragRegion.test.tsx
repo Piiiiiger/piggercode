@@ -62,4 +62,41 @@ describe('PetNoDragRegion', () => {
         expect(pointIntersectsPetNoDragRegions({ x: 104.1, y: 67 }, regions)).toBe(false);
         expect(pointIntersectsPetNoDragRegions({ x: 60, y: 80 }, regions)).toBe(false);
     });
+
+    it('defaults container pointerEvents to box-none and unregisters disabled regions', async () => {
+        let observedRegions: readonly PetNoDragRegionRect[] = [];
+        const screen = await renderScreen(
+            <PetNoDragRegionProvider>
+                <PetNoDragRegion testID="pet-collapsible-no-drag" enabled={true}>
+                    <NoDragProbe onRegionsChange={(regions) => {
+                        observedRegions = regions;
+                    }} />
+                </PetNoDragRegion>
+            </PetNoDragRegionProvider>,
+        );
+
+        expect(screen.findByTestId('pet-collapsible-no-drag')?.props.pointerEvents).toBe('box-none');
+
+        await act(async () => {
+            invokeTestInstanceHandler(screen.findByTestId('pet-collapsible-no-drag'), 'onLayout', {
+                nativeEvent: {
+                    layout: { x: 10, y: 20, width: 276, height: 120 },
+                },
+            });
+        });
+        expect(observedRegions).toHaveLength(1);
+
+        await screen.update(
+            <PetNoDragRegionProvider>
+                <PetNoDragRegion testID="pet-collapsible-no-drag" enabled={false} pointerEvents="none">
+                    <NoDragProbe onRegionsChange={(regions) => {
+                        observedRegions = regions;
+                    }} />
+                </PetNoDragRegion>
+            </PetNoDragRegionProvider>,
+        );
+
+        expect(screen.findByTestId('pet-collapsible-no-drag')?.props.pointerEvents).toBe('none');
+        expect(observedRegions).toHaveLength(0);
+    });
 });

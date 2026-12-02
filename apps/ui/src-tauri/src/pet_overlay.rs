@@ -1,4 +1,5 @@
 pub(crate) mod diagnostics;
+pub(crate) mod hit_test;
 pub(crate) mod measured_layout;
 pub(crate) mod native_mouse;
 pub(crate) mod placement;
@@ -7,16 +8,23 @@ pub(crate) mod window_lifecycle;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::sync::Condvar;
 use std::sync::{Arc, Mutex};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::time::Duration;
 use tauri::{App, AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 
 use self::diagnostics::DesktopPetOverlayPlacementDiagnosticsPayload;
+#[cfg(target_os = "linux")]
+use self::hit_test::{resolve_linux_input_shape_rects, InteractiveIntRect};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use self::hit_test::should_ignore_cursor_at_window_point;
+use self::hit_test::{
+    sanitize_mascot_hit_mask, DesktopPetOverlayHitTestInput, MASCOT_HIT_MASK_GRID_SIZE,
+};
 use self::measured_layout::{
     resolve_desktop_pet_overlay_measured_layout, DesktopPetOverlayMeasuredContentMetricsPayload,
     DesktopPetOverlayMeasuredLayoutInput, DesktopPetOverlayMeasuredLayoutPayload,
@@ -61,31 +69,31 @@ const PET_VELOCITY_MAX_MAGNITUDE_PX_PER_S: f64 = 1_600.0;
 const PET_OVERLAY_PLACEMENT_PADDING_PX: f64 = 0.0;
 const PET_OVERLAY_MIN_WINDOW_SIZE_PX: f64 = 1.0;
 const PET_OVERLAY_MAX_WINDOW_SIZE_PX: f64 = 2_048.0;
-#[cfg(target_os = "macos")]
-const PET_OVERLAY_NATIVE_MOUSE_POLL_INTERVAL_MS: u64 = 50;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const PET_OVERLAY_NATIVE_MOUSE_POLL_INTERVAL_MS: u64 = 16;
 const MAIN_WINDOW_LABEL: &str = "main";
 
 #[derive(Clone)]
 pub struct DesktopPetOverlayState(
     Arc<Mutex<DesktopPetOverlayRuntimeState>>,
-    #[cfg(target_os = "macos")] Arc<NativeMousePollController>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))] Arc<NativeMousePollController>,
 );
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[derive(Default)]
 struct NativeMousePollController {
     gate: Mutex<NativeMousePollGateState>,
     condvar: Condvar,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[derive(Default)]
 struct NativeMousePollGateState {
     enabled: bool,
     started: bool,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 impl NativeMousePollController {
     fn mark_started(&self) -> bool {
         let Ok(mut gate) = self.gate.lock() else {
@@ -162,6 +170,7 @@ struct DesktopPetOverlayRuntimeState {
     last_sync_payload: Option<DesktopPetOverlaySyncPayload>,
     window_state: Option<DesktopPetOverlayWindowStatePayload>,
     element_metrics: Option<DesktopPetOverlayMeasuredContentMetricsPayload>,
+    mascot_hit_mask: Option<[u32; MASCOT_HIT_MASK_GRID_SIZE]>,
     drag_offset: PersistedPetOverlayDragOffset,
     drag_offset_loaded: bool,
     active_pointer_id: Option<String>,
@@ -170,6 +179,10 @@ struct DesktopPetOverlayRuntimeState {
     local_state_changes: DesktopLocalStateChangesPayload,
     #[cfg(target_os = "macos")]
     last_native_mouse_payload: Option<DesktopPetOverlayNativeMousePayload>,
+    #[cfg(target_os = "windows")]
+    last_applied_ignore_cursor_events: Option<bool>,
+    #[cfg(target_os = "linux")]
+    last_linux_input_rects: Option<Option<Vec<InteractiveIntRect>>>,
 }
 
 struct AppliedDesktopPetOverlayPayload {
@@ -181,7 +194,7 @@ impl Default for DesktopPetOverlayState {
     fn default() -> Self {
         Self(
             Arc::new(Mutex::new(DesktopPetOverlayRuntimeState::default())),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             Arc::new(NativeMousePollController::default()),
         )
     }
@@ -289,8 +302,13 @@ pub(crate) fn start_for_menu_bar_launch(app: &AppHandle) {
             PET_OVERLAY_MIN_WINDOW_SIZE_PX,
             PET_OVERLAY_MIN_WINDOW_SIZE_PX,
         );
-        let _ = window.set_ignore_cursor_events(true);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = window.set_ignore_cursor_events(true);
+        }
         let _ = show_pet_overlay_window_if_hidden(&window);
+        #[cfg(target_os = "linux")]
+        window_lifecycle::apply_pet_overlay_linux_input_shape(&window, Some(&[]));
     });
     if let Err(error) = result {
         log::warn!("failed to schedule pet overlay launch for menu-bar mode: {error}");
@@ -326,6 +344,7 @@ pub(crate) fn retain_for_menu_bar(app: &AppHandle) -> bool {
         let _ = window.set_visible_on_all_workspaces(true);
         let _ = apply_pet_overlay_macos_window_settings(&window);
         let _ = show_pet_overlay_window_if_hidden(&window);
+        refresh_pet_overlay_cursor_passthrough(app, &state);
     }
     retain
 }
@@ -357,17 +376,137 @@ pub(crate) fn request_close_from_context_menu(app: &AppHandle) {
     );
 }
 
-/// Stops native hover polling when the pet overlay window is released.
+/// Stops native hover and click-through polling when the pet overlay window is released.
 pub(crate) fn stop_native_mouse_polling(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     if let Some(state) = app.try_state::<DesktopPetOverlayState>() {
         state.1.set_enabled(false);
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    if let Some(state) = app.try_state::<DesktopPetOverlayState>() {
+        state.1.set_enabled(false);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = app;
 }
 
-#[cfg(target_os = "macos")]
+#[derive(Clone, Debug)]
+struct RuntimeHitTestSnapshot {
+    visible: bool,
+    enabled: bool,
+    input_locked: bool,
+    expanded: bool,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    native_mouse_tracking_enabled: bool,
+    is_dragging: bool,
+    window_width: f64,
+    window_height: f64,
+    layout: Option<DesktopPetOverlayMeasuredLayoutPayload>,
+    mascot_hit_mask: Option<[u32; MASCOT_HIT_MASK_GRID_SIZE]>,
+}
+
+fn read_runtime_hit_test_snapshot(guard: &DesktopPetOverlayRuntimeState) -> RuntimeHitTestSnapshot {
+    let payload = guard.last_sync_payload.as_ref();
+    let window_state = guard.window_state.as_ref();
+    let visible = window_state
+        .map(|ws| ws.visible)
+        .or_else(|| payload.map(|p| p.visible && p.policy.enabled))
+        .unwrap_or(false);
+    let enabled = payload.map(|p| p.policy.enabled).unwrap_or(false);
+    let input_locked = window_state
+        .map(|ws| ws.input_locked)
+        .or_else(|| payload.map(|p| p.policy.input_locked))
+        .unwrap_or(true);
+    let expanded = payload.map(|p| p.expanded).unwrap_or(false);
+    let native_mouse_tracking_enabled = payload
+        .map(|p| p.native_mouse_tracking_enabled)
+        .unwrap_or(false);
+    let (window_width, window_height) = window_state
+        .map(|ws| (ws.logical_size.width, ws.logical_size.height))
+        .or_else(|| payload.map(|p| (p.window.width, p.window.height)))
+        .unwrap_or((1.0, 1.0));
+    let layout = window_state.and_then(|ws| ws.layout.clone());
+
+    RuntimeHitTestSnapshot {
+        visible,
+        enabled,
+        input_locked,
+        expanded,
+        native_mouse_tracking_enabled,
+        is_dragging: guard.active_pointer_id.is_some(),
+        window_width: window_width.max(1.0),
+        window_height: window_height.max(1.0),
+        layout,
+        mascot_hit_mask: guard.mascot_hit_mask,
+    }
+}
+
+impl RuntimeHitTestSnapshot {
+    fn as_hit_test_input<'a>(
+        &'a self,
+        override_width: Option<f64>,
+        override_height: Option<f64>,
+    ) -> DesktopPetOverlayHitTestInput<'a> {
+        DesktopPetOverlayHitTestInput {
+            visible: self.visible,
+            enabled: self.enabled,
+            input_locked: self.input_locked,
+            expanded: self.expanded,
+            is_dragging: self.is_dragging,
+            window_width: override_width.unwrap_or(self.window_width).max(1.0),
+            window_height: override_height.unwrap_or(self.window_height).max(1.0),
+            layout: self.layout.as_ref(),
+            mascot_hit_mask: self.mascot_hit_mask.as_ref(),
+        }
+    }
+}
+
+fn refresh_pet_overlay_cursor_passthrough<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &DesktopPetOverlayState,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        let dispatch_app = app.clone();
+        let task_app = app.clone();
+        let task_state = state.clone();
+        let _ = dispatch_app.run_on_main_thread(move || {
+            let _ = publish_pet_overlay_native_mouse_payload(&task_app, &task_state);
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = update_pet_overlay_windows_cursor_passthrough(app, state);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let next_rects = {
+            let Ok(mut guard) = state.0.lock() else {
+                return;
+            };
+            let snapshot = read_runtime_hit_test_snapshot(&guard);
+            let rects = resolve_linux_input_shape_rects(snapshot.as_hit_test_input(None, None));
+            if guard.last_linux_input_rects.as_ref() == Some(&rects) {
+                return;
+            }
+            guard.last_linux_input_rects = Some(rects.clone());
+            rects
+        };
+        let dispatch_app = app.clone();
+        let task_app = app.clone();
+        let _ = dispatch_app.run_on_main_thread(move || {
+            if let Some(window) = task_app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) {
+                window_lifecycle::apply_pet_overlay_linux_input_shape(&window, next_rects.as_deref());
+            }
+        });
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (app, state);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn configure_pet_overlay_native_mouse_polling<R: Runtime + 'static>(
     app: AppHandle<R>,
     state: &DesktopPetOverlayState,
@@ -379,7 +518,7 @@ fn configure_pet_overlay_native_mouse_polling<R: Runtime + 'static>(
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn configure_pet_overlay_native_mouse_polling<R: Runtime + 'static>(
     _app: AppHandle<R>,
     _state: &DesktopPetOverlayState,
@@ -391,12 +530,7 @@ fn should_enable_pet_overlay_native_mouse_polling(
     payload: Option<&DesktopPetOverlaySyncPayload>,
 ) -> bool {
     payload
-        .map(|payload| {
-            payload.visible
-                && payload.policy.enabled
-                && !payload.policy.input_locked
-                && payload.native_mouse_tracking_enabled
-        })
+        .map(|payload| payload.visible && payload.policy.enabled && !payload.policy.input_locked)
         .unwrap_or(false)
 }
 
@@ -436,11 +570,89 @@ fn start_pet_overlay_native_mouse_poll_loop<R: Runtime + 'static>(
     });
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn start_pet_overlay_native_mouse_poll_loop<R: Runtime + 'static>(
+    app: AppHandle<R>,
+    state: DesktopPetOverlayState,
+) {
+    if !state.1.mark_started() {
+        return;
+    }
+    let pending = std::sync::Arc::new(AtomicBool::new(false));
+    std::thread::spawn(move || loop {
+        if !state.1.wait_until_enabled() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(
+            PET_OVERLAY_NATIVE_MOUSE_POLL_INTERVAL_MS,
+        ));
+        if !state.1.is_enabled() {
+            continue;
+        }
+        if pending.swap(true, Ordering::AcqRel) {
+            continue;
+        }
+        let _ = update_pet_overlay_windows_cursor_passthrough(&app, &state);
+        pending.store(false, Ordering::Release);
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[allow(dead_code)]
 fn start_pet_overlay_native_mouse_poll_loop<R: Runtime + 'static>(
     _app: AppHandle<R>,
     _state: DesktopPetOverlayState,
 ) {
+}
+
+#[cfg(target_os = "windows")]
+fn update_pet_overlay_windows_cursor_passthrough<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &DesktopPetOverlayState,
+) -> Result<(), String> {
+    let snapshot = {
+        let guard = state
+            .0
+            .lock()
+            .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+        read_runtime_hit_test_snapshot(&guard)
+    };
+    let Some(window) = app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) else {
+        return Ok(());
+    };
+    let scale = window.scale_factor().unwrap_or(1.0).max(0.000_1);
+    let win_size = window
+        .inner_size()
+        .ok()
+        .map(|s| (s.width as f64 / scale, s.height as f64 / scale));
+    let point = match (window.cursor_position(), window.inner_position()) {
+        (Ok(cursor), Ok(origin)) => {
+            let rx = (cursor.x - origin.x as f64) / scale;
+            let ry = (cursor.y - origin.y as f64) / scale;
+            Some((rx, ry))
+        }
+        _ => None,
+    };
+    let should_ignore = should_ignore_cursor_at_window_point(
+        snapshot.as_hit_test_input(win_size.map(|s| s.0), win_size.map(|s| s.1)),
+        point,
+    );
+    let should_apply = {
+        let mut guard = state
+            .0
+            .lock()
+            .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+        if guard.last_applied_ignore_cursor_events == Some(should_ignore) {
+            false
+        } else {
+            guard.last_applied_ignore_cursor_events = Some(should_ignore);
+            true
+        }
+    };
+    if should_apply {
+        let _ = window.set_ignore_cursor_events(should_ignore);
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -448,13 +660,20 @@ fn publish_pet_overlay_native_mouse_payload<R: Runtime>(
     app: &AppHandle<R>,
     state: &DesktopPetOverlayState,
 ) -> Result<(), String> {
-    let payload = read_pet_overlay_native_mouse_payload_on_main_thread(app, state)?;
+    let (snapshot, payload) = read_pet_overlay_native_mouse_payload_on_main_thread(app, state)?;
     let should_emit = {
         let mut guard = state
             .0
             .lock()
             .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
-        if guard.last_native_mouse_payload == Some(payload) {
+        if !snapshot.visible
+            || !snapshot.enabled
+            || snapshot.input_locked
+            || !snapshot.native_mouse_tracking_enabled
+        {
+            guard.last_native_mouse_payload = None;
+            false
+        } else if guard.last_native_mouse_payload == Some(payload) {
             false
         } else {
             guard.last_native_mouse_payload = Some(payload);
@@ -476,39 +695,44 @@ fn publish_pet_overlay_native_mouse_payload<R: Runtime>(
 fn read_pet_overlay_native_mouse_payload_on_main_thread<R: Runtime>(
     app: &AppHandle<R>,
     state: &DesktopPetOverlayState,
-) -> Result<DesktopPetOverlayNativeMousePayload, String> {
-    let visible_and_interactive = {
+) -> Result<(RuntimeHitTestSnapshot, DesktopPetOverlayNativeMousePayload), String> {
+    let snapshot = {
         let guard = state
             .0
             .lock()
             .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
-        guard
-            .window_state
-            .as_ref()
-            .map(|window_state| window_state.visible && !window_state.input_locked)
-            .unwrap_or(false)
+        read_runtime_hit_test_snapshot(&guard)
     };
-    if !visible_and_interactive {
-        return Ok(DesktopPetOverlayNativeMousePayload {
-            inside: false,
-            x: 0.0,
-            y: 0.0,
-        });
-    }
-
     let Some(window) = app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) else {
-        return Ok(DesktopPetOverlayNativeMousePayload {
-            inside: false,
-            x: 0.0,
-            y: 0.0,
-        });
+        return Ok((
+            snapshot,
+            DesktopPetOverlayNativeMousePayload {
+                inside: false,
+                x: 0.0,
+                y: 0.0,
+            },
+        ));
     };
     let ns_window_ptr = window.ns_window().map_err(|error| error.to_string())?;
     let ns_window: &objc2_app_kit::NSWindow = unsafe { &*ns_window_ptr.cast() };
+
+    if !snapshot.visible || !snapshot.enabled || snapshot.input_locked {
+        if !ns_window.ignoresMouseEvents() {
+            ns_window.setIgnoresMouseEvents(true);
+        }
+        return Ok((
+            snapshot,
+            DesktopPetOverlayNativeMousePayload {
+                inside: false,
+                x: 0.0,
+                y: 0.0,
+            },
+        ));
+    }
+
     let frame = ns_window.frame();
     let location = unsafe { objc2_app_kit::NSEvent::mouseLocation() };
-
-    Ok(resolve_pet_overlay_native_mouse_payload(
+    let payload = resolve_pet_overlay_native_mouse_payload(
         DesktopPetOverlayNativeWindowFrame {
             x: frame.origin.x,
             y: frame.origin.y,
@@ -519,7 +743,21 @@ fn read_pet_overlay_native_mouse_payload_on_main_thread<R: Runtime>(
             x: location.x,
             y: location.y,
         },
-    ))
+    );
+    let cursor_point = if payload.inside {
+        Some((payload.x, payload.y))
+    } else {
+        None
+    };
+    let should_ignore = should_ignore_cursor_at_window_point(
+        snapshot.as_hit_test_input(Some(frame.size.width), Some(frame.size.height)),
+        cursor_point,
+    );
+    if ns_window.ignoresMouseEvents() != should_ignore {
+        ns_window.setIgnoresMouseEvents(should_ignore);
+    }
+
+    Ok((snapshot, payload))
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -708,8 +946,13 @@ pub fn sync_desktop_pet_overlay_state<R: Runtime>(
                     .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
                 guard.last_sync_payload = Some(payload);
                 guard.window_state = None;
+                guard.mascot_hit_mask = None;
                 guard.active_pointer_id = None;
                 guard.momentum_generation = guard.momentum_generation.wrapping_add(1);
+                #[cfg(target_os = "linux")]
+                {
+                    guard.last_linux_input_rects = None;
+                }
             }
             configure_pet_overlay_native_mouse_polling(app.clone(), state.inner(), false);
             let destroy_app = app.clone();
@@ -750,6 +993,7 @@ pub fn sync_desktop_pet_overlay_state<R: Runtime>(
         state.inner(),
         should_enable_pet_overlay_native_mouse_polling(Some(&payload)),
     );
+    refresh_pet_overlay_cursor_passthrough(&app, state.inner());
 
     app.emit(PET_OVERLAY_STATE_EVENT, window_state)
         .map_err(|error| error.to_string())
@@ -790,6 +1034,9 @@ pub fn desktop_pet_overlay_sync_element_metrics<R: Runtime>(
             .lock()
             .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
         ensure_drag_offset_loaded(&app, &mut guard);
+        if let Some(mask) = sanitize_mascot_hit_mask(payload.mascot_hit_mask.as_deref()) {
+            guard.mascot_hit_mask = Some(mask);
+        }
         guard.element_metrics = Some(payload);
         (
             guard.last_sync_payload.clone(),
@@ -820,6 +1067,7 @@ pub fn desktop_pet_overlay_sync_element_metrics<R: Runtime>(
         state.inner(),
         should_enable_pet_overlay_native_mouse_polling(Some(&sync_payload)),
     );
+    refresh_pet_overlay_cursor_passthrough(&app, state.inner());
     app.emit(PET_OVERLAY_STATE_EVENT, window_state)
         .map_err(|error| error.to_string())
 }
@@ -854,16 +1102,27 @@ pub fn desktop_pet_overlay_set_input_locked<R: Runtime>(
         }
         should_enable_pet_overlay_native_mouse_polling(guard.last_sync_payload.as_ref())
     };
-    if let Some(window) = app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) {
-        let _ =
-            window.set_ignore_cursor_events(resolve_pet_overlay_ignore_cursor_events(input.locked));
+    let ignore_all = resolve_pet_overlay_ignore_cursor_events(input.locked);
+    #[cfg(not(target_os = "linux"))]
+    if ignore_all {
+        if let Some(window) = app.get_webview_window(PET_OVERLAY_WINDOW_LABEL) {
+            let _ = window.set_ignore_cursor_events(true);
+        }
     }
-    configure_pet_overlay_native_mouse_polling(app, state.inner(), native_mouse_polling_enabled);
+    #[cfg(target_os = "linux")]
+    let _ = ignore_all;
+    configure_pet_overlay_native_mouse_polling(
+        app.clone(),
+        state.inner(),
+        native_mouse_polling_enabled,
+    );
+    refresh_pet_overlay_cursor_passthrough(&app, state.inner());
     Ok(())
 }
 
 #[tauri::command]
 pub fn desktop_pet_overlay_start_drag_session<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, DesktopPetOverlayState>,
     payload: DesktopPetOverlayDragStartPayload,
     caller_window: WebviewWindow<R>,
@@ -877,13 +1136,16 @@ pub fn desktop_pet_overlay_start_drag_session<R: Runtime>(
     validate_finite("screenY", payload.screen_y)?;
     validate_finite("startedAtMs", payload.started_at_ms)?;
 
-    let mut guard = state
-        .0
-        .lock()
-        .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
-    require_enabled_overlay_interaction(&guard)?;
-    guard.active_pointer_id = Some(payload.pointer_id);
-    guard.momentum_generation = guard.momentum_generation.wrapping_add(1);
+    {
+        let mut guard = state
+            .0
+            .lock()
+            .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+        require_enabled_overlay_interaction(&guard)?;
+        guard.active_pointer_id = Some(payload.pointer_id);
+        guard.momentum_generation = guard.momentum_generation.wrapping_add(1);
+    }
+    refresh_pet_overlay_cursor_passthrough(&app, state.inner());
     Ok(())
 }
 
@@ -957,11 +1219,14 @@ pub fn desktop_pet_overlay_apply_drag_delta<R: Runtime>(
             drag_offset,
             element_metrics.as_ref(),
         )?;
-        let mut guard = state
-            .0
-            .lock()
-            .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
-        let _ = apply_runtime_overlay_payload_result(&app, &mut guard, applied);
+        {
+            let mut guard = state
+                .0
+                .lock()
+                .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+            let _ = apply_runtime_overlay_payload_result(&app, &mut guard, applied);
+        }
+        refresh_pet_overlay_cursor_passthrough(&app, state.inner());
     }
     Ok(())
 }
@@ -1021,6 +1286,7 @@ pub fn desktop_pet_overlay_apply_momentum_delta<R: Runtime>(
 
 #[tauri::command]
 pub fn desktop_pet_overlay_end_drag_session<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, DesktopPetOverlayState>,
     payload: DesktopPetOverlayDragEndPayload,
     caller_window: WebviewWindow<R>,
@@ -1033,13 +1299,16 @@ pub fn desktop_pet_overlay_end_drag_session<R: Runtime>(
     validate_finite("screenX", payload.screen_x)?;
     validate_finite("screenY", payload.screen_y)?;
 
-    let mut guard = state
-        .0
-        .lock()
-        .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
-    require_enabled_overlay_interaction(&guard)?;
-    require_active_pointer(&guard, &payload.pointer_id)?;
-    guard.active_pointer_id = None;
+    {
+        let mut guard = state
+            .0
+            .lock()
+            .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+        require_enabled_overlay_interaction(&guard)?;
+        require_active_pointer(&guard, &payload.pointer_id)?;
+        guard.active_pointer_id = None;
+    }
+    refresh_pet_overlay_cursor_passthrough(&app, state.inner());
     Ok(())
 }
 
@@ -1077,11 +1346,14 @@ pub fn desktop_pet_overlay_reset_position<R: Runtime>(
             PersistedPetOverlayDragOffset::default(),
             element_metrics.as_ref(),
         )?;
-        let mut guard = state
-            .0
-            .lock()
-            .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
-        let _ = apply_runtime_overlay_payload_result(&app, &mut guard, applied);
+        {
+            let mut guard = state
+                .0
+                .lock()
+                .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+            let _ = apply_runtime_overlay_payload_result(&app, &mut guard, applied);
+        }
+        refresh_pet_overlay_cursor_passthrough(&app, state.inner());
     }
     Ok(())
 }
@@ -1589,9 +1861,13 @@ fn apply_desktop_pet_overlay_payload<R: Runtime>(
         effective_window_size.height,
     )?;
     let _ = window.set_always_on_top(payload.policy.always_on_top);
-    let _ = window.set_ignore_cursor_events(resolve_pet_overlay_ignore_cursor_events(
-        payload.policy.input_locked,
-    ));
+    let ignore_all = resolve_pet_overlay_ignore_cursor_events(payload.policy.input_locked);
+    #[cfg(not(target_os = "linux"))]
+    if ignore_all {
+        let _ = window.set_ignore_cursor_events(true);
+    }
+    #[cfg(target_os = "linux")]
+    let _ = ignore_all;
     show_pet_overlay_window_if_hidden(&window)?;
 
     Ok(AppliedDesktopPetOverlayPayload {
@@ -1742,11 +2018,14 @@ fn apply_pet_overlay_momentum_delta<R: Runtime>(
     };
     let applied =
         apply_desktop_pet_overlay_payload(app, &payload, drag_offset, element_metrics.as_ref())?;
-    let mut guard = state
-        .0
-        .lock()
-        .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
-    let window_state = apply_runtime_overlay_payload_result(app, &mut guard, applied);
+    let window_state = {
+        let mut guard = state
+            .0
+            .lock()
+            .map_err(|_| "DesktopPetOverlayState poisoned".to_string())?;
+        apply_runtime_overlay_payload_result(app, &mut guard, applied)
+    };
+    refresh_pet_overlay_cursor_passthrough(app, state.inner());
     let _ = app.emit(PET_OVERLAY_STATE_EVENT, window_state);
     Ok(true)
 }

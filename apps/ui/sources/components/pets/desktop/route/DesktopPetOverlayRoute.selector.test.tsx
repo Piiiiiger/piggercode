@@ -2685,4 +2685,65 @@ describe('DesktopPetOverlayRoute selectors', () => {
             },
         });
     });
+
+    it('keeps overlay container views box-none and reports null controls in compact mode so blank space is click-through', async () => {
+        sessionsState.current = [];
+        const harness = installDesktopPetOverlayMeasurementHarness();
+        const elements: Partial<Record<TestMeasuredElementId, Element>> = {
+            root: createMeasuredElement({ x: 0, y: 0, width: 92, height: 100 }),
+            mascot: createMeasuredElement({ x: 0, y: 0, width: 92, height: 100 }),
+        };
+        const { DesktopPetOverlayRoute } = await import('./DesktopPetOverlayRoute');
+
+        const screen = await renderScreen(
+            <DesktopPetOverlayRoute
+                measurementElementResolver={(elementId: TestMeasuredElementId) => elements[elementId] ?? null}
+            />,
+        );
+        await harness.flushFrame();
+
+        expect(screen.findByTestId('desktop-pet-overlay-root')?.props.pointerEvents).toBe('box-none');
+        expect(screen.findByTestId('pet-companion-state')?.props.pointerEvents).toBe('box-none');
+        expect(syncDesktopPetOverlayElementMetricsMock).toHaveBeenCalledWith(expect.objectContaining({
+            isTrayVisible: false,
+            mascot: { x: 0, y: 0, width: 92, height: 100 },
+            tray: null,
+            controls: null,
+        }));
+    });
+
+    it('preserves compact native layout state when controls is null', async () => {
+        sessionsState.current = [];
+        listenDesktopPetOverlayWindowStateMock.mockImplementation(async (handler) => {
+            handler({
+                visible: true,
+                inputLocked: false,
+                monitorId: null,
+                logicalPosition: { x: 100, y: 200 },
+                logicalSize: { width: 92, height: 100 },
+                scaleFactor: 2,
+                lastPlacementRecoveryCode: null,
+                layout: {
+                    placement: 'compact',
+                    window: { width: 92, height: 100 },
+                    mascot: { left: 0, top: 0, width: 92, height: 100 },
+                    tray: null,
+                    controls: null,
+                },
+            });
+            return () => {};
+        });
+        const { DesktopPetOverlayRoute } = await import('./DesktopPetOverlayRoute');
+
+        const screen = await renderScreen(<DesktopPetOverlayRoute />);
+        await flushHookEffects();
+
+        const stateStyle = StyleSheet.flatten(screen.findByTestId('pet-companion-state')?.props.style);
+        expect(stateStyle).toEqual(expect.objectContaining({
+            left: 0,
+            top: 0,
+            width: 92,
+            height: 100,
+        }));
+    });
 });

@@ -29,14 +29,15 @@ export type DesktopPetOverlayMeasuredLayout = Readonly<{
     }>;
     mascot: DesktopPetOverlayMeasuredRect;
     tray: DesktopPetOverlayMeasuredRect | null;
-    controls: DesktopPetOverlayMeasuredRect;
+    controls: DesktopPetOverlayMeasuredRect | null;
 }>;
 
 export type DesktopPetOverlayElementMetricsPayload = Readonly<{
     isTrayVisible: boolean;
     mascot: DesktopPetOverlayMeasuredRect;
     tray: DesktopPetOverlayMeasuredRect | null;
-    controls: DesktopPetOverlayMeasuredRect;
+    controls: DesktopPetOverlayMeasuredRect | null;
+    mascotHitMask?: readonly number[];
 }>;
 
 export type DesktopPetOverlayNativeLayoutState = DesktopPetOverlayMeasuredLayout & Readonly<{
@@ -53,6 +54,7 @@ type UseDesktopPetOverlayMeasuredLayoutInput = Readonly<{
     hasTrayItems: boolean;
     geometry: DesktopPetOverlayGeometry;
     windowSize: Readonly<{ width: number; height: number }>;
+    mascotHitMask?: readonly number[] | null;
     elementResolver?: DesktopPetOverlayMeasurementElementResolver;
     onMeasuredLayoutChange?: (layout: DesktopPetOverlayMeasuredLayout) => void;
     onElementMetricsChange?: (metrics: DesktopPetOverlayElementMetricsPayload) => void;
@@ -121,12 +123,7 @@ function buildFallbackMeasuredLayout(input: UseDesktopPetOverlayMeasuredLayoutIn
             width: DESKTOP_PET_OVERLAY_CONTEXT_SIZE_PX,
             height: DESKTOP_PET_OVERLAY_CONTEXT_SIZE_PX,
         }
-        : {
-            x: window.width - 14 - 30,
-            y: 22,
-            width: 30,
-            height: 30,
-        };
+        : null;
 
     return { window, mascot, tray, controls };
 }
@@ -136,9 +133,14 @@ function measureLayout(input: UseDesktopPetOverlayMeasuredLayoutInput): DesktopP
     const rootElement = resolveElement('root');
     const mascotElement = resolveElement('mascot');
     const trayElement = input.trayVisible ? resolveElement('tray') : null;
-    const controlsElement = resolveElement('controls');
+    const controlsElement = input.hasTrayItems ? resolveElement('controls') : null;
 
-    if (!rootElement || !mascotElement || !controlsElement || (input.trayVisible && !trayElement)) {
+    if (
+        !rootElement
+        || !mascotElement
+        || (input.hasTrayItems && !controlsElement)
+        || (input.trayVisible && !trayElement)
+    ) {
         return buildFallbackMeasuredLayout(input);
     }
 
@@ -150,23 +152,28 @@ function measureLayout(input: UseDesktopPetOverlayMeasuredLayoutInput): DesktopP
         },
         mascot: rectFromDomElement(mascotElement, rootRect),
         tray: trayElement ? rectFromDomElement(trayElement, rootRect) : null,
-        controls: rectFromDomElement(controlsElement, rootRect),
+        controls: controlsElement ? rectFromDomElement(controlsElement, rootRect) : null,
     };
 }
 
-function serializeMeasuredLayout(layout: DesktopPetOverlayMeasuredLayout): string {
-    return JSON.stringify(layout);
+function serializeMeasuredLayout(
+    layout: DesktopPetOverlayMeasuredLayout,
+    mascotHitMask: readonly number[] | null | undefined,
+): string {
+    return JSON.stringify({ layout, mascotHitMask: mascotHitMask ?? null });
 }
 
 function toElementMetricsPayload(
     layout: DesktopPetOverlayMeasuredLayout,
     trayVisible: boolean,
+    mascotHitMask: readonly number[] | null | undefined,
 ): DesktopPetOverlayElementMetricsPayload {
     return {
         isTrayVisible: trayVisible,
         mascot: layout.mascot,
         tray: trayVisible ? layout.tray : null,
         controls: layout.controls,
+        ...(mascotHitMask && mascotHitMask.length > 0 ? { mascotHitMask } : {}),
     };
 }
 
@@ -184,6 +191,7 @@ function observeElement(
 export function useDesktopPetOverlayMeasuredLayout(input: UseDesktopPetOverlayMeasuredLayoutInput): void {
     const latestInputRef = React.useRef(input);
     const lastLayoutKeyRef = React.useRef<string | null>(null);
+    const lastLayoutJsonRef = React.useRef<string | null>(null);
     const frameRef = React.useRef<number | null>(null);
 
     React.useEffect(() => {
@@ -205,11 +213,18 @@ export function useDesktopPetOverlayMeasuredLayout(input: UseDesktopPetOverlayMe
                 frameRef.current = null;
                 const latestInput = latestInputRef.current;
                 const layout = measureLayout(latestInput);
-                const layoutKey = serializeMeasuredLayout(layout);
+                const layoutJson = JSON.stringify(layout);
+                const layoutKey = serializeMeasuredLayout(layout, latestInput.mascotHitMask);
                 if (layoutKey === lastLayoutKeyRef.current) return;
+                const layoutChanged = layoutJson !== lastLayoutJsonRef.current;
+                lastLayoutJsonRef.current = layoutJson;
                 lastLayoutKeyRef.current = layoutKey;
-                latestInput.onMeasuredLayoutChange?.(layout);
-                latestInput.onElementMetricsChange?.(toElementMetricsPayload(layout, latestInput.trayVisible));
+                if (layoutChanged) {
+                    latestInput.onMeasuredLayoutChange?.(layout);
+                }
+                latestInput.onElementMetricsChange?.(
+                    toElementMetricsPayload(layout, latestInput.trayVisible, latestInput.mascotHitMask),
+                );
             });
         };
 
@@ -220,7 +235,9 @@ export function useDesktopPetOverlayMeasuredLayout(input: UseDesktopPetOverlayMe
         if (observer) {
             observeElement(observer, resolveElement, 'root');
             observeElement(observer, resolveElement, 'mascot');
-            observeElement(observer, resolveElement, 'controls');
+            if (input.hasTrayItems) {
+                observeElement(observer, resolveElement, 'controls');
+            }
             if (input.trayVisible) {
                 observeElement(observer, resolveElement, 'tray');
             }
@@ -240,6 +257,7 @@ export function useDesktopPetOverlayMeasuredLayout(input: UseDesktopPetOverlayMe
         input.hasTrayItems,
         input.geometry,
         input.windowSize,
+        input.mascotHitMask,
         input.elementResolver,
     ]);
 }

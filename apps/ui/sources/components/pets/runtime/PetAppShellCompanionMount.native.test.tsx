@@ -548,4 +548,34 @@ describe('PetAppShellCompanionMount.native', () => {
         });
         vi.useRealTimers();
     });
+
+    it('lets touches pass through wrapper boxes and collapsed tray regions on native', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(12_000);
+        sessionsState.current = [
+            createSessionFixture({
+                id: 'native-clickthrough-session',
+                active: true,
+                activeAt: 11_000,
+                presence: 'online',
+                pendingCount: 0,
+                pendingPermissionRequestCount: 1,
+                pendingRequestObservedAt: 11_000,
+                latestTurnStatus: 'in_progress',
+                latestTurnStatusObservedAt: 11_000,
+                updatedAt: 11_000,
+            }),
+        ];
+        const { PetAppShellCompanionMount } = await import('./PetAppShellCompanionMount.native');
+        const screen = await renderScreen(<PetAppShellCompanionMount />);
+
+        expect(screen.findByTestId('pet-companion-state')?.props.pointerEvents).toBe('box-none');
+        expect(screen.findByTestId('pet-app-shell-companion-tray-no-drag-region')?.props.pointerEvents).toBe('box-none');
+        expect(screen.findByTestId('pet-app-shell-companion-context-no-drag-region')?.props.pointerEvents).toBe('box-none');
+
+        await act(async () => {
+            invokeTestInstanceHandler(screen.findByTestId('desktop-pet-overlay-context-toggle'), 'onPress', {});
+        });
+
+        expect(screen.findByTestId('pet-app-shell-companion-tray-no-drag-region')?.props.pointerEvents).toBe('none');
+    });
 });

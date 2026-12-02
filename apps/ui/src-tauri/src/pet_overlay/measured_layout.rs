@@ -31,6 +31,8 @@ pub struct DesktopPetOverlayMeasuredContentMetricsPayload {
     pub mascot: DesktopPetOverlayRelativeRectPayload,
     pub tray: Option<DesktopPetOverlayRelativeRectPayload>,
     pub controls: Option<DesktopPetOverlayRelativeRectPayload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mascot_hit_mask: Option<Vec<u32>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -320,6 +322,7 @@ mod tests {
                 mascot: rect(96.0, 80.0),
                 tray: None,
                 controls: None,
+                mascot_hit_mask: None,
             },
         ));
 
@@ -361,6 +364,7 @@ mod tests {
                 mascot: rect_at(166.0, 112.0, 96.0, 80.0),
                 tray: Some(rect_at(0.0, 0.0, 240.0, 100.0)),
                 controls: Some(rect_at(218.0, 112.0, 44.0, 32.0)),
+                mascot_hit_mask: None,
             },
         ));
 
@@ -401,6 +405,7 @@ mod tests {
                 mascot: rect_at(220.0, 178.0, 116.0, 124.0),
                 tray: Some(rect_at(22.0, 44.0, 276.0, 132.0)),
                 controls: Some(rect_at(284.0, 150.0, 30.0, 30.0)),
+                mascot_hit_mask: None,
             },
         ));
 
@@ -452,6 +457,7 @@ mod tests {
                 mascot: rect_at(166.0, 0.0, 96.0, 80.0),
                 tray: Some(rect_at(0.0, 92.0, 240.0, 100.0)),
                 controls: None,
+                mascot_hit_mask: None,
             },
         ));
 
@@ -512,6 +518,7 @@ mod tests {
                 mascot: rect(f64::NAN, -20.0),
                 tray: Some(rect(f64::INFINITY, 40.0)),
                 controls: Some(rect(32.0, f64::NAN)),
+                mascot_hit_mask: None,
             },
         ));
 

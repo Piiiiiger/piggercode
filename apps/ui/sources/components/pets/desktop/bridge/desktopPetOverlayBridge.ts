@@ -49,6 +49,7 @@ export type DesktopPetOverlayElementMetricsPayload = Readonly<{
     mascot: DesktopPetOverlayRect;
     tray: DesktopPetOverlayRect | null;
     controls: DesktopPetOverlayRect | null;
+    mascotHitMask?: readonly number[] | null;
 }>;
 
 export type DesktopPetOverlayLayoutPayload = Readonly<{

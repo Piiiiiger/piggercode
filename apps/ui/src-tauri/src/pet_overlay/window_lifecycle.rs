@@ -337,6 +337,13 @@ pub(crate) fn ensure_pet_overlay_window<R: Runtime>(
 
     let window = builder.build().map_err(|error| error.to_string())?;
 
+    // Start click-through until the cursor hit-test or input region evaluates interactive bounds.
+    // On Linux, tao's CursorIgnoreEvents unwraps the realized gdk::Window, so input_shape_combine_region
+    // is applied once the window is shown rather than while hidden at build time.
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window.set_ignore_cursor_events(true);
+    }
     window
         .set_background_color(spec.background_color)
         .map_err(|error| error.to_string())?;
@@ -385,6 +392,40 @@ pub(crate) fn apply_pet_overlay_macos_window_settings<R: Runtime>(
     _window: &WebviewWindow<R>,
 ) -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn apply_pet_overlay_linux_input_shape<R: Runtime>(
+    window: &WebviewWindow<R>,
+    rects: Option<&[crate::pet_overlay::hit_test::InteractiveIntRect]>,
+) {
+    use gtk::cairo::{RectangleInt, Region};
+    use gtk::prelude::WidgetExt;
+
+    let Ok(gtk_window) = window.gtk_window() else {
+        return;
+    };
+    match rects {
+        None => {
+            gtk_window.input_shape_combine_region(None);
+        }
+        Some(slice) => {
+            let cairo_rects: Vec<RectangleInt> = slice
+                .iter()
+                .filter(|r| r.width > 0 && r.height > 0)
+                .map(|r| RectangleInt::new(r.x, r.y, r.width, r.height))
+                .collect();
+            let region = if cairo_rects.is_empty() {
+                Region::create()
+            } else {
+                Region::create_rectangles(&cairo_rects)
+            };
+            gtk_window.input_shape_combine_region(Some(&region));
+            if let Some(gdk_window) = gtk_window.window() {
+                gdk_window.input_shape_combine_region(&region, 0, 0);
+            }
+        }
+    }
 }
 
 pub(crate) fn park_pet_overlay_window_offscreen<R: Runtime>(

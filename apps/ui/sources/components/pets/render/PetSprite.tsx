@@ -31,6 +31,7 @@ export function PetSprite(props: PetSpriteProps): React.ReactElement {
 
     const dataProps: PetSpriteDataProps = {
         testID: props.testID ?? 'pet-companion-sprite',
+        pointerEvents: 'none',
         dataSet: { petState: props.frame.state },
         'data-pet-state': props.frame.state,
         accessibilityElementsHidden: true,

@@ -257,6 +257,8 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
                 {hasTrayItems ? (
                     <PetNoDragRegion
                         testID="pet-app-shell-companion-tray-no-drag-region"
+                        enabled={trayOpen}
+                        pointerEvents={trayOpen ? 'box-none' : 'none'}
                         style={[
                             styles.trayNoDragRegion,
                             { bottom: geometry.windowHeight + 18 },
@@ -274,6 +276,7 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
                 {hasTrayItems ? (
                     <PetNoDragRegion
                         testID="pet-app-shell-companion-context-no-drag-region"
+                        pointerEvents="box-none"
                         style={[
                             styles.contextNoDragRegion,
                             { bottom: geometry.windowHeight - 12 },
