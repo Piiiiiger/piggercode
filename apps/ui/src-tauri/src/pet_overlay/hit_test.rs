@@ -153,6 +153,7 @@ fn resolve_effective_regions(
     }
 }
 
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn point_in_rect(x: f64, y: f64, rect: DesktopPetOverlayRelativeRectPayload) -> bool {
     rect.width > 0.0
         && rect.height > 0.0
@@ -162,6 +163,7 @@ fn point_in_rect(x: f64, y: f64, rect: DesktopPetOverlayRelativeRectPayload) -> 
         && y <= rect.y + rect.height
 }
 
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn point_in_mascot(
     x: f64,
     y: f64,
@@ -181,6 +183,7 @@ fn point_in_mascot(
     ((mask[gy] >> gx) & 1) == 1
 }
 
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 pub(crate) fn should_ignore_cursor_at_window_point(
     input: DesktopPetOverlayHitTestInput<'_>,
     point: Option<(f64, f64)>,

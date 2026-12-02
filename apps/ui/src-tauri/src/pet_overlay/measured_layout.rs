@@ -501,6 +501,7 @@ mod tests {
                     mascot: rect(96.0, 80.0),
                     tray: None,
                     controls: None,
+                    mascot_hit_mask: None,
                 },
             });
 
