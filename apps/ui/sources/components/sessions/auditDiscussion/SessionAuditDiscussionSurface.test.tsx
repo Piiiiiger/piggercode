@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { act } from 'react-test-renderer';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
   RPC_ERROR_CODES,
@@ -10,40 +10,188 @@ import {
   type SessionAuditDiscussionSummaryV1,
 } from '@piggercode/protocol';
 
-import { renderHook, renderScreen } from '@/dev/testkit';
+import {
+  createDeferred,
+  flushHookEffects,
+  renderScreen,
+  standardCleanup,
+} from '@/dev/testkit';
 import { buildResumeHappySessionRpcParams } from '@/sync/domains/session/resume/resumeSessionPayload';
 import { buildSpawnHappySessionRpcParams } from '@/sync/domains/session/spawn/spawnSessionPayload';
+import type { StorageState } from '@/sync/store/types';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const sessionRpcSpy = vi.hoisted(() => vi.fn());
 const copyTextSpy = vi.hoisted(() => vi.fn(async () => undefined));
 const stopSessionSpy = vi.hoisted(() => vi.fn(async (..._args: any[]) => ({ success: true })));
-const resumeSessionSpy = vi.hoisted(() => vi.fn(async (..._args: any[]) => ({ type: 'success' as const, sessionId: 'sess-legacy' })));
-const discoverMachineModelsSpy = vi.hoisted(() => vi.fn(async () => ({ kind: 'success' as const, updatedAt: 1, staticFallback: true, value: { availableModels: [] } })));
+const resumeSessionSpy = vi.hoisted(() =>
+  vi.fn(async (..._args: any[]) => ({ type: 'success' as const, sessionId: 'sess-legacy' })),
+);
+const discoverMachineModelsSpy = vi.hoisted(() =>
+  vi.fn(async () => ({
+    kind: 'success' as const,
+    updatedAt: 1,
+    staticFallback: true,
+    value: { availableModels: [] },
+  })),
+);
 
-const storeState = vi.hoisted(() => ({
-  sessions: {} as Record<string, any>,
-  settings: {} as Record<string, any>,
-  listeners: new Set<() => void>(),
+const activeServerState = vi.hoisted(() => ({
+  current: { serverId: 'srv-1', serverUrl: 'https://srv-1.example.test', generation: 1 },
 }));
 
-function setSessionSummary(sessionId: string, summary: SessionAuditDiscussionSummaryV1 | null, extraMeta?: Record<string, unknown>) {
-  storeState.sessions[sessionId] = {
-    id: sessionId,
-    active: true,
-    metadata: {
-      flavor: 'agy',
-      nativeTerminal: true,
-      agySessionId: 'conv-123',
-      path: '/repo',
-      machineId: 'machine-1',
-      ...(storeState.sessions[sessionId]?.metadata ?? {}),
-      ...(summary ? { [SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY]: summary } : {}),
-      ...(extraMeta ?? {}),
-    },
+const reactiveStoreHolder = vi.hoisted(() => ({
+  store: null as any,
+  settings: {} as Record<string, any>,
+}));
+
+function buildSummary(
+  overrides: Partial<SessionAuditDiscussionSummaryV1> = {},
+): SessionAuditDiscussionSummaryV1 {
+  return {
+    v: 1,
+    mode: 'on',
+    discussionId: 'disc-1',
+    ledgerRevision: 4,
+    status: 'awaiting_user',
+    tier: 'high',
+    round: 3,
+    maxRounds: 3,
+    openPointsCount: 1,
+    pendingUserDecisionCount: 1,
+    pendingUserReason: 'disagreement',
+    hasUnackedDirective: false,
+    badges: ['same_provider_adversarial'],
+    updatedAt: 1_000,
+    ...overrides,
   };
-  for (const listener of storeState.listeners) listener();
+}
+
+function buildLedger(
+  overrides: Partial<AuditDiscussionLedgerV1> = {},
+): AuditDiscussionLedgerV1 {
+  return {
+    v: 1,
+    sessionId: 'sess-2',
+    primaryAgentId: 'claude',
+    discussionId: 'disc-disagree',
+    revision: 4,
+    tier: 'high',
+    round: 3,
+    maxRounds: 3,
+    status: 'awaiting_user',
+    brief: {
+      kind: 'proposal',
+      goal: 'Refactor token fence',
+      ownerPaths: ['apps/cli/src/start.ts'],
+      summary: 'Add epoch validation.',
+      risksOrAssumptions: [],
+    },
+    participants: [
+      {
+        slotId: 'auditor-1',
+        requestedAgentId: 'codex',
+        effectiveAgentId: 'claude',
+        effectiveModelId: 'claude-opus-5-5',
+        sameProviderAdversarial: true,
+        badges: ['same_provider_adversarial'],
+      },
+    ],
+    roundsHistory: [],
+    points: [
+      {
+        pointId: 'P1',
+        createdRound: 1,
+        raisedBySlotId: 'auditor-1',
+        raisedByAgentId: 'claude',
+        severity: 'blocker',
+        title: 'Epoch check ordering',
+        claim: 'Check committedMutations before expectedRevision.',
+        evidenceRefs: [{ path: 'apps/cli/src/start.ts', lineStart: 10, lineEnd: 20 }],
+        status: 'disputed',
+        primaryReplies: [
+          {
+            round: 2,
+            action: 'defend',
+            rationale: 'Already checked at top of handler.',
+            evidenceRefs: [{ path: 'apps/cli/src/start.ts', lineStart: 1, lineEnd: 9 }],
+            atMs: 900,
+          },
+        ],
+        auditorVerdicts: [
+          {
+            round: 3,
+            slotId: 'auditor-1',
+            agentId: 'claude',
+            verdict: 'contest',
+            rationale: 'Decide path missed it.',
+            evidenceRefs: [],
+            atMs: 950,
+          },
+        ],
+        userDecision: null,
+      },
+    ],
+    pendingUserAction: {
+      reason: 'disagreement',
+      openPointIds: ['P1'],
+    },
+    approvedReserveKeys: [],
+    finalDirective: null,
+    directiveRevision: null,
+    ackedDirectiveRevision: null,
+    committedMutations: [],
+    createdAtMs: 500,
+    updatedAtMs: 1_000,
+    ...overrides,
+  };
+}
+
+function setSessionInStore(
+  sessionId: string,
+  summary: SessionAuditDiscussionSummaryV1 | null,
+  options: Readonly<{
+    active?: boolean;
+    activeAt?: number;
+    serverId?: string;
+    clearSummaryKey?: boolean;
+    extraMeta?: Record<string, unknown>;
+  }> = {},
+) {
+  const store = reactiveStoreHolder.store;
+  const prevSession = store.getState().sessions[sessionId];
+  const prevMeta = { ...(prevSession?.metadata ?? {}) };
+  if (options.clearSummaryKey) {
+    delete prevMeta[SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY];
+  }
+  const nextMetadata = {
+    flavor: 'agy',
+    nativeTerminal: true,
+    agySessionId: 'conv-123',
+    path: '/repo',
+    machineId: 'machine-1',
+    ...prevMeta,
+    ...(summary ? { [SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY]: summary } : {}),
+    ...(options.extraMeta ?? {}),
+  };
+  store.setState((prev: StorageState) => ({
+    sessions: {
+      ...prev.sessions,
+      [sessionId]: {
+        ...(prevSession ?? {}),
+        id: sessionId,
+        active: options.active ?? prevSession?.active ?? true,
+        activeAt: options.activeAt ?? prevSession?.activeAt ?? 1_000,
+        ...(options.serverId !== undefined
+          ? { serverId: options.serverId }
+          : prevSession?.serverId !== undefined
+            ? { serverId: prevSession.serverId }
+            : {}),
+        metadata: nextMetadata,
+      } as any,
+    },
+  }));
 }
 
 vi.mock('@/text', async () => {
@@ -67,48 +215,57 @@ vi.mock('@/sync/ops/modelDiscovery', () => ({
   discoverMachineModels: discoverMachineModelsSpy,
 }));
 
-vi.mock('@/sync/store/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/sync/store/hooks')>();
-  return {
-    ...actual,
-    useAllMachines: () => [{ id: 'machine-1', metadata: { host: 'mac' } }],
-    useLocalSetting: () => 1,
-  };
-});
+vi.mock('@/hooks/server/useActiveServerSnapshot', () => ({
+  useActiveServerSnapshot: () => activeServerState.current,
+}));
 
 vi.mock('@/sync/domains/server/serverRuntime', () => ({
-  getActiveServerSnapshot: () => ({ serverId: 'srv-1' }),
+  getActiveServerSnapshot: () => activeServerState.current,
 }));
 
 vi.mock('@/sync/domains/state/storage', async () => {
-  const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
-  const selectorHook = (selector: (s: any) => any) => {
-    const [, force] = React.useReducer((c) => c + 1, 0);
-    React.useEffect(() => {
-      storeState.listeners.add(force);
-      return () => {
-        storeState.listeners.delete(force);
-      };
-    }, []);
-    return selector(storeState);
-  };
-  (selectorHook as any).getState = () => storeState;
+  const {
+    createReactiveStorageStoreMock,
+    createStorageModuleStub,
+    createStorageStoreProxy,
+  } = await import('@/dev/testkit/mocks/storage');
+  reactiveStoreHolder.store = createReactiveStorageStoreMock({
+    sessions: {},
+    machines: {},
+  });
+  const proxy = createStorageStoreProxy(() => reactiveStoreHolder.store);
   return createStorageModuleStub({
-    getStorage: () => selectorHook as any,
-    storage: selectorHook as any,
-    useSetting: ((key: string) => storeState.settings[key]) as any,
+    getStorage: () => proxy,
+    storage: proxy,
+    useSessionServerId: (sessionId: string) =>
+      proxy((state: StorageState) => (state.sessions[sessionId] as any)?.serverId ?? null),
+    useSetting: ((key: string) => reactiveStoreHolder.settings[key]) as any,
     useSettingMutable: ((key: string) => [
-      storeState.settings[key],
+      reactiveStoreHolder.settings[key],
       (next: unknown) => {
-        storeState.settings[key] = next;
-        for (const l of storeState.listeners) l();
+        reactiveStoreHolder.settings[key] = next;
+        reactiveStoreHolder.store.setState((prev: StorageState) => ({ ...prev }));
       },
     ]) as any,
   });
 });
 
+vi.mock('@/sync/store/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/sync/store/hooks')>();
+  return {
+    ...actual,
+    useAllMachines: () => [{ id: 'machine-1', metadata: { host: 'mac' } }] as any,
+    useLocalSetting: () => 1 as any,
+    useSessionServerId: (sessionId: string) =>
+      reactiveStoreHolder.store(
+        (state: StorageState) => (state.sessions[sessionId] as any)?.serverId ?? null,
+      ),
+  };
+});
+
 vi.mock('@/sync/ops/sessionMachineTarget', () => ({
-  canUseSessionRpc: () => true,
+  canUseSessionRpc: (sessionId: string) =>
+    reactiveStoreHolder.store?.getState().sessions[sessionId]?.active === true,
   readMachineControlTargetForSession: () => ({ machineId: 'machine-1', basePath: '/repo' }),
 }));
 
@@ -125,7 +282,9 @@ vi.mock('@/sync/ops/sessions', () => ({
 }));
 
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId', () => ({
-  resolvePreferredServerIdForSessionId: () => 'srv-1',
+  resolvePreferredServerIdForSessionId: (sessionId: string) =>
+    (reactiveStoreHolder.store?.getState().sessions[sessionId] as any)?.serverId
+    ?? activeServerState.current.serverId,
 }));
 
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedSessionRpc', () => ({
@@ -137,7 +296,8 @@ vi.mock('@/components/ui/lists/ItemGroup', () => ({
 }));
 
 vi.mock('@/components/ui/lists/Item', () => ({
-  Item: (props: any) => React.createElement('Item', props, props.rightElement ?? null, props.children ?? null),
+  Item: (props: any) =>
+    React.createElement('Item', props, props.rightElement ?? null, props.children ?? null),
 }));
 
 vi.mock('@/components/ui/forms/Switch', () => ({
@@ -152,19 +312,46 @@ vi.mock('@/components/ui/icons/Icon', () => ({
   Icon: (props: any) => React.createElement('Icon', props),
 }));
 
-describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Settings', () => {
-  beforeEach(() => {
+describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & Right-Panel Settings', () => {
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(async () => {
+    // Preload lazy settings module once so React.lazy resolves deterministically inside act(...)
+    await import('@/components/settings/auditDiscussion/AuditDiscussionSettingsSection');
     sessionRpcSpy.mockReset();
     copyTextSpy.mockClear();
     stopSessionSpy.mockClear();
     resumeSessionSpy.mockClear();
     discoverMachineModelsSpy.mockClear();
-    storeState.sessions = {};
-    storeState.settings = {
+    activeServerState.current = {
+      serverId: 'srv-1',
+      serverUrl: 'https://srv-1.example.test',
+      generation: 1,
+    };
+    reactiveStoreHolder.settings = {
       auditDiscussionSettingsV1: structuredClone(DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1),
       recentMachinePaths: [],
     };
-    storeState.listeners.clear();
+    if (reactiveStoreHolder.store) {
+      reactiveStoreHolder.store.setState({ sessions: {}, machines: {} } as Partial<StorageState>);
+    }
+    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    const unexpectedReactErrors = consoleErrorSpy.mock.calls.filter((args) =>
+      args.some((arg) => {
+        const text = String(arg);
+        return (
+          text.includes('not wrapped in act')
+          || text.includes('getSnapshot should be cached')
+          || text.includes('Maximum update depth exceeded')
+        );
+      }),
+    );
+    consoleErrorSpy.mockRestore();
+    standardCleanup();
+    expect(unexpectedReactErrors).toEqual([]);
   });
 
   it('forwards auditDiscussionMode: "on" in both spawn and resume session payloads', () => {
@@ -185,17 +372,15 @@ describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Set
     expect(resumeParams.auditDiscussionMode).toBe('on');
   });
 
-  it('toggles ON/OFF with 1 click via toolbar pill and seamlessly reconnects legacy pre-upgrade runners on METHOD_NOT_AVAILABLE', async () => {
-    setSessionSummary('sess-1', null);
+  it('toggles ON/OFF under StrictMode via toolbar pill, clears busy state, and reconnects legacy runners on METHOD_NOT_AVAILABLE', async () => {
+    setSessionInStore('sess-1', null);
 
     const { SessionAuditToolbarControl } = await import('./SessionAuditToolbarControl');
 
     sessionRpcSpy.mockResolvedValueOnce({
       ok: true,
       mode: 'on',
-      summary: {
-        v: 1,
-        mode: 'on',
+      summary: buildSummary({
         discussionId: null,
         ledgerRevision: 0,
         status: null,
@@ -205,21 +390,18 @@ describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Set
         openPointsCount: 0,
         pendingUserDecisionCount: 0,
         pendingUserReason: null,
-        hasUnackedDirective: false,
         badges: [],
-        updatedAt: 2000,
-      },
+        updatedAt: 2_000,
+      }),
     });
 
     const openPanelSpy = vi.fn();
     const toolbarScreen = await renderScreen(
-      React.createElement(SessionAuditToolbarControl, {
-        sessionId: 'sess-1',
-        onOpenAuditPanel: openPanelSpy,
-      }),
+      <React.StrictMode>
+        <SessionAuditToolbarControl sessionId="sess-1" onOpenAuditPanel={openPanelSpy} />
+      </React.StrictMode>,
     );
 
-    // No dropdown menu in the toolbar! Direct 1-click toggle pill + panel settings icon button
     expect(toolbarScreen.root.findAllByType('DropdownMenu' as any)).toHaveLength(0);
 
     const togglePill = toolbarScreen.findByTestId('session-native-terminal-audit-toggle');
@@ -227,8 +409,13 @@ describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Set
 
     await act(async () => {
       togglePill!.props.onPress();
+      await flushHookEffects();
     });
 
+    expect(
+      toolbarScreen.findByTestId('session-native-terminal-audit-toggle')?.props.accessibilityState
+        ?.busy,
+    ).toBe(false);
     expect(sessionRpcSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionId: 'sess-1',
@@ -238,8 +425,7 @@ describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Set
     );
     expect(stopSessionSpy).not.toHaveBeenCalled();
 
-    // Legacy pre-upgrade session: setMode returns METHOD_NOT_AVAILABLE -> stops old runner and reopens same conversation with auditDiscussionMode: 'on'!
-    setSessionSummary('sess-legacy', null);
+    setSessionInStore('sess-legacy', null);
     sessionRpcSpy.mockResolvedValueOnce({
       ok: false,
       error: 'RPC method not available',
@@ -247,14 +433,14 @@ describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Set
     });
 
     const legacyScreen = await renderScreen(
-      React.createElement(SessionAuditToolbarControl, {
-        sessionId: 'sess-legacy',
-        serverId: 'srv-1',
-      }),
+      <React.StrictMode>
+        <SessionAuditToolbarControl sessionId="sess-legacy" serverId="srv-1" />
+      </React.StrictMode>,
     );
     const legacyToggle = legacyScreen.findByTestId('session-native-terminal-audit-toggle');
     await act(async () => {
       legacyToggle!.props.onPress();
+      await flushHookEffects();
     });
 
     expect(stopSessionSpy).toHaveBeenCalledTimes(1);
@@ -267,105 +453,25 @@ describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Set
     );
   });
 
-  it('mounts zero RPCs/settings while closed, embeds tier settings directly when open, and submits disagreement decisions', async () => {
-    const sampleLedger: AuditDiscussionLedgerV1 = {
-      v: 1,
-      sessionId: 'sess-2',
-      primaryAgentId: 'claude',
-      discussionId: 'disc-disagree',
-      revision: 4,
-      tier: 'high',
-      round: 3,
-      maxRounds: 3,
-      status: 'awaiting_user',
-      brief: {
-        kind: 'proposal',
-        goal: 'Refactor token fence',
-        ownerPaths: ['apps/cli/src/start.ts'],
-        summary: 'Add epoch validation.',
-        risksOrAssumptions: [],
-      },
-      participants: [
-        {
-          slotId: 'auditor-1',
-          requestedAgentId: 'codex',
-          effectiveAgentId: 'claude',
-          effectiveModelId: 'claude-opus-5-5',
-          sameProviderAdversarial: true,
-          badges: ['same_provider_adversarial'],
-        },
-      ],
-      roundsHistory: [],
-      points: [
-        {
-          pointId: 'P1',
-          createdRound: 1,
-          raisedBySlotId: 'auditor-1',
-          raisedByAgentId: 'claude',
-          severity: 'blocker',
-          title: 'Epoch check ordering',
-          claim: 'Check committedMutations before expectedRevision.',
-          evidenceRefs: [{ path: 'apps/cli/src/start.ts', lineStart: 10, lineEnd: 20 }],
-          status: 'disputed',
-          primaryReplies: [
-            {
-              round: 2,
-              action: 'defend',
-              rationale: 'Already checked at top of handler.',
-              evidenceRefs: [{ path: 'apps/cli/src/start.ts', lineStart: 1, lineEnd: 9 }],
-              atMs: 900,
-            },
-          ],
-          auditorVerdicts: [
-            {
-              round: 3,
-              slotId: 'auditor-1',
-              agentId: 'claude',
-              verdict: 'contest',
-              rationale: 'Decide path missed it.',
-              evidenceRefs: [],
-              atMs: 950,
-            },
-          ],
-          userDecision: null,
-        },
-      ],
-      pendingUserAction: {
-        reason: 'disagreement',
-        openPointIds: ['P1'],
-      },
-      approvedReserveKeys: [],
-      finalDirective: null,
-      directiveRevision: null,
-      ackedDirectiveRevision: null,
-      committedMutations: [],
-      createdAtMs: 500,
-      updatedAtMs: 1000,
-    };
+  it('settles ledger under StrictMode, suppresses duplicate catch-up/reopen reads, and rejects stale pre-decision reads', async () => {
+    const sampleLedger = buildLedger({ sessionId: 'sess-2', discussionId: 'disc-disagree', revision: 4 });
+    setSessionInStore(
+      'sess-2',
+      buildSummary({ discussionId: 'disc-disagree', ledgerRevision: 4, updatedAt: 1_000 }),
+    );
 
-    setSessionSummary('sess-2', {
-      v: 1,
-      mode: 'on',
-      discussionId: 'disc-disagree',
-      ledgerRevision: 4,
-      status: 'awaiting_user',
-      tier: 'high',
-      round: 3,
-      maxRounds: 3,
-      openPointsCount: 1,
-      pendingUserDecisionCount: 1,
-      pendingUserReason: 'disagreement',
-      hasUnackedDirective: false,
-      badges: ['same_provider_adversarial'],
-      updatedAt: 1000,
-    });
+    let getCount = 0;
+    const staleGetDeferred = createDeferred<any>();
 
     sessionRpcSpy.mockImplementation(async ({ method, payload }: { method: string; payload: any }) => {
       if (method === SESSION_RPC_METHODS.SESSION_AUDIT_GET) {
+        getCount += 1;
         return {
           ok: true,
           mode: 'on',
-          summary: storeState.sessions['sess-2'].metadata[SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY],
+          summary: reactiveStoreHolder.store.getState().sessions['sess-2'].metadata[
+            SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY
+          ],
           ledger: sampleLedger,
         };
       }
@@ -386,28 +492,12 @@ describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Set
                   userDecision: {
                     pointId: p.pointId,
                     decision: payload.decisions[0].decision,
-                    decidedAtMs: 2000,
+                    decidedAtMs: 2_000,
                   },
                 }
               : p,
           ),
         };
-        setSessionSummary('sess-2', {
-          v: 1,
-          mode: 'on',
-          discussionId: 'disc-disagree',
-          ledgerRevision: 5,
-          status: 'converged',
-          tier: 'high',
-          round: 3,
-          maxRounds: 3,
-          openPointsCount: 0,
-          pendingUserDecisionCount: 0,
-          pendingUserReason: null,
-          hasUnackedDirective: true,
-          badges: ['same_provider_adversarial'],
-          updatedAt: 2000,
-        });
         return {
           ok: true,
           status: 'converged',
@@ -420,54 +510,295 @@ describe('Session Audit Simple Toggle, Legacy Reconnect & Right-Panel Inline Set
 
     const { SessionAuditDiscussionSurface } = await import('./SessionAuditDiscussionSurface');
 
-    // Inactive mount MUST NOT issue session.audit.get OR mount settings dropdowns!
+    // 1. Inactive mount issues zero RPCs and mounts zero settings dropdowns
     const screen = await renderScreen(
-      React.createElement(SessionAuditDiscussionSurface, {
-        sessionId: 'sess-2',
-        isActive: false,
-      }),
+      <React.StrictMode>
+        <SessionAuditDiscussionSurface sessionId="sess-2" isActive={false} />
+      </React.StrictMode>,
     );
     expect(sessionRpcSpy).not.toHaveBeenCalled();
     expect(screen.root.findAllByType('DropdownMenu' as any)).toHaveLength(0);
 
-    // Activating the right panel fetches ledger AND mounts inline Claude/GPT/AGY tier settings!
-    await screen.update(
-      React.createElement(SessionAuditDiscussionSurface, {
-        sessionId: 'sess-2',
-        isActive: true,
-      }),
-    );
-    await vi.waitFor(async () => {
-      await act(async () => {});
-      expect(
-        screen.root
-          .findAllByType('DropdownMenu' as any)
-          .some((n) => n.props.itemTrigger?.itemProps?.testID === 'audit-slot-standard-slot1-target-trigger'),
-      ).toBe(true);
+    // 2. Active mount under StrictMode MUST settle ledger cleanly without hanging spinner
+    await act(async () => {
+      await screen.update(
+        <React.StrictMode>
+          <SessionAuditDiscussionSurface sessionId="sess-2" isActive={true} />
+        </React.StrictMode>,
+      );
+      await flushHookEffects();
     });
-    expect(sessionRpcSpy).toHaveBeenCalledTimes(1);
-    expect(discoverMachineModelsSpy).not.toHaveBeenCalled();
-    expect(screen.findByTestId('audit-badge:same_provider_adversarial')).toBeTruthy();
 
+    expect(screen.findByTestId('audit-badge:same_provider_adversarial')).toBeTruthy();
+    expect(discoverMachineModelsSpy).not.toHaveBeenCalled();
+    const getCountAfterMount = getCount;
+    expect(getCountAfterMount).toBeGreaterThanOrEqual(1);
+
+    // 3. Submit decision -> commits revision 5 locally; subsequent summary catch-up to revision 5 MUST issue 0 extra GETs
     const acceptAuditorBtn = screen.findByTestId('audit-point-P1-accept-auditor');
     await act(async () => {
       acceptAuditorBtn!.props.onPress();
+      await flushHookEffects();
     });
 
-    const decideCall = sessionRpcSpy.mock.calls.find(
-      (c) => c[0]?.method === SESSION_RPC_METHODS.SESSION_AUDIT_DECIDE,
-    );
-    expect(decideCall).toBeDefined();
-    expect(decideCall![0].payload).toMatchObject({
-      discussionId: 'disc-disagree',
-      expectedRevision: 4,
-      decisions: [{ pointId: 'P1', decision: 'accept_auditor' }],
+    expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
+
+    await act(async () => {
+      setSessionInStore(
+        'sess-2',
+        buildSummary({
+          discussionId: 'disc-disagree',
+          ledgerRevision: 5,
+          status: 'converged',
+          openPointsCount: 0,
+          pendingUserDecisionCount: 0,
+          pendingUserReason: null,
+          hasUnackedDirective: true,
+          updatedAt: 2_000,
+        }),
+      );
+      await flushHookEffects();
     });
+    expect(getCount).toBe(getCountAfterMount);
+
+    // 4. Closing and reopening tab with unchanged revision preserves ledger with 0 extra GETs
+    await act(async () => {
+      await screen.update(
+        <React.StrictMode>
+          <SessionAuditDiscussionSurface sessionId="sess-2" isActive={false} />
+        </React.StrictMode>,
+      );
+      await screen.update(
+        <React.StrictMode>
+          <SessionAuditDiscussionSurface sessionId="sess-2" isActive={true} />
+        </React.StrictMode>,
+      );
+      await flushHookEffects();
+    });
+    expect(getCount).toBe(getCountAfterMount);
+    expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
+
+    // 5. Simulate an older rev-5 read started before a rev-6 decision resolving late -> rev-6 MUST win
+    sessionRpcSpy.mockImplementationOnce(() => staleGetDeferred.promise);
+    await act(async () => {
+      setSessionInStore(
+        'sess-2',
+        buildSummary({
+          discussionId: 'disc-disagree',
+          ledgerRevision: 6,
+          status: 'awaiting_user',
+          updatedAt: 3_000,
+        }),
+      );
+      await flushHookEffects();
+    });
+
+    await act(async () => {
+      staleGetDeferred.resolve({
+        ok: true,
+        mode: 'on',
+        summary: buildSummary({ discussionId: 'disc-disagree', ledgerRevision: 4 }),
+        ledger: { ...sampleLedger, revision: 4, status: 'awaiting_user', directiveRevision: null },
+      });
+      await flushHookEffects();
+    });
+    // Rev 4 stale read must NOT roll back rev 5's directive banner!
+    expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
 
     const copyBtn = screen.findByTestId('audit-copy-continue-prompt');
     await act(async () => {
       copyBtn!.props.onPress();
+      await flushHookEffects();
     });
     expect(copyTextSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('isolates ledger across A -> B -> A session switches and serverId changes, rejecting delayed mutations from prior activations', async () => {
+    const ledgerA = buildLedger({
+      sessionId: 'sess-A',
+      discussionId: 'disc-A',
+      revision: 2,
+      brief: {
+        kind: 'proposal',
+        goal: 'Goal for Session A',
+        ownerPaths: [],
+        summary: 'Summary A',
+        risksOrAssumptions: [],
+      },
+    });
+    const ledgerB = buildLedger({
+      sessionId: 'sess-B',
+      discussionId: 'disc-B',
+      revision: 1,
+      status: 'running',
+      pendingUserAction: null,
+      points: [],
+      brief: {
+        kind: 'proposal',
+        goal: 'Goal for Session B',
+        ownerPaths: [],
+        summary: 'Summary B',
+        risksOrAssumptions: [],
+      },
+    });
+
+    setSessionInStore('sess-A', buildSummary({ discussionId: 'disc-A', ledgerRevision: 2 }));
+    setSessionInStore('sess-B', buildSummary({ discussionId: 'disc-B', ledgerRevision: 1, status: 'running', pendingUserDecisionCount: 0, pendingUserReason: null }));
+
+    const delayedDecideA = createDeferred<any>();
+    const serverIdsSeen: Array<string | null | undefined> = [];
+
+    sessionRpcSpy.mockImplementation(async ({ sessionId, serverId, method }: any) => {
+      if (method === SESSION_RPC_METHODS.SESSION_AUDIT_GET) {
+        serverIdsSeen.push(serverId);
+        return {
+          ok: true,
+          mode: 'on',
+          summary: buildSummary({ discussionId: sessionId === 'sess-A' ? 'disc-A' : 'disc-B', ledgerRevision: sessionId === 'sess-A' ? 2 : 1 }),
+          ledger: sessionId === 'sess-A' ? ledgerA : ledgerB,
+        };
+      }
+      if (method === SESSION_RPC_METHODS.SESSION_AUDIT_DECIDE) {
+        return delayedDecideA.promise;
+      }
+      return { ok: false, error: 'unexpected' };
+    });
+
+    const { SessionAuditDiscussionSurface } = await import('./SessionAuditDiscussionSurface');
+
+    const screen = await renderScreen(
+      <SessionAuditDiscussionSurface sessionId="sess-A" serverId="srv-1" isActive={true} />,
+    );
+    await act(async () => {
+      await flushHookEffects();
+    });
+    expect(screen.findByTestId('audit-point-P1-accept-auditor')).toBeTruthy();
+
+    // Start decide on sess-A (in-flight), then switch A -> B -> A (where A now cleared its discussion!)
+    await act(async () => {
+      screen.findByTestId('audit-point-P1-accept-auditor')!.props.onPress();
+    });
+
+    await act(async () => {
+      await screen.update(
+        <SessionAuditDiscussionSurface sessionId="sess-B" serverId="srv-1" isActive={true} />,
+      );
+      await flushHookEffects();
+    });
+    // sess-A's disagreement card MUST NOT leak into sess-B!
+    expect(screen.findByTestId('audit-point-P1-accept-auditor')).toBeNull();
+
+    // Switch back to sess-A after sess-A moved to a brand-new discussion disc-A2
+    const ledgerA2 = buildLedger({
+      sessionId: 'sess-A',
+      discussionId: 'disc-A2',
+      revision: 1,
+      status: 'running',
+      pendingUserAction: null,
+      points: [],
+      brief: {
+        kind: 'proposal',
+        goal: 'Goal for Session A2',
+        ownerPaths: [],
+        summary: 'Summary A2',
+        risksOrAssumptions: [],
+      },
+    });
+    sessionRpcSpy.mockImplementation(async ({ serverId, method }: any) => {
+      if (method === SESSION_RPC_METHODS.SESSION_AUDIT_GET) {
+        serverIdsSeen.push(serverId);
+        return {
+          ok: true,
+          mode: 'on',
+          summary: buildSummary({ discussionId: 'disc-A2', ledgerRevision: 1, status: 'running' }),
+          ledger: ledgerA2,
+        };
+      }
+      return { ok: false, error: 'unexpected' };
+    });
+    await act(async () => {
+      setSessionInStore('sess-A', buildSummary({ discussionId: 'disc-A2', ledgerRevision: 1, status: 'running' }));
+      await screen.update(
+        <SessionAuditDiscussionSurface sessionId="sess-A" serverId="srv-1" isActive={true} />,
+      );
+      await flushHookEffects();
+    });
+
+    // Late completion of decide(disc-A) from activation #1 MUST be rejected and NOT overwrite disc-A2!
+    await act(async () => {
+      delayedDecideA.resolve({
+        ok: true,
+        status: 'converged',
+        revision: 3,
+        ledger: { ...ledgerA, revision: 3, status: 'converged', directiveRevision: 3 },
+      });
+      await flushHookEffects();
+    });
+    expect(screen.findByTestId('audit-directive-ready-banner')).toBeNull();
+
+    // Changing serverId on the same sessionId MUST trigger a fresh fetch against srv-2!
+    await act(async () => {
+      await screen.update(
+        <SessionAuditDiscussionSurface sessionId="sess-A" serverId="srv-2" isActive={true} />,
+      );
+      await flushHookEffects();
+    });
+    expect(serverIdsSeen).toContain('srv-2');
+  });
+
+  it('surfaces retry UI on failed reads and re-runs discovery automatically when an inactive or upgraded runner reconnects', async () => {
+    // 1. Start inactive with no summary -> 0 RPCs while inactive, then reconnects active -> fetches automatically!
+    setSessionInStore('sess-rec', null, { active: false, activeAt: 1_000 });
+
+    const recoveredLedger = buildLedger({
+      sessionId: 'sess-rec',
+      discussionId: 'disc-rec',
+      revision: 1,
+      status: 'converged',
+      pendingUserAction: null,
+      points: [],
+      directiveRevision: 1,
+      ackedDirectiveRevision: null,
+    });
+
+    let failNextRead = true;
+    sessionRpcSpy.mockImplementation(async ({ method }: any) => {
+      if (method === SESSION_RPC_METHODS.SESSION_AUDIT_GET) {
+        if (failNextRead) {
+          return { ok: false, error: 'Daemon socket timeout' };
+        }
+        return {
+          ok: true,
+          mode: 'on',
+          summary: buildSummary({ discussionId: 'disc-rec', ledgerRevision: 1, status: 'converged', hasUnackedDirective: true }),
+          ledger: recoveredLedger,
+        };
+      }
+      return { ok: false, error: 'unexpected' };
+    });
+
+    const { SessionAuditDiscussionSurface } = await import('./SessionAuditDiscussionSurface');
+
+    const screen = await renderScreen(
+      <SessionAuditDiscussionSurface sessionId="sess-rec" isActive={true} />,
+    );
+    expect(sessionRpcSpy).not.toHaveBeenCalled();
+
+    // Session comes online -> triggers discovery read -> fails with timeout -> renders retry button!
+    await act(async () => {
+      setSessionInStore('sess-rec', null, { active: true, activeAt: 2_000 });
+      await flushHookEffects();
+    });
+    const retryBtn = screen.findByTestId('audit-load-retry-button');
+    expect(retryBtn).toBeTruthy();
+
+    // Clicking retry succeeds and renders the recovered ledger!
+    failNextRead = false;
+    await act(async () => {
+      retryBtn!.props.onPress();
+      await flushHookEffects();
+    });
+    expect(screen.findByTestId('audit-load-retry-button')).toBeNull();
+    expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
   });
 });

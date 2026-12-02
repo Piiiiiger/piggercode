@@ -44,21 +44,23 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
     return enabled ? t('auditDiscussion.toolbar.enabled') : t('auditDiscussion.toolbar.disabled');
   }, [enabled, isRunningRound, pendingCount, summary?.maxRounds, summary?.round, switching]);
 
+  const { onOpenAuditPanel, serverId, sessionId } = props;
+
   const handleTogglePress = React.useCallback(() => {
     if (switching) return;
-    if (pendingCount > 0 && props.onOpenAuditPanel) {
-      props.onOpenAuditPanel();
+    if (pendingCount > 0 && onOpenAuditPanel) {
+      onOpenAuditPanel();
       return;
     }
     setSwitching(true);
     void toggleSessionAuditEnabled({
-      sessionId: props.sessionId,
+      sessionId,
       enabled: !enabled,
-      serverId: props.serverId,
+      serverId,
     }).finally(() => {
       setSwitching(false);
     });
-  }, [enabled, pendingCount, props, switching]);
+  }, [enabled, onOpenAuditPanel, pendingCount, serverId, sessionId, switching]);
 
   const iconColor =
     pendingCount > 0

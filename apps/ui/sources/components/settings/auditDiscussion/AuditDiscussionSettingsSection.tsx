@@ -145,6 +145,20 @@ export const AuditDiscussionSettingsSection = React.memo(function AuditDiscussio
     [setRawSettings, settings],
   );
 
+  const updateHighSlot1 = React.useCallback(
+    (nextSlot: AuditSlotConfigV1) => {
+      updateHighSlot('slot1', nextSlot);
+    },
+    [updateHighSlot],
+  );
+
+  const updateHighSlot2 = React.useCallback(
+    (nextSlot: AuditSlotConfigV1) => {
+      updateHighSlot('slot2', nextSlot);
+    },
+    [updateHighSlot],
+  );
+
   return (
     <>
       <ItemGroup
@@ -191,7 +205,7 @@ export const AuditDiscussionSettingsSection = React.memo(function AuditDiscussio
           title={t('auditDiscussion.settings.highSlot1Title')}
           subtitle={t('auditDiscussion.settings.highSlot1Subtitle')}
           value={settings.slotsByTier.high.slot1}
-          onChange={(next) => updateHighSlot('slot1', next)}
+          onChange={updateHighSlot1}
           preflightMachineId={preflightMachineId}
           popoverBoundaryRef={props.popoverBoundaryRef}
         />
@@ -202,7 +216,7 @@ export const AuditDiscussionSettingsSection = React.memo(function AuditDiscussio
           title={t('auditDiscussion.settings.highSlot2Title')}
           subtitle={t('auditDiscussion.settings.highSlot2Subtitle')}
           value={settings.slotsByTier.high.slot2}
-          onChange={(next) => updateHighSlot('slot2', next)}
+          onChange={updateHighSlot2}
           preflightMachineId={preflightMachineId}
           popoverBoundaryRef={props.popoverBoundaryRef}
         />
