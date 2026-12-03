@@ -51,10 +51,6 @@ export function createWebKitImeInput(send: (data: string) => void): WebKitImeInp
             keyDownSeen = true;
             keypressSeen = false;
             keystrokeInserted = false;
-            if (event.key === 'Shift') {
-                shiftHeld = true;
-                return true;
-            }
             if (event.keyCode === 229) {
                 if (insertedBeforeKeydown) insertedBeforeKeydown = false;
                 else keyAwaitingText = true;
@@ -64,6 +60,11 @@ export function createWebKitImeInput(send: (data: string) => void): WebKitImeInp
                         textareaCheckPending = false;
                     }, 0);
                 }, 0);
+                return true;
+            }
+            keyAwaitingText = false;
+            if (event.key === 'Shift') {
+                shiftHeld = true;
                 return true;
             }
             if (insertedBeforeKeydown && typesCharacter(event)) {
@@ -77,7 +78,10 @@ export function createWebKitImeInput(send: (data: string) => void): WebKitImeInp
         },
         onInput: (event) => {
             if (event.inputType !== 'insertText' || !event.data || event.isComposing) return;
-            if (keypressSeen) return;
+            if (keypressSeen) {
+                keypressSeen = false;
+                return;
+            }
             if (!keyAwaitingText && shiftHeld) insertedBeforeKeydown = true;
             keyAwaitingText = false;
             if (event.composed && keyDownSeen && !textareaCheckPending) send(event.data);

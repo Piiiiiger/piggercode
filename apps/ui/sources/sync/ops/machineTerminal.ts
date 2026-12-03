@@ -102,6 +102,13 @@ export async function machineTerminalInput(
         timeoutMs: opts?.timeoutMs ?? undefined,
         method: RPC_METHODS.DAEMON_TERMINAL_INPUT,
         payload,
+        ...(opts?.onIssued
+            ? {
+                onIssued: () => {
+                    opts.onIssued?.();
+                },
+            }
+            : {}),
     });
     const parsed = DaemonTerminalInputResponseSchema.safeParse(response);
     if (!parsed.success) {

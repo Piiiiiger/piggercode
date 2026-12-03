@@ -14,10 +14,20 @@ import {
 import {
     claimTerminalReaderLease,
     hasTerminalReaderLease,
+    readTerminalReaderConfirmedTarget,
+    registerTerminalReaderRestartHandler,
     releaseTerminalReaderLease,
+    requestTerminalReaderRestart,
+    setTerminalReaderConfirmedTarget,
+    subscribeTerminalReaderConfirmedTarget,
     subscribeTerminalReaderLeaseAvailability,
+    type TerminalConfirmedTarget,
 } from '@/components/sessions/terminal/terminalReaderLeaseRegistry';
-import { useEmbeddedTerminalTransportHandlers } from '@/components/sessions/terminal/useEmbeddedTerminalTransportHandlers';
+import {
+    readTerminalInputFenceError,
+    useEmbeddedTerminalTransportHandlers,
+    type TerminalInputFailure,
+} from '@/components/sessions/terminal/useEmbeddedTerminalTransportHandlers';
 import { useTerminalSurfaceState } from '@/components/sessions/terminal/useTerminalSurfaceState';
 import type { EmbeddedTerminalRendererHandle } from '@/components/sessions/terminal/embeddedTerminalRendererHandle';
 import {
@@ -92,6 +102,30 @@ export function useMachineTerminalSession(params: Readonly<{
     const terminalIdRef = React.useRef<string | null>(initialSurfaceState.terminalId);
     const cursorRef = React.useRef(initialSurfaceState.cursor);
     const terminalRendererHandleRef = React.useRef<EmbeddedTerminalRendererHandle | null>(null);
+    const connectedTerminalIdRef = React.useRef<string | null>(null);
+    const [confirmedTarget, setConfirmedTarget] = React.useState<TerminalConfirmedTarget | null>(null);
+
+    const updateConfirmedTarget = React.useCallback((next: TerminalConfirmedTarget | null) => {
+        connectedTerminalIdRef.current = next?.terminalId ?? null;
+        setConfirmedTarget((current) => {
+            if (current === null && next === null) return current;
+            if (current && next && current.machineId === next.machineId && current.terminalId === next.terminalId) {
+                return current;
+            }
+            return next;
+        });
+    }, []);
+
+    const onTerminalInputError = React.useCallback((failure: TerminalInputFailure) => {
+        if (params.machineId !== failure.machineId) return;
+        if (connectedTerminalIdRef.current !== failure.terminalId) return;
+        updateConfirmedTarget(null);
+        setTerminalReaderConfirmedTarget(params.terminalKey, terminalReaderOwnerTokenRef.current, null);
+        releaseTerminalReaderLease(params.terminalKey, terminalReaderOwnerTokenRef.current);
+        setStatus('error');
+        setError(failure.errorCode);
+    }, [params.machineId, params.terminalKey, updateConfirmedTarget]);
+
     const {
         detectedUrl,
         clearTerminalOutput,
@@ -114,6 +148,8 @@ export function useMachineTerminalSession(params: Readonly<{
     const { initialTerminalSize, latestTerminalSizeRef, onInput, onResize, onReady } = useEmbeddedTerminalTransportHandlers({
         machineId: params.machineId,
         terminalIdRef,
+        confirmedTarget,
+        onTerminalInputError,
     });
 
     const clearTerminal = React.useCallback(() => {
@@ -149,12 +185,14 @@ export function useMachineTerminalSession(params: Readonly<{
     const requestRestart = React.useCallback(() => {
         // The screen is cleared and drawn again from a fresh attach.
         screenShownRef.current = false;
+        updateConfirmedTarget(null);
+        setTerminalReaderConfirmedTarget(params.terminalKey, terminalReaderOwnerTokenRef.current, null);
         resetAutoRetryState();
         restartRequestedRef.current = true;
         clearTerminalOutput();
         syncDetectedUrl(null);
         bumpConnectionNonce();
-    }, [clearTerminalOutput, resetAutoRetryState, syncDetectedUrl]);
+    }, [clearTerminalOutput, params.terminalKey, resetAutoRetryState, syncDetectedUrl, updateConfirmedTarget]);
 
     const retryConnect = React.useCallback(() => {
         resetAutoRetryState();
@@ -170,7 +208,6 @@ export function useMachineTerminalSession(params: Readonly<{
      * client the latest, and the window takes its size again. Until the view reads a terminal, the claim waits.
      */
     const windowClaimPendingRef = React.useRef(true);
-    const connectedTerminalIdRef = React.useRef<string | null>(null);
     const viewFocusedRef = React.useRef(params.viewFocused !== false);
     viewFocusedRef.current = params.viewFocused !== false;
     const viewInUseRef = React.useRef(false);
@@ -220,9 +257,48 @@ export function useMachineTerminalSession(params: Readonly<{
     React.useEffect(() => {
         terminalReaderOwnerTokenRef.current = Symbol(params.terminalKey);
         screenShownRef.current = false;
+        updateConfirmedTarget(null);
         // Another terminal in this view: its window is this device's to take as well.
         windowClaimPendingRef.current = true;
-    }, [params.terminalKey]);
+    }, [params.terminalKey, updateConfirmedTarget]);
+
+    React.useEffect(() => {
+        return registerTerminalReaderRestartHandler(
+            params.terminalKey,
+            terminalReaderOwnerTokenRef.current,
+            requestRestart,
+        );
+    }, [params.terminalKey, requestRestart]);
+
+    React.useEffect(() => {
+        return subscribeTerminalReaderConfirmedTarget(params.terminalKey, () => {
+            if (hasTerminalReaderLease(params.terminalKey, terminalReaderOwnerTokenRef.current)) {
+                return;
+            }
+            const liveTarget = readTerminalReaderConfirmedTarget(params.terminalKey);
+            if (!liveTarget) {
+                updateConfirmedTarget(null);
+                setStatus((current) => (current === 'error' || current === 'exited'
+                    ? current
+                    : screenShownRef.current
+                        ? 'reconnecting'
+                        : 'connecting'));
+                return;
+            }
+            const fencedError = readTerminalInputFenceError(liveTarget.machineId, liveTarget.terminalId);
+            if (fencedError) {
+                updateConfirmedTarget(null);
+                setStatus('error');
+                setError(fencedError);
+                return;
+            }
+            terminalIdRef.current = liveTarget.terminalId;
+            screenShownRef.current = true;
+            updateConfirmedTarget(liveTarget);
+            setError(null);
+            setStatus('connected');
+        });
+    }, [params.terminalKey, updateConfirmedTarget]);
 
     React.useEffect(() => {
         return subscribeTerminalReaderLeaseAvailability(params.terminalKey, () => {
@@ -256,14 +332,16 @@ export function useMachineTerminalSession(params: Readonly<{
         };
 
         const failTerminalSession = (errorCode: string) => {
-            connectedTerminalIdRef.current = null;
+            updateConfirmedTarget(null);
+            setTerminalReaderConfirmedTarget(params.terminalKey, terminalReaderOwnerTokenRef.current, null);
             releaseReaderLease();
             setStatus('error');
             setError(errorCode);
         };
 
         const exitTerminalSession = () => {
-            connectedTerminalIdRef.current = null;
+            updateConfirmedTarget(null);
+            setTerminalReaderConfirmedTarget(params.terminalKey, terminalReaderOwnerTokenRef.current, null);
             releaseReaderLease();
             setStatus('exited');
             setError(null);
@@ -303,17 +381,34 @@ export function useMachineTerminalSession(params: Readonly<{
         };
 
         const start = async () => {
-            connectedTerminalIdRef.current = null;
+            updateConfirmedTarget(null);
+            setTerminalReaderConfirmedTarget(params.terminalKey, terminalReaderOwnerTokenRef.current, null);
             const previousTerminalId = terminalIdRef.current;
             const previousCursor = cursorRef.current;
             const cachedSurfaceState = readTerminalSurfaceState(params.terminalKey) ?? createEmptyTerminalSurfaceState();
 
             if (!claimTerminalReaderLease(params.terminalKey, terminalReaderOwnerTokenRef.current)) {
-                terminalIdRef.current = cachedSurfaceState.terminalId;
+                const liveTarget = readTerminalReaderConfirmedTarget(params.terminalKey);
+                const knownTerminalId = liveTarget?.terminalId ?? cachedSurfaceState.terminalId;
+                terminalIdRef.current = knownTerminalId;
                 cursorRef.current = cachedSurfaceState.cursor;
-                setError(null);
-                screenShownRef.current = cachedSurfaceState.terminalId !== null;
-                setStatus(cachedSurfaceState.terminalId ? 'connected' : 'connecting');
+                screenShownRef.current = knownTerminalId !== null;
+                if (liveTarget) {
+                    const fencedError = readTerminalInputFenceError(liveTarget.machineId, liveTarget.terminalId);
+                    if (fencedError) {
+                        updateConfirmedTarget(null);
+                        setStatus('error');
+                        setError(fencedError);
+                    } else {
+                        updateConfirmedTarget(liveTarget);
+                        setError(null);
+                        setStatus('connected');
+                    }
+                } else {
+                    updateConfirmedTarget(null);
+                    setError(null);
+                    setStatus(knownTerminalId ? 'reconnecting' : 'connecting');
+                }
                 hydrateTerminalRendererIfNeeded();
                 // Another view reads this terminal. A full-screen program's screen this view could not be given
                 // whole is drawn again (or, failing that, comes from a fresh attach): the reading view gets that
@@ -322,10 +417,13 @@ export function useMachineTerminalSession(params: Readonly<{
                 if (isAgentTerminal && !isScreenWhole() && params.machineId && params.launch && size) {
                     // The reading view reads on from where it is, and the redrawn screen reaches this view through
                     // the kept output; nothing is cleared, so a redraw lost on the way is asked for again next time.
-                    if (cachedSurfaceState.terminalId && (await repaintOnMachine(params.machineId, cachedSurfaceState.terminalId)) !== null) {
+                    if (knownTerminalId && (await repaintOnMachine(params.machineId, knownTerminalId)) !== null) {
                         return;
                     }
                     if (canceled) return;
+                    if (requestTerminalReaderRestart(params.terminalKey)) {
+                        return;
+                    }
                     const restarted = await machineTerminalRestart(params.machineId, {
                         terminalKey: params.terminalKey,
                         cols: size.cols,
@@ -441,9 +539,23 @@ export function useMachineTerminalSession(params: Readonly<{
                     return;
                 }
             }
+            const fencedError = readTerminalInputFenceError(params.machineId, ensured.terminalId);
+            if (fencedError) {
+                failTerminalSession(fencedError);
+                return;
+            }
+            const nextConfirmedTarget: TerminalConfirmedTarget = {
+                machineId: params.machineId,
+                terminalId: ensured.terminalId,
+            };
             screenShownRef.current = true;
+            updateConfirmedTarget(nextConfirmedTarget);
+            setTerminalReaderConfirmedTarget(
+                params.terminalKey,
+                terminalReaderOwnerTokenRef.current,
+                nextConfirmedTarget,
+            );
             setStatus('connected');
-            connectedTerminalIdRef.current = ensured.terminalId;
             claimWindow();
 
             let idleCount = 0;
@@ -457,7 +569,7 @@ export function useMachineTerminalSession(params: Readonly<{
                     cursor: cursorRef.current,
                     waitMs: TERMINAL_READ_WAIT_MS,
                 }, { timeoutMs: TERMINAL_READ_WAIT_MS + 10_000 });
-                if (canceled) return;
+                if (canceled || readTerminalInputFenceError(params.machineId, terminalId) !== null) return;
 
                 if (!read.ok) {
                     if (isRecoverableTerminalSessionErrorCode(read.errorCode) && scheduleAutoRetry()) {
@@ -565,6 +677,7 @@ export function useMachineTerminalSession(params: Readonly<{
         return () => {
             canceled = true;
             connectedTerminalIdRef.current = null;
+            setTerminalReaderConfirmedTarget(params.terminalKey, terminalReaderOwnerTokenRef.current, null);
         };
     }, [
         claimWindow,
@@ -588,6 +701,7 @@ export function useMachineTerminalSession(params: Readonly<{
         isAgentTerminal,
         setDetectedUrl,
         syncDetectedUrl,
+        updateConfirmedTarget,
         updateSurfaceState,
         writeTerminalOutput,
     ]);

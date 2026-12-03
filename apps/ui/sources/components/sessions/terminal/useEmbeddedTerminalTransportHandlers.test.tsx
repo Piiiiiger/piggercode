@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RPC_ERROR_CODES } from '@piggercode/protocol/rpc';
 
 import { flushHookEffects, renderHook, standardCleanup } from '@/dev/testkit';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const inputSpy = vi.fn(async () => undefined);
-const resizeSpy = vi.fn(async () => undefined);
+type InputOpts = { onIssued?: () => void };
+const inputSpy = vi.fn(async (_machineId: string, _input: { terminalId: string; data: string }, opts?: InputOpts) => {
+    opts?.onIssued?.();
+    return { ok: true as const };
+});
+const resizeSpy = vi.fn(async () => ({ ok: true as const }));
 
 vi.mock('@/sync/ops/machineTerminal', () => ({
     machineTerminalInput: (...args: Parameters<typeof inputSpy>) => inputSpy(...args),
@@ -15,10 +20,18 @@ vi.mock('@/sync/ops/machineTerminal', () => ({
 type TerminalIdRef = { current: string | null };
 
 describe('useEmbeddedTerminalTransportHandlers', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         vi.useFakeTimers();
-        inputSpy.mockClear();
+        inputSpy.mockReset();
+        inputSpy.mockImplementation(async (_machineId, _input, opts) => {
+            opts?.onIssued?.();
+            return { ok: true as const };
+        });
         resizeSpy.mockClear();
+        const mod = await import('./useEmbeddedTerminalTransportHandlers') as Record<string, unknown>;
+        if (typeof mod.resetTerminalInputRuntimeForTests === 'function') {
+            (mod.resetTerminalInputRuntimeForTests as () => void)();
+        }
     });
 
     afterEach(() => {
@@ -56,7 +69,11 @@ describe('useEmbeddedTerminalTransportHandlers', () => {
         await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
 
         expect(inputSpy).toHaveBeenCalledTimes(1);
-        expect(inputSpy).toHaveBeenCalledWith('machine-1', { terminalId: 'term-1', data: 'hello!' });
+        expect(inputSpy).toHaveBeenCalledWith(
+            'machine-1',
+            { terminalId: 'term-1', data: 'hello!' },
+            expect.objectContaining({ onIssued: expect.any(Function) }),
+        );
 
         await hook.unmount();
     });
@@ -84,16 +101,26 @@ describe('useEmbeddedTerminalTransportHandlers', () => {
         await hook.unmount();
 
         expect(inputSpy).toHaveBeenCalledTimes(1);
-        expect(inputSpy).toHaveBeenCalledWith('machine-1', { terminalId: 'term-1', data: 'buffered' });
+        expect(inputSpy).toHaveBeenCalledWith(
+            'machine-1',
+            { terminalId: 'term-1', data: 'buffered' },
+            expect.objectContaining({ onIssued: expect.any(Function) }),
+        );
     });
 
     it('does not start a second terminal input send while the previous send is still in flight', async () => {
         let resolveFirst: (() => void) | undefined;
         inputSpy
-            .mockImplementationOnce(() => new Promise<undefined>((resolve) => {
-                resolveFirst = () => resolve(undefined);
-            }))
-            .mockResolvedValueOnce(undefined);
+            .mockImplementationOnce((_m, _i, opts) => {
+                opts?.onIssued?.();
+                return new Promise<{ ok: true }>((resolve) => {
+                    resolveFirst = () => resolve({ ok: true });
+                });
+            })
+            .mockImplementationOnce(async (_m, _i, opts) => {
+                opts?.onIssued?.();
+                return { ok: true };
+            });
 
         const { useEmbeddedTerminalTransportHandlers } = await import('./useEmbeddedTerminalTransportHandlers');
         const terminalIdRef: TerminalIdRef = { current: 'term-1' };
@@ -103,7 +130,12 @@ describe('useEmbeddedTerminalTransportHandlers', () => {
 
         hook.getCurrent().onInput('g');
         await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
-        expect(inputSpy).toHaveBeenNthCalledWith(1, 'machine-1', { terminalId: 'term-1', data: 'g' });
+        expect(inputSpy).toHaveBeenNthCalledWith(
+            1,
+            'machine-1',
+            { terminalId: 'term-1', data: 'g' },
+            expect.objectContaining({ onIssued: expect.any(Function) }),
+        );
 
         hook.getCurrent().onInput('it status');
         await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
@@ -113,42 +145,250 @@ describe('useEmbeddedTerminalTransportHandlers', () => {
         resolveFirst?.();
         await flushHookEffects({ cycles: 3, turns: 3, runOnlyPendingTimers: true });
 
-        expect(inputSpy).toHaveBeenNthCalledWith(2, 'machine-1', { terminalId: 'term-1', data: 'it status' });
+        expect(inputSpy).toHaveBeenNthCalledWith(
+            2,
+            'machine-1',
+            { terminalId: 'term-1', data: 'it status' },
+            expect.objectContaining({ onIssued: expect.any(Function) }),
+        );
     });
 
-    it('continues draining later buffered input after a send failure', async () => {
-        let rejectFirst: ((error?: unknown) => void) | undefined;
+    it('restores an unsent batch intact (even >64 KiB) without spinning when send fails before issuance, and flushes in order on reconnect', async () => {
+        const largePaste = 'x'.repeat(70_000);
         inputSpy
-            .mockImplementationOnce(() => new Promise<undefined>((_resolve, reject) => {
-                rejectFirst = reject;
-            }))
-            .mockResolvedValueOnce(undefined);
+            .mockImplementationOnce(async () => {
+                throw new Error('Socket not connected');
+            })
+            .mockImplementationOnce(async (_m, _i, opts) => {
+                opts?.onIssued?.();
+                return { ok: true as const };
+            });
 
         const { useEmbeddedTerminalTransportHandlers } = await import('./useEmbeddedTerminalTransportHandlers');
         const terminalIdRef: TerminalIdRef = { current: 'term-1' };
-        const hook = await renderHook(() =>
-            useEmbeddedTerminalTransportHandlers({ machineId: 'machine-1', terminalIdRef }),
+        type Props = Readonly<{
+            machineId: string | null;
+            terminalIdRef: TerminalIdRef;
+            confirmedTarget: { machineId: string; terminalId: string } | null;
+        }>;
+        const hook = await renderHook(
+            (props: Props) => useEmbeddedTerminalTransportHandlers(props),
+            {
+                initialProps: {
+                    machineId: 'machine-1',
+                    terminalIdRef,
+                    confirmedTarget: { machineId: 'machine-1', terminalId: 'term-1' },
+                } as Props,
+            },
         );
 
-        hook.getCurrent().onInput('git ');
-        await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
+        hook.getCurrent().onInput(largePaste);
+        await flushHookEffects({ cycles: 2, turns: 2, runOnlyPendingTimers: true });
+        // Failed before onIssued: does not spin in a tight retry loop.
         expect(inputSpy).toHaveBeenCalledTimes(1);
 
-        hook.getCurrent().onInput('status');
-        rejectFirst!(new Error('transient'));
+        // Reconnect temporarily clears confirmedTarget, then confirms the same PTY again.
+        await hook.rerender({ machineId: 'machine-1', terminalIdRef, confirmedTarget: null });
+        await hook.rerender({
+            machineId: 'machine-1',
+            terminalIdRef,
+            confirmedTarget: { machineId: 'machine-1', terminalId: 'term-1' },
+        });
         await flushHookEffects({ cycles: 3, turns: 3, runOnlyPendingTimers: true });
 
         expect(inputSpy).toHaveBeenCalledTimes(2);
-        expect(inputSpy).toHaveBeenLastCalledWith('machine-1', { terminalId: 'term-1', data: 'status' });
+        expect(inputSpy).toHaveBeenNthCalledWith(
+            2,
+            'machine-1',
+            { terminalId: 'term-1', data: largePaste },
+            expect.objectContaining({ onIssued: expect.any(Function) }),
+        );
+    });
+
+    it('discards unsent buffered input from an older PTY and aborts pre-emission encryption if the confirmed target changes', async () => {
+        let triggerDelayedIssued: (() => void) | undefined;
+        inputSpy
+            .mockImplementationOnce(async (_m, _i, opts) => {
+                await new Promise<void>((resolve) => {
+                    triggerDelayedIssued = resolve;
+                });
+                opts?.onIssued?.();
+                return { ok: true as const };
+            })
+            .mockImplementationOnce(async (_m, _i, opts) => {
+                opts?.onIssued?.();
+                return { ok: true as const };
+            });
+
+        const { useEmbeddedTerminalTransportHandlers } = await import('./useEmbeddedTerminalTransportHandlers');
+        const terminalIdRef: TerminalIdRef = { current: 'term-1' };
+        type Props = Readonly<{
+            machineId: string | null;
+            terminalIdRef: TerminalIdRef;
+            confirmedTarget: { machineId: string; terminalId: string } | null;
+        }>;
+        const hook = await renderHook(
+            (props: Props) => useEmbeddedTerminalTransportHandlers(props),
+            {
+                initialProps: {
+                    machineId: 'machine-1',
+                    terminalIdRef,
+                    confirmedTarget: { machineId: 'machine-1', terminalId: 'term-1' },
+                } as Props,
+            },
+        );
+
+        hook.getCurrent().onInput('stale-cmd\r');
+        await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
+        expect(inputSpy).toHaveBeenCalledTimes(1);
+
+        // Restart switches confirmedTarget to term-2 while term-1's encryption is still awaiting pre-emission.
+        terminalIdRef.current = 'term-2';
+        await hook.rerender({
+            machineId: 'machine-1',
+            terminalIdRef,
+            confirmedTarget: { machineId: 'machine-1', terminalId: 'term-2' },
+        });
+
+        let issuedThrew = false;
+        triggerDelayedIssued?.();
+        try {
+            await inputSpy.mock.results[0]?.value;
+        } catch {
+            issuedThrew = true;
+        }
+        expect(issuedThrew).toBe(true);
+        await flushHookEffects({ cycles: 3, turns: 3, runOnlyPendingTimers: true });
+
+        // Stale input from term-1 is NOT replayed onto term-2; new input on term-2 goes cleanly to term-2.
+        expect(inputSpy).toHaveBeenCalledTimes(1);
+        hook.getCurrent().onInput('fresh\r');
+        await flushHookEffects({ cycles: 2, turns: 2, runOnlyPendingTimers: true });
+        expect(inputSpy).toHaveBeenCalledTimes(2);
+        expect(inputSpy).toHaveBeenNthCalledWith(
+            2,
+            'machine-1',
+            { terminalId: 'term-2', data: 'fresh\r' },
+            expect.objectContaining({ onIssued: expect.any(Function) }),
+        );
+    });
+
+    it('serializes two views of the same PTY, fences both views after an ambiguous issued timeout until PTY replacement, and recovers without fencing on METHOD_NOT_AVAILABLE', async () => {
+        let resolveView1Send: (() => void) | undefined;
+        inputSpy
+            // 1. View 1 send stays in flight while View 2 queues input -> serialized on one shared drain.
+            .mockImplementationOnce((_m, _i, opts) => {
+                opts?.onIssued?.();
+                return new Promise<{ ok: true }>((resolve) => {
+                    resolveView1Send = () => resolve({ ok: true });
+                });
+            })
+            // 2. View 2's queued input receives definitive relay non-forwarding METHOD_NOT_AVAILABLE -> restored, NOT fenced.
+            .mockImplementationOnce(async (_m, _i, opts) => {
+                opts?.onIssued?.();
+                throw Object.assign(new Error('RPC method not available'), {
+                    rpcErrorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
+                });
+            })
+            // 3. Re-confirmed flush sends View 2's restored input, which hits an ambiguous post-issuance timeout -> fences term-1 across both views!
+            .mockImplementationOnce(async (_m, _i, opts) => {
+                opts?.onIssued?.();
+                throw Object.assign(new Error('Machine RPC timed out after 30000ms'), {
+                    code: 'MACHINE_RPC_TIMEOUT',
+                });
+            });
+
+        const { useEmbeddedTerminalTransportHandlers } = await import('./useEmbeddedTerminalTransportHandlers');
+        const errorSpy1 = vi.fn();
+        const errorSpy2 = vi.fn();
+        const ref1: TerminalIdRef = { current: 'term-1' };
+        const ref2: TerminalIdRef = { current: 'term-1' };
+        type Props = Readonly<{
+            machineId: string | null;
+            terminalIdRef: TerminalIdRef;
+            confirmedTarget: { machineId: string; terminalId: string } | null;
+            onTerminalInputError?: (e: { machineId: string; terminalId: string; errorCode: string }) => void;
+        }>;
+        const view1 = await renderHook((props: Props) => useEmbeddedTerminalTransportHandlers(props), {
+            initialProps: {
+                machineId: 'machine-1',
+                terminalIdRef: ref1,
+                confirmedTarget: { machineId: 'machine-1', terminalId: 'term-1' },
+                onTerminalInputError: errorSpy1,
+            } as Props,
+        });
+        const view2 = await renderHook((props: Props) => useEmbeddedTerminalTransportHandlers(props), {
+            initialProps: {
+                machineId: 'machine-1',
+                terminalIdRef: ref2,
+                confirmedTarget: { machineId: 'machine-1', terminalId: 'term-1' },
+                onTerminalInputError: errorSpy2,
+            },
+        });
+
+        view1.getCurrent().onInput('a');
+        await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
+        expect(inputSpy).toHaveBeenCalledTimes(1);
+
+        // View 2 types while View 1's send is still in flight -> must NOT start a concurrent RPC!
+        view2.getCurrent().onInput('b');
+        await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
+        expect(inputSpy).toHaveBeenCalledTimes(1);
+
+        resolveView1Send?.();
+        await flushHookEffects({ cycles: 3, turns: 3, runOnlyPendingTimers: true });
+        // Call 2 attempted 'b' and got METHOD_NOT_AVAILABLE -> NOT fenced, 'b' preserved!
+        expect(inputSpy).toHaveBeenCalledTimes(2);
+        expect(errorSpy1).not.toHaveBeenCalled();
+
+        // Reconnect confirms term-1 again -> 'b' flushes on Call 3, which times out AFTER onIssued -> fences term-1!
+        await view1.rerender({
+            machineId: 'machine-1',
+            terminalIdRef: ref1,
+            confirmedTarget: null,
+            onTerminalInputError: errorSpy1,
+        });
+        await view1.rerender({
+            machineId: 'machine-1',
+            terminalIdRef: ref1,
+            confirmedTarget: { machineId: 'machine-1', terminalId: 'term-1' },
+            onTerminalInputError: errorSpy1,
+        });
+        await flushHookEffects({ cycles: 3, turns: 3, runOnlyPendingTimers: true });
+        expect(inputSpy).toHaveBeenCalledTimes(3);
+        expect(errorSpy1).toHaveBeenCalledWith({
+            machineId: 'machine-1',
+            terminalId: 'term-1',
+            errorCode: 'terminal_rpc_target_unavailable',
+        });
+        expect(errorSpy2).toHaveBeenCalledWith({
+            machineId: 'machine-1',
+            terminalId: 'term-1',
+            errorCode: 'terminal_rpc_target_unavailable',
+        });
+
+        // Even if View 1 unmounts, View 2 CANNOT bypass term-1's fence!
+        await view1.unmount();
+        view2.getCurrent().onInput('c');
+        await flushHookEffects({ cycles: 2, turns: 2, runOnlyPendingTimers: true });
+        expect(inputSpy).toHaveBeenCalledTimes(3);
+
+        await view2.unmount();
     });
 
     it('uses the latest machine after rerender while a previous send is still in flight', async () => {
         let resolveFirst: (() => void) | undefined;
         inputSpy
-            .mockImplementationOnce(() => new Promise<undefined>((resolve) => {
-                resolveFirst = () => resolve(undefined);
-            }))
-            .mockResolvedValueOnce(undefined);
+            .mockImplementationOnce((_m, _i, opts) => {
+                opts?.onIssued?.();
+                return new Promise<{ ok: true }>((resolve) => {
+                    resolveFirst = () => resolve({ ok: true });
+                });
+            })
+            .mockImplementationOnce(async (_m, _i, opts) => {
+                opts?.onIssued?.();
+                return { ok: true };
+            });
 
         const { useEmbeddedTerminalTransportHandlers } = await import('./useEmbeddedTerminalTransportHandlers');
         const terminalIdRef: TerminalIdRef = { current: 'term-1' };
@@ -162,7 +402,12 @@ describe('useEmbeddedTerminalTransportHandlers', () => {
 
         hook.getCurrent().onInput('git ');
         await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
-        expect(inputSpy).toHaveBeenNthCalledWith(1, 'machine-1', { terminalId: 'term-1', data: 'git ' });
+        expect(inputSpy).toHaveBeenNthCalledWith(
+            1,
+            'machine-1',
+            { terminalId: 'term-1', data: 'git ' },
+            expect.objectContaining({ onIssued: expect.any(Function) }),
+        );
 
         await hook.rerender({ machineId: 'machine-2', terminalIdRef });
         hook.getCurrent().onInput('status');
@@ -173,6 +418,11 @@ describe('useEmbeddedTerminalTransportHandlers', () => {
         resolveFirst?.();
         await flushHookEffects({ cycles: 3, turns: 3, runOnlyPendingTimers: true });
 
-        expect(inputSpy).toHaveBeenNthCalledWith(2, 'machine-2', { terminalId: 'term-1', data: 'status' });
+        expect(inputSpy).toHaveBeenNthCalledWith(
+            2,
+            'machine-2',
+            { terminalId: 'term-1', data: 'status' },
+            expect.objectContaining({ onIssued: expect.any(Function) }),
+        );
     });
 });

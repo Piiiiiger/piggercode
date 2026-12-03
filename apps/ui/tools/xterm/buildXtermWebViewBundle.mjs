@@ -44,6 +44,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
+import { createWebKitImeInput } from './sources/components/terminal/xterm/webkitImeInput';
 import { createXtermWheelTurnReporter, programTakesWheel } from './sources/components/terminal/xterm/wheelTurns';
 
 globalThis.PIGGERCODE_XTERM_WEBVIEW = {
@@ -52,6 +53,7 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = {
   WebLinksAddon,
   Unicode11Addon,
   WebglAddon,
+  createWebKitImeInput,
   createXtermWheelTurnReporter,
   programTakesWheel,
 };

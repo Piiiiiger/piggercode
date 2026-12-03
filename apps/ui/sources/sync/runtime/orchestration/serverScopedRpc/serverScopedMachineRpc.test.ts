@@ -895,4 +895,106 @@ describe('machineRpcWithServerScope', () => {
         expect(machineEncryption.decodeRpcResult).toHaveBeenCalledWith('encrypted-result');
         expect(fakeSocket.disconnect).toHaveBeenCalledTimes(1);
     });
+
+    it('rejects before onIssued and falls back cleanly when the active socket is known-disconnected, and aborts before onIssued if a scoped socket disconnects during encryption', async () => {
+        getActiveServerSnapshotSpy.mockReturnValue({
+            serverId: 'server-a',
+            serverUrl: 'https://server-a.example.test',
+            kind: 'custom',
+            generation: 1,
+        });
+        const activeEncryption = {
+            encodeRpcPayload: vi.fn(async () => 'active-encrypted-payload'),
+            decodeRpcResult: vi.fn(async () => ({ decoded: 'active' })),
+        };
+        const activeEmitWithAck = vi.fn(async () => ({ ok: true, result: 'active-encrypted-result' }));
+        installRealActiveMachineRpc({
+            machineEncryption: activeEncryption,
+            socket: {
+                connected: false,
+                timeout: vi.fn(() => ({ emitWithAck: activeEmitWithAck })),
+                emitWithAck: activeEmitWithAck,
+            },
+        });
+
+        let scopedConnected = true;
+        const scopedEmitWithAck = vi.fn(async () => ({ ok: true, result: 'scoped-encrypted-result' }));
+        getCredentialsSpy.mockResolvedValue({ token: 'token-a', secret: 'secret-a' });
+        const scopedMachineEncryption = {
+            encodeRpcPayload: vi.fn(async () => {
+                scopedConnected = false;
+                return 'scoped-encrypted-payload';
+            }),
+            decodeRpcResult: vi.fn(async () => ({ decoded: 'scoped' })),
+        };
+        createEncryptionSpy.mockResolvedValue({
+            decryptEncryptionKey: vi.fn(async () => null),
+            initializeMachines: vi.fn(async () => {}),
+            getMachineEncryption: vi.fn(() => scopedMachineEncryption),
+        });
+        vi.stubGlobal('fetch', vi.fn(createServerFetchWithReachabilityProbe(async () => ({
+            ok: true,
+            json: async () => [{ id: 'machine-1', dataEncryptionKey: null }],
+        }))));
+        createEphemeralSocketSpy.mockResolvedValueOnce({
+            get connected() {
+                return scopedConnected;
+            },
+            timeout: vi.fn(() => ({ emitWithAck: scopedEmitWithAck })),
+            emit: vi.fn(),
+            disconnect: vi.fn(),
+        });
+
+        const onIssued = vi.fn();
+        const { machineRpcWithServerScope } = await import('./serverScopedMachineRpc');
+        await expect(machineRpcWithServerScope({
+            machineId: 'machine-1',
+            method: 'daemon.terminal.input',
+            payload: { terminalId: 't1', data: 'a' },
+            onIssued,
+        })).rejects.toThrow('Socket not connected');
+
+        expect(activeEmitWithAck).not.toHaveBeenCalled();
+        expect(scopedEmitWithAck).not.toHaveBeenCalled();
+        expect(onIssued).not.toHaveBeenCalled();
+    });
+
+    it('falls back from active to scoped route when an exact active RPC receives definitive METHOD_NOT_AVAILABLE without forwarding', async () => {
+        getActiveServerSnapshotSpy.mockReturnValue({
+            serverId: 'server-a',
+            serverUrl: 'https://server-a.example.test',
+            kind: 'custom',
+            generation: 1,
+        });
+        const activeEncryption = {
+            encodeRpcPayload: vi.fn(async () => 'active-encrypted-payload'),
+            decodeRpcResult: vi.fn(async () => ({ decoded: 'active' })),
+        };
+        const activeEmitWithAck = vi.fn(async () => ({
+            ok: false,
+            error: 'RPC method not available',
+            errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
+        }));
+        installRealActiveMachineRpc({
+            machineEncryption: activeEncryption,
+            socket: {
+                connected: true,
+                timeout: vi.fn(() => ({ emitWithAck: activeEmitWithAck })),
+                emitWithAck: activeEmitWithAck,
+            },
+        });
+        const scoped = installScopedFallback();
+        const onIssued = vi.fn();
+
+        const { machineRpcWithServerScope } = await import('./serverScopedMachineRpc');
+        await expect(machineRpcWithServerScope({
+            machineId: 'machine-1',
+            method: 'daemon.terminal.input',
+            payload: { terminalId: 't1', data: 'ls' },
+            onIssued,
+        })).resolves.toEqual({ decoded: 'scoped' });
+
+        expect(activeEmitWithAck).toHaveBeenCalledTimes(1);
+        expect(scoped.emitWithAck).toHaveBeenCalledTimes(1);
+    });
 });

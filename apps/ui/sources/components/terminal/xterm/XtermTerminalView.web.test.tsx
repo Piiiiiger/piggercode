@@ -550,4 +550,61 @@ describe('XtermTerminalView.web', () => {
         });
         expect(terminalConstructorOptions[0]?.disableStdin).toBe(false);
     });
+
+    it('flushes idle writes in a microtask before the next animation frame while coalescing synchronous writes and keeping preview attribute updates on rAF', async () => {
+        const rafCallbacks: FrameRequestCallback[] = [];
+        const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+            rafCallbacks.push(cb);
+            return rafCallbacks.length;
+        });
+        const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+        try {
+            const { XtermTerminalView } = await import('./XtermTerminalView.web');
+            const ref = React.createRef<import('./XtermTerminalView.web').XtermTerminalHandle>();
+            await act(async () => {
+                root.render(<XtermTerminalView testID="terminal" ref={ref} fontSize={14} onInput={() => {}} onResize={() => {}} onReady={() => {}} />);
+            });
+            const term = terminalInstances[0]!;
+            term.write.mockClear();
+            const el = container.querySelector('[data-testid="terminal"]')!;
+
+            let finishFirstWrite: (() => void) | undefined;
+            term.write.mockImplementationOnce((_data: string, cb?: () => void) => {
+                finishFirstWrite = cb;
+            });
+
+            act(() => {
+                ref.current!.write('a');
+                ref.current!.write('b');
+            });
+
+            // Synchronous calls coalesce and flush in a microtask BEFORE any requestAnimationFrame callback runs.
+            await Promise.resolve();
+            expect(term.write).toHaveBeenCalledTimes(1);
+            expect(term.write).toHaveBeenCalledWith('ab', expect.any(Function));
+            // Preview attribute waits for the animation-frame flush rather than mutating synchronously on write.
+            expect(el.getAttribute('data-happier-terminal-text')).toBeNull();
+
+            // Subsequent writes while isWriting is true wait for the write callback + rAF backpressure.
+            act(() => {
+                ref.current!.write('c');
+            });
+            await Promise.resolve();
+            expect(term.write).toHaveBeenCalledTimes(1);
+
+            finishFirstWrite?.();
+            expect(term.write).toHaveBeenCalledTimes(1);
+
+            for (const cb of rafCallbacks.splice(0)) {
+                cb(16);
+            }
+            expect(term.write).toHaveBeenCalledTimes(2);
+            expect(term.write).toHaveBeenLastCalledWith('c', expect.any(Function));
+            expect(el.getAttribute('data-happier-terminal-text')).toBe('abc');
+        } finally {
+            rafSpy.mockRestore();
+            cancelRafSpy.mockRestore();
+        }
+    });
 });

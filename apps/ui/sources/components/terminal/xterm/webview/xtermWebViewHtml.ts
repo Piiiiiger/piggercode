@@ -536,6 +536,13 @@ export function buildXtermWebViewHtml(params: Readonly<{
         if (mod.createXtermWheelTurnReporter && term.attachCustomWheelEventHandler) {
           term.attachCustomWheelEventHandler(mod.createXtermWheelTurnReporter(term, () => 1));
         }
+        if (mod.createWebKitImeInput && term.attachCustomKeyEventHandler) {
+          const imeInput = mod.createWebKitImeInput((data) => term.input(data, true));
+          if (term.textarea) {
+            term.textarea.addEventListener('input', (event) => imeInput.onInput(event));
+          }
+          term.attachCustomKeyEventHandler((event) => imeInput.onKey(event));
+        }
         root.addEventListener('pointerdown', (event) => {
           if (event.pointerType !== 'touch') focusTerminal();
         }, { capture: true, passive: true });

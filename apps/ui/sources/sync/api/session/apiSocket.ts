@@ -460,6 +460,15 @@ class ApiSocket {
         if (!this.socket) {
             throw new Error('Socket not connected');
         }
+        if (
+            opts?.onIssued
+            && (
+                this.socket.connected === false
+                || (this.socketTransport !== null && !this.socketTransport.isConnected())
+            )
+        ) {
+            throw new Error('Socket not connected');
+        }
         const timeoutMs = opts?.timeoutMs;
         try {
             const socketEmission = typeof timeoutMs === 'number' && timeoutMs > 0

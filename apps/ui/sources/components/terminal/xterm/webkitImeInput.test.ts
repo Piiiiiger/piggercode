@@ -101,4 +101,32 @@ describe('createWebKitImeInput', () => {
 
         expect(ime.onKey(key('keydown', 'a', 65))).toBe(true);
     });
+
+    it('clears stale keyAwaitingText on Shift keydown after an unshifted 229 insertion so Shift+9 types "("', () => {
+        ime.onInput(typed('，'));
+        expect(ime.onKey(key('keydown', 'Process', 229))).toBe(true);
+        vi.runAllTimers();
+
+        ime.onKey(key('keydown', 'Shift', 16, true));
+        ime.onInput(typed('('));
+        const nine = key('keydown', '9', 57, true);
+
+        expect(ime.onKey(nine)).toBe(false);
+        expect(nine.preventDefault).toHaveBeenCalled();
+        expect(sent).toEqual(['(']);
+    });
+
+    it('consumes keypressSeen on its matching input so Shift+A rolled into Shift+9 while Shift stays held types "("', () => {
+        ime.onKey(key('keydown', 'Shift', 16, true));
+        expect(ime.onKey(key('keydown', 'A', 65, true))).toBe(true);
+        expect(ime.onKey(key('keypress', 'A', 65, true))).toBe(true);
+        ime.onInput(typed('A'));
+
+        ime.onInput(typed('('));
+        const nine = key('keydown', '9', 57, true);
+
+        expect(ime.onKey(nine)).toBe(false);
+        expect(nine.preventDefault).toHaveBeenCalled();
+        expect(sent).toEqual(['(']);
+    });
 });

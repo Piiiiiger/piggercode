@@ -98,8 +98,8 @@ export async function machineRpcWithServerScope<R, A>(params: ServerScopedMachin
     let exactIssuanceAttempted = false;
     const onIssued = params.onIssued
         ? () => {
-            exactIssuanceAttempted = true;
             params.onIssued?.();
+            exactIssuanceAttempted = true;
         }
         : undefined;
     const runOnce = async (options?: { forceScoped?: boolean }): Promise<R> => {
@@ -146,12 +146,14 @@ export async function machineRpcWithServerScope<R, A>(params: ServerScopedMachin
                 });
                 return result;
             } catch (error) {
-                if (exactIssuanceAttempted) {
+                const rpcErrorCode = readRpcErrorCode(error);
+                if (exactIssuanceAttempted && rpcErrorCode !== RPC_ERROR_CODES.METHOD_NOT_AVAILABLE) {
                     throw error;
                 }
                 if (!shouldFallbackToScopedMachineRpc(error)) {
                     throw error;
                 }
+                exactIssuanceAttempted = false;
                 // The timeout wrapper cannot cancel encryption already in progress. Fence that
                 // abandoned active promise at its immediate pre-emit callback before falling back.
                 abandonedBeforeEmission = true;
@@ -191,6 +193,9 @@ export async function machineRpcWithServerScope<R, A>(params: ServerScopedMachin
                 resolveScopedMachineRpcEncryptRawAttributionEvent(params.method),
                 async () => await machineEncryption.encodeRpcPayload(params.payload),
             );
+            if (onIssued && socket.connected === false) {
+                throw new Error('Socket not connected');
+            }
             const socketEmission = socket.timeout(context.timeoutMs);
             onIssued?.();
             const result = await withMachineRpcTimeout(

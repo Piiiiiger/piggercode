@@ -172,6 +172,9 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
     const pendingWriteRef = React.useRef('');
     const writeRafRef = React.useRef<number | null>(null);
     const writeTimerRef = React.useRef<number | null>(null);
+    const previewRafRef = React.useRef<number | null>(null);
+    const previewTimerRef = React.useRef<number | null>(null);
+    const writeMicrotaskPendingRef = React.useRef(false);
     const writeGenerationRef = React.useRef(0);
     const isWritingRef = React.useRef(false);
 
@@ -181,6 +184,7 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
     const resetWriteState = React.useCallback(() => {
         writeGenerationRef.current += 1;
         pendingWriteRef.current = '';
+        writeMicrotaskPendingRef.current = false;
         outputPreviewRef.current = '';
         outputPreviewDirtyRef.current = false;
         if (containerRef.current) {
@@ -192,8 +196,16 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
         if (writeTimerRef.current !== null && typeof window !== 'undefined') {
             window.clearTimeout(writeTimerRef.current);
         }
+        if (previewRafRef.current !== null && typeof window !== 'undefined') {
+            window.cancelAnimationFrame(previewRafRef.current);
+        }
+        if (previewTimerRef.current !== null && typeof window !== 'undefined') {
+            window.clearTimeout(previewTimerRef.current);
+        }
         writeRafRef.current = null;
         writeTimerRef.current = null;
+        previewRafRef.current = null;
+        previewTimerRef.current = null;
         isWritingRef.current = false;
     }, []);
 
@@ -208,6 +220,27 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
         outputPreviewDirtyRef.current = false;
         container.setAttribute('data-happier-terminal-text', outputPreviewRef.current);
     }, []);
+
+    const schedulePreviewFlush = React.useCallback(() => {
+        if (previewRafRef.current !== null || previewTimerRef.current !== null) {
+            return;
+        }
+        if (typeof window !== 'undefined') {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+                previewTimerRef.current = window.setTimeout(() => {
+                    previewTimerRef.current = null;
+                    applyOutputPreviewAttribute();
+                }, 64);
+            } else {
+                previewRafRef.current = window.requestAnimationFrame(() => {
+                    previewRafRef.current = null;
+                    applyOutputPreviewAttribute();
+                });
+            }
+        } else {
+            applyOutputPreviewAttribute();
+        }
+    }, [applyOutputPreviewAttribute]);
 
     const flushWritesRef = React.useRef<() => void>(() => {});
 
@@ -285,8 +318,24 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             outputPreviewRef.current = nextPreview;
         }
         outputPreviewDirtyRef.current = true;
+        schedulePreviewFlush();
+
+        if (!isWritingRef.current && terminalRef.current !== null) {
+            if (!writeMicrotaskPendingRef.current) {
+                writeMicrotaskPendingRef.current = true;
+                const scheduledGeneration = writeGenerationRef.current;
+                queueMicrotask(() => {
+                    if (writeGenerationRef.current !== scheduledGeneration) {
+                        return;
+                    }
+                    writeMicrotaskPendingRef.current = false;
+                    flushWritesRef.current();
+                });
+            }
+            return;
+        }
         scheduleFlushWrites();
-    }, [scheduleFlushWrites]);
+    }, [scheduleFlushWrites, schedulePreviewFlush]);
 
     // Pasted images go to the machine first; their paths then go in as pastes, one per image.
     const pasteImages = React.useCallback(async (images: readonly File[]) => {
@@ -546,8 +595,14 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
                 window.clearTimeout(writeTimerRef.current);
                 writeTimerRef.current = null;
             }
-            if (pendingWriteRef.current) {
+            if (previewTimerRef.current !== null && typeof window !== 'undefined') {
+                window.clearTimeout(previewTimerRef.current);
+                previewTimerRef.current = null;
+            }
+            if (outputPreviewDirtyRef.current) {
                 applyOutputPreviewAttribute();
+            }
+            if (pendingWriteRef.current) {
                 flushWritesRef.current();
             }
         };

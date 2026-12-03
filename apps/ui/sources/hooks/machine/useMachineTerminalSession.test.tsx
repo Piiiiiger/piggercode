@@ -47,6 +47,15 @@ const viewWorld = vi.hoisted(() => ({
 }));
 const terminalReaderLeaseState = vi.hoisted(() => ({
     ownerByKey: new Map<string, symbol>(),
+    confirmedByKey: new Map<string, { machineId: string; terminalId: string }>(),
+    confirmedListenersByKey: new Map<string, Set<() => void>>(),
+    restartHandlersByKey: new Map<string, Map<symbol, () => void>>(),
+}));
+
+const transportWorld = vi.hoisted(() => ({
+    fencedByTarget: new Map<string, string>(),
+    errorHandlers: new Set<(failure: { machineId: string; terminalId: string; errorCode: string }) => void>(),
+    clearedTargets: [] as Array<{ machineId: string; terminalId: string }>,
 }));
 
 vi.mock('@/components/sessions/terminal/terminalSurfaceStateCache', () => ({
@@ -61,13 +70,29 @@ vi.mock('@/components/sessions/terminal/terminalSurfaceStateCache', () => ({
 }));
 
 vi.mock('@/components/sessions/terminal/useEmbeddedTerminalTransportHandlers', () => ({
-    useEmbeddedTerminalTransportHandlers: () => ({
-        initialTerminalSize,
-        latestTerminalSizeRef,
-        onInput: onInputMock,
-        onResize: onResizeMock,
-        onReady: onReadyMock,
-    }),
+    useEmbeddedTerminalTransportHandlers: (params: Record<string, unknown>) => {
+        const handler = params.onTerminalInputError as ((failure: { machineId: string; terminalId: string; errorCode: string }) => void) | undefined;
+        React.useEffect(() => {
+            if (!handler) return;
+            transportWorld.errorHandlers.add(handler);
+            return () => {
+                transportWorld.errorHandlers.delete(handler);
+            };
+        }, [handler]);
+        return {
+            initialTerminalSize,
+            latestTerminalSizeRef,
+            onInput: onInputMock,
+            onResize: onResizeMock,
+            onReady: onReadyMock,
+        };
+    },
+    readTerminalInputFenceError: (machineId: string, terminalId: string) =>
+        transportWorld.fencedByTarget.get(`${machineId}\u0000${terminalId}`) ?? null,
+    clearTerminalInputTargetState: (machineId: string, terminalId: string) => {
+        transportWorld.fencedByTarget.delete(`${machineId}\u0000${terminalId}`);
+        transportWorld.clearedTargets.push({ machineId, terminalId });
+    },
 }));
 
 vi.mock('@/components/sessions/terminal/useTerminalSurfaceState', () => ({
@@ -93,24 +118,85 @@ vi.mock('@/sync/ops/machineTerminal', () => ({
     machineTerminalClose: (...args: unknown[]) => machineTerminalCloseMock(...args),
 }));
 
-vi.mock('@/components/sessions/terminal/terminalReaderLeaseRegistry', () => ({
-    claimTerminalReaderLease: (terminalKey: string, ownerToken: symbol) => {
-        const currentOwner = terminalReaderLeaseState.ownerByKey.get(terminalKey);
-        if (currentOwner && currentOwner !== ownerToken) {
+vi.mock('@/components/sessions/terminal/terminalReaderLeaseRegistry', () => {
+    const notifyConfirmed = (terminalKey: string) => {
+        const listeners = terminalReaderLeaseState.confirmedListenersByKey.get(terminalKey);
+        if (!listeners) return;
+        for (const listener of [...listeners]) listener();
+    };
+    return {
+        claimTerminalReaderLease: (terminalKey: string, ownerToken: symbol) => {
+            const currentOwner = terminalReaderLeaseState.ownerByKey.get(terminalKey);
+            if (currentOwner && currentOwner !== ownerToken) {
+                return false;
+            }
+            terminalReaderLeaseState.ownerByKey.set(terminalKey, ownerToken);
+            return true;
+        },
+        hasTerminalReaderLease: (terminalKey: string, ownerToken: symbol) =>
+            terminalReaderLeaseState.ownerByKey.get(terminalKey) === ownerToken,
+        releaseTerminalReaderLease: (terminalKey: string, ownerToken: symbol) => {
+            if (terminalReaderLeaseState.ownerByKey.get(terminalKey) === ownerToken) {
+                terminalReaderLeaseState.ownerByKey.delete(terminalKey);
+                if (terminalReaderLeaseState.confirmedByKey.delete(terminalKey)) {
+                    notifyConfirmed(terminalKey);
+                }
+            }
+        },
+        subscribeTerminalReaderLeaseAvailability: () => () => {},
+        setTerminalReaderConfirmedTarget: (
+            terminalKey: string,
+            ownerToken: symbol,
+            target: { machineId: string; terminalId: string } | null,
+        ) => {
+            if (terminalReaderLeaseState.ownerByKey.get(terminalKey) !== ownerToken) return;
+            const prev = terminalReaderLeaseState.confirmedByKey.get(terminalKey) ?? null;
+            if (target === null) {
+                if (!prev) return;
+                terminalReaderLeaseState.confirmedByKey.delete(terminalKey);
+                notifyConfirmed(terminalKey);
+                return;
+            }
+            if (prev && prev.machineId === target.machineId && prev.terminalId === target.terminalId) return;
+            terminalReaderLeaseState.confirmedByKey.set(terminalKey, target);
+            notifyConfirmed(terminalKey);
+        },
+        readTerminalReaderConfirmedTarget: (terminalKey: string) =>
+            terminalReaderLeaseState.confirmedByKey.get(terminalKey) ?? null,
+        subscribeTerminalReaderConfirmedTarget: (terminalKey: string, listener: () => void) => {
+            const set = terminalReaderLeaseState.confirmedListenersByKey.get(terminalKey) ?? new Set<() => void>();
+            set.add(listener);
+            terminalReaderLeaseState.confirmedListenersByKey.set(terminalKey, set);
+            return () => {
+                set.delete(listener);
+                if (set.size === 0) terminalReaderLeaseState.confirmedListenersByKey.delete(terminalKey);
+            };
+        },
+        registerTerminalReaderRestartHandler: (terminalKey: string, ownerToken: symbol, onRestart: () => void) => {
+            const byOwner = terminalReaderLeaseState.restartHandlersByKey.get(terminalKey) ?? new Map<symbol, () => void>();
+            byOwner.set(ownerToken, onRestart);
+            terminalReaderLeaseState.restartHandlersByKey.set(terminalKey, byOwner);
+            return () => {
+                const current = terminalReaderLeaseState.restartHandlersByKey.get(terminalKey);
+                if (!current) return;
+                if (current.get(ownerToken) === onRestart) current.delete(ownerToken);
+                if (current.size === 0) terminalReaderLeaseState.restartHandlersByKey.delete(terminalKey);
+            };
+        },
+        requestTerminalReaderRestart: (terminalKey: string) => {
+            const owner = terminalReaderLeaseState.ownerByKey.get(terminalKey);
+            const onRestart = owner ? terminalReaderLeaseState.restartHandlersByKey.get(terminalKey)?.get(owner) : undefined;
+            if (terminalReaderLeaseState.confirmedByKey.delete(terminalKey)) {
+                notifyConfirmed(terminalKey);
+            }
+            if (onRestart) {
+                onRestart();
+                return true;
+            }
             return false;
-        }
-        terminalReaderLeaseState.ownerByKey.set(terminalKey, ownerToken);
-        return true;
-    },
-    hasTerminalReaderLease: (terminalKey: string, ownerToken: symbol) =>
-        terminalReaderLeaseState.ownerByKey.get(terminalKey) === ownerToken,
-    releaseTerminalReaderLease: (terminalKey: string, ownerToken: symbol) => {
-        if (terminalReaderLeaseState.ownerByKey.get(terminalKey) === ownerToken) {
-            terminalReaderLeaseState.ownerByKey.delete(terminalKey);
-        }
-    },
-    subscribeTerminalReaderLeaseAvailability: () => () => {},
-}));
+        },
+    };
+});
 
 // The app's lifecycle signals (AppState, page visibility, window focus): an environment adapter.
 vi.mock('@/utils/runtime/isRuntimeActive', async (importOriginal) => ({
@@ -145,6 +231,12 @@ describe('useMachineTerminalSession', () => {
         machineTerminalStreamReadMock.mockReset();
         machineTerminalCloseMock.mockReset();
         terminalReaderLeaseState.ownerByKey.clear();
+        terminalReaderLeaseState.confirmedByKey.clear();
+        terminalReaderLeaseState.confirmedListenersByKey.clear();
+        terminalReaderLeaseState.restartHandlersByKey.clear();
+        transportWorld.fencedByTarget.clear();
+        transportWorld.errorHandlers.clear();
+        transportWorld.clearedTargets.length = 0;
         viewWorld.visible = true;
         viewWorld.focused = true;
         viewWorld.listeners.clear();
@@ -1068,5 +1160,117 @@ describe('useMachineTerminalSession', () => {
         await restartable.unmount();
         await flushHookEffects();
         expect(machineTerminalCloseMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('gates second-view connection on lease-owner confirmation, routes second-view repaint restart through the lease owner, and keeps a fenced PTY in error until replaced', async () => {
+        let resolvePrimaryEnsure!: (res: { ok: true; terminalId: string; reused: boolean }) => void;
+        machineTerminalEnsureMock.mockImplementationOnce(
+            () => new Promise((resolve) => {
+                resolvePrimaryEnsure = resolve;
+            }),
+        );
+        machineTerminalStreamReadMock.mockImplementation(() => new Promise(() => {}));
+        surfaceWorld.cached = { terminalId: 'terminal-1', cursor: 50, output: 'cached', outputEnd: 500, detectedUrl: null };
+        surfaceWorld.screenWhole = true;
+
+        const primaryRef = { current: null };
+        const secondRef = { current: null };
+        const primary = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: null,
+            launch: agentLaunch,
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'session-attach:shared-confirm',
+            terminalRef: primaryRef,
+        }));
+        const second = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: null,
+            launch: agentLaunch,
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'session-attach:shared-confirm',
+            terminalRef: secondRef,
+        }));
+
+        try {
+            await flushHookEffects();
+            // While primary ensure is still pending, second view must NOT mark cached terminal-1 as confirmed connected.
+            expect(second.getCurrent().status).not.toBe('connected');
+
+            resolvePrimaryEnsure({ ok: true, terminalId: 'terminal-1', reused: true });
+            await flushHookEffects();
+            await flushHookEffects();
+            expect(primary.getCurrent().status).toBe('connected');
+            expect(second.getCurrent().status).toBe('connected');
+
+            // When a second view opens incomplete and repaint fails, it delegates restart to the primary lease owner (withdrawing confirmation first).
+            surfaceWorld.screenWhole = false;
+            machineTerminalRepaintMock.mockResolvedValueOnce({
+                ok: false,
+                errorCode: 'terminal_repaint_unsupported',
+                error: 'terminal_repaint_unsupported',
+            });
+            machineTerminalRestartMock.mockResolvedValueOnce({
+                ok: true,
+                terminalId: 'terminal-2',
+                reused: false,
+            });
+            const thirdRef = { current: null };
+            const third = await renderHook(() => useMachineTerminalSession({
+                machineId: 'machine-1',
+                cwd: null,
+                launch: agentLaunch,
+                machineReachable: true,
+                machineRpcTargetAvailable: true,
+                terminalKey: 'session-attach:shared-confirm',
+                terminalRef: thirdRef,
+            }));
+            await flushHookEffects();
+            await flushHookEffects();
+            expect(machineTerminalRestartMock).toHaveBeenCalledTimes(1);
+            await third.unmount();
+
+            // Late ambiguous input failure from old terminal-1 must NOT mark active terminal-2 as errored.
+            transportWorld.fencedByTarget.set('machine-1\u0000terminal-1', 'terminal_rpc_target_unavailable');
+            for (const handler of [...transportWorld.errorHandlers]) {
+                handler({
+                    machineId: 'machine-1',
+                    terminalId: 'terminal-1',
+                    errorCode: 'terminal_rpc_target_unavailable',
+                });
+            }
+            await flushHookEffects();
+            expect(primary.getCurrent().status).toBe('connected');
+
+            // Ambiguous input failure on current terminal-2 transitions to error, and Retry returning fenced terminal-2 stays error until Restart replaces it with terminal-3.
+            transportWorld.fencedByTarget.set('machine-1\u0000terminal-2', 'terminal_rpc_target_unavailable');
+            for (const handler of [...transportWorld.errorHandlers]) {
+                handler({
+                    machineId: 'machine-1',
+                    terminalId: 'terminal-2',
+                    errorCode: 'terminal_rpc_target_unavailable',
+                });
+            }
+            await flushHookEffects();
+            expect(primary.getCurrent().status).toBe('error');
+            expect(primary.getCurrent().error).toBe('terminal_rpc_target_unavailable');
+
+            machineTerminalEnsureMock.mockResolvedValueOnce({ ok: true, terminalId: 'terminal-2', reused: true });
+            primary.getCurrent().retryConnect();
+            await flushHookEffects();
+            await flushHookEffects();
+            expect(primary.getCurrent().status).toBe('error');
+
+            machineTerminalRestartMock.mockResolvedValueOnce({ ok: true, terminalId: 'terminal-3', reused: false });
+            primary.getCurrent().requestRestart();
+            await flushHookEffects();
+            await flushHookEffects();
+            expect(primary.getCurrent().status).toBe('connected');
+        } finally {
+            await second.unmount();
+            await primary.unmount();
+        }
     });
 });

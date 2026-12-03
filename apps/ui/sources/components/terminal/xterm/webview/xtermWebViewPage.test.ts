@@ -18,9 +18,19 @@ const WHEEL_TURNS_JS = buildSync({
     write: false,
 }).outputFiles[0]!.text;
 
+const WEBKIT_IME_JS = buildSync({
+    entryPoints: [fileURLToPath(new URL('../webkitImeInput.ts', import.meta.url))],
+    bundle: true,
+    format: 'iife',
+    globalName: 'PIGGERCODE_TEST_WEBKIT_IME',
+    platform: 'browser',
+    write: false,
+}).outputFiles[0]!.text;
+
 const ROW_HEIGHT_PX = 18;
 
 const FAKE_XTERM_BUNDLE = `${WHEEL_TURNS_JS}
+${WEBKIT_IME_JS}
 globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
   class Unicode11Addon {}
   class WebglAddon {
@@ -44,12 +54,16 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
       this.focusCount = 0;
       this.wheelEvents = 0;
       this.reports = [];
+      this.inputs = [];
       globalThis.__term = this;
     }
     loadAddon(addon) { this.addons.push(addon.constructor.name); }
     attachCustomWheelEventHandler(handler) { this.wheelHandler = handler; }
+    attachCustomKeyEventHandler(handler) { this.keyHandler = handler; }
     open(root) {
       this.element = document.createElement('div');
+      this.textarea = document.createElement('textarea');
+      this.element.appendChild(this.textarea);
       const screen = document.createElement('div');
       screen.className = 'xterm-screen';
       screen.getBoundingClientRect = () => ({ height: this.rows * ${ROW_HEIGHT_PX}, width: this.cols * 9, top: 0, left: 0 });
@@ -61,6 +75,7 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
         if (this.modes.mouseTrackingMode !== 'none') this.reports.push(event.deltaY < 0 ? 'up' : 'down');
       });
     }
+    input(data, wasUserInput) { this.inputs.push({ data, wasUserInput }); }
     focus() { this.focusCount += 1; }
     onData() {}
     write(_data, done) { if (done) done(); }
@@ -69,7 +84,7 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
     resize() {}
     dispose() {}
   }
-  return {
+  const exportsObj = {
     Terminal,
     FitAddon,
     Unicode11Addon,
@@ -77,6 +92,10 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
     createXtermWheelTurnReporter: PIGGERCODE_TEST_WHEEL_TURNS.createXtermWheelTurnReporter,
     programTakesWheel: PIGGERCODE_TEST_WHEEL_TURNS.programTakesWheel,
   };
+  if (!globalThis.__omitWebKitIme) {
+    exportsObj.createWebKitImeInput = PIGGERCODE_TEST_WEBKIT_IME.createWebKitImeInput;
+  }
+  return exportsObj;
 })();
 `;
 
@@ -88,6 +107,9 @@ type FakeTerminal = {
     focusCount: number;
     wheelEvents: number;
     reports: Array<'up' | 'down'>;
+    inputs: Array<{ data: string; wasUserInput: boolean }>;
+    textarea: HTMLTextAreaElement;
+    keyHandler?: (event: KeyboardEvent) => boolean;
 };
 
 const doms: JSDOM[] = [];
@@ -97,9 +119,16 @@ afterEach(() => {
     vi.doUnmock('./xtermWebViewAssets.generated');
 });
 
-type PageWindow = { ReactNativeWebView: unknown; __noWebgl?: boolean; __term?: FakeTerminal; __webgl?: { loseContext: () => void; disposed: boolean } };
+type PageWindow = {
+    ReactNativeWebView: unknown;
+    __noWebgl?: boolean;
+    __omitWebKitIme?: boolean;
+    __posted?: string[];
+    __term?: FakeTerminal;
+    __webgl?: { loseContext: () => void; disposed: boolean };
+};
 
-async function openTerminalPage(options: Readonly<{ webgl?: boolean }> = {}): Promise<Readonly<{ dom: JSDOM; page: PageWindow; term: FakeTerminal }>> {
+async function openTerminalPage(options: Readonly<{ webgl?: boolean; omitWebKitIme?: boolean }> = {}): Promise<Readonly<{ dom: JSDOM; page: PageWindow; term: FakeTerminal }>> {
     vi.resetModules();
     vi.doMock('./xtermWebViewAssets.generated', () => ({
         XTERM_WEBVIEW_BUNDLE_JS: FAKE_XTERM_BUNDLE,
@@ -118,8 +147,11 @@ async function openTerminalPage(options: Readonly<{ webgl?: boolean }> = {}): Pr
     const dom = new JSDOM(html.replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only', pretendToBeVisual: true });
     doms.push(dom);
     const page = dom.window as unknown as PageWindow;
-    page.ReactNativeWebView = { postMessage: () => {} };
+    const posted: string[] = [];
+    page.__posted = posted;
+    page.ReactNativeWebView = { postMessage: (msg: string) => posted.push(msg) };
     page.__noWebgl = options.webgl === false;
+    page.__omitWebKitIme = options.omitWebKitIme === true;
     for (const script of scripts) dom.window.eval(script);
     await vi.waitFor(() => expect(page.__term?.focusCount).toBeDefined());
     return { dom, page, term: page.__term! };
@@ -207,5 +239,26 @@ describe('the phone terminal page', () => {
         touch(dom, 'touchmove', 340);
         touch(dom, 'touchend');
         expect(term.focusCount).toBe(beforeSwipe);
+    });
+
+    it('wires createWebKitImeInput when bundled so Shift+9 pre-keydown insertion sends "(" and cancels "9", while still booting when absent in CDN fallback', async () => {
+        const { dom, term } = await openTerminalPage();
+        expect(term.keyHandler).toBeTypeOf('function');
+
+        const shiftDown = new dom.window.KeyboardEvent('keydown', { key: 'Shift', keyCode: 16, shiftKey: true, cancelable: true });
+        expect(term.keyHandler!(shiftDown)).toBe(true);
+
+        const preInsert = new dom.window.InputEvent('input', { data: '(', inputType: 'insertText', composed: true, isComposing: false });
+        term.textarea.dispatchEvent(preInsert);
+
+        const nineDown = new dom.window.KeyboardEvent('keydown', { key: '9', keyCode: 57, shiftKey: true, cancelable: true });
+        expect(term.keyHandler!(nineDown)).toBe(false);
+        expect(nineDown.defaultPrevented).toBe(true);
+        expect(term.inputs).toEqual([{ data: '(', wasUserInput: true }]);
+
+        // Dev CDN fallback exports no createWebKitImeInput: page must still boot cleanly without bootError.
+        const fallback = await openTerminalPage({ omitWebKitIme: true });
+        expect(fallback.term.focusCount).toBeGreaterThan(0);
+        expect((fallback.page.__posted ?? []).some((raw) => raw.includes('bootError'))).toBe(false);
     });
 });

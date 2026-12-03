@@ -132,4 +132,28 @@ describe('machine terminal ops (server-scoped routing)', () => {
             timeoutMs: 8_000,
         }));
     });
+
+    it('forwards onIssued for machineTerminalInput while keeping its default server-scoped timeout', async () => {
+        const { machineTerminalInput } = await import('./machineTerminal');
+        const onIssuedSpy = vi.fn();
+        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true });
+
+        await machineTerminalInput(
+            'machine-1',
+            { terminalId: 't1', data: 'ls\r' },
+            { serverId: 'server-a', onIssued: onIssuedSpy },
+        );
+
+        expect(machineRpcWithServerScopeMock).toHaveBeenCalledWith(expect.objectContaining({
+            machineId: 'machine-1',
+            serverId: 'server-a',
+            timeoutMs: undefined,
+            method: RPC_METHODS.DAEMON_TERMINAL_INPUT,
+            payload: { terminalId: 't1', data: 'ls\r' },
+            onIssued: expect.any(Function),
+        }));
+        const call = machineRpcWithServerScopeMock.mock.calls.at(-1)?.[0] as { onIssued?: () => void };
+        call.onIssued?.();
+        expect(onIssuedSpy).toHaveBeenCalledTimes(1);
+    });
 });

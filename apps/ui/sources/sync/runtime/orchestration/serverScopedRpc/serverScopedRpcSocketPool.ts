@@ -382,6 +382,9 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
         }
 
         return {
+            get connected() {
+                return entry.socket.connected;
+            },
             timeout: (ms: number) => entry.socket.timeout(ms),
             emitWithAck: (event: string, payload: any) => entry.socket.emitWithAck(event, payload),
             emit: (event: string, payload: any) => entry.socket.emit(event, payload),
