@@ -5,6 +5,7 @@ import { createEmptyTerminalSurfaceState, readTerminalSurfaceState } from '@/com
 import {
     isRecoverableTerminalRpcError,
     isRecoverableTerminalSessionErrorCode,
+    isTerminalRpcConnectionLossError,
     isTerminalRpcTimeoutError,
     resolveTerminalAutoRetryDelayMs,
     safeTimeoutClear,
@@ -98,6 +99,12 @@ export function useMachineTerminalSession(params: Readonly<{
     const clearNonceRef = React.useRef(0);
     const terminalReaderOwnerTokenRef = React.useRef(Symbol(params.terminalKey));
     const ignoreNextLeaseAvailabilityRef = React.useRef(false);
+    // Presence (heartbeats read against this device's clock) only decides whether to connect: it is read when a
+    // connection starts, so a moment of "offline" does not end a terminal that still answers.
+    const machineReachableRef = React.useRef(params.machineReachable);
+    machineReachableRef.current = params.machineReachable;
+    // Set only while a connection waits for its machine; any start or teardown of the connection clears it.
+    const waitingForMachineRef = React.useRef(false);
 
     const terminalIdRef = React.useRef<string | null>(initialSurfaceState.terminalId);
     const cursorRef = React.useRef(initialSurfaceState.cursor);
@@ -349,11 +356,16 @@ export function useMachineTerminalSession(params: Readonly<{
 
         // A full-screen program's view that lacks the start of its output is drawn whole again in place: tmux sends
         // the whole screen (modes included) when told its window changed. Much quicker than attaching afresh, which
-        // starts a new CLI. Answers where that output starts, or null when the machine cannot (an older CLI, or
-        // another terminal host) and the caller attaches afresh instead.
+        // starts a new CLI. Answers where that output starts, or null when the machine cannot (another terminal host,
+        // or an older CLI: the relay answers that it offers no such method) and the caller attaches afresh instead.
+        // A redraw that did not get through (no answer in time, or the connection dropped) says nothing about the
+        // machine: it throws, as a read would.
         const repaintOnMachine = async (machineId: string, terminalId: string): Promise<number | null> => {
             const repainted = await machineTerminalRepaint(machineId, { terminalId })
-                .catch((error: unknown) => ({ ok: false as const, errorCode: error instanceof Error ? error.message : 'terminal_error' }));
+                .catch((error: unknown) => {
+                    if (isTerminalRpcConnectionLossError(error)) throw error;
+                    return { ok: false as const, errorCode: error instanceof Error ? error.message : 'terminal_error' };
+                });
             if (!repainted.ok) {
                 log.log(`[terminal] ${params.terminalKey} attaches afresh: no repaint (${repainted.errorCode})`);
                 return null;
@@ -381,6 +393,7 @@ export function useMachineTerminalSession(params: Readonly<{
         };
 
         const start = async () => {
+            waitingForMachineRef.current = false;
             updateConfirmedTarget(null);
             setTerminalReaderConfirmedTarget(params.terminalKey, terminalReaderOwnerTokenRef.current, null);
             const previousTerminalId = terminalIdRef.current;
@@ -417,8 +430,13 @@ export function useMachineTerminalSession(params: Readonly<{
                 if (isAgentTerminal && !isScreenWhole() && params.machineId && params.launch && size) {
                     // The reading view reads on from where it is, and the redrawn screen reaches this view through
                     // the kept output; nothing is cleared, so a redraw lost on the way is asked for again next time.
-                    if (knownTerminalId && (await repaintOnMachine(params.machineId, knownTerminalId)) !== null) {
-                        return;
+                    if (knownTerminalId) {
+                        try {
+                            if ((await repaintOnMachine(params.machineId, knownTerminalId)) !== null) return;
+                        } catch (error) {
+                            log.log(`[terminal] a second view of ${params.terminalKey} keeps its screen: the redraw did not get through (${error instanceof Error ? error.message : 'terminal_error'})`);
+                            return;
+                        }
                     }
                     if (canceled) return;
                     if (requestTerminalReaderRestart(params.terminalKey)) {
@@ -440,11 +458,13 @@ export function useMachineTerminalSession(params: Readonly<{
             setError(null);
             setStatus(screenShownRef.current ? 'reconnecting' : 'connecting');
 
-            if (params.machineReachable === false) {
+            if (machineReachableRef.current === false) {
                 // This app sees the machine as offline (often this app is the one reconnecting): wait for it
                 // without calling it an error; the terminal connects again once the machine is back. Checked first:
                 // an offline machine is no target for calls either, so it also arrives without a machine id.
+                // Only connecting waits for it: a connection that works is ended by a failed read, not by presence.
                 releaseReaderLease();
+                waitingForMachineRef.current = true;
                 setError('terminal_machine_waiting');
                 return;
             }
@@ -506,7 +526,6 @@ export function useMachineTerminalSession(params: Readonly<{
                 failTerminalSession(selectTerminalFailureMessage(ensured));
                 return;
             }
-            resetAutoRetryState();
 
             const terminalIdChanged = ensured.terminalId !== previousTerminalId;
             const shouldPreserveReusedSurfaceState = ensured.reused
@@ -548,6 +567,9 @@ export function useMachineTerminalSession(params: Readonly<{
                 machineId: params.machineId,
                 terminalId: ensured.terminalId,
             };
+            // Connected again: the retries start over. Not before: an attach that is answered while its screen is
+            // never drawn again would otherwise reconnect forever.
+            resetAutoRetryState();
             screenShownRef.current = true;
             updateConfirmedTarget(nextConfirmedTarget);
             setTerminalReaderConfirmedTarget(
@@ -676,6 +698,7 @@ export function useMachineTerminalSession(params: Readonly<{
 
         return () => {
             canceled = true;
+            waitingForMachineRef.current = false;
             connectedTerminalIdRef.current = null;
             setTerminalReaderConfirmedTarget(params.terminalKey, terminalReaderOwnerTokenRef.current, null);
         };
@@ -689,7 +712,6 @@ export function useMachineTerminalSession(params: Readonly<{
         params.initialCommand,
         params.launch,
         params.machineId,
-        params.machineReachable,
         params.machineRpcTargetAvailable,
         params.terminalKey,
         params.terminalRef,
@@ -705,6 +727,14 @@ export function useMachineTerminalSession(params: Readonly<{
         updateSurfaceState,
         writeTerminalOutput,
     ]);
+
+    // A terminal that waits for its machine connects once this app sees the machine again. When the machine's id
+    // comes back in the same update, the connection has already started again and nothing waits any more.
+    React.useEffect(() => {
+        if (params.machineReachable === false || !waitingForMachineRef.current) return;
+        waitingForMachineRef.current = false;
+        bumpConnectionNonce();
+    }, [params.machineReachable]);
 
     React.useEffect(() => {
         return () => {

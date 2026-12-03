@@ -1291,7 +1291,12 @@ class Sync {
                   setServerReachabilityNetworkAllowed(true);
                   log.log('📱 App became active');
                   this.pauseController.resume();
-                  fireAndForget(invalidateAllServerReachabilitySupervisors(), { tag: 'Sync.invalidateAllServerReachabilitySupervisors' });
+                  // The desktop app kept syncing while it was hidden: a connection that is up with a current server
+                  // heartbeat is the one in use, and a fresh probe would only drop it. One that is down, or went
+                  // stale while the computer slept, is asked again now. Elsewhere the app comes back from a pause.
+                  if (!this.usesPersistentDesktopSync || !apiSocket.hasWorkingConnection()) {
+                      fireAndForget(invalidateAllServerReachabilitySupervisors(), { tag: 'Sync.invalidateAllServerReachabilitySupervisors' });
+                  }
                   this.resumeAfterForegroundTransition('Sync.resumeSync.app-foreground');
               } else {
                   this.isForeground = false;

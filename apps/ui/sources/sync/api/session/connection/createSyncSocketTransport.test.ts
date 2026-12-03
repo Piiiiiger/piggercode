@@ -118,6 +118,30 @@ describe('createSyncSocketTransport', () => {
         expect(errorListener).toHaveBeenCalledWith(error);
     });
 
+    it('is not connected once the server heartbeat ran out by the wall clock, before the socket notices', async () => {
+        vi.resetModules();
+        const socket = createSocketStub();
+        // socket.io's own send-time check: after the computer slept, its heartbeat timer has not fired yet, but the
+        // wall clock is past the deadline (socket.io then holds what is sent and closes the connection).
+        const engine = { _hasPingExpired: vi.fn(() => false) };
+        Object.assign(socket, { io: { engine } });
+        vi.doMock('socket.io-client', () => ({
+            io: vi.fn(() => socket),
+        }));
+
+        const { createSyncSocketTransport } = await import('./createSyncSocketTransport');
+        const { transport } = createSyncSocketTransport({
+            endpoint: 'https://api.example.test',
+            token: 'token-a',
+        });
+        await transport.connect();
+        expect(transport.isConnected()).toBe(true);
+
+        engine._hasPingExpired.mockReturnValue(true);
+        expect(socket.connected).toBe(true);
+        expect(transport.isConnected()).toBe(false);
+    });
+
     it('handles upgrade-required connect errors without classifying the server as unreachable', async () => {
         vi.resetModules();
         const socket = createSocketStub();
@@ -244,6 +268,8 @@ describe('computer focus publication', () => {
         vi.stubGlobal('window', doc);
         vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' });
         const socket = createSocketStub();
+        const engine = { _hasPingExpired: vi.fn(() => false) };
+        Object.assign(socket, { io: { engine } });
         vi.doMock('socket.io-client', () => ({ io: () => socket }));
         const { createSyncSocketTransport } = await import('./createSyncSocketTransport');
         const { transport } = createSyncSocketTransport({ endpoint: 'https://api.example.test', token: 't' });
@@ -256,6 +282,13 @@ describe('computer focus publication', () => {
         focused = true;
         await transport.connect();
         expect(socket.emit).toHaveBeenLastCalledWith('ui-focus', { computer: true, focused: true });
+        // A connection whose heartbeat ran out by the wall clock is given nothing: socket.io would hold it and send
+        // it late. The next connection is told the focus of the moment when it connects.
+        engine._hasPingExpired.mockReturnValue(true);
+        socket.emit.mockClear();
+        focused = false;
+        doc.dispatchEvent(new Event('blur'));
+        expect(socket.emit).not.toHaveBeenCalled();
         await transport.destroy();
         socket.emit.mockClear();
         doc.dispatchEvent(new Event('focus'));

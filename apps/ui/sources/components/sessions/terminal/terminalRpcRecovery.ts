@@ -14,9 +14,14 @@ export function isTerminalRpcTimeoutError(error: unknown): boolean {
     return isSocketIoAckTimeoutError(error) || isMachineRpcTimeoutError(error);
 }
 
+/** The call did not get through (no answer in time, or the connection dropped): it says nothing about the machine. */
+export function isTerminalRpcConnectionLossError(error: unknown): boolean {
+    return isTerminalRpcTimeoutError(error) || isSocketIoDisconnectedError(error);
+}
+
 export function isRecoverableTerminalRpcError(error: unknown): boolean {
     // A timed-out or dropped connection comes back by itself: reconnect the terminal, don't give up.
-    if (isTerminalRpcTimeoutError(error) || isSocketIoDisconnectedError(error)) {
+    if (isTerminalRpcConnectionLossError(error)) {
         return true;
     }
     if (!error || typeof error !== 'object') {

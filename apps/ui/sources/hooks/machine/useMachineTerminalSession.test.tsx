@@ -1,6 +1,10 @@
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RPC_ERROR_CODES, RPC_ERROR_MESSAGES } from '@piggercode/protocol/rpc';
+import { createRpcCallError, createSocketIoAckTimeoutError } from '@piggercode/protocol/rpcErrors';
+
+import { resolveTerminalAutoRetryDelayMs, TERMINAL_AUTO_RETRY_MAX_ATTEMPTS } from '@/components/sessions/terminal/terminalRpcRecovery';
 import { flushHookEffects, renderHook } from '@/dev/testkit';
 
 import { useMachineTerminalSession } from './useMachineTerminalSession';
@@ -554,28 +558,66 @@ describe('useMachineTerminalSession', () => {
         await finished.unmount();
         await next.unmount();
     });
-    it('waits for a machine this app sees as offline instead of failing, and connects once it is back', async () => {
+    it.each([
+        { known: 'its id known', offline: { machineId: 'machine-1' as string | null, targetAvailable: true } },
+        // An offline machine is no target for calls either: its id comes back in the same update as its presence.
+        { known: 'no id while offline', offline: { machineId: null as string | null, targetAvailable: false } },
+    ])('waits for a machine this app sees as offline instead of failing, and connects once it is back ($known)', async ({ offline }) => {
         const terminalRef = { current: null };
         const launch = { kind: 'session_attach', sessionId: 'session-1' } as const;
-        const hook = await renderHook((reachable: boolean) => useMachineTerminalSession({
-            machineId: 'machine-1',
+        type Props = { machineId: string | null; targetAvailable: boolean; reachable: boolean };
+        const hook = await renderHook((props: Props) => useMachineTerminalSession({
+            machineId: props.machineId,
             cwd: null,
             launch,
-            machineReachable: reachable,
-            machineRpcTargetAvailable: true,
+            machineReachable: props.reachable,
+            machineRpcTargetAvailable: props.targetAvailable,
             terminalKey: 'session-attach:waiting',
             terminalRef,
-        }), { initialProps: false });
+        }), { initialProps: { ...offline, reachable: false } });
         try {
             await flushHookEffects();
             expect(hook.getCurrent().status).toBe('connecting');
             expect(hook.getCurrent().error).toBe('terminal_machine_waiting');
             expect(machineTerminalEnsureMock).not.toHaveBeenCalled();
 
-            await hook.rerender(true);
+            await hook.rerender({ machineId: 'machine-1', targetAvailable: true, reachable: true });
             await flushHookEffects();
             expect(machineTerminalEnsureMock).toHaveBeenCalledTimes(1);
             expect(hook.getCurrent().error).toBeNull();
+        } finally {
+            await hook.unmount();
+        }
+    });
+
+    it('keeps reading a connected terminal while this app sees its machine as offline for a moment', async () => {
+        // Presence comes from heartbeats read against this device's clock, so it can say offline while the
+        // terminal still answers: only a read that fails ends a working connection.
+        const terminalRef = { current: null };
+        // A held read: the view stays connected.
+        machineTerminalStreamReadMock.mockImplementation(() => new Promise(() => {}));
+        const hook = await renderHook((reachable: boolean) => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: '/repo',
+            machineReachable: reachable,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'terminal-key-presence-flicker',
+            terminalRef,
+        }), { initialProps: true });
+        try {
+            await flushHookEffects();
+            expect(hook.getCurrent().status).toBe('connected');
+
+            await hook.rerender(false);
+            await flushHookEffects();
+            expect(hook.getCurrent().status).toBe('connected');
+            expect(hook.getCurrent().error).toBeNull();
+
+            await hook.rerender(true);
+            await flushHookEffects();
+            expect(hook.getCurrent().status).toBe('connected');
+            expect(machineTerminalEnsureMock).toHaveBeenCalledTimes(1);
+            expect(machineTerminalStreamReadMock).toHaveBeenCalledTimes(1);
         } finally {
             await hook.unmount();
         }
@@ -695,6 +737,67 @@ describe('useMachineTerminalSession', () => {
         }
     });
 
+    it('keeps a second view\'s screen when its redraw did not get through, without attaching afresh or connecting again', async () => {
+        const terminalRef = { current: null };
+        terminalReaderLeaseState.ownerByKey.set('session-attach:second-view-dropped', Symbol('other view'));
+        surfaceWorld.cached = { terminalId: 'terminal-1', cursor: 4_000, output: 'tail of the output', outputEnd: 90_000, detectedUrl: null };
+        surfaceWorld.screenWhole = false;
+        machineTerminalRepaintMock.mockRejectedValueOnce(new Error('socket has been disconnected'));
+        const hook = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: null,
+            launch: agentLaunch,
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'session-attach:second-view-dropped',
+            terminalRef,
+        }));
+        try {
+            await flushHookEffects();
+            expect(machineTerminalRepaintMock).toHaveBeenCalledTimes(1);
+            // Past the first pause a retry would take: it asks again the next time it opens, and meanwhile nothing
+            // is attached afresh, cleared or asked again.
+            await new Promise((resolve) => setTimeout(resolve, resolveTerminalAutoRetryDelayMs(1) * 2));
+            await flushHookEffects();
+            expect(machineTerminalRepaintMock).toHaveBeenCalledTimes(1);
+            expect(machineTerminalRestartMock).not.toHaveBeenCalled();
+            expect(machineTerminalEnsureMock).not.toHaveBeenCalled();
+            expect(clearTerminalOutputMock).not.toHaveBeenCalled();
+            expect(hook.getCurrent().error).toBeNull();
+        } finally {
+            await hook.unmount();
+        }
+    });
+
+    it('gives up with an error when the screen is never drawn again in time, instead of connecting again forever', async () => {
+        const terminalRef = { current: null };
+        surfaceWorld.cached = { terminalId: 'terminal-1', cursor: 4_000, output: 'tail of the output', outputEnd: 90_000, detectedUrl: null };
+        surfaceWorld.screenWhole = false;
+        machineTerminalEnsureMock.mockResolvedValue({ ok: true, terminalId: 'terminal-1', reused: true });
+        // The machine takes every attach, but no redraw is answered in time.
+        machineTerminalRepaintMock.mockRejectedValue(createSocketIoAckTimeoutError());
+        const hook = await renderHook(() => useMachineTerminalSession({
+            machineId: 'machine-1',
+            cwd: null,
+            launch: agentLaunch,
+            machineReachable: true,
+            machineRpcTargetAvailable: true,
+            terminalKey: 'session-attach:redraw-timeouts',
+            terminalRef,
+        }));
+        try {
+            await vi.waitFor(async () => {
+                await flushHookEffects();
+                expect(hook.getCurrent().status).toBe('error');
+            }, { timeout: 3_000 });
+            expect(hook.getCurrent().error).toBe('terminal_rpc_target_unavailable');
+            expect(machineTerminalEnsureMock.mock.calls.length).toBeLessThanOrEqual(TERMINAL_AUTO_RETRY_MAX_ATTEMPTS + 1);
+            expect(machineTerminalRestartMock).not.toHaveBeenCalled();
+        } finally {
+            await hook.unmount();
+        }
+    });
+
     it('keeps a view before the gap until its redraw is answered, so a dropped connection or a reopened view asks again', async () => {
         const terminalRef = { current: null };
         const gapRead = {
@@ -706,37 +809,31 @@ describe('useMachineTerminalSession', () => {
         };
         // The machine reports the gap to every read that starts before it.
         machineTerminalStreamReadMock.mockResolvedValueOnce(gapRead).mockResolvedValueOnce(gapRead);
-        let answerFirstRepaint: (answer: unknown) => void = () => {};
-        machineTerminalRepaintMock.mockImplementationOnce(() => new Promise((resolve) => {
-            answerFirstRepaint = resolve;
-        }));
+        // The connection drops while the first redraw is on its way.
+        machineTerminalRepaintMock.mockRejectedValueOnce(new Error('socket has been disconnected'));
         // The cursor each change of the kept output would leave (what a reopened view would start from).
         const keptCursors = () => updateSurfaceStateMock.mock.calls.map(([update]) =>
             (update as (current: { cursor: number }) => { cursor: number })({ cursor: -1 }).cursor);
-        const hook = await renderHook((props: Readonly<{ reachable: boolean }>) => useMachineTerminalSession({
+        const hook = await renderHook(() => useMachineTerminalSession({
             machineId: 'machine-1',
             cwd: null,
             launch: agentLaunch,
-            machineReachable: props.reachable,
+            machineReachable: true,
             machineRpcTargetAvailable: true,
             terminalKey: 'session-attach:dropped-redraw',
             terminalRef,
-        }), { initialProps: { reachable: true } });
+        }));
         try {
             await flushHookEffects();
-            expect(machineTerminalRepaintMock).toHaveBeenCalledTimes(1);
             expect(keptCursors()).not.toContain(500);
-            // The connection drops while the redraw is on its way, and its answer never counts.
-            await hook.rerender({ reachable: false });
-            answerFirstRepaint({ ok: false, errorCode: 'terminal_error', error: 'terminal_error' });
+            // A redraw that did not get through is no answer that the machine cannot redraw: the view connects
+            // again by itself and asks again from before the gap, without attaching afresh.
+            await vi.waitFor(async () => {
+                await flushHookEffects();
+                expect(machineTerminalRepaintMock).toHaveBeenCalledTimes(2);
+            }, { timeout: 3_000 });
             await flushHookEffects();
             expect(machineTerminalRestartMock).not.toHaveBeenCalled();
-            expect(keptCursors()).not.toContain(500);
-
-            await hook.rerender({ reachable: true });
-            await flushHookEffects();
-            await flushHookEffects();
-            expect(machineTerminalRepaintMock).toHaveBeenCalledTimes(2);
             expect(machineTerminalStreamReadMock.mock.calls.map(([, request]) => (request as { cursor: number }).cursor)).toEqual([0, 0, 900]);
             expect(writeTerminalOutputMock).not.toHaveBeenCalledWith('\x1b[27;54H7');
         } finally {
@@ -923,7 +1020,11 @@ describe('useMachineTerminalSession', () => {
         machineTerminalEnsureMock.mockResolvedValueOnce({ ok: true, terminalId: 'terminal-1', reused: true });
         machineTerminalRepaintMock
             .mockResolvedValueOnce({ ok: false, errorCode: 'terminal_repaint_unsupported', error: 'terminal_repaint_unsupported' })
-            .mockRejectedValueOnce(new Error('Unsupported response from machine RPC (daemon.terminal.repaint)'));
+            // An older CLI offers no redraw: the relay answers that no such method is available.
+            .mockRejectedValueOnce(createRpcCallError({
+                error: RPC_ERROR_MESSAGES.METHOD_NOT_AVAILABLE,
+                errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
+            }));
         terminalReaderLeaseState.ownerByKey.set('session-attach:old-second-view', Symbol('other view'));
         // The second pane first: it clears nothing, while the reading view's fallback clears the shared screen.
         const secondView = await renderHook(() => useMachineTerminalSession({

@@ -444,6 +444,11 @@ class ApiSocket {
         });
     }
 
+    /** Whether the sync connection is up with a current server heartbeat (asking notices one that went stale). */
+    hasWorkingConnection(): boolean {
+        return this.socketTransport?.isConnected() === true;
+    }
+
     send(event: string, data: any) {
         this.socket!.emit(event, data);
         return true;

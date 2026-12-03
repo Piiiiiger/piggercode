@@ -3,6 +3,7 @@ import { ConnectedServiceIdSchema, CONNECTED_SERVICE_READER_SUPPORT_SOCKET_AUTH_
 
 import { log } from '@/log';
 import { canonicalizeServerUrl } from '@/sync/domains/server/url/serverUrlCanonical';
+import { isSocketIoConnected, type SocketIoConnectionState } from '@/sync/runtime/socketIoConnection';
 import { resolveSocketIoTransports } from '@/sync/runtime/socketIoTransports';
 import { applyUiClientUpgradeRequired } from '@/sync/runtime/clientCompatibility/uiClientUpgradeRequired';
 import {
@@ -16,6 +17,7 @@ import type { ScopedSocketClient, ScopedSocketConnectParams } from './serverScop
 
 type SocketLike = Readonly<{
     connected: boolean;
+    io?: SocketIoConnectionState['io'];
     connect: () => void;
     disconnect: () => void;
     on: (event: string, cb: (...args: any[]) => void) => void;
@@ -318,7 +320,10 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
     };
 
     const ensureConnected = async (entry: PoolEntry, timeoutMs: number): Promise<void> => {
-        if (entry.socket.connected) return;
+        if (isSocketIoConnected(entry.socket)) return;
+        // Connected, but past the server's heartbeat (the computer slept, or the window's timers were held back):
+        // socket.io would hold what is sent on it. Drop it and connect again.
+        if (entry.socket.connected) stopEntrySocket(entry);
         if (entry.connectInFlight) return await entry.connectInFlight.result;
 
         const controller = new AbortController();
@@ -383,7 +388,7 @@ export function createServerScopedRpcSocketPool(overrides?: Partial<Deps>): Read
 
         return {
             get connected() {
-                return entry.socket.connected;
+                return isSocketIoConnected(entry.socket);
             },
             timeout: (ms: number) => entry.socket.timeout(ms),
             emitWithAck: (event: string, payload: any) => entry.socket.emitWithAck(event, payload),

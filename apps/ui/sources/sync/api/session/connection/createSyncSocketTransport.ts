@@ -5,6 +5,7 @@ import type { ManagedConnectionTransport, TransportDisconnectEvent } from '@pigg
 import { readComputerUiFocusState, subscribeToRuntimeActiveChange } from '@/utils/runtime/isRuntimeActive';
 import { applyUiClientUpgradeRequired } from '@/sync/runtime/clientCompatibility/uiClientUpgradeRequired';
 import { isSocketIoDisconnectedError } from '@/sync/runtime/socketIoAckTimeout';
+import { isSocketIoConnected } from '@/sync/runtime/socketIoConnection';
 
 type SyncSocket = Socket;
 
@@ -51,9 +52,12 @@ export function createSyncSocketTransport(params: Readonly<{
     const errorListeners = new Set<(error: unknown) => void>();
     let intentionalDisconnect = false;
 
+    // Nothing counts as sent on a connection that socket.io would only hold it on.
+    const isConnected = () => isSocketIoConnected(socket);
+
     const publishUiFocus = () => {
         // Do not buffer lifecycle events across disconnect: reconnect sends the current facts.
-        if (socket.connected === true) socket.emit('ui-focus', readComputerUiFocusState());
+        if (isConnected()) socket.emit('ui-focus', readComputerUiFocusState());
     };
     const stopUiFocus = subscribeToRuntimeActiveChange(publishUiFocus, { includeWindowFocus: true });
 
@@ -117,9 +121,7 @@ export function createSyncSocketTransport(params: Readonly<{
                 // ignore
             }
         },
-        isConnected(): boolean {
-            return socket.connected === true;
-        },
+        isConnected,
         onConnected(listener: () => void): () => void {
             connectedListeners.add(listener);
             return () => connectedListeners.delete(listener);

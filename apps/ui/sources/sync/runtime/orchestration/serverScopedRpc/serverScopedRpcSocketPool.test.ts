@@ -171,6 +171,47 @@ describe('serverScopedRpcSocketPool', () => {
         pool.resetForTests();
     });
 
+    it('hands out only a connection that can send: one past the server heartbeat is connected again first', async () => {
+        const { socket, connectSpy, disconnectSpy, emitEvent } = createFakeSocket();
+        // socket.io's engine tells whether the server's heartbeat ran out by the wall clock, which keeps counting
+        // while the computer sleeps; socket.io holds what is sent on such a connection. A new connection starts afresh.
+        let heartbeatExpired = false;
+        socket.io = { engine: { _hasPingExpired: () => heartbeatExpired } };
+        connectSpy.mockImplementation(() => {
+            heartbeatExpired = false;
+            socket.connected = true;
+            emitEvent('connect');
+        });
+        const pool = createServerScopedRpcSocketPool({
+            createSocket: () => socket,
+            reachability: {
+                waitForReachable: async () => {},
+                startReachability: async () => {},
+                reportUnreachable: () => {},
+                subscribeNetworkAllowed: () => () => {},
+            },
+            readIdleDisconnectMs: () => 5_000,
+        });
+        const params = { serverUrl: 'https://server.example.test', token: 't', timeoutMs: 1000 };
+
+        const first = await pool.acquire(params);
+        first.disconnect();
+        heartbeatExpired = true;
+
+        const second = await pool.acquire(params);
+        expect(disconnectSpy).toHaveBeenCalledTimes(1);
+        expect(connectSpy).toHaveBeenCalledTimes(2);
+        expect(second.connected).toBe(true);
+
+        // A heartbeat that runs out while the connection is held counts as not connected: nothing is issued on it.
+        heartbeatExpired = true;
+        expect(second.connected).toBe(false);
+
+        second.disconnect();
+        await pool.stopAll();
+        pool.resetForTests();
+    });
+
 	    it('disconnects pooled sockets when reachability network becomes disallowed', async () => {
 	        const ioSpy = vi.fn();
 	        const { socket, disconnectSpy } = createFakeSocket();

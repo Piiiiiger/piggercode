@@ -2172,8 +2172,9 @@ the same terminal) has the screen drawn again in place (`daemon.terminal.repaint
 daemon sends the window-change signal to the attach's process group as a real resize would (a same-size resize sends
 none), tmux redraws the whole window and sends its terminal modes again (mouse, bracketed paste, cursor; not the
 alternate screen, which a fresh view does without), and the reading view clears and reads on from the cursor the daemon
-answers (a second pane clears nothing: the redraw reaches it through the kept output). A redraw not answered before the
-connection dropped is asked for again when it is back.
+answers (a second pane clears nothing: the redraw reaches it through the kept output). A redraw that does not get through
+(no answer in time, or the connection dropped) says nothing about the machine: the view connects again and asks for it
+again, as after any other lost connection (since app 0.3.86; a second pane instead keeps its screen as it is).
 Only tmux-hosted sessions on macOS and Linux (the session's attachment record says tmux); other hosts, Windows and
 older CLIs answer `terminal_repaint_unsupported` or do not know the call, and the view attaches afresh as before (a new
 `piggercode attach`, about a second of CLI start-up). Since CLI 0.3.31 it types nothing into a session its metadata marks a 「终端」 (`nativeTerminal`;

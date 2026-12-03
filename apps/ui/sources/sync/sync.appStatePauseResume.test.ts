@@ -31,6 +31,7 @@ vi.mock('@/utils/platform/tauri', () => ({
 
 const apiSocketDisconnect = vi.hoisted(() => vi.fn());
 const apiSocketConnect = vi.hoisted(() => vi.fn());
+const apiSocketWorkingConnection = vi.hoisted(() => ({ value: true }));
 const checkpointScope = createAccountSettingsScope('server-a', 'account-a');
 
 if (!checkpointScope) {
@@ -46,6 +47,7 @@ vi.mock('@/sync/api/session/apiSocket', () => ({
         onConnectionStateChange: vi.fn(() => () => {}),
         connect: apiSocketConnect,
         disconnect: apiSocketDisconnect,
+        hasWorkingConnection: () => apiSocketWorkingConnection.value,
         initialize: vi.fn(),
         request: vi.fn(async () => new Response('ok', { status: 200 })),
     },
@@ -83,6 +85,7 @@ describe('sync AppState pause/resume', () => {
         invalidateAllServerReachabilitySupervisorsMock.mockClear();
         stopServerReachabilitySupervisorsMock.mockClear();
         isTauriDesktopState.value = false;
+        apiSocketWorkingConnection.value = true;
     });
 
     it('rearms only current-scope durable outbox sessions once without mounting a session route', async () => {
@@ -314,6 +317,24 @@ describe('sync AppState pause/resume', () => {
 
         expect(apiSocketDisconnect).not.toHaveBeenCalled();
         expect(pauseController.isPaused()).toBe(false);
+
+        // Shown again, its working connection is left alone: a fresh probe would drop it.
+        handler!('active');
+        expect(invalidateAllServerReachabilitySupervisorsMock).not.toHaveBeenCalled();
+        expect(apiSocketDisconnect).not.toHaveBeenCalled();
+    });
+
+    it('asks again at once for a Tauri desktop connection that is down or went stale when the app is shown', async () => {
+        isTauriDesktopState.value = true;
+        await import('./sync');
+        const handler = Array.from(appStateHandlers)[0];
+        expect(handler).toBeTruthy();
+
+        handler!('background');
+        apiSocketWorkingConnection.value = false;
+        handler!('active');
+
+        expect(invalidateAllServerReachabilitySupervisorsMock).toHaveBeenCalledTimes(1);
     });
 
     it('quiesces native crypto worker dispatch on background and resumes it on active', async () => {
