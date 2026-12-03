@@ -138,6 +138,8 @@ export type RunNativeTerminalSessionParams = Readonly<{
   stopGraceMs?: number;
   /** True while an audit round is actively executing (`status === 'running'`), keeping idle-stop deferred. */
   isAuditBusy?: () => boolean;
+  /** Invoked in-process whenever an active CLI turn transitions back to idle. */
+  onTurnFinished?: () => void;
   /** Disposes session-owned local servers/resources during termination. */
   onDisposeSessionResources?: () => Promise<void>;
   logPrefix: string;
@@ -160,6 +162,7 @@ export async function runNativeTerminalSession(params: RunNativeTerminalSessionP
     logPrefix: params.logPrefix,
     pushSender: params.notifications.pushSender,
     readAccountSettings: params.readAccountSettings,
+    ...(params.onTurnFinished ? { onTurnFinished: params.onTurnFinished } : {}),
   });
   // The session's turn record says when the CLI works. The heartbeat keeps saying "not thinking":
   // a thinking heartbeat touches the open turn, which moves the time the app reads as its start.

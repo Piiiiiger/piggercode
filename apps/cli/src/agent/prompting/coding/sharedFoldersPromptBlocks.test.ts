@@ -102,6 +102,7 @@ describe('what agents on a server are told about shared folders', () => {
     expect(agyPrompt).not.toContain("--disallowedTools");
     expect(agyPrompt).not.toContain("ssh laptop");
     expect(agyPrompt).toContain("read_file");
+    expect(agyPrompt).toMatch(/PreToolUse|blocked/i);
 
     const codexPrompt = await resolveReadOnly!({ backendId: "codex", homeDir: home, readMounts: mounts });
     expect(codexPrompt).toContain("ssh laptop");

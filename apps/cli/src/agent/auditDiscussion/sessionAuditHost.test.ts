@@ -17,8 +17,10 @@ import {
 } from '@/mcp/mcpToolCallRequestOptions';
 import { registerSessionAuditRpcHandlers } from '@/rpc/handlers/auditDiscussion';
 import { AuditDiscussionService } from './AuditDiscussionService';
-import { buildAuditRoundFollowUpPrompt } from './auditPrompts';
+import { buildAuditRound1Prompt, buildAuditRoundFollowUpPrompt } from './auditPrompts';
+import { createNativeTerminalAuditHost } from './createNativeTerminalAuditHost';
 import { startSessionAuditLocalServer, type SessionAuditLocalServer } from './startSessionAuditLocalServer';
+import { createNativeTerminalActivityReporter } from '@/terminal/nativeTerminal/nativeTerminalActivityReporter';
 
 describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CLI Tools & Hooks', () => {
   let tempDir: string;
@@ -321,37 +323,69 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
     expect(getRes.ok).toBe(true);
     expect(getRes.mode).toBe('high');
 
-    // Verify Claude launch wiring: --mcp-config + UserPromptSubmit hook before `--` prompt
-    const claudeLaunch = planClaudeNativeTerminalLaunch({
-      resumeClaudeSessionId: null,
-      firstPrompt: '-leading-dash-prompt',
-      controls: {
-        permissionMode: 'default',
-        agentModeId: null,
-        modelId: 'claude-opus-5-5',
-        configOptionOverrides: null,
-      },
-      transcriptExists: () => false,
-      newClaudeSessionId: () => 'claude-uuid-1',
-      audit: {
-        mcpConfigFilePath: join(tempDir, 'claude-mcp.json'),
-        promptFilePath: promptFile,
-        httpAuditUrl: 'http://127.0.0.1:43210/audit/1/tok',
-      },
-    });
-    const mcpIdx = claudeLaunch.args.indexOf('--mcp-config');
-    const dashDashIdx = claudeLaunch.args.indexOf('--');
-    expect(mcpIdx).toBeGreaterThanOrEqual(0);
-    expect(mcpIdx).toBeLessThan(dashDashIdx);
-    const settingsIdx = claudeLaunch.args.indexOf('--settings');
-    const parsedClaudeSettings = JSON.parse(claudeLaunch.args[settingsIdx + 1]!) as {
-      tui: string;
-      hooks: { UserPromptSubmit: unknown[] };
-    };
-    expect(parsedClaudeSettings.tui).toBe('fullscreen');
-    expect(parsedClaudeSettings.hooks.UserPromptSubmit).toHaveLength(1);
+    // Verify Claude launch wiring via real createNativeTerminalAuditHost: cross-platform managed-JS UserPromptSubmit hook!
+    const realHost = await createNativeTerminalAuditHost();
+    try {
+      const claudeLaunch = planClaudeNativeTerminalLaunch({
+        resumeClaudeSessionId: null,
+        firstPrompt: '-leading-dash-prompt',
+        controls: {
+          permissionMode: 'default',
+          agentModeId: null,
+          modelId: 'claude-opus-5-5',
+          configOptionOverrides: null,
+        },
+        transcriptExists: () => false,
+        newClaudeSessionId: () => 'claude-uuid-1',
+        audit: realHost.launchWiring,
+      });
+      const mcpIdx = claudeLaunch.args.indexOf('--mcp-config');
+      const dashDashIdx = claudeLaunch.args.indexOf('--');
+      expect(mcpIdx).toBeGreaterThanOrEqual(0);
+      expect(mcpIdx).toBeLessThan(dashDashIdx);
+      const settingsIdx = claudeLaunch.args.indexOf('--settings');
+      const parsedClaudeSettings = JSON.parse(claudeLaunch.args[settingsIdx + 1]!) as {
+        tui: string;
+        hooks: { UserPromptSubmit: Array<{ hooks: Array<{ command: string }> }> };
+      };
+      expect(parsedClaudeSettings.tui).toBe('fullscreen');
+      expect(parsedClaudeSettings.hooks.UserPromptSubmit).toHaveLength(1);
+      const claudeHookCommand = parsedClaudeSettings.hooks.UserPromptSubmit[0]!.hooks[0]!.command;
+      expect(claudeHookCommand).not.toContain('if [ -s');
 
-    // Verify Codex launch wiring (r2-approved Option A): -c mcp_servers.piggercode.* + 2-line developer_instructions, zero ~/.codex edits
+      const claudeHookEnv = { ...process.env, PIGGERCODE_AUDIT_PROMPT_FILE: promptFile };
+      // Turn 1 while ON -> emits [PIGGERCODE_AUDIT_MODE=high]
+      const claudeOn1 = execFileSync('/bin/sh', ['-c', claudeHookCommand], {
+        env: claudeHookEnv,
+        encoding: 'utf8',
+      });
+      expect(claudeOn1).toContain('[PIGGERCODE_AUDIT_MODE=high]');
+      // Turn 2 while still ON -> STILL emits [PIGGERCODE_AUDIT_MODE=high] (survives Claude compaction!)
+      const claudeOn2 = execFileSync('/bin/sh', ['-c', claudeHookCommand], {
+        env: claudeHookEnv,
+        encoding: 'utf8',
+      });
+      expect(claudeOn2).toContain('[PIGGERCODE_AUDIT_MODE=high]');
+      // Toggled OFF mid-session -> emits [PIGGERCODE_AUDIT_MODE=off] once!
+      writeFileSync(promptFile, '', 'utf8');
+      const claudeOff1 = execFileSync('/bin/sh', ['-c', claudeHookCommand], {
+        env: claudeHookEnv,
+        encoding: 'utf8',
+      });
+      expect(claudeOff1).toContain('[PIGGERCODE_AUDIT_MODE=off]');
+      // Subsequent OFF turns -> emits nothing (zero token waste!)
+      const claudeOff2 = execFileSync('/bin/sh', ['-c', claudeHookCommand], {
+        env: claudeHookEnv,
+        encoding: 'utf8',
+      });
+      expect(claudeOff2).toBe('');
+      // Restore prompt file for subsequent Agy assertions below
+      await handlers.get(SESSION_RPC_METHODS.SESSION_AUDIT_SET_MODE)!({ mode: 'high' });
+    } finally {
+      await realHost.dispose();
+    }
+
+    // Verify Codex launch wiring: -c mcp_servers.piggercode.* + turn-scoped disabled developer_instructions, zero ~/.codex edits
     const codexLaunch = planCodexNativeTerminalLaunch({
       resumeThreadId: null,
       firstPrompt: 'hello',
@@ -370,7 +404,9 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
     });
     expect(codexLaunch.args.some((a) => a.includes('mcp_servers.piggercode.command='))).toBe(true);
     expect(codexLaunch.args.some((a) => a.includes('mcp_servers.piggercode.tools.audit_start.approval_mode="approve"'))).toBe(true);
-    expect(codexLaunch.args.some((a) => a.startsWith('developer_instructions='))).toBe(true);
+    const codexDevInstr = codexLaunch.args.find((a) => a.startsWith('developer_instructions='));
+    expect(codexDevInstr).toBeDefined();
+    expect(codexDevInstr).toMatch(/current task|next non-trivial/i);
     expect(readFileSync(globalCodexConfig, 'utf8')).toBe('# untouched\n');
 
     // Verify Agy launch wiring: --add-dir=<stateDir> with .agents/hooks.json & SKILL.md, cleaned on stop, zero ~/.gemini writes
@@ -399,6 +435,7 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
       },
       audit: {
         promptFilePath: promptFile,
+        claudeHookCommand: `${process.execPath} -e ""`,
         httpAuditUrl: 'http://127.0.0.1:43210/audit/1/tok',
         mcpConfigFilePath: join(tempDir, 'agy-mcp.json'),
         mcpBridgeCommand: process.execPath,
@@ -499,5 +536,54 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
     });
     expect(followUpPrompt).toContain('- Kind: proposal');
     expect(followUpPrompt).toMatch(/have NOT been modified yet|before modifying/i);
+    expect(followUpPrompt).toMatch(/language.*goal|same.*language/i);
+
+    const r1Prompt = buildAuditRound1Prompt({
+      brief: {
+        kind: 'proposal',
+        goal: '修复审计讨论阻塞问题',
+        ownerPaths: ['src/app.ts'],
+        summary: '模型自主收敛',
+        risksOrAssumptions: [],
+      },
+      primaryAgentId: 'agy',
+      sameProviderAdversarial: false,
+    });
+    expect(r1Prompt).toMatch(/language.*goal|same.*language/i);
+
+    // Canonical turn-completion hook fires once on working -> waiting -> idle, never mid-turn
+    let turnFinishedCount = 0;
+    const reporter = createNativeTerminalActivityReporter({
+      session: {
+        sessionId: 'sess-turn-hook',
+        sendSessionEvent: () => undefined,
+        updateAgentState: async (fn: any) => fn({}),
+        getMetadataSnapshot: () => null,
+        getAgentStateSnapshot: () => null,
+        sessionTurnLifecycle: {
+          beginTurn: async () => undefined,
+          completeTurn: async () => undefined,
+        },
+      } as any,
+      agentName: 'Antigravity',
+      agentId: 'agy',
+      logPrefix: '[test]',
+      pushSender: { sendPushNotification: async () => undefined } as any,
+      readAccountSettings: () => null,
+      onTurnFinished: () => {
+        turnFinishedCount += 1;
+      },
+    } as any);
+    reporter.report({ kind: 'idle' });
+    expect(turnFinishedCount).toBe(0);
+    reporter.report({ kind: 'working' });
+    reporter.report({ kind: 'waiting', on: 'permission' });
+    expect(turnFinishedCount).toBe(0);
+    reporter.report({ kind: 'idle', background: true });
+    expect(turnFinishedCount).toBe(0);
+    reporter.report({ kind: 'idle' });
+    expect(turnFinishedCount).toBe(1);
+    reporter.report({ kind: 'idle' });
+    expect(turnFinishedCount).toBe(1);
   });
 });

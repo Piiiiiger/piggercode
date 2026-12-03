@@ -10830,7 +10830,7 @@ settingsSession: {
         },
         pointStatus: {
             open: 'Awaiting Reply',
-            disputed: 'Disagreement',
+            disputed: 'Retained Disagreement',
             resolved: 'Agreed',
             userDecided: 'Decided by You',
         },
@@ -10887,10 +10887,10 @@ settingsSession: {
                 `Discussing plan (Round ${round}/${maxRounds})…`,
             awaitingPrimary: ({ round, maxRounds }: { round: number; maxRounds: number }) =>
                 `Audit feedback received · Main agent is reviewing and replying (Round ${round}/${maxRounds})…`,
-            awaitingUserDisagreement: 'Models disagree on a key point — please choose below.',
-            awaitingUserReserve: 'Paused: backup account quota is below 15% reserve floor.',
+            awaitingUserDisagreement: 'Legacy audit paused · Cancel below if you want to start a new discussion.',
+            awaitingUserReserve: 'Legacy audit paused · Cancel below if you want to start a new discussion.',
             converged: 'Agreement reached · Main agent is proceeding with implementation.',
-            incomplete: 'Audit paused due to quota limits · Existing notes preserved.',
+            incomplete: 'Discussion finished without full consensus or quota · Main agent is proceeding with notes.',
             aborted: 'Audit discussion cancelled.',
         },
         panel: {

@@ -183,7 +183,7 @@ export async function resolveReadOnlyExecutionRunSharedFoldersPrompt(params: Rea
       ? computers.length > 0
         ? `- Read individual files directly here. If a repository-wide search or git read is strictly required, run a bounded read-only command on the owning computer over SSH (${computerLabels}, e.g. \`rg\` or \`GIT_OPTIONAL_LOCKS=0 git diff\` / \`GIT_OPTIONAL_LOCKS=0 git log\` — never \`git status\`, which writes \`.git/index.lock\`), never against the local SSHFS mount.`
         : '- Read cited files and their imports directly; never run directory-wide searches or git commands against the local SSHFS mount.'
-      : '- Read cited files and their imports directly with `read_file`; do not invoke directory-wide search, glob, or shell scan tools against the SSHFS mount.';
+      : '- Shell execution (`run_command`) and directory-wide search/find tools (`grep_search`, `find_by_name`) are blocked by `PreToolUse` policy for this shared-folder read-only run so recursive scans cannot hang SSHFS. Inspect cited files and their imports directly with `read_file` or `list_dir`.';
 
   return [
     '# Shared-Folder Read-Only Execution Run (`fuse.sshfs`)',

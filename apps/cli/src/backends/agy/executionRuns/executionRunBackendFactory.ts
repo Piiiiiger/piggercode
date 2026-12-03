@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,11 +7,16 @@ import { getAgentModelConfig } from '@piggercode/agents';
 import { hasNonNullReasoningEffortOverride } from '@piggercode/protocol';
 import { createAcpBackend } from '@/agent/acp/createAcpBackend';
 import { AgyReasoningEffortOverrideError } from '@/agent/auditDiscussion/auditModelRouting';
+import { quoteCrossPlatformHookArg } from '@/agent/auditDiscussion/materializeAuditPromptHook';
 import type { AgentBackend, SessionId, StartSessionResult } from '@/agent/core/AgentBackend';
+import { resolveExecutionRunPermissionDecision } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
 import type { ExecutionRunBackendFactory } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import { withExecutionRunBackendModelOptions } from '@/agent/executionRuns/runtime/applyExecutionRunBackendModelOptions';
 import { DefaultTransport, type StderrContext, type StderrResult } from '@/agent/transport';
+import { requireJavaScriptRuntimeExecutable } from '@/runtime/js/requireJavaScriptRuntimeExecutable';
+import { resolveJavaScriptRuntimeExecutable } from '@/runtime/js/resolveJavaScriptRuntimeExecutable';
 import { requireProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
+import { isBun } from '@/utils/runtime';
 
 export { resolveIsolation } from './agyExecutionRunIsolation';
 
@@ -49,6 +54,80 @@ class AgyAcpTransport extends DefaultTransport {
   }
 }
 
+const AGY_CANDIDATE_READ_TOOLS = [
+  'read_file',
+  'view_file',
+  'view_file_outline',
+  'list_dir',
+  'read',
+  'ls',
+  'list',
+] as const;
+
+function writeAgySharedFolderPreToolGuardSync(params: Readonly<{
+  isolatedCwd: string;
+  permissionMode: string;
+  runtimeCommand: string;
+}>): void {
+  const agentsDir = join(params.isolatedCwd, '.agents');
+  mkdirSync(agentsDir, { recursive: true, mode: 0o700 });
+
+  const allowedToolNames = AGY_CANDIDATE_READ_TOOLS.filter(
+    (toolName) =>
+      resolveExecutionRunPermissionDecision({
+        permissionMode: params.permissionMode,
+        backendId: 'agy',
+        toolName,
+        sharedFolderReadOnly: true,
+      }) === 'approved_for_session',
+  );
+
+  const scriptPath = join(agentsDir, 'piggercode-shared-folder-pre-tool.mjs');
+  const scriptSource = [
+    "import { readFileSync } from 'node:fs';",
+    'if (process.platform !== "win32") { try { process.chdir("/"); } catch {} }',
+    `const allowed = new Set(${JSON.stringify(allowedToolNames)});`,
+    'const raw = readFileSync(0, "utf8");',
+    'const parsed = raw.trim() ? JSON.parse(raw) : {};',
+    'const toolName = String(parsed.tool_name ?? parsed.toolName ?? "").trim().toLowerCase();',
+    'const isTrustedMcp = toolName.startsWith("mcp__happier__") || toolName.startsWith("mcp__piggercode__");',
+    'const decision = allowed.has(toolName) || isTrustedMcp ? "allow" : "deny";',
+    'const output = decision === "allow"',
+    '  ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } }',
+    '  : {',
+    '      hookSpecificOutput: {',
+    '        hookEventName: "PreToolUse",',
+    '        permissionDecision: "deny",',
+    '        permissionDecisionReason: "Shared-folder (fuse.sshfs) read-only execution run: shell commands and directory-wide search/find tools are blocked to prevent SSHFS I/O stalls. Inspect cited files directly with read_file or list_dir.",',
+    '      },',
+    '    };',
+    'process.stdout.write(JSON.stringify(output) + "\\n");',
+    '',
+  ].join('\n');
+  writeFileSync(scriptPath, scriptSource, { encoding: 'utf8', mode: 0o600 });
+
+  const hookCommand = `${quoteCrossPlatformHookArg(params.runtimeCommand)} ${quoteCrossPlatformHookArg(scriptPath)}`;
+  writeFileSync(
+    join(agentsDir, 'hooks.json'),
+    JSON.stringify(
+      {
+        'piggercode-shared-folder-guard': {
+          PreToolUse: [{ type: 'command', command: hookCommand }],
+        },
+      },
+      null,
+      2,
+    ),
+    { encoding: 'utf8', mode: 0o600 },
+  );
+}
+
+function removeAgySharedFolderPreToolGuardSync(isolatedCwd: string): void {
+  const agentsDir = join(isolatedCwd, '.agents');
+  rmSync(join(agentsDir, 'hooks.json'), { force: true });
+  rmSync(join(agentsDir, 'piggercode-shared-folder-pre-tool.mjs'), { force: true });
+}
+
 function assertAgyReadOnlyPermissionMode(permissionMode: string): void {
   const normalized = String(permissionMode ?? '').trim().toLowerCase();
   if (normalized !== 'read-only' && normalized !== 'read_only' && normalized !== 'plan') {
@@ -80,6 +159,24 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
           return fallbackTempCwd;
         })();
 
+  let guardMaterialized = false;
+  if (opts.sharedFolderReadOnly) {
+    const syncRuntime = resolveJavaScriptRuntimeExecutable({
+      isBunRuntime: isBun(),
+      processEnv: lookupEnv,
+    });
+    if (syncRuntime) {
+      writeAgySharedFolderPreToolGuardSync({
+        isolatedCwd,
+        permissionMode: opts.permissionMode,
+        runtimeCommand: syncRuntime,
+      });
+      guardMaterialized = true;
+    }
+  } else {
+    removeAgySharedFolderPreToolGuardSync(isolatedCwd);
+  }
+
   const acpBackend = createAcpBackend({
     agentName: 'agy',
     cwd: isolatedCwd,
@@ -105,6 +202,19 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
   const rawStartSession = acpBackend.startSession.bind(acpBackend);
   acpBackend.startSession = async (initialPrompt?: string): Promise<StartSessionResult> => {
     try {
+      if (opts.sharedFolderReadOnly && !guardMaterialized) {
+        const asyncRuntime = await requireJavaScriptRuntimeExecutable({
+          isBunRuntime: isBun(),
+          targetLabel: 'Antigravity shared-folder PreToolUse guard',
+          processEnv: lookupEnv,
+        });
+        writeAgySharedFolderPreToolGuardSync({
+          isolatedCwd,
+          permissionMode: opts.permissionMode,
+          runtimeCommand: asyncRuntime,
+        });
+        guardMaterialized = true;
+      }
       const started = await rawStartSession(initialPrompt);
       const modeState = (acpBackend as unknown as { getSessionModeState?: () => { availableModes?: Array<{ id: string }> } | null })
         .getSessionModeState?.();

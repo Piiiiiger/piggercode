@@ -2740,33 +2740,27 @@ In development source, native terminal sessions (`claude`, `codex`, and `agy`) h
 session-scoped adversarial audit discussion coordinator (`apps/cli/src/agent/auditDiscussion/AuditDiscussionService.ts`)
 above the replaceable provider child process in `runNativeTerminalSession.ts`:
 
-- **Single ledger writer, ON/OFF session mode with agent task-tier classification, and crash self-healing.** `AuditDiscussionService` persists
+- **Single ledger writer, ON/OFF session mode with autonomous model convergence, and self-healing.** `AuditDiscussionService` persists
   `AuditDiscussionLedgerV1` at `<activeServerDir>/sessions/<sessionId>/audit-ledger.json`
   and projects compact `auditDiscussionModeV1` (`'off' | 'on'`, preserving compatibility with `'standard' | 'high'`) and `auditDiscussionSummaryV1` onto session
-  metadata. When enabled (`mode !== 'off'`), the primary agent classifies non-trivial bug root-cause diagnosis, planning, and coding work into `tier: "standard"` (1 auditor slot, up to 2 rounds) or `tier: "high"` (up to 2 auditor slots configured in `auditDiscussionSettingsV1.slotsByTier`, up to 3 rounds) on `audit_start` (`brief.kind = 'proposal' | 'diff'`). Reopening a session atomically converts any leftover `status: 'running'`
-  ledger from an interrupted runner into `incomplete` while preserving completed
-  findings, `committedMutations`, pending user decisions, and any unacknowledged
-  `finalDirective`.
-- **Epoch-fenced local MCP/CLI bridge and zero global config writes.** `startSessionAuditLocalServer`
+  metadata. When enabled (`mode !== 'off'`), the primary agent classifies non-trivial bug root-cause diagnosis, planning, and coding work into `tier: "standard"` (1 auditor slot, up to 2 rounds) or `tier: "high"` (up to 2 auditor slots configured in `auditDiscussionSettingsV1.slotsByTier`, up to 3 rounds) on `audit_start` (`brief.kind = 'proposal' | 'diff'`). If Round `maxRounds` finishes with contested or delta-anchored `blocker`/`major` points, `AuditDiscussionService` returns `awaiting_primary` for one final primary reconciliation `audit_reply`: revising all remaining points settles to `converged`, whereas retaining any `defend` stance against an auditor's final `contest` settles to `incomplete` with `disputedPointIds` (preventing fake consensus without blocking in human-referee UI). `ask_user` replies stay non-blocking and surface `questionsForUser` for the primary agent to ask naturally in chat. Reopening a session atomically converts any leftover non-terminal (`running`, `awaiting_primary`, or legacy `awaiting_user`) ledger into `incomplete`, and `nativeTerminalActivityReporter`'s `onTurnFinished` hook notifies `noteUserTurn()` in-process so a subsequent turn's `audit_start` lazily archives any interrupted prior-turn discussion as `aborted` while preserving same-turn duplicate-start protection.
+- **Epoch-fenced local MCP/CLI bridge, cross-platform mid-session toggle hooks, and zero global config writes.** `startSessionAuditLocalServer`
   binds `127.0.0.1` and issues a fresh `/mcp/<childEpoch>/<secretToken>` endpoint per
   spawned terminal child (`audit_start`, `audit_wait` up to 45 s, `audit_reply`,
-  read-only `audit_status`, and `audit_ack`, mirrored by stateless `piggercode session audit <op> --json`).
+  read-only `audit_status`, and legacy-compatible `audit_ack`, mirrored by stateless `piggercode session audit <op> --json`).
   In-place account switches rotate `childEpoch` so retired subprocess requests receive HTTP `403`.
   Session guidance is injected solely via ephemeral per-session flags/directories
-  (`claude --mcp-config` + `--settings`, `agy --add-dir=<sessionDir>` with named `PreInvocation` JSON `injectSteps` hook in `.agents/hooks.json`, and `codex -c mcp_servers.piggercode=...`
-  with auto-approved `audit_*` tools plus `-c developer_instructions`), never mutating
+  (`claude --mcp-config` + `--settings` `UserPromptSubmit` managed-JS hook via `materializeAuditPromptHook.ts` that re-injects compaction-safely while ON and emits `[PIGGERCODE_AUDIT_MODE=off]` once when toggled OFF, `agy --add-dir=<sessionDir>` with trajectory-persistent delta `PreInvocation` JSON `injectSteps` hook in `.agents/hooks.json`, and `codex -c mcp_servers.piggercode=...`
+  with auto-approved `audit_*` tools plus turn-scoped `disabled` `-c developer_instructions`), never mutating
   `~/.gemini` or `~/.codex/config.toml` and never injecting synthetic `tmux send-keys`.
 - **Bounded per-round read-only execution, SSHFS scan protection, and lease release.** Each audit round runs
   through `createExecutionRunBackend` + `runEphemeralExecutionRunTextPrompt` +
-  `prepareExecutionRunConnectedServices` with `permissionMode: 'read-only'` (using `getAgentModelConfig(agentId).staticModels` as cold model fallback when dynamic discovery is absent, and ignoring the `'default'` sentinel in `agy` execution runs). When `isSharedFolderReadOnlyExecutionRun` detects a `fuse.sshfs` workspace on a read-only/plan run, `createExecutionRunBackend` prepends `resolveReadOnlyExecutionRunSharedFoldersPrompt` to the first prompt, disables `Bash,Grep,Glob` via `--disallowedTools` on Claude, and denies shell/search/glob requests in `resolveExecutionRunPermissionDecision` while keeping `agy` and `codex` local-scan avoidance explicitly prompt-governed (`GIT_OPTIONAL_LOCKS=0` on remote Codex SSH git reads). Each round replays
-  the full current ledger and latest primary delta, then tearing down subprocess trees
-  and releasing connected-service leases in `finally` so `awaiting_primary` and
-  `awaiting_user` hold zero child processes or account locks. Same-provider adversarial
-  fallback checks the actual leased account's remaining quota before spawning and pauses
-  in `awaiting_user (reason: 'reserve_guard')` when known remaining quota is `< 15%`
-  without a matching `${round}:${accountId}` approval. Human disagreement resolutions
-  lock an immutable `directiveRevision` that blocks overwriting `audit_start` calls
-  (`unacked_directive_pending`) until explicitly acknowledged via `audit_ack`.
+  `prepareExecutionRunConnectedServices` with `permissionMode: 'read-only'` (using `getAgentModelConfig(agentId).staticModels` as cold model fallback when dynamic discovery is absent, and ignoring the `'default'` sentinel in `agy` execution runs). When `isSharedFolderReadOnlyExecutionRun` detects a `fuse.sshfs` workspace on a read-only/plan run, `createExecutionRunBackend` prepends `resolveReadOnlyExecutionRunSharedFoldersPrompt` to the first prompt, disables `Bash,Grep,Glob` via `--disallowedTools` on Claude, materializes a fail-closed `.agents/hooks.json` `PreToolUse` guard in `agy`'s `isolatedCwd` (`backends/agy/executionRuns/executionRunBackendFactory.ts`, driven by `resolveExecutionRunPermissionDecision` so `read_file`/`list_dir` are allowed while `run_command`/`grep_search`/`find_by_name` are denied before execution), and keeps `codex` local-scan avoidance prompt-governed (`GIT_OPTIONAL_LOCKS=0` on remote Codex SSH git reads) with bounded scan-command observability logging in `createCodexAppServerExecutionRunBackend.ts`. Each round replays
+  the full current ledger and latest primary delta, tearing down subprocess trees
+  and releasing connected-service leases in `finally` so `awaiting_primary`
+  holds zero child processes or account locks. Same-provider adversarial
+  fallback checks the actual leased account's remaining quota before spawning and skips
+  any candidate account whose known remaining quota is `< 15%` (`outcome: 'unavailable'`) without blocking for user confirmation.
 
 ## Implementation references
 - CLI entry: `apps/cli/src/index.ts`

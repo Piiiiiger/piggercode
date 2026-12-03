@@ -118,6 +118,7 @@ export function buildAuditRound1Prompt(params: Readonly<{
     '- Use your read-only repository tools to inspect the cited files and neighboring callers/owners directly. Never modify files.',
     '- Focus on material correctness, canonical ownership, split-brain prevention, security/lifecycle invariants, and scope-preserving simplicity.',
     '- Do NOT invent hypothetical edge cases or demand speculative architecture. If there are no material issues, return `"verdict": "no_material_issues"` with `"points": []`.',
+    '- **Language Rule**: Write all human-readable JSON string fields (`summary`, `title`, `claim`) in the **same language** as the Primary Brief `Goal` (for example, Simplified Chinese when `Goal` is in Chinese), keeping file paths and code identifiers exact.',
   ];
 
   if (params.sameProviderAdversarial) {
@@ -195,6 +196,7 @@ export function buildAuditRoundFollowUpPrompt(params: Readonly<{
     '- Do NOT rubber-stamp concessions: perform a **Deletion Test** on every `revise` item. If the Primary agent added unnecessary machinery, locks, caches, or split-brain paths to appease an earlier point, contest it or raise a delta-anchored point.',
     '- If the Primary agent’s `defend` rationale and cited code prove the concern is already handled or unreachable, return `"verdict": "accept"` — good engineering debate converges on truth, not stubbornness.',
     '- **Strict Delta-Anchoring Rule**: Any entry in `newPoints` MUST set a non-empty `anchoredDeltaSummary` naming the specific change in the Latest Primary Delta that introduced the new flaw.',
+    '- **Language Rule**: Write all human-readable JSON string fields (`summary`, `rationale`, `deletionTestNote`, `title`, `claim`) in the **same language** as the Original Brief `Goal` (for example, Simplified Chinese when `Goal` is in Chinese), keeping file paths and code identifiers exact.',
   ];
 
   if (params.sameProviderAdversarial) {
@@ -327,11 +329,10 @@ export function buildSessionAuditTurnPromptContent(params: Readonly<{
         '- `"tier": "standard"` (normal task): routine feature additions, localized bug fixes, root-cause diagnosis of a specific bug/error, implementation planning, single-module refactors, or UI adjustments.',
         '- `"tier": "high"` (high-importance task): multi-package or architectural changes/plans, complex cross-subsystem incident diagnosis, protocol/schema/persistence/migration changes, auth/security/process-lifecycle logic, or high-blast-radius refactors.',
         'Workflow for `"standard"` and `"high"` tasks (invoke via `mcp__piggercode__audit_*` MCP tools or the `piggercode-audit` CLI skill):',
-        '1. Inspect the relevant canonical owners first, then call `audit_start` with `{ "requestId": "<unique-id>", "tier": "standard" | "high", "brief": { "kind": "proposal" | "diff", "goal": "...", "ownerPaths": [...], "summary": "...", "risksOrAssumptions": [...] } }`.',
+        '1. Inspect the relevant canonical owners first, then call `audit_start` with `{ "requestId": "<unique-id>", "tier": "standard" | "high", "brief": { "kind": "proposal" | "diff", "goal": "...", "ownerPaths": [...], "summary": "...", "risksOrAssumptions": [...] } }` (write `goal` and `summary` in the user’s language).',
         '2. Poll `audit_wait({ discussionId, afterRevision, timeoutSeconds: 45 })` until status leaves `"running"`.',
-        '3. If status is `"awaiting_primary"`, evaluate every open blocker/major point critically (do NOT blindly concede — apply the Deletion Test, revise real flaws, `defend` sound designs with workspace `path` + `lineStart..lineEnd` evidence, or `ask_user` on product tradeoffs) via `audit_reply`, then `audit_wait` again.',
-        '4. If status is `"awaiting_user"`, summarize the open disagreement briefly and stop your turn so the user can decide in the Audit Panel.',
-        '5. Once status is `"converged"` (or `"incomplete"` when all audit backends are out of capacity), execute the agreed fix or report the verified diagnosis/plan cleanly.',
+        '3. While status is `"awaiting_primary"` (including the final reconciliation reply after `maxRounds`), evaluate every open/disputed blocker/major point critically: apply the Deletion Test, `revise` genuine flaws, `defend` sound designs with workspace `path` + `lineStart..lineEnd` evidence, or record non-blocking `ask_user` items for genuine user/product choices via `audit_reply`, then `audit_wait` if status returns `"running"`.',
+        '4. Once status reaches `"converged"` or `"incomplete"`: if `questionsForUser` is non-empty, ask those product questions naturally in chat; if `disputedPointIds` is non-empty (`"incomplete"`), proceed with the best technical plan/fix and briefly disclose the retained disagreement and rationale to the user in their language.',
       ].join('\n'),
     );
   }

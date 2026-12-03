@@ -98,6 +98,7 @@ describe('AuditDiscussionService (U1a)', () => {
       },
     });
     expect(disabledRes.status).toBe('disabled');
+    expect((disabledRes as { message?: string }).message).toMatch(/current task|subsequent|next/i);
     expect(readFileSync(promptFilePath, 'utf8')).toBe('');
 
     await service.setMode('standard');
@@ -177,7 +178,7 @@ describe('AuditDiscussionService (U1a)', () => {
     expect(traversalReply.status).toBe('invalid_reply');
   });
 
-  it('replays full ledger in Round 3, resolves partial user decisions, locks directiveRevision until audit_ack, and blocks clobbering audit_start', async () => {
+  it('replays full ledger in Round 3, gives Primary a final reply at maxRounds, marks retained defenses incomplete (no fake consensus), and handles non-blocking ask_user', async () => {
     const capturedPrompts: string[] = [];
 
     const executeRound: AuditRoundExecutor = async ({ round, buildPrompt }) => {
@@ -286,7 +287,7 @@ describe('AuditDiscussionService (U1a)', () => {
         ];
       }
 
-      // Round 3 (maxRounds = 3 for high): conflicting verdicts on P1 and P3 -> must enter awaiting_user!
+      // Round 3 (maxRounds = 3 for high): conflicting verdicts on P1 and P3 -> must return awaiting_primary for final reconciliation!
       return [
         {
           outcome: 'succeeded',
@@ -407,7 +408,6 @@ describe('AuditDiscussionService (U1a)', () => {
       timeoutSeconds: 10,
     });
     expect(afterR2.status).toBe('awaiting_primary');
-    // P2 was accepted by both; P1 was contested by Claude; P3 was added anchored to delta
     expect(afterR2.ledger?.points.find((p) => p.pointId === 'P2')?.status).toBe('resolved');
     expect(afterR2.ledger?.points.find((p) => p.pointId === 'P1')?.status).toBe('disputed');
     expect(afterR2.ledger?.points.find((p) => p.pointId === 'P3')?.status).toBe('open');
@@ -454,92 +454,192 @@ describe('AuditDiscussionService (U1a)', () => {
     expect(capturedPrompts[2]).toContain('Redundant mutex introduced in R1 delta');
     expect(capturedPrompts[2]).toContain('Rebuttal 2 delta details');
 
-    // At maxRounds=3, unresolved P1 and P3 transition to awaiting_user
-    expect(afterR3.status).toBe('awaiting_user');
-    expect(afterR3.ledger?.pendingUserAction?.reason).toBe('disagreement');
-    expect(afterR3.ledger?.pendingUserAction?.openPointIds).toEqual(['P1', 'P3']);
+    // At maxRounds=3, unresolved P1 and P3 transition to awaiting_primary (NOT awaiting_user) for final Primary reconciliation!
+    expect(afterR3.status).toBe('awaiting_primary');
+    expect(afterR3.ledger?.pendingUserAction).toBeNull();
 
-    // Partial user decision on P1 only -> stays awaiting_user with P3 remaining!
-    const partialDecide = await service.decide({
+    // Final Primary reply at maxRounds=3: revises P1, defends P3 -> P1 becomes resolved, P3 stays disputed -> terminal `incomplete` (never fake `converged`!)
+    const finalRep = await service.reply({
       discussionId: started.discussionId!,
-      decisionId: 'dec-1',
+      replyId: 'rep-3-final',
       expectedRevision: afterR3.revision!,
-      decisions: [{ pointId: 'P1', decision: 'accept_auditor' }],
-    });
-    expect(partialDecide.status).toBe('awaiting_user');
-    expect(partialDecide.ledger?.pendingUserAction?.openPointIds).toEqual(['P3']);
-
-    // Idempotent retry of dec-1 returns exact snapshot
-    const partialDecideRetry = await service.decide({
-      discussionId: started.discussionId!,
-      decisionId: 'dec-1',
-      expectedRevision: afterR3.revision!,
-      decisions: [{ pointId: 'P1', decision: 'accept_auditor' }],
-    });
-    expect(partialDecideRetry).toEqual(partialDecide);
-
-    // Final user decision on P3 -> locks immutable directiveRevision & finalDirective!
-    const finalDecide = await service.decide({
-      discussionId: started.discussionId!,
-      decisionId: 'dec-2',
-      expectedRevision: partialDecide.revision!,
-      decisions: [
+      deltaSummary: 'Enforced 403 on retired childEpoch (P1); retained mutex on P3 with rationale',
+      items: [
+        {
+          pointId: 'P1',
+          action: 'revise',
+          deltaSummary: 'Enforced 403 on retired childEpoch',
+        },
         {
           pointId: 'P3',
-          decision: 'custom_directive',
-          customDirective: 'Delete the custom mutex and enforce 403 on retired childEpoch.',
+          action: 'defend',
+          rationale: 'Retaining mutex for multi-caller safety',
+          evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
         },
       ],
     });
-    expect(finalDecide.status).toBe('converged');
-    expect(finalDecide.ledger?.directiveRevision).toBe(finalDecide.revision);
-    expect(finalDecide.ledger?.finalDirective).toContain('Delete the custom mutex');
-    expect(readFileSync(promptFilePath, 'utf8')).toContain('Delete the custom mutex');
+    expect(capturedPrompts).toHaveLength(3); // No Round 4 spawned!
+    expect(finalRep.status).toBe('incomplete');
+    expect((finalRep as { disputedPointIds?: readonly string[] }).disputedPointIds).toEqual(['P3']);
+    expect(finalRep.ledger?.points.find((p) => p.pointId === 'P1')?.status).toBe('resolved');
+    expect(finalRep.ledger?.points.find((p) => p.pointId === 'P3')?.status).toBe('disputed');
 
-    // audit_status is strictly read-only and does NOT clear finalDirective
-    const statusRead1 = service.status({ discussionId: started.discussionId! });
-    const statusRead2 = service.status({ discussionId: started.discussionId! });
-    expect(statusRead1.ledger?.ackedDirectiveRevision).toBeNull();
-    expect(statusRead2.ledger?.finalDirective).toBe(finalDecide.ledger?.finalDirective);
+    // Idempotent retry of final reply returns exact snapshot
+    const finalRepRetry = await service.reply({
+      discussionId: started.discussionId!,
+      replyId: 'rep-3-final',
+      expectedRevision: afterR3.revision!,
+      deltaSummary: 'Enforced 403 on retired childEpoch (P1); retained mutex on P3 with rationale',
+      items: [
+        {
+          pointId: 'P1',
+          action: 'revise',
+          deltaSummary: 'Enforced 403 on retired childEpoch',
+        },
+        {
+          pointId: 'P3',
+          action: 'defend',
+          rationale: 'Retaining mutex for multi-caller safety',
+          evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+        },
+      ],
+    });
+    expect(finalRepRetry).toEqual(finalRep);
 
-    // New audit_start BEFORE audit_ack is blocked with unacked_directive_pending!
-    const blockedStart = await service.start({
-      requestId: 'start-clobber-attempt',
+    // Case B: When all contested points are revised at maxRounds AND an ask_user item was recorded, finishes `converged` with non-blocking questionsForUser
+    let stdRoundCalls = 0;
+    const stdService = new AuditDiscussionService({
+      sessionId: 'sess-ask',
+      primaryAgentId: 'claude',
+      workspaceRoot,
+      ledgerFilePath: join(tempDir, 'sessions', 'sess-ask', 'audit-ledger.json'),
+      initialMode: 'standard',
+      executeRound: async ({ round }) => {
+        stdRoundCalls += 1;
+        if (round === 1) {
+          return [
+            {
+              outcome: 'succeeded',
+              participant: {
+                slotId: 'auditor-1',
+                requestedAgentId: 'codex',
+                effectiveAgentId: 'codex',
+                effectiveModelId: 'gpt-6.2-sol',
+                sameProviderAdversarial: false,
+                badges: [],
+              },
+              rawOutput: JSON.stringify({
+                verdict: 'issues_found',
+                summary: 'Product choice + technical check',
+                points: [
+                  {
+                    severity: 'blocker',
+                    title: 'Token grace window product choice',
+                    claim: 'Decide immediate vs 5m grace.',
+                    evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+                  },
+                  {
+                    severity: 'major',
+                    title: 'Check null input',
+                    claim: 'Guard null.',
+                    evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+                  },
+                ],
+              }),
+            },
+          ];
+        }
+        return [
+          {
+            outcome: 'succeeded',
+            participant: {
+              slotId: 'auditor-1',
+              requestedAgentId: 'codex',
+              effectiveAgentId: 'codex',
+              effectiveModelId: 'gpt-6.2-sol',
+              sameProviderAdversarial: false,
+              badges: [],
+            },
+            rawOutput: JSON.stringify({
+              summary: 'Still contests P2 defense',
+              verdicts: [{ pointId: 'P2', verdict: 'contest', rationale: 'Null still reaches caller.' }],
+              newPoints: [],
+            }),
+          },
+        ];
+      },
+    });
+
+    const stdStart = await stdService.start({
+      requestId: 'std-ask-1',
       brief: {
         kind: 'proposal',
-        goal: 'Attempt to start new discussion before ack',
-        ownerPaths: [],
-        summary: 'Must be blocked',
+        goal: 'Test non-blocking ask_user and final revise convergence',
+        ownerPaths: ['src/owner.ts'],
+        summary: 'Plan',
         risksOrAssumptions: [],
       },
     });
-    expect(blockedStart.status).toBe('unacked_directive_pending');
-    expect(blockedStart.directiveRevision).toBe(finalDecide.ledger?.directiveRevision);
-
-    // Mismatched directiveRevision on audit_ack is rejected
-    const wrongAck = await service.ack({
-      discussionId: started.discussionId!,
-      ackId: 'ack-wrong',
-      directiveRevision: 9999,
+    const stdAfterR1 = await stdService.wait({
+      discussionId: stdStart.discussionId!,
+      afterRevision: stdStart.revision!,
+      timeoutSeconds: 10,
     });
-    expect(wrongAck.status).toBe('directive_revision_mismatch');
+    expect(stdAfterR1.status).toBe('awaiting_primary');
 
-    // Matching audit_ack marks directive acknowledged and clears pending ruling from prompt file
-    const goodAck = await service.ack({
-      discussionId: started.discussionId!,
-      ackId: 'ack-1',
-      directiveRevision: finalDecide.ledger!.directiveRevision!,
+    const stdRep1 = await stdService.reply({
+      discussionId: stdStart.discussionId!,
+      replyId: 'std-rep-1',
+      expectedRevision: stdAfterR1.revision!,
+      deltaSummary: 'Deferred P1 product question to main chat and defended P2',
+      items: [
+        {
+          pointId: 'P1',
+          action: 'ask_user',
+          question: '旧版 token 是否立即失效？',
+          options: ['立即失效', '保留 5 分钟宽限期'],
+        },
+        {
+          pointId: 'P2',
+          action: 'defend',
+          rationale: 'Caller checks null',
+          evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+        },
+      ],
     });
-    expect(goodAck.status).toBe('acknowledged');
-    expect(readFileSync(promptFilePath, 'utf8')).not.toContain('Delete the custom mutex');
+    expect(stdRep1.status).toBe('running');
 
-    // Retry of ack-1 is idempotent
-    const goodAckRetry = await service.ack({
-      discussionId: started.discussionId!,
-      ackId: 'ack-1',
-      directiveRevision: finalDecide.ledger!.directiveRevision!,
+    const stdAfterR2 = await stdService.wait({
+      discussionId: stdStart.discussionId!,
+      afterRevision: stdRep1.revision!,
+      timeoutSeconds: 10,
     });
-    expect(goodAckRetry).toEqual(goodAck);
+    // Must NOT enter awaiting_user despite ask_user on P1 and contest on P2 at maxRounds=2!
+    expect(stdAfterR2.status).toBe('awaiting_primary');
+
+    const stdFinalRep = await stdService.reply({
+      discussionId: stdStart.discussionId!,
+      replyId: 'std-rep-2',
+      expectedRevision: stdAfterR2.revision!,
+      deltaSummary: 'Adopted null guard on P2',
+      items: [
+        {
+          pointId: 'P2',
+          action: 'revise',
+          deltaSummary: 'Added null guard at canonical owner',
+        },
+      ],
+    });
+    expect(stdRoundCalls).toBe(2);
+    expect(stdFinalRep.status).toBe('converged');
+    expect((stdFinalRep as { disputedPointIds?: readonly string[] }).disputedPointIds ?? []).toEqual([]);
+    expect((stdFinalRep as { questionsForUser?: unknown[] }).questionsForUser).toEqual([
+      {
+        pointId: 'P1',
+        question: '旧版 token 是否立即失效？',
+        options: ['立即失效', '保留 5 分钟宽限期'],
+      },
+    ]);
   });
 
   it('recovers crashed running ledger as incomplete on reopen and preserves unacked directives across reopen', async () => {
@@ -663,6 +763,147 @@ describe('AuditDiscussionService (U1a)', () => {
     expect(settled.status).toBe('converged');
     // Old discussion remains inspectable by explicit discussionId
     expect(recovered.status({ discussionId: 'disc-crashed' }).ledger?.status).toBe('incomplete');
+
+    // Legacy awaiting_user / awaiting_primary ledgers (even with unacked directiveRevision) self-heal on reopen so subsequent start() succeeds
+    for (const staleStatus of ['awaiting_primary', 'awaiting_user'] as const) {
+      const stalePath = join(tempDir, 'sessions', `sess-${staleStatus}`, 'audit-ledger.json');
+      mkdirSync(join(tempDir, 'sessions', `sess-${staleStatus}`), { recursive: true });
+      writeFileSync(
+        stalePath,
+        JSON.stringify(
+          {
+            ...crashedState,
+            sessionId: `sess-${staleStatus}`,
+            current: {
+              ...crashedState.current,
+              sessionId: `sess-${staleStatus}`,
+              discussionId: `disc-${staleStatus}`,
+              status: staleStatus,
+              pendingUserAction:
+                staleStatus === 'awaiting_user'
+                  ? { reason: 'disagreement', openPointIds: ['P1'] }
+                  : null,
+              directiveRevision: 4,
+              ackedDirectiveRevision: null,
+              finalDirective: 'Legacy directive',
+            },
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      );
+
+      const reopened = new AuditDiscussionService({
+        sessionId: `sess-${staleStatus}`,
+        primaryAgentId: 'agy',
+        workspaceRoot,
+        ledgerFilePath: stalePath,
+        executeRound: async () => [],
+      });
+      expect(reopened.status({}).ledger?.status).toBe('incomplete');
+      expect(reopened.status({}).ledger?.pendingUserAction).toBeNull();
+      const fresh = await reopened.start({
+        requestId: `fresh-after-${staleStatus}`,
+        brief: {
+          kind: 'proposal',
+          goal: 'Must not be blocked by stale ledger',
+          ownerPaths: ['src/owner.ts'],
+          summary: 'Proceed cleanly',
+          risksOrAssumptions: [],
+        },
+      });
+      expect(fresh.status).toBe('running');
+      expect(fresh.discussionId).not.toBe(`disc-${staleStatus}`);
+    }
+  });
+
+  it('prevents same-turn duplicate start clobbering while lazily archiving interrupted prior-turn discussions after noteUserTurn()', async () => {
+    const service = new AuditDiscussionService({
+      sessionId: 'sess-turn',
+      primaryAgentId: 'agy',
+      workspaceRoot,
+      ledgerFilePath,
+      promptFilePath,
+      initialMode: 'standard',
+      executeRound: async () => [
+        {
+          outcome: 'succeeded',
+          participant: {
+            slotId: 'auditor-1',
+            requestedAgentId: 'claude',
+            effectiveAgentId: 'claude',
+            effectiveModelId: 'claude-sonnet-5-5',
+            sameProviderAdversarial: false,
+            badges: [],
+          },
+          rawOutput: JSON.stringify({
+            verdict: 'issues_found',
+            summary: 'One major point',
+            points: [
+              {
+                severity: 'major',
+                title: 'Validate input',
+                claim: 'Add check.',
+                evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+              },
+            ],
+          }),
+        },
+      ],
+    });
+
+    const start1 = await service.start({
+      requestId: 'turn1-start',
+      brief: {
+        kind: 'proposal',
+        goal: 'Turn 1 discussion',
+        ownerPaths: ['src/owner.ts'],
+        summary: 'Proposal 1',
+        risksOrAssumptions: [],
+      },
+    });
+    const afterR1 = await service.wait({
+      discussionId: start1.discussionId!,
+      afterRevision: start1.revision!,
+      timeoutSeconds: 10,
+    });
+    expect(afterR1.status).toBe('awaiting_primary');
+
+    // Same-turn accidental duplicate start with a new requestId returns the existing snapshot instead of aborting
+    const sameTurnDup = await service.start({
+      requestId: 'turn1-accidental-second-start',
+      brief: {
+        kind: 'proposal',
+        goal: 'Accidental duplicate start in same turn',
+        ownerPaths: ['src/owner.ts'],
+        summary: 'Should not self-abort',
+        risksOrAssumptions: [],
+      },
+    });
+    expect(sameTurnDup.discussionId).toBe(start1.discussionId);
+    expect(sameTurnDup.status).toBe('awaiting_primary');
+
+    // Turn 1 ends (user Ctrl-C'd or agent stopped early) -> runner notifies noteUserTurn()
+    (service as unknown as { noteUserTurn: () => void }).noteUserTurn();
+
+    // Status on old discussionId before any new start still works (e.g. if user typed "continue")
+    expect(service.status({ discussionId: start1.discussionId! }).status).toBe('awaiting_primary');
+
+    // On Turn 2, user sends a brand-new task -> start() lazily archives Turn 1's interrupted ledger as `aborted` and starts Turn 2!
+    const start2 = await service.start({
+      requestId: 'turn2-start',
+      brief: {
+        kind: 'proposal',
+        goal: 'Turn 2 fresh task',
+        ownerPaths: ['src/owner.ts'],
+        summary: 'Proposal 2',
+        risksOrAssumptions: [],
+      },
+    });
+    expect(start2.status).toBe('running');
+    expect(start2.discussionId).not.toBe(start1.discussionId);
+    expect(service.status({ discussionId: start1.discussionId! }).ledger?.status).toBe('aborted');
   });
 
   it('supports simple ON mode where the primary agent classifies task importance per start(tier)', async () => {

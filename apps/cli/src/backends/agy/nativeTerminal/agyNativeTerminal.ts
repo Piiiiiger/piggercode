@@ -15,6 +15,10 @@ import {
 } from '@piggercode/protocol';
 
 import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
+import {
+  materializeAuditPromptHookScript,
+  shellQuoteSingle,
+} from '@/agent/auditDiscussion/materializeAuditPromptHook';
 import { resolveTerminalSharedFoldersPromptState } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
 import {
@@ -195,17 +199,6 @@ const DEFAULT_DEPS: AgyNativeTerminalDeps = {
  * picks for the model (the default login unless the daemon says another; a daemon that does not answer means
  * the default login, as before logins were chosen), and moved to another login in place when the daemon asks.
  */
-function shellQuoteSingle(value: string): string {
-  return `'${value.replace(/'/gu, `'\\''`)}'`;
-}
-
-function quoteCrossPlatformHookArg(value: string): string {
-  if (process.platform === 'win32') {
-    return `"${value.replace(/"/gu, '""')}"`;
-  }
-  return shellQuoteSingle(value);
-}
-
 async function materializeAgySessionAuditCustomizations(params: Readonly<{
   stateDir: string;
   cliCommand: string;
@@ -217,28 +210,12 @@ async function materializeAgySessionAuditCustomizations(params: Readonly<{
 
   const lastInjectedPath = join(params.stateDir, 'last-audit-injected.txt');
   const hookScriptPath = join(agentsDir, 'piggercode-audit-pre-invocation.mjs');
-  const hookScriptSource = [
-    "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
-    'if (process.platform !== "win32") { try { process.chdir("/"); } catch {} }',
-    `const lastFile = ${JSON.stringify(lastInjectedPath)};`,
-    'const promptFile = process.env.PIGGERCODE_AUDIT_PROMPT_FILE ?? "";',
-    'const current = promptFile && existsSync(promptFile) ? readFileSync(promptFile, "utf8").trim() : "";',
-    'const hadPrevious = existsSync(lastFile);',
-    'const previous = hadPrevious ? readFileSync(lastFile, "utf8").trim() : "";',
-    'if (current === previous) {',
-    '  process.stdout.write("{}\\n");',
-    '  process.exit(0);',
-    '}',
-    'writeFileSync(lastFile, current, { encoding: "utf8", mode: 0o600 });',
-    'const message = current.length > 0',
-    '  ? current',
-    '  : "[PIGGERCODE_AUDIT_MODE=off]\\nAdversarial Audit Discussion is now DISABLED for this session. Handle requests directly without invoking session audit commands.";',
-    'process.stdout.write(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: message } }] }) + "\\n");',
-    '',
-  ].join('\n');
-  await writeFile(hookScriptPath, hookScriptSource, { encoding: 'utf8', mode: 0o600 });
-
-  const hookCommand = `${quoteCrossPlatformHookArg(params.cliCommand)} ${quoteCrossPlatformHookArg(hookScriptPath)}`;
+  const hookCommand = await materializeAuditPromptHookScript({
+    scriptPath: hookScriptPath,
+    lastStateFilePath: lastInjectedPath,
+    outputFormat: 'agy_inject_steps',
+    runtimeCommand: params.cliCommand,
+  });
 
   await writeFile(
     join(agentsDir, 'hooks.json'),
@@ -267,9 +244,8 @@ async function materializeAgySessionAuditCustomizations(params: Readonly<{
     '',
     `- Start (auto-classify tier="standard"|"high"): \`${cliPrefix} session audit start --input-json '<json>' --json\``,
     `- Wait (<=45s per poll): \`${cliPrefix} session audit wait --input-json '<json>' --json\``,
-    `- Reply (revise / defend with path+lines / ask_user): \`${cliPrefix} session audit reply --input-json '<json>' --json\``,
+    `- Reply (revise / defend with path+lines / non-blocking ask_user): \`${cliPrefix} session audit reply --input-json '<json>' --json\``,
     `- Status (read-only): \`${cliPrefix} session audit status --input-json '{}' --json\``,
-    `- Acknowledge human directive: \`${cliPrefix} session audit ack --input-json '<json>' --json\``,
   ].join('\n');
   await writeFile(join(skillDir, 'SKILL.md'), skillMarkdown, {
     encoding: 'utf8',

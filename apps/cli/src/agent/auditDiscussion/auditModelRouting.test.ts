@@ -222,10 +222,9 @@ describe('auditModelRouting (U1b)', () => {
     expect(capturedCalls[capturedCalls.length - 1]?.prompt).toBe('CHARTER:SAME_PROVIDER_ADVERSARIAL');
   });
 
-  it('prefers >=15% same-provider accounts, releases lease immediately on <15% reserve_guard, and re-checks if re-lease lands on another <15% account', async () => {
+  it('prefers >=15% same-provider accounts, skips <15% reserve-floor accounts without blocking for user input, and allows unknown quota with badge', async () => {
     let activeLeases = 0;
-    let poolMode: 'healthy_available' | 'low_acct_a' | 'switched_to_low_acct_b' | 'unknown_quota' =
-      'healthy_available';
+    let poolMode: 'healthy_available' | 'low_acct_a' | 'unknown_quota' = 'healthy_available';
 
     const leaseAdapter: AuditAccountLeaseAdapter = {
       listCandidates: async (agentId) => {
@@ -239,24 +238,18 @@ describe('auditModelRouting (U1b)', () => {
         if (poolMode === 'low_acct_a') {
           return [{ accountId: 'claude-acct-a', lowestRemainingPercent: 11, availableModels: CLAUDE_MODELS }];
         }
-        if (poolMode === 'switched_to_low_acct_b') {
-          return [{ accountId: 'claude-acct-b', lowestRemainingPercent: 9, availableModels: CLAUDE_MODELS }];
-        }
         return [{ accountId: 'claude-unknown', lowestRemainingPercent: null, availableModels: CLAUDE_MODELS }];
       },
       acquireLease: async ({ preferredAccountId }) => {
         activeLeases += 1;
-        const accountId =
-          poolMode === 'switched_to_low_acct_b'
-            ? 'claude-acct-b'
-            : preferredAccountId ?? 'claude-acct-a';
+        const accountId = preferredAccountId ?? 'claude-acct-a';
         const pct =
           accountId === 'claude-healthy'
             ? 44
-            : accountId === 'claude-acct-a'
-              ? 11
-              : accountId === 'claude-acct-b'
-                ? 9
+            : accountId === 'claude-low'
+              ? 8
+              : accountId === 'claude-acct-a'
+                ? 11
                 : null;
         return {
           accountId,
@@ -284,7 +277,7 @@ describe('auditModelRouting (U1b)', () => {
       },
     });
 
-    // 1. Healthy >=15% account in pool is preferred automatically without triggering reserve_guard!
+    // 1. Healthy >=15% account in pool is preferred automatically!
     const healthyRes = await executor({
       sessionId: 'sess-1',
       discussionId: 'disc-r1',
@@ -299,7 +292,7 @@ describe('auditModelRouting (U1b)', () => {
     expect(runCalls).toEqual(['claude-healthy']);
     expect(activeLeases).toBe(0);
 
-    // 2. Only <15% account A available -> releases lease BEFORE spawning and returns reserve_guard(1, claude-acct-a)
+    // 2. Only <15% same-provider account A available -> releases lease BEFORE spawning and returns unavailable (never blocks in reserve_guard!)
     poolMode = 'low_acct_a';
     runCalls.length = 0;
     const guardA = await executor({
@@ -312,42 +305,14 @@ describe('auditModelRouting (U1b)', () => {
       buildPrompt: () => 'p',
       signal: new AbortController().signal,
     });
-    expect(guardA[0]).toEqual({
-      outcome: 'reserve_guard',
-      reserveAuthorization: {
-        round: 1,
-        accountId: 'claude-acct-a',
-        agentId: 'claude',
-        lowestRemainingPercent: 11,
-      },
-    });
+    expect(guardA[0]?.outcome).toBe('unavailable');
+    if (guardA[0]?.outcome === 'unavailable') {
+      expect(guardA[0].reason).toMatch(/15%|reserve/i);
+    }
     expect(runCalls).toEqual([]);
     expect(activeLeases).toBe(0);
 
-    // 3. User approved '1:claude-acct-a', but re-lease lands on 'claude-acct-b' (9% < 15%) -> re-triggers reserve_guard for B!
-    poolMode = 'switched_to_low_acct_b';
-    const guardB = await executor({
-      sessionId: 'sess-1',
-      discussionId: 'disc-r2',
-      primaryAgentId: 'claude',
-      tier: 'standard',
-      round: 1,
-      approvedReserveKeys: ['1:claude-acct-a'],
-      buildPrompt: () => 'p',
-      signal: new AbortController().signal,
-    });
-    expect(guardB[0]).toEqual({
-      outcome: 'reserve_guard',
-      reserveAuthorization: {
-        round: 1,
-        accountId: 'claude-acct-b',
-        agentId: 'claude',
-        lowestRemainingPercent: 9,
-      },
-    });
-    expect(activeLeases).toBe(0);
-
-    // 4. Unknown quota (null) proceeds without blocking and attaches 'quota_unknown' badge
+    // 3. Unknown quota (null) proceeds without blocking and attaches 'quota_unknown' badge
     poolMode = 'unknown_quota';
     const unknownRes = await executor({
       sessionId: 'sess-1',

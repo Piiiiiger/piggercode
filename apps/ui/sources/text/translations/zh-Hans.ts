@@ -11094,7 +11094,7 @@ settingsSession: {
     },
     pointStatus: {
       open: "待回应",
-      disputed: "存在分歧",
+      disputed: "保留分歧",
       resolved: "已达成一致",
       userDecided: "你已拍板",
     },
@@ -11151,10 +11151,10 @@ settingsSession: {
         `正在和审计模型讨论方案（第 ${round}/${maxRounds} 轮）…`,
       awaitingPrimary: ({ round, maxRounds }: { round: number; maxRounds: number }) =>
         `审计意见已返回，主模型正在核对与回应（第 ${round}/${maxRounds} 轮）…`,
-      awaitingUserDisagreement: "模型之间有分歧没谈拢，请你在下方拍板决定",
-      awaitingUserReserve: "已暂停：备用同源账号剩余额度低于 15%，等你确认是否继续",
-      converged: "讨论已达成一致 · 主模型正在按共识实现代码",
-      incomplete: "可用审计额度不足，已保留已有讨论记录供参考",
+      awaitingUserDisagreement: "旧版讨论记录已暂停 · 如需重新讨论可点击下方取消",
+      awaitingUserReserve: "旧版讨论记录已暂停 · 如需重新讨论可点击下方取消",
+      converged: "讨论已达成一致 · 主模型正在按共识执行",
+      incomplete: "讨论已结束（部分观点保留分歧或审计额度不足）· 主模型将在回复中说明",
       aborted: "本次审计讨论已取消",
     },
     panel: {

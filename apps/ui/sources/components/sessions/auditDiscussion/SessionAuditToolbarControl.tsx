@@ -25,15 +25,11 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
   const summary = useSessionAuditSummary(props.sessionId);
 
   const enabled = isSessionAuditEnabled(summary?.mode);
-  const pendingCount = summary?.pendingUserDecisionCount ?? 0;
   const isRunningRound = summary?.status === 'running' || summary?.status === 'awaiting_primary';
 
   const pillLabel = React.useMemo(() => {
     if (switching) {
       return t('auditDiscussion.toolbar.reconnecting');
-    }
-    if (pendingCount > 0) {
-      return t('auditDiscussion.toolbar.awaitingDecision', { count: pendingCount });
     }
     if (enabled && isRunningRound) {
       return t('auditDiscussion.toolbar.discussing', {
@@ -42,16 +38,12 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
       });
     }
     return enabled ? t('auditDiscussion.toolbar.enabled') : t('auditDiscussion.toolbar.disabled');
-  }, [enabled, isRunningRound, pendingCount, summary?.maxRounds, summary?.round, switching]);
+  }, [enabled, isRunningRound, summary?.maxRounds, summary?.round, switching]);
 
-  const { onOpenAuditPanel, serverId, sessionId } = props;
+  const { serverId, sessionId } = props;
 
   const handleTogglePress = React.useCallback(() => {
     if (switching) return;
-    if (pendingCount > 0 && onOpenAuditPanel) {
-      onOpenAuditPanel();
-      return;
-    }
     setSwitching(true);
     void toggleSessionAuditEnabled({
       sessionId,
@@ -60,35 +52,12 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
     }).finally(() => {
       setSwitching(false);
     });
-  }, [enabled, onOpenAuditPanel, pendingCount, serverId, sessionId, switching]);
+  }, [enabled, serverId, sessionId, switching]);
 
-  const iconColor =
-    pendingCount > 0
-      ? theme.colors.state.warning.foreground
-      : enabled
-        ? theme.colors.accent.indigo
-        : theme.colors.text.secondary;
-
-  const pillBackground =
-    pendingCount > 0
-      ? theme.colors.state.warning.background
-      : enabled
-        ? theme.colors.surface.elevated
-        : 'transparent';
-
-  const pillBorder =
-    pendingCount > 0
-      ? theme.colors.state.warning.border
-      : enabled
-        ? theme.colors.accent.indigo
-        : theme.colors.border.default;
-
-  const textColor =
-    pendingCount > 0
-      ? theme.colors.state.warning.foreground
-      : enabled
-        ? theme.colors.text.primary
-        : theme.colors.text.secondary;
+  const iconColor = enabled ? theme.colors.accent.indigo : theme.colors.text.secondary;
+  const pillBackground = enabled ? theme.colors.surface.elevated : 'transparent';
+  const pillBorder = enabled ? theme.colors.accent.indigo : theme.colors.border.default;
+  const textColor = enabled ? theme.colors.text.primary : theme.colors.text.secondary;
 
   return (
     <View style={styles.row}>
@@ -114,7 +83,7 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
             <Icon
               name="shield-check"
               size={14}
-              weight={enabled || pendingCount > 0 ? 'fill' : 'regular'}
+              weight={enabled ? 'fill' : 'regular'}
               color={iconColor}
             />
           )}

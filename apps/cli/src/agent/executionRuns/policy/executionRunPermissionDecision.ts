@@ -20,8 +20,11 @@ const EXECUTION_RUN_EXACT_READ_ONLY_SHELL_COMMANDS = new Set([
 ]);
 const SHARED_FOLDER_DIRECTORY_SCAN_TOOL_NAMES = new Set([
   'grep',
+  'grep_search',
   'search',
   'glob',
+  'find_by_name',
+  'codebase_search',
 ]);
 
 export function isSharedFolderReadOnlyExecutionRun(args: Readonly<{

@@ -433,16 +433,8 @@ export function createAuditRoundExecutor(deps: Readonly<{
           } else if (lease.lowestRemainingPercent < AUDIT_RESERVE_FLOOR_PERCENT) {
             const reserveKey = `${params.round}:${lease.accountId}`;
             if (!params.approvedReserveKeys.includes(reserveKey)) {
-              // Returning from inside `try` runs `finally { await lease.release() }` BEFORE returning!
-              return {
-                outcome: 'reserve_guard',
-                reserveAuthorization: {
-                  round: params.round,
-                  accountId: lease.accountId,
-                  agentId: params.candidateAgentId,
-                  lowestRemainingPercent: lease.lowestRemainingPercent,
-                },
-              };
+              lastFailureReason = `${params.candidateAgentId} (${lease.accountId}) skipped: remaining quota ${Math.round(lease.lowestRemainingPercent)}% is below ${AUDIT_RESERVE_FLOOR_PERCENT}% reserve floor`;
+              continue;
             }
           }
         }

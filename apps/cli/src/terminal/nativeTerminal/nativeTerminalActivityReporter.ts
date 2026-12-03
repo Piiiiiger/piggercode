@@ -82,6 +82,8 @@ export function createNativeTerminalActivityReporter(params: Readonly<{
   }>;
   /** The account's settings as last read, without waiting for the relay; null while unknown. */
   readAccountSettings: () => NativeTerminalAccountSettings | null;
+  /** Optional in-process hook invoked when an active CLI turn transitions back to idle. */
+  onTurnFinished?: () => void;
 }>): NativeTerminalActivityReporter {
   const { session } = params;
   let turnInProgress = false;
@@ -181,6 +183,7 @@ export function createNativeTerminalActivityReporter(params: Readonly<{
   };
 
   const turnFinished = (): void => {
+    params.onTurnFinished?.();
     recordTurn('record the end of a turn', () => session.sessionTurnLifecycle.completeTurn({ provider: params.agentId }));
     const { settings, settingsSecretsReadKeys } = notificationSettings();
     sendReadyWithPushNotification({

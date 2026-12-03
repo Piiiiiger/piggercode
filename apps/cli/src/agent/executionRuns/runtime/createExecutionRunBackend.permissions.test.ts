@@ -149,7 +149,19 @@ describe('createExecutionRunPermissionHandler', () => {
     await expect(handler.handleToolCall('sf-git', 'Bash', { command: 'git status' })).resolves.toEqual({
       decision: 'denied',
     });
+    await expect(handler.handleToolCall('sf-run', 'run_command', { CommandLine: 'rg foo' })).resolves.toEqual({
+      decision: 'denied',
+    });
     await expect(handler.handleToolCall('sf-grep', 'grep', { pattern: 'foo', path: '.' })).resolves.toEqual({
+      decision: 'denied',
+    });
+    await expect(handler.handleToolCall('sf-grep-search', 'grep_search', { Query: 'foo' })).resolves.toEqual({
+      decision: 'denied',
+    });
+    await expect(handler.handleToolCall('sf-find', 'find_by_name', { Pattern: '*.ts' })).resolves.toEqual({
+      decision: 'denied',
+    });
+    await expect(handler.handleToolCall('sf-codebase', 'codebase_search', { Query: 'foo' })).resolves.toEqual({
       decision: 'denied',
     });
     await expect(handler.handleToolCall('sf-search', 'search', { query: 'foo' })).resolves.toEqual({
@@ -159,6 +171,15 @@ describe('createExecutionRunPermissionHandler', () => {
       decision: 'denied',
     });
     await expect(handler.handleToolCall('sf-read', 'read_file', { path: 'Makefile' })).resolves.toEqual({
+      decision: 'approved_for_session',
+    });
+    await expect(handler.handleToolCall('sf-view', 'view_file', { AbsolutePath: 'Makefile' })).resolves.toEqual({
+      decision: 'approved_for_session',
+    });
+    await expect(handler.handleToolCall('sf-outline', 'view_file_outline', { AbsolutePath: 'Makefile' })).resolves.toEqual({
+      decision: 'approved_for_session',
+    });
+    await expect(handler.handleToolCall('sf-listdir', 'list_dir', { DirectoryPath: '.' })).resolves.toEqual({
       decision: 'approved_for_session',
     });
   });

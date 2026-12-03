@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
-import * as Clipboard from 'expo-clipboard';
 import {
   isSessionAuditEnabled,
   RPC_ERROR_CODES,
@@ -9,7 +8,6 @@ import {
   type AuditDiscussionLedgerV1,
   type AuditDiscussionPointV1,
   type AuditParticipantRecordV1,
-  type AuditUserDecisionKind,
   type SessionAuditDiscussionSummaryV1,
 } from '@piggercode/protocol';
 
@@ -22,18 +20,12 @@ import { useActiveServerSnapshot } from '@/hooks/server/useActiveServerSnapshot'
 import { getStorage } from '@/sync/domains/state/storage';
 import {
   sessionAuditAbort,
-  sessionAuditDecide,
   sessionAuditGet,
 } from '@/sync/ops/sessionAuditDiscussion';
 import { canUseSessionRpc } from '@/sync/ops/sessionMachineTarget';
 import { useSessionServerId } from '@/sync/store/hooks';
 import { t } from '@/text';
-import { fireAndForget } from '@/utils/system/fireAndForget';
 
-import {
-  AuditDisagreementDecisionCard,
-  AuditReserveGuardCard,
-} from './AuditDisagreementDecisionCard';
 import { toggleSessionAuditEnabled } from './toggleSessionAuditEnabled';
 import { useSessionAuditSummary } from './useSessionAuditSummary';
 
@@ -93,16 +85,31 @@ const AuditParticipantRow = React.memo(function AuditParticipantRow(
   );
 });
 
-const AuditResolvedPointRow = React.memo(function AuditResolvedPointRow(
+const AuditPointRow = React.memo(function AuditPointRow(
   props: Readonly<{ point: AuditDiscussionPointV1 }>,
 ) {
   const { point } = props;
+  const auditorTitle = resolveBuiltInAgentTitle(point.raisedByAgentId) ?? point.raisedByAgentId;
+  const latestPrimaryReply = point.primaryReplies[point.primaryReplies.length - 1] ?? null;
+  const primarySummary =
+    latestPrimaryReply?.deltaSummary
+    ?? latestPrimaryReply?.rationale
+    ?? latestPrimaryReply?.question
+    ?? null;
+
   return (
     <View style={styles.resolvedPointRow} testID={`audit-point-row:${point.pointId}`}>
       <Text style={styles.resolvedPointHeader}>
         {point.pointId} · {point.title} · {translatePointStatus(point.status)}
       </Text>
-      <Text style={styles.resolvedPointClaim}>{point.claim}</Text>
+      <Text style={styles.resolvedPointClaim}>
+        {auditorTitle}: {point.claim}
+      </Text>
+      {primarySummary ? (
+        <Text style={styles.primaryReplySummary}>
+          {t('auditDiscussion.panel.primaryStanceLabel')}: {primarySummary}
+        </Text>
+      ) : null}
     </View>
   );
 });
@@ -142,7 +149,6 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
   const [retryCount, setRetryCount] = React.useState(0);
   const [switchingMode, setSwitchingMode] = React.useState(false);
   const [mutating, setMutating] = React.useState(false);
-  const [copiedPrompt, setCopiedPrompt] = React.useState(false);
 
   const latestReadSeqRef = React.useRef(0);
   const retainedLedgerRef = React.useRef<AuditDiscussionLedgerV1 | null>(props.retainedLedger);
@@ -265,82 +271,6 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
     [effectiveServerId, enabled, sessionId, switchingMode],
   );
 
-  const handlePointDecision = React.useCallback(
-    (params: Readonly<{
-      pointId: string;
-      decision: AuditUserDecisionKind;
-      customDirective?: string;
-    }>) => {
-      if (!ledger) return;
-      const expectedDiscussionId = ledger.discussionId;
-      const decisionId = `ui-dec:${expectedDiscussionId}:r${ledger.revision}:${params.pointId}:${params.decision}`;
-      setMutating(true);
-      void sessionAuditDecide(
-        sessionId,
-        {
-          discussionId: expectedDiscussionId,
-          decisionId,
-          expectedRevision: ledger.revision,
-          decisions: [
-            {
-              pointId: params.pointId,
-              decision: params.decision,
-              ...(params.customDirective ? { customDirective: params.customDirective } : {}),
-            },
-          ],
-        },
-        { serverId: effectiveServerId },
-      )
-        .then((res) => {
-          if (res.ok && 'ledger' in res && res.ledger) {
-            setLoadError(null);
-            commitMutationLedger(
-              activationId,
-              expectedDiscussionId,
-              res.ledger as AuditDiscussionLedgerV1,
-            );
-          }
-        })
-        .finally(() => {
-          setMutating(false);
-        });
-    },
-    [activationId, commitMutationLedger, effectiveServerId, ledger, sessionId],
-  );
-
-  const handleReserveDecision = React.useCallback(
-    (reserveDecision: 'approve_once' | 'decline') => {
-      if (!ledger) return;
-      const expectedDiscussionId = ledger.discussionId;
-      const decisionId = `ui-res:${expectedDiscussionId}:r${ledger.revision}:${reserveDecision}`;
-      setMutating(true);
-      void sessionAuditDecide(
-        sessionId,
-        {
-          discussionId: expectedDiscussionId,
-          decisionId,
-          expectedRevision: ledger.revision,
-          reserveDecision,
-        },
-        { serverId: effectiveServerId },
-      )
-        .then((res) => {
-          if (res.ok && 'ledger' in res && res.ledger) {
-            setLoadError(null);
-            commitMutationLedger(
-              activationId,
-              expectedDiscussionId,
-              res.ledger as AuditDiscussionLedgerV1,
-            );
-          }
-        })
-        .finally(() => {
-          setMutating(false);
-        });
-    },
-    [activationId, commitMutationLedger, effectiveServerId, ledger, sessionId],
-  );
-
   const handleAbort = React.useCallback(() => {
     if (!ledger) return;
     const expectedDiscussionId = ledger.discussionId;
@@ -364,15 +294,6 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
         setMutating(false);
       });
   }, [activationId, commitMutationLedger, effectiveServerId, ledger, sessionId]);
-
-  const handleCopyContinuePrompt = React.useCallback(() => {
-    fireAndForget(
-      Clipboard.setStringAsync(t('auditDiscussion.panel.continuePromptText')).then(() => {
-        setCopiedPrompt(true);
-      }),
-      { tag: 'SessionAuditDiscussionSurface.copyContinuePrompt' },
-    );
-  }, []);
 
   const statusText = React.useMemo(() => {
     if (switchingMode) {
@@ -413,30 +334,16 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
     switchingMode,
   ]);
 
-  const openDisputedPoints = React.useMemo(() => {
-    if (!ledger || ledger.status !== 'awaiting_user' || ledger.pendingUserAction?.reason !== 'disagreement') {
-      return [];
-    }
-    const targetIds = new Set(ledger.pendingUserAction.openPointIds);
-    return ledger.points.filter(
-      (p) => targetIds.has(p.pointId) && (p.status === 'open' || p.status === 'disputed'),
-    );
-  }, [ledger]);
-
-  const otherPoints = React.useMemo(() => {
-    if (!ledger) return [];
-    const disputedSet = new Set(openDisputedPoints.map((p) => p.pointId));
-    return ledger.points.filter((p) => !disputedSet.has(p.pointId));
-  }, [ledger, openDisputedPoints]);
-
-  const hasUnackedDirective =
-    (ledger && ledger.directiveRevision !== null && ledger.ackedDirectiveRevision !== ledger.directiveRevision)
-    || Boolean(summary?.hasUnackedDirective);
-
   const recognizedTierLabel =
     ledger?.tier === 'high'
       ? t('auditDiscussion.panel.recognizedHighTier')
       : t('auditDiscussion.panel.recognizedStandardTier');
+
+  const canAbortDiscussion =
+    ledger !== null
+    && (ledger.status === 'running'
+      || ledger.status === 'awaiting_primary'
+      || ledger.status === 'awaiting_user');
 
   return (
     <View style={styles.root} testID="session-audit-discussion-surface">
@@ -458,7 +365,7 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
               />
             )}
           </View>
-          {ledger && (ledger.status === 'running' || ledger.status === 'awaiting_primary') ? (
+          {canAbortDiscussion ? (
             <Pressable
               testID="audit-abort-button"
               disabled={mutating}
@@ -469,26 +376,6 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
             </Pressable>
           ) : null}
         </View>
-
-        {/* 2. Safe Continuation Banner when human ruling is ready */}
-        {hasUnackedDirective ? (
-          <View style={styles.directiveBanner} testID="audit-directive-ready-banner">
-            <Text style={styles.directiveBannerText}>
-              {t('auditDiscussion.panel.directiveReadyBanner')}
-            </Text>
-            <Pressable
-              testID="audit-copy-continue-prompt"
-              onPress={handleCopyContinuePrompt}
-              style={styles.copyBtn}
-            >
-              <Text style={styles.copyBtnText}>
-                {copiedPrompt
-                  ? t('auditDiscussion.panel.copiedContinuePrompt')
-                  : t('auditDiscussion.panel.copyContinuePromptButton')}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
 
         {loadError ? (
           <View style={styles.errorBanner} testID="audit-load-error-banner">
@@ -531,30 +418,11 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
               </View>
             ) : null}
 
-            {ledger.status === 'awaiting_user'
-            && ledger.pendingUserAction?.reason === 'reserve_guard'
-            && ledger.pendingUserAction.reserveAuthorization ? (
-              <AuditReserveGuardCard
-                reserveAuthorization={ledger.pendingUserAction.reserveAuthorization}
-                busy={mutating}
-                onDecision={handleReserveDecision}
-              />
-            ) : null}
-
-            {openDisputedPoints.map((point) => (
-              <AuditDisagreementDecisionCard
-                key={point.pointId}
-                point={point}
-                busy={mutating}
-                onSubmitPointDecision={handlePointDecision}
-              />
-            ))}
-
-            {otherPoints.length > 0 ? (
+            {ledger.points.length > 0 ? (
               <View style={styles.sectionCard}>
                 <Text style={styles.sectionLabel}>{t('auditDiscussion.panel.pointsLabel')}</Text>
-                {otherPoints.map((point) => (
-                  <AuditResolvedPointRow key={point.pointId} point={point} />
+                {ledger.points.map((point) => (
+                  <AuditPointRow key={point.pointId} point={point} />
                 ))}
               </View>
             ) : null}
@@ -930,6 +798,10 @@ const styles = StyleSheet.create((theme) => ({
   resolvedPointClaim: {
     fontSize: 12,
     color: theme.colors.text.secondary,
+    ...Typography.default(),
+  },
+  primaryReplySummary: {
+    color: theme.colors.text.primary,
     ...Typography.default(),
   },
   settingsWrapper: {

@@ -22,10 +22,12 @@ import { logger } from '@/ui/logger';
 import { AuditDiscussionService } from './AuditDiscussionService';
 import type { AuditPrimaryModelInfo } from './auditModelRouting';
 import { createAuditProductionRoundExecutor } from './createAuditProductionRoundExecutor';
+import { materializeAuditPromptHookScript } from './materializeAuditPromptHook';
 import { startSessionAuditLocalServer, type SessionAuditLocalServer } from './startSessionAuditLocalServer';
 
 export type NativeTerminalAuditLaunchWiring = Readonly<{
   promptFilePath: string;
+  claudeHookCommand: string;
   httpAuditUrl: string;
   mcpConfigFilePath: string;
   mcpBridgeCommand: string;
@@ -48,6 +50,7 @@ export type NativeTerminalAuditHost = Readonly<{
     primaryModelInfo: AuditPrimaryModelInfo;
   }>) => Promise<void>;
   rotateChildEpoch: () => Promise<NativeTerminalAuditLaunchWiring>;
+  noteUserTurn: () => void;
   isBusy: () => boolean;
   dispose: () => Promise<void>;
 }>;
@@ -93,6 +96,13 @@ export async function createNativeTerminalAuditHost(): Promise<NativeTerminalAud
     }),
   ]);
 
+  const claudeHookCommand = await materializeAuditPromptHookScript({
+    scriptPath: join(hostDir, 'piggercode-claude-audit-hook.mjs'),
+    lastStateFilePath: join(hostDir, 'claude-last-audit-state.txt'),
+    outputFormat: 'claude_stdout',
+    runtimeCommand: cliCommandSpec.command,
+  });
+
   const materializeEpochFiles = async (
     endpoints: ReturnType<SessionAuditLocalServer['getCurrentEndpoints']>,
   ): Promise<NativeTerminalAuditLaunchWiring> => {
@@ -125,6 +135,7 @@ export async function createNativeTerminalAuditHost(): Promise<NativeTerminalAud
 
     return {
       promptFilePath,
+      claudeHookCommand,
       httpAuditUrl: endpoints.httpAuditUrl,
       mcpConfigFilePath,
       mcpBridgeCommand: mcpBridgeCommandSpec.command,
@@ -206,6 +217,10 @@ export async function createNativeTerminalAuditHost(): Promise<NativeTerminalAud
     rotateChildEpoch: async () => {
       currentWiring = await materializeEpochFiles(server.rotateChildEpoch());
       return currentWiring;
+    },
+
+    noteUserTurn: () => {
+      service?.noteUserTurn();
     },
 
     isBusy: () => service?.isBusy() ?? false,

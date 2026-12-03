@@ -185,6 +185,7 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
       ...(auditHost
         ? {
             isAuditBusy: () => auditHost.isBusy(),
+            onTurnFinished: () => auditHost.noteUserTurn(),
             onDisposeSessionResources: () => auditHost.dispose(),
           }
         : {}),

@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -232,6 +233,79 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
           prompt: 'TRIGGER_QUOTA',
         }),
       ).rejects.toThrow(/usage_limit/i);
+    } finally {
+      if (prevOverride === undefined) delete process.env.PIGGERCODE_AGY_PATH;
+      else process.env.PIGGERCODE_AGY_PATH = prevOverride;
+    }
+  });
+
+  it('materializes a fail-closed PreToolUse hook in isolatedCwd when sharedFolderReadOnly is enabled and removes it when disabled', async () => {
+    const descriptor = getExecutionRunBackendDescriptor('agy');
+    expect(descriptor).not.toBeNull();
+
+    const fakeAgyBin = join(tempDir, 'fake-agy-sf');
+    writeFileSync(fakeAgyBin, '#!/bin/sh\nexit 0\n', { encoding: 'utf8', mode: 0o755 });
+    const isolatedSettingsPath = join(tempDir, 'isolated-agy-sf-cwd');
+    const { mkdirSync } = require('node:fs') as typeof import('node:fs');
+    mkdirSync(isolatedSettingsPath, { recursive: true });
+
+    const prevOverride = process.env.PIGGERCODE_AGY_PATH;
+    process.env.PIGGERCODE_AGY_PATH = fakeAgyBin;
+    try {
+      const sfBackend = descriptor!.factory({
+        cwd: workspaceRoot,
+        backendId: 'agy',
+        permissionMode: 'read-only',
+        sharedFolderReadOnly: true,
+        permissionHandler: {
+          handleToolCall: async () => ({ decision: 'denied' }),
+        },
+        isolation: {
+          settingsPath: isolatedSettingsPath,
+        },
+      });
+
+      const hooksJsonPath = join(isolatedSettingsPath, '.agents', 'hooks.json');
+      expect(existsSync(hooksJsonPath)).toBe(true);
+      const parsedHooks = JSON.parse(readFileSync(hooksJsonPath, 'utf8')) as Record<
+        string,
+        { PreToolUse?: Array<{ type?: string; command: string }> }
+      >;
+      const preToolCommand = parsedHooks['piggercode-shared-folder-guard']?.PreToolUse?.[0]?.command;
+      expect(preToolCommand).toBeTruthy();
+
+      const runGuard = (toolName: string) =>
+        JSON.parse(
+          execFileSync('/bin/sh', ['-c', preToolCommand!], {
+            cwd: isolatedSettingsPath,
+            input: JSON.stringify({ tool_name: toolName, tool_input: {} }),
+            encoding: 'utf8',
+          }),
+        ) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
+
+      expect(runGuard('run_command').hookSpecificOutput?.permissionDecision).toBe('deny');
+      expect(runGuard('grep_search').hookSpecificOutput?.permissionDecision).toBe('deny');
+      expect(runGuard('find_by_name').hookSpecificOutput?.permissionDecision).toBe('deny');
+      expect(runGuard('read_file').hookSpecificOutput?.permissionDecision).toBe('allow');
+      expect(runGuard('list_dir').hookSpecificOutput?.permissionDecision).toBe('allow');
+
+      await sfBackend.dispose();
+
+      // Rebuilding against the same settingsPath without sharedFolderReadOnly removes the guard hook cleanly
+      const localBackend = descriptor!.factory({
+        cwd: workspaceRoot,
+        backendId: 'agy',
+        permissionMode: 'read-only',
+        sharedFolderReadOnly: false,
+        permissionHandler: {
+          handleToolCall: async () => ({ decision: 'denied' }),
+        },
+        isolation: {
+          settingsPath: isolatedSettingsPath,
+        },
+      });
+      expect(existsSync(hooksJsonPath)).toBe(false);
+      await localBackend.dispose();
     } finally {
       if (prevOverride === undefined) delete process.env.PIGGERCODE_AGY_PATH;
       else process.env.PIGGERCODE_AGY_PATH = prevOverride;

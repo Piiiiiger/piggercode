@@ -372,8 +372,16 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     expect(resumeParams.auditDiscussionMode).toBe('on');
   });
 
-  it('toggles ON/OFF under StrictMode via toolbar pill, clears busy state, and reconnects legacy runners on METHOD_NOT_AVAILABLE', async () => {
-    setSessionInStore('sess-1', null);
+  it('toggles ON/OFF under StrictMode via toolbar pill (even on legacy pendingUserDecisionCount > 0), clears busy state, and reconnects legacy runners on METHOD_NOT_AVAILABLE', async () => {
+    setSessionInStore(
+      'sess-1',
+      buildSummary({
+        mode: 'off',
+        status: 'awaiting_user',
+        pendingUserDecisionCount: 2,
+        pendingUserReason: 'disagreement',
+      }),
+    );
 
     const { SessionAuditToolbarControl } = await import('./SessionAuditToolbarControl');
 
@@ -424,6 +432,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       }),
     );
     expect(stopSessionSpy).not.toHaveBeenCalled();
+    expect(openPanelSpy).not.toHaveBeenCalled();
 
     setSessionInStore('sess-legacy', null);
     sessionRpcSpy.mockResolvedValueOnce({
@@ -453,7 +462,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     );
   });
 
-  it('settles ledger under StrictMode, suppresses duplicate catch-up/reopen reads, and rejects stale pre-decision reads', async () => {
+  it('renders read-only autonomous discussion points without human-referee buttons, settles under StrictMode, suppresses duplicate reads, and keeps abort available on running/awaiting_primary/awaiting_user', async () => {
     const sampleLedger = buildLedger({ sessionId: 'sess-2', discussionId: 'disc-disagree', revision: 4 });
     setSessionInStore(
       'sess-2',
@@ -463,7 +472,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     let getCount = 0;
     const staleGetDeferred = createDeferred<any>();
 
-    sessionRpcSpy.mockImplementation(async ({ method, payload }: { method: string; payload: any }) => {
+    sessionRpcSpy.mockImplementation(async ({ method }: { method: string; payload: any }) => {
       if (method === SESSION_RPC_METHODS.SESSION_AUDIT_GET) {
         getCount += 1;
         return {
@@ -475,34 +484,18 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
           ledger: sampleLedger,
         };
       }
-      if (method === SESSION_RPC_METHODS.SESSION_AUDIT_DECIDE) {
-        const convergedLedger: AuditDiscussionLedgerV1 = {
+      if (method === SESSION_RPC_METHODS.SESSION_AUDIT_ABORT) {
+        const abortedLedger: AuditDiscussionLedgerV1 = {
           ...sampleLedger,
           revision: 5,
-          status: 'converged',
+          status: 'aborted',
           pendingUserAction: null,
-          directiveRevision: 5,
-          ackedDirectiveRevision: null,
-          finalDirective: 'USER ACCEPTED AUDITOR on P1',
-          points: sampleLedger.points.map((p) =>
-            p.pointId === payload.decisions[0].pointId
-              ? {
-                  ...p,
-                  status: 'user_decided',
-                  userDecision: {
-                    pointId: p.pointId,
-                    decision: payload.decisions[0].decision,
-                    decidedAtMs: 2_000,
-                  },
-                }
-              : p,
-          ),
         };
         return {
           ok: true,
-          status: 'converged',
+          status: 'aborted',
           revision: 5,
-          ledger: convergedLedger,
+          ledger: abortedLedger,
         };
       }
       return { ok: false, error: 'unexpected' };
@@ -519,7 +512,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     expect(sessionRpcSpy).not.toHaveBeenCalled();
     expect(screen.root.findAllByType('DropdownMenu' as any)).toHaveLength(0);
 
-    // 2. Active mount under StrictMode MUST settle ledger cleanly without hanging spinner
+    // 2. Active mount under StrictMode settles ledger cleanly with read-only point rows and ZERO human-referee buttons
     await act(async () => {
       await screen.update(
         <React.StrictMode>
@@ -530,18 +523,24 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     });
 
     expect(screen.findByTestId('audit-badge:same_provider_adversarial')).toBeTruthy();
+    expect(screen.findByTestId('audit-point-row:P1')).toBeTruthy();
+    expect(screen.findByTestId('audit-point-P1-accept-auditor')).toBeNull();
+    expect(screen.findByTestId('audit-point-P1-accept-primary')).toBeNull();
+    expect(screen.findByTestId('audit-point-P1-toggle-custom')).toBeNull();
+    expect(screen.findByTestId('audit-directive-ready-banner')).toBeNull();
+    // Mixed-version safety: legacy awaiting_user ledger MUST still expose Cancel/Abort button!
+    const abortBtn = screen.findByTestId('audit-abort-button');
+    expect(abortBtn).toBeTruthy();
     expect(discoverMachineModelsSpy).not.toHaveBeenCalled();
     const getCountAfterMount = getCount;
     expect(getCountAfterMount).toBeGreaterThanOrEqual(1);
 
-    // 3. Submit decision -> commits revision 5 locally; subsequent summary catch-up to revision 5 MUST issue 0 extra GETs
-    const acceptAuditorBtn = screen.findByTestId('audit-point-P1-accept-auditor');
+    // 3. Clicking Cancel/Abort commits revision 5 locally; subsequent summary catch-up to revision 5 MUST issue 0 extra GETs
     await act(async () => {
-      acceptAuditorBtn!.props.onPress();
+      abortBtn!.props.onPress();
       await flushHookEffects();
     });
-
-    expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
+    expect(screen.findByTestId('audit-abort-button')).toBeNull();
 
     await act(async () => {
       setSessionInStore(
@@ -549,11 +548,11 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
         buildSummary({
           discussionId: 'disc-disagree',
           ledgerRevision: 5,
-          status: 'converged',
-          openPointsCount: 0,
+          status: 'aborted',
+          openPointsCount: 1,
           pendingUserDecisionCount: 0,
           pendingUserReason: null,
-          hasUnackedDirective: true,
+          hasUnackedDirective: false,
           updatedAt: 2_000,
         }),
       );
@@ -576,9 +575,8 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       await flushHookEffects();
     });
     expect(getCount).toBe(getCountAfterMount);
-    expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
 
-    // 5. Simulate an older rev-5 read started before a rev-6 decision resolving late -> rev-6 MUST win
+    // 5. Simulate an older rev-4 read resolving late after rev-5 abort -> rev-5 MUST win (abort button stays hidden)
     sessionRpcSpy.mockImplementationOnce(() => staleGetDeferred.promise);
     await act(async () => {
       setSessionInStore(
@@ -586,7 +584,9 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
         buildSummary({
           discussionId: 'disc-disagree',
           ledgerRevision: 6,
-          status: 'awaiting_user',
+          status: 'aborted',
+          pendingUserDecisionCount: 0,
+          pendingUserReason: null,
           updatedAt: 3_000,
         }),
       );
@@ -598,19 +598,11 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
         ok: true,
         mode: 'on',
         summary: buildSummary({ discussionId: 'disc-disagree', ledgerRevision: 4 }),
-        ledger: { ...sampleLedger, revision: 4, status: 'awaiting_user', directiveRevision: null },
+        ledger: { ...sampleLedger, revision: 4, status: 'awaiting_user' },
       });
       await flushHookEffects();
     });
-    // Rev 4 stale read must NOT roll back rev 5's directive banner!
-    expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
-
-    const copyBtn = screen.findByTestId('audit-copy-continue-prompt');
-    await act(async () => {
-      copyBtn!.props.onPress();
-      await flushHookEffects();
-    });
-    expect(copyTextSpy).toHaveBeenCalledTimes(1);
+    expect(screen.findByTestId('audit-abort-button')).toBeNull();
   });
 
   it('isolates ledger across A -> B -> A session switches and serverId changes, rejecting delayed mutations from prior activations', async () => {
@@ -618,6 +610,8 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       sessionId: 'sess-A',
       discussionId: 'disc-A',
       revision: 2,
+      status: 'running',
+      pendingUserAction: null,
       brief: {
         kind: 'proposal',
         goal: 'Goal for Session A',
@@ -630,7 +624,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       sessionId: 'sess-B',
       discussionId: 'disc-B',
       revision: 1,
-      status: 'running',
+      status: 'converged',
       pendingUserAction: null,
       points: [],
       brief: {
@@ -642,10 +636,10 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       },
     });
 
-    setSessionInStore('sess-A', buildSummary({ discussionId: 'disc-A', ledgerRevision: 2 }));
-    setSessionInStore('sess-B', buildSummary({ discussionId: 'disc-B', ledgerRevision: 1, status: 'running', pendingUserDecisionCount: 0, pendingUserReason: null }));
+    setSessionInStore('sess-A', buildSummary({ discussionId: 'disc-A', ledgerRevision: 2, status: 'running', pendingUserDecisionCount: 0, pendingUserReason: null }));
+    setSessionInStore('sess-B', buildSummary({ discussionId: 'disc-B', ledgerRevision: 1, status: 'converged', pendingUserDecisionCount: 0, pendingUserReason: null }));
 
-    const delayedDecideA = createDeferred<any>();
+    const delayedAbortA = createDeferred<any>();
     const serverIdsSeen: Array<string | null | undefined> = [];
 
     sessionRpcSpy.mockImplementation(async ({ sessionId, serverId, method }: any) => {
@@ -658,8 +652,8 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
           ledger: sessionId === 'sess-A' ? ledgerA : ledgerB,
         };
       }
-      if (method === SESSION_RPC_METHODS.SESSION_AUDIT_DECIDE) {
-        return delayedDecideA.promise;
+      if (method === SESSION_RPC_METHODS.SESSION_AUDIT_ABORT) {
+        return delayedAbortA.promise;
       }
       return { ok: false, error: 'unexpected' };
     });
@@ -672,11 +666,11 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     await act(async () => {
       await flushHookEffects();
     });
-    expect(screen.findByTestId('audit-point-P1-accept-auditor')).toBeTruthy();
+    expect(screen.findByTestId('audit-abort-button')).toBeTruthy();
 
-    // Start decide on sess-A (in-flight), then switch A -> B -> A (where A now cleared its discussion!)
+    // Start abort on sess-A (in-flight), then switch A -> B -> A
     await act(async () => {
-      screen.findByTestId('audit-point-P1-accept-auditor')!.props.onPress();
+      screen.findByTestId('audit-abort-button')!.props.onPress();
     });
 
     await act(async () => {
@@ -685,10 +679,10 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       );
       await flushHookEffects();
     });
-    // sess-A's disagreement card MUST NOT leak into sess-B!
-    expect(screen.findByTestId('audit-point-P1-accept-auditor')).toBeNull();
+    // sess-A's running abort button MUST NOT leak into converged sess-B!
+    expect(screen.findByTestId('audit-abort-button')).toBeNull();
 
-    // Switch back to sess-A after sess-A moved to a brand-new discussion disc-A2
+    // Switch back to sess-A after sess-A moved to a brand-new running discussion disc-A2
     const ledgerA2 = buildLedger({
       sessionId: 'sess-A',
       discussionId: 'disc-A2',
@@ -717,24 +711,24 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       return { ok: false, error: 'unexpected' };
     });
     await act(async () => {
-      setSessionInStore('sess-A', buildSummary({ discussionId: 'disc-A2', ledgerRevision: 1, status: 'running' }));
+      setSessionInStore('sess-A', buildSummary({ discussionId: 'disc-A2', ledgerRevision: 1, status: 'running', pendingUserDecisionCount: 0, pendingUserReason: null }));
       await screen.update(
         <SessionAuditDiscussionSurface sessionId="sess-A" serverId="srv-1" isActive={true} />,
       );
       await flushHookEffects();
     });
 
-    // Late completion of decide(disc-A) from activation #1 MUST be rejected and NOT overwrite disc-A2!
+    // Late completion of abort(disc-A) from activation #1 MUST be rejected and NOT overwrite running disc-A2!
     await act(async () => {
-      delayedDecideA.resolve({
+      delayedAbortA.resolve({
         ok: true,
-        status: 'converged',
+        status: 'aborted',
         revision: 3,
-        ledger: { ...ledgerA, revision: 3, status: 'converged', directiveRevision: 3 },
+        ledger: { ...ledgerA, revision: 3, status: 'aborted' },
       });
       await flushHookEffects();
     });
-    expect(screen.findByTestId('audit-directive-ready-banner')).toBeNull();
+    expect(screen.findByTestId('audit-abort-button')).toBeTruthy();
 
     // Changing serverId on the same sessionId MUST trigger a fresh fetch against srv-2!
     await act(async () => {
@@ -799,7 +793,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       await flushHookEffects();
     });
     expect(screen.findByTestId('audit-load-retry-button')).toBeNull();
-    expect(screen.findByTestId('audit-directive-ready-banner')).toBeTruthy();
+    expect(screen.findByTestId('audit-badge:same_provider_adversarial')).toBeTruthy();
 
     // Inline settings dropdowns pass explicit popoverBoundaryRef={null} so menus escape narrow drawer clipping
     const stdTargetTrigger = screen.root.findAll(
