@@ -27,6 +27,8 @@ import { startSessionAuditLocalServer, type SessionAuditLocalServer } from './st
 
 export type NativeTerminalAuditLaunchWiring = Readonly<{
   promptFilePath: string;
+  /** What the prompt hooks last delivered into the conversation; one file for every child of the host. */
+  promptHookStateFilePath: string;
   claudeHookCommand: string;
   httpAuditUrl: string;
   mcpConfigFilePath: string;
@@ -55,18 +57,34 @@ export type NativeTerminalAuditHost = Readonly<{
   dispose: () => Promise<void>;
 }>;
 
+function readRecordedAuditMode(meta: Metadata | null | undefined) {
+  if (!meta) return null;
+  const parsed = SessionAuditDiscussionModeV1Schema.safeParse(
+    (meta as Record<string, unknown>)[SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY],
+  );
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * A conversation reopened from a session that once had an audit mode may still carry an earlier audit prompt, while a
+ * new process starts its prompt hooks with no memory of it. Starting them from "on" makes their first run state the
+ * current mode (the full prompt, or the OFF notice once) instead of staying silent.
+ */
+export async function seedPromptHookStateForReopenedConversation(params: Readonly<{
+  stateFilePath: string;
+  attachedMetadata: Metadata | null | undefined;
+  initialMetadata: Metadata | null | undefined;
+}>): Promise<void> {
+  if (!readRecordedAuditMode(params.attachedMetadata) && !readRecordedAuditMode(params.initialMetadata)) return;
+  await writeFile(params.stateFilePath, 'on', { encoding: 'utf8', mode: 0o600 });
+}
+
 function resolveInitialAuditModeFromMetadata(
   attachedMetadata: Metadata | null | undefined,
   initialMetadata: Metadata | null | undefined,
 ): SessionAuditMode {
-  const parseCandidate = (meta: Metadata | null | undefined) => {
-    if (!meta) return null;
-    const raw = (meta as Record<string, unknown>)[SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY];
-    const parsed = SessionAuditDiscussionModeV1Schema.safeParse(raw);
-    return parsed.success ? parsed.data : null;
-  };
-  const attached = parseCandidate(attachedMetadata);
-  const initial = parseCandidate(initialMetadata);
+  const attached = readRecordedAuditMode(attachedMetadata);
+  const initial = readRecordedAuditMode(initialMetadata);
   if (initial && attached) {
     return initial.updatedAt >= attached.updatedAt ? initial.mode : attached.mode;
   }
@@ -96,9 +114,10 @@ export async function createNativeTerminalAuditHost(): Promise<NativeTerminalAud
     }),
   ]);
 
+  const promptHookStateFilePath = join(hostDir, 'audit-prompt-hook-state.txt');
   const claudeHookCommand = await materializeAuditPromptHookScript({
     scriptPath: join(hostDir, 'piggercode-claude-audit-hook.mjs'),
-    lastStateFilePath: join(hostDir, 'claude-last-audit-state.txt'),
+    lastStateFilePath: promptHookStateFilePath,
     outputFormat: 'claude_stdout',
     runtimeCommand: cliCommandSpec.command,
   });
@@ -135,6 +154,7 @@ export async function createNativeTerminalAuditHost(): Promise<NativeTerminalAud
 
     return {
       promptFilePath,
+      promptHookStateFilePath,
       claudeHookCommand,
       httpAuditUrl: endpoints.httpAuditUrl,
       mcpConfigFilePath,
@@ -155,6 +175,11 @@ export async function createNativeTerminalAuditHost(): Promise<NativeTerminalAud
     bindSession: async (params) => {
       const attachedMeta = params.session.getMetadataSnapshot?.() ?? null;
       const initialMode = resolveInitialAuditModeFromMetadata(attachedMeta, params.initialMetadata);
+      await seedPromptHookStateForReopenedConversation({
+        stateFilePath: promptHookStateFilePath,
+        attachedMetadata: attachedMeta,
+        initialMetadata: params.initialMetadata,
+      });
       const ledgerFilePath = join(
         configuration.activeServerDir,
         'sessions',

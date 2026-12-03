@@ -1,0 +1,258 @@
+{
+  "v": 1,
+  "sessionId": "sess-legacy",
+  "mode": "standard",
+  "updatedAtMs": 1764000011000,
+  "current": {
+    "v": 1,
+    "sessionId": "sess-legacy",
+    "primaryAgentId": "claude",
+    "discussionId": "audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe",
+    "revision": 4,
+    "tier": "standard",
+    "round": 1,
+    "maxRounds": 2,
+    "status": "converged",
+    "brief": {
+      "kind": "proposal",
+      "goal": "Trash retention",
+      "ownerPaths": [
+        "src/owner.ts"
+      ],
+      "summary": "Keep deleted sessions for a while",
+      "risksOrAssumptions": []
+    },
+    "participants": [
+      {
+        "slotId": "auditor-1",
+        "requestedAgentId": "codex",
+        "effectiveAgentId": "codex",
+        "effectiveModelId": "gpt-6.2-sol",
+        "sameProviderAdversarial": false,
+        "badges": []
+      }
+    ],
+    "roundsHistory": [
+      {
+        "round": 1,
+        "startedAtMs": 1764000002000,
+        "completedAtMs": 1764000004000,
+        "deltaSummary": null,
+        "participants": [
+          {
+            "slotId": "auditor-1",
+            "requestedAgentId": "codex",
+            "effectiveAgentId": "codex",
+            "effectiveModelId": "gpt-6.2-sol",
+            "sameProviderAdversarial": false,
+            "badges": []
+          }
+        ],
+        "noMaterialIssues": false,
+        "failureNotes": []
+      }
+    ],
+    "points": [
+      {
+        "pointId": "P1",
+        "createdRound": 1,
+        "raisedBySlotId": "auditor-1",
+        "raisedByAgentId": "codex",
+        "severity": "major",
+        "title": "Retention window",
+        "claim": "Pick how long deleted sessions stay in the trash.",
+        "evidenceRefs": [
+          {
+            "path": "src/owner.ts",
+            "lineStart": 1,
+            "lineEnd": 2
+          }
+        ],
+        "anchoredDeltaSummary": null,
+        "status": "user_decided",
+        "primaryReplies": [
+          {
+            "round": 1,
+            "action": "ask_user",
+            "question": "Keep deleted sessions for 7 or 30 days?",
+            "options": [
+              "7 days",
+              "30 days"
+            ],
+            "atMs": 1764000007000
+          }
+        ],
+        "auditorVerdicts": [],
+        "userDecision": {
+          "pointId": "P1",
+          "decision": "custom_directive",
+          "customDirective": "Keep deleted sessions for 30 days.",
+          "decidedAtMs": 1764000009000
+        }
+      }
+    ],
+    "pendingUserAction": null,
+    "approvedReserveKeys": [],
+    "finalDirective": "# Audit Discussion Final Directive (audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe)\nGoal: Trash retention\n\n- [P1] USER CUSTOM DIRECTIVE (Retention window): Keep deleted sessions for 30 days.",
+    "directiveRevision": 4,
+    "ackedDirectiveRevision": null,
+    "committedMutations": [
+      {
+        "idempotencyKey": "legacy-start",
+        "op": "start",
+        "resultingRevision": 1,
+        "responseSnapshot": {
+          "status": "running",
+          "discussionId": "audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe",
+          "revision": 1,
+          "round": 1,
+          "mode": "standard"
+        },
+        "atMs": 1764000002000
+      },
+      {
+        "idempotencyKey": "legacy-reply",
+        "op": "reply",
+        "resultingRevision": 3,
+        "responseSnapshot": {
+          "status": "awaiting_user",
+          "discussionId": "audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe",
+          "revision": 3,
+          "round": 1
+        },
+        "atMs": 1764000007000
+      },
+      {
+        "idempotencyKey": "legacy-decision",
+        "op": "decide",
+        "resultingRevision": 4,
+        "responseSnapshot": {
+          "status": "converged",
+          "discussionId": "audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe",
+          "revision": 4,
+          "round": 1,
+          "directiveRevision": 4,
+          "finalDirective": "# Audit Discussion Final Directive (audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe)\nGoal: Trash retention\n\n- [P1] USER CUSTOM DIRECTIVE (Retention window): Keep deleted sessions for 30 days.",
+          "ledger": {
+            "v": 1,
+            "sessionId": "sess-legacy",
+            "primaryAgentId": "claude",
+            "discussionId": "audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe",
+            "revision": 4,
+            "tier": "standard",
+            "round": 1,
+            "maxRounds": 2,
+            "status": "converged",
+            "brief": {
+              "kind": "proposal",
+              "goal": "Trash retention",
+              "ownerPaths": [
+                "src/owner.ts"
+              ],
+              "summary": "Keep deleted sessions for a while",
+              "risksOrAssumptions": []
+            },
+            "participants": [
+              {
+                "slotId": "auditor-1",
+                "requestedAgentId": "codex",
+                "effectiveAgentId": "codex",
+                "effectiveModelId": "gpt-6.2-sol",
+                "sameProviderAdversarial": false,
+                "badges": []
+              }
+            ],
+            "roundsHistory": [
+              {
+                "round": 1,
+                "startedAtMs": 1764000002000,
+                "completedAtMs": 1764000004000,
+                "deltaSummary": null,
+                "participants": [
+                  {
+                    "slotId": "auditor-1",
+                    "requestedAgentId": "codex",
+                    "effectiveAgentId": "codex",
+                    "effectiveModelId": "gpt-6.2-sol",
+                    "sameProviderAdversarial": false,
+                    "badges": []
+                  }
+                ],
+                "noMaterialIssues": false,
+                "failureNotes": []
+              }
+            ],
+            "points": [
+              {
+                "pointId": "P1",
+                "createdRound": 1,
+                "raisedBySlotId": "auditor-1",
+                "raisedByAgentId": "codex",
+                "severity": "major",
+                "title": "Retention window",
+                "claim": "Pick how long deleted sessions stay in the trash.",
+                "evidenceRefs": [
+                  {
+                    "path": "src/owner.ts",
+                    "lineStart": 1,
+                    "lineEnd": 2
+                  }
+                ],
+                "anchoredDeltaSummary": null,
+                "status": "user_decided",
+                "primaryReplies": [
+                  {
+                    "round": 1,
+                    "action": "ask_user",
+                    "question": "Keep deleted sessions for 7 or 30 days?",
+                    "options": [
+                      "7 days",
+                      "30 days"
+                    ],
+                    "atMs": 1764000007000
+                  }
+                ],
+                "auditorVerdicts": [],
+                "userDecision": {
+                  "pointId": "P1",
+                  "decision": "custom_directive",
+                  "customDirective": "Keep deleted sessions for 30 days.",
+                  "decidedAtMs": 1764000009000
+                }
+              }
+            ],
+            "pendingUserAction": null,
+            "approvedReserveKeys": [],
+            "finalDirective": "# Audit Discussion Final Directive (audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe)\nGoal: Trash retention\n\n- [P1] USER CUSTOM DIRECTIVE (Retention window): Keep deleted sessions for 30 days.",
+            "directiveRevision": 4,
+            "ackedDirectiveRevision": null,
+            "committedMutations": [],
+            "createdAtMs": 1764000002000,
+            "updatedAtMs": 1764000009000
+          },
+          "mode": "standard",
+          "summary": {
+            "v": 1,
+            "mode": "standard",
+            "discussionId": "audit_e1e9f5cb-6bd2-47c2-9732-a11bde12ebbe",
+            "ledgerRevision": 4,
+            "status": "converged",
+            "tier": "standard",
+            "round": 1,
+            "maxRounds": 2,
+            "openPointsCount": 0,
+            "pendingUserDecisionCount": 0,
+            "pendingUserReason": null,
+            "hasUnackedDirective": true,
+            "badges": [],
+            "updatedAt": 1764000010000
+          }
+        },
+        "atMs": 1764000009000
+      }
+    ],
+    "createdAtMs": 1764000002000,
+    "updatedAtMs": 1764000009000
+  },
+  "recentArchived": []
+}

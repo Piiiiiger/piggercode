@@ -1,7 +1,6 @@
 import {
   SESSION_RPC_METHODS,
   SessionAuditAbortRequestV1Schema,
-  SessionAuditDecideRequestV1Schema,
   SessionAuditGetRequestV1Schema,
   SessionAuditSetModeRequestV1Schema,
 } from '@piggercode/protocol';
@@ -42,21 +41,6 @@ export function registerSessionAuditRpcHandlers(
       mode: service.getMode(),
       summary: service.getSummary(),
       ledger: snap.ledger ?? null,
-    };
-  });
-
-  rpcHandlerManager.registerHandler(SESSION_RPC_METHODS.SESSION_AUDIT_DECIDE, async (raw: unknown) => {
-    const parsed = SessionAuditDecideRequestV1Schema.safeParse(raw ?? {});
-    if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? 'Invalid session.audit.decide request',
-      };
-    }
-    const decided = await service.decide(parsed.data);
-    return {
-      ok: decided.status !== 'conflict_stale_revision' && decided.status !== 'invalid_state' && decided.status !== 'not_found' && decided.status !== 'invalid_decision',
-      ...decided,
     };
   });
 

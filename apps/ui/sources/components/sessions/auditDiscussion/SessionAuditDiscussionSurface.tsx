@@ -311,9 +311,8 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
       case 'awaiting_primary':
         return t('auditDiscussion.status.awaitingPrimary', { round, maxRounds });
       case 'awaiting_user':
-        return (ledger?.pendingUserAction?.reason ?? summary?.pendingUserReason) === 'reserve_guard'
-          ? t('auditDiscussion.status.awaitingUserReserve')
-          : t('auditDiscussion.status.awaitingUserDisagreement');
+        // Only CLI <= 0.3.67 writes this status: it waits for a decision in this panel, which no longer exists.
+        return t('auditDiscussion.status.awaitingUserLegacy');
       case 'converged':
         return t('auditDiscussion.status.converged');
       case 'incomplete':
@@ -323,12 +322,10 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
     }
   }, [
     enabled,
-    ledger?.pendingUserAction?.reason,
     ledger?.round,
     ledger?.maxRounds,
     ledger?.status,
     summary?.maxRounds,
-    summary?.pendingUserReason,
     summary?.round,
     summary?.status,
     switchingMode,
@@ -659,31 +656,6 @@ const styles = StyleSheet.create((theme) => ({
   abortBtnText: {
     fontSize: 12,
     color: theme.colors.state.danger.foreground,
-    ...Typography.default('semiBold'),
-  },
-  directiveBanner: {
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.accent.indigo,
-    backgroundColor: theme.colors.surface.elevated,
-    gap: 8,
-  },
-  directiveBannerText: {
-    fontSize: 13,
-    color: theme.colors.text.primary,
-    ...Typography.default(),
-  },
-  copyBtn: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-    backgroundColor: theme.colors.accent.indigo,
-  },
-  copyBtnText: {
-    fontSize: 12,
-    color: theme.colors.surface.base,
     ...Typography.default('semiBold'),
   },
   errorBanner: {

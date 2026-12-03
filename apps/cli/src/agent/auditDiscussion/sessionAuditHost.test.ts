@@ -6,7 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { SESSION_RPC_METHODS } from '@piggercode/protocol';
+import { SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY, SESSION_RPC_METHODS } from '@piggercode/protocol';
+import type { Metadata } from '@/api/types';
 import { createAgyNativeTerminal } from '@/backends/agy/nativeTerminal/agyNativeTerminal';
 import { planClaudeNativeTerminalLaunch } from '@/backends/claude/nativeTerminal/claudeNativeTerminalLaunch';
 import { planCodexNativeTerminalLaunch } from '@/backends/codex/nativeTerminal/codexNativeTerminal';
@@ -18,7 +19,7 @@ import {
 import { registerSessionAuditRpcHandlers } from '@/rpc/handlers/auditDiscussion';
 import { AuditDiscussionService } from './AuditDiscussionService';
 import { buildAuditRound1Prompt, buildAuditRoundFollowUpPrompt } from './auditPrompts';
-import { createNativeTerminalAuditHost } from './createNativeTerminalAuditHost';
+import { createNativeTerminalAuditHost, seedPromptHookStateForReopenedConversation } from './createNativeTerminalAuditHost';
 import { startSessionAuditLocalServer, type SessionAuditLocalServer } from './startSessionAuditLocalServer';
 import { createNativeTerminalActivityReporter } from '@/terminal/nativeTerminal/nativeTerminalActivityReporter';
 
@@ -281,6 +282,42 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
     expect(JSON.parse(bLines.join('\n')).ok).toBe(true);
   });
 
+  it('tells a reopened conversation once that audit is off, although the new process never delivered the ON prompt', async () => {
+    const host = await createNativeTerminalAuditHost();
+    try {
+      const emptyPromptFile = join(tempDir, 'reopened-audit-prompt.txt');
+      writeFileSync(emptyPromptFile, '', 'utf8');
+      const runHook = () =>
+        execFileSync('/bin/sh', ['-c', host.launchWiring.claudeHookCommand], {
+          env: { ...process.env, PIGGERCODE_AUDIT_PROMPT_FILE: emptyPromptFile },
+          encoding: 'utf8',
+        });
+      const sessionMetadata = { path: workspaceRoot, host: 'test-host' } as Metadata;
+
+      // A session that never had an audit mode has no audit prompt to take back
+      await seedPromptHookStateForReopenedConversation({
+        stateFilePath: host.launchWiring.promptHookStateFilePath,
+        attachedMetadata: null,
+        initialMetadata: sessionMetadata,
+      });
+      expect(runHook()).toBe('');
+
+      // One whose metadata records a mode may still carry an earlier audit prompt
+      await seedPromptHookStateForReopenedConversation({
+        stateFilePath: host.launchWiring.promptHookStateFilePath,
+        attachedMetadata: {
+          ...sessionMetadata,
+          [SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY]: { v: 1, mode: 'off', updatedAt: 1 },
+        } as Metadata,
+        initialMetadata: sessionMetadata,
+      });
+      expect(runHook()).toContain('[PIGGERCODE_AUDIT_MODE=off]');
+      expect(runHook()).toBe('');
+    } finally {
+      await host.dispose();
+    }
+  });
+
   it('registers session.audit RPC handlers and generates zero-global-pollution launch configs for claude, codex, and agy', async () => {
     const fakeHome = join(tempDir, 'fake-user-home');
     mkdirSync(join(fakeHome, '.gemini'), { recursive: true });
@@ -423,7 +460,7 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
       resolveStatusLineCommand: async () => null,
       syncSharedFoldersRule: async () => undefined,
     });
-    const agyPlanned = await hermeticAgyTerminal.planLaunch({
+    const planAgyChild = () => hermeticAgyTerminal.planLaunch({
       directory: workspaceRoot,
       resumeId: null,
       firstPrompt: null,
@@ -435,6 +472,7 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
       },
       audit: {
         promptFilePath: promptFile,
+        promptHookStateFilePath: join(tempDir, 'audit-prompt-hook-state.txt'),
         claudeHookCommand: `${process.execPath} -e ""`,
         httpAuditUrl: 'http://127.0.0.1:43210/audit/1/tok',
         mcpConfigFilePath: join(tempDir, 'agy-mcp.json'),
@@ -445,6 +483,7 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
         cliArgs: ['/tmp/piggercode.mjs'],
       },
     });
+    const agyPlanned = await planAgyChild();
 
     const addDirArg = agyPlanned.cli.args.find((a) => a.startsWith('--add-dir='));
     expect(addDirArg).toBeDefined();
@@ -487,11 +526,20 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
     ) as { injectSteps?: unknown[] };
     expect(repeatOut.injectSteps ?? []).toHaveLength(0);
 
-    // Toggling session audit back OFF emits an explicit [PIGGERCODE_AUDIT_MODE=off] override
+    // An account switch starts the conversation in a new agy child with a new state dir; toggling session audit OFF
+    // afterwards still emits an explicit [PIGGERCODE_AUDIT_MODE=off] override there
+    const switchedChild = await planAgyChild();
+    await switchedChild.beforeStart?.();
+    const switchedStateDir = switchedChild.cli.args.find((a) => a.startsWith('--add-dir='))!.slice('--add-dir='.length);
+    expect(switchedStateDir).not.toBe(stateDir);
+    const switchedHooks = JSON.parse(readFileSync(join(switchedStateDir, '.agents', 'hooks.json'), 'utf8')) as Record<
+      string,
+      { PreInvocation?: Array<{ type?: string; command: string }> }
+    >;
     await handlers.get(SESSION_RPC_METHODS.SESSION_AUDIT_SET_MODE)!({ mode: 'off' });
     const offOut = JSON.parse(
-      execFileSync('/bin/sh', ['-c', preInvocationHandler!.command], {
-        cwd: join(stateDir, '.agents'),
+      execFileSync('/bin/sh', ['-c', switchedHooks['piggercode-audit']!.PreInvocation![0]!.command], {
+        cwd: join(switchedStateDir, '.agents'),
         env: hookEnv,
         encoding: 'utf8',
       }),
@@ -499,6 +547,8 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
     expect(offOut.injectSteps?.[0]?.systemMessage?.systemMessage ?? '').toContain(
       '[PIGGERCODE_AUDIT_MODE=off]',
     );
+    rmSync(stateDir, { recursive: true, force: true });
+    rmSync(switchedStateDir, { recursive: true, force: true });
 
     // Follow-up round prompt carries Kind: proposal and clarifies pre-edit proposal semantics
     const followUpPrompt = buildAuditRoundFollowUpPrompt({

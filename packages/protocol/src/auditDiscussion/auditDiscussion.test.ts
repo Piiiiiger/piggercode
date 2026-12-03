@@ -22,7 +22,6 @@ describe('auditDiscussion protocol contracts', () => {
     expect(AUDIT_WAIT_MAX_TIMEOUT_SECONDS).toBe(45);
     expect(SESSION_RPC_METHODS.SESSION_AUDIT_SET_MODE).toBe('session.audit.setMode');
     expect(SESSION_RPC_METHODS.SESSION_AUDIT_GET).toBe('session.audit.get');
-    expect(SESSION_RPC_METHODS.SESSION_AUDIT_DECIDE).toBe('session.audit.decide');
     expect(SESSION_RPC_METHODS.SESSION_AUDIT_ABORT).toBe('session.audit.abort');
 
     expect(SessionAuditModeSchema.parse('on')).toBe('on');

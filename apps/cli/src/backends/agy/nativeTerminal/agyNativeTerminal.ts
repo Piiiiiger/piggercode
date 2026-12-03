@@ -201,6 +201,7 @@ const DEFAULT_DEPS: AgyNativeTerminalDeps = {
  */
 async function materializeAgySessionAuditCustomizations(params: Readonly<{
   stateDir: string;
+  promptHookStateFilePath: string;
   cliCommand: string;
   cliArgs: readonly string[];
 }>): Promise<void> {
@@ -208,11 +209,10 @@ async function materializeAgySessionAuditCustomizations(params: Readonly<{
   const skillDir = join(agentsDir, 'skills', 'piggercode-audit');
   await mkdir(skillDir, { recursive: true, mode: 0o700 });
 
-  const lastInjectedPath = join(params.stateDir, 'last-audit-injected.txt');
   const hookScriptPath = join(agentsDir, 'piggercode-audit-pre-invocation.mjs');
   const hookCommand = await materializeAuditPromptHookScript({
     scriptPath: hookScriptPath,
-    lastStateFilePath: lastInjectedPath,
+    lastStateFilePath: params.promptHookStateFilePath,
     outputFormat: 'agy_inject_steps',
     runtimeCommand: params.cliCommand,
   });
@@ -244,8 +244,9 @@ async function materializeAgySessionAuditCustomizations(params: Readonly<{
     '',
     `- Start (auto-classify tier="standard"|"high"): \`${cliPrefix} session audit start --input-json '<json>' --json\``,
     `- Wait (<=45s per poll): \`${cliPrefix} session audit wait --input-json '<json>' --json\``,
-    `- Reply (revise / defend with path+lines / non-blocking ask_user): \`${cliPrefix} session audit reply --input-json '<json>' --json\``,
+    `- Reply (revise / defend with path+lines / ask_user): \`${cliPrefix} session audit reply --input-json '<json>' --json\``,
     `- Status (read-only): \`${cliPrefix} session audit status --input-json '{}' --json\``,
+    `- Confirm a user decision handed over by \`[PIGGERCODE_AUDIT_DIRECTIVE]\` or \`unacked_directive_pending\`: \`${cliPrefix} session audit ack --input-json '<json>' --json\``,
   ].join('\n');
   await writeFile(join(skillDir, 'SKILL.md'), skillMarkdown, {
     encoding: 'utf8',
@@ -362,6 +363,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
               env.PIGGERCODE_AUDIT_ENDPOINT_URL = childAudit.httpAuditUrl;
               await materializeAgySessionAuditCustomizations({
                 stateDir,
+                promptHookStateFilePath: childAudit.promptHookStateFilePath,
                 cliCommand: childAudit.cliCommand,
                 cliArgs: childAudit.cliArgs,
               });

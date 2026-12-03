@@ -16,13 +16,11 @@ import {
   type AuditImportanceTier,
   type AuditParticipantRecordV1,
   type AuditReplyInputV1,
-  type AuditReserveAuthorizationV1,
   type AuditSessionStateFileV1,
   type AuditStartInputV1,
   type AuditStatusInputV1,
   type AuditWaitInputV1,
   type SessionAuditAbortRequestV1,
-  type SessionAuditDecideRequestV1,
   type SessionAuditDiscussionSummaryV1,
   type SessionAuditMode,
 } from '@piggercode/protocol';
@@ -37,7 +35,6 @@ import {
   buildSessionAuditTurnPromptContent,
   parseAuditFollowUpModelResponse,
   parseAuditRound1ModelResponse,
-  synthesizeHumanFinalDirective,
 } from './auditPrompts';
 
 export type AuditRoundSlotExecutionResult =
@@ -45,10 +42,6 @@ export type AuditRoundSlotExecutionResult =
       outcome: 'succeeded';
       participant: AuditParticipantRecordV1;
       rawOutput: string;
-    }>
-  | Readonly<{
-      outcome: 'reserve_guard';
-      reserveAuthorization: AuditReserveAuthorizationV1;
     }>
   | Readonly<{
       outcome: 'unavailable';
@@ -62,7 +55,6 @@ export type AuditRoundExecutor = (params: Readonly<{
   primaryAgentId: AuditAgentId;
   tier: AuditImportanceTier;
   round: number;
-  approvedReserveKeys: readonly string[];
   buildPrompt: (ctx: Readonly<{ sameProviderAdversarial: boolean }>) => string;
   signal: AbortSignal;
 }>) => Promise<readonly AuditRoundSlotExecutionResult[]>;
@@ -125,14 +117,30 @@ function isTerminalDiscussionStatus(status: AuditDiscussionLedgerV1['status']): 
   return status === 'converged' || status === 'incomplete' || status === 'aborted';
 }
 
+/**
+ * Disagreements left for the user: unresolved blocker/major points whose latest primary reply is `defend`, with no
+ * auditor `contest` after it. A revision (adopted), an unanswered point, or a defence contested again before the
+ * primary could answer (an interrupted discussion) is unfinished work, not a disagreement.
+ */
 function collectDisputedActionablePointIds(points: readonly AuditDiscussionPointV1[]): string[] {
   return points
-    .filter(
-      (p) =>
-        (p.severity === 'blocker' || p.severity === 'major')
-        && (p.status === 'open' || p.status === 'disputed'),
-    )
+    .filter((p) => {
+      if (p.severity !== 'blocker' && p.severity !== 'major') return false;
+      if (p.status !== 'open' && p.status !== 'disputed') return false;
+      const lastReply = p.primaryReplies[p.primaryReplies.length - 1];
+      if (lastReply?.action !== 'defend') return false;
+      return !p.auditorVerdicts.some((v) => v.verdict === 'contest' && v.round > lastReply.round);
+    })
     .map((p) => p.pointId);
+}
+
+/**
+ * A decision the user made under CLI <= 0.3.67 (its `decide()` wrote `finalDirective`) that the primary has not yet
+ * confirmed with `audit_ack`. Nothing writes one any more; this delivery path, `ack()` and the `audit_ack` tool can go
+ * once no ledger can still hold an unconfirmed directive.
+ */
+function hasUnacknowledgedDirective(ledger: AuditDiscussionLedgerV1 | null): ledger is AuditDiscussionLedgerV1 {
+  return ledger !== null && ledger.directiveRevision !== null && ledger.ackedDirectiveRevision !== ledger.directiveRevision;
 }
 
 function collectQuestionsForUser(points: readonly AuditDiscussionPointV1[]): AuditUserQuestionV1[] {
@@ -172,7 +180,6 @@ export class AuditDiscussionService {
   private activeRoundAbortController: AbortController | null = null;
   private activeRoundDiscussionId: string | null = null;
   private currentTurnDiscussionId: string | null = null;
-  private latestDeltaByDiscussionId = new Map<string, string>();
   private readonly waiters = new Set<RevisionWaiter>();
 
   constructor(deps: AuditDiscussionServiceDeps) {
@@ -193,35 +200,29 @@ export class AuditDiscussionService {
           if (this.deps.initialMode !== undefined) {
             fileState = { ...fileState, mode: this.deps.initialMode };
           }
-          // Self-heal any non-terminal (`running`, `awaiting_primary`, legacy `awaiting_user`) or unacked ledger on reopen
+          // Self-heal a non-terminal (`running`, `awaiting_primary`, legacy `awaiting_user`) ledger on reopen. An
+          // unconfirmed legacy directive is kept: `start()` delivers it until `audit_ack` confirms it.
           const current = fileState.current;
           if (current) {
-            const needsStatusHeal = !isTerminalDiscussionStatus(current.status);
-            const needsAckHeal =
-              current.directiveRevision !== null
-              && current.ackedDirectiveRevision !== current.directiveRevision;
-            if (needsStatusHeal || needsAckHeal) {
+            if (!isTerminalDiscussionStatus(current.status)) {
               const healedLedger: AuditDiscussionLedgerV1 = {
                 ...current,
-                status: needsStatusHeal ? 'incomplete' : current.status,
+                status: 'incomplete',
                 pendingUserAction: null,
-                ackedDirectiveRevision: current.directiveRevision,
                 revision: current.revision + 1,
                 updatedAtMs: nowMs,
-                roundsHistory: needsStatusHeal
-                  ? current.roundsHistory.map((r) =>
-                      r.completedAtMs === null
-                        ? {
-                            ...r,
-                            completedAtMs: nowMs,
-                            failureNotes: [
-                              ...r.failureNotes,
-                              `Session reopened after interrupted ${current.status} discussion`,
-                            ],
-                          }
-                        : r,
-                    )
-                  : current.roundsHistory,
+                roundsHistory: current.roundsHistory.map((r) =>
+                  r.completedAtMs === null
+                    ? {
+                        ...r,
+                        completedAtMs: nowMs,
+                        failureNotes: [
+                          ...r.failureNotes,
+                          `Session reopened after interrupted ${current.status} discussion`,
+                        ],
+                      }
+                    : r,
+                ),
               };
               fileState = {
                 ...fileState,
@@ -326,12 +327,10 @@ export class AuditDiscussionService {
       ...ledger,
       committedMutations: [],
     };
-    const disputedPointIds = isTerminalDiscussionStatus(wireLedger.status)
-      ? collectDisputedActionablePointIds(wireLedger.points)
-      : undefined;
-    const questionsForUser = isTerminalDiscussionStatus(wireLedger.status)
-      ? collectQuestionsForUser(wireLedger.points)
-      : [];
+    // Only a settled discussion hands disagreements and questions to the user; a cancelled (`aborted`) one does not.
+    const settled = wireLedger.status === 'converged' || wireLedger.status === 'incomplete';
+    const disputedPointIds = settled ? collectDisputedActionablePointIds(wireLedger.points) : undefined;
+    const questionsForUser = settled ? collectQuestionsForUser(wireLedger.points) : [];
     return {
       status: wireLedger.status,
       discussionId: wireLedger.discussionId,
@@ -427,10 +426,23 @@ export class AuditDiscussionService {
       };
     }
 
+    // 3. A legacy user decision is delivered (and blocks a new discussion) until `audit_ack` confirms it
+    const pendingDirective = this.state.current;
+    if (hasUnacknowledgedDirective(pendingDirective)) {
+      return {
+        status: 'unacked_directive_pending',
+        discussionId: pendingDirective.discussionId,
+        revision: pendingDirective.revision,
+        directiveRevision: pendingDirective.directiveRevision,
+        finalDirective: pendingDirective.finalDirective,
+        ledger: pendingDirective,
+      };
+    }
+
     const nowMs = this.now();
     let archiveCandidate = this.state.current;
 
-    // 3. Same-turn protection vs cross-turn lazy archival of interrupted discussions
+    // 4. Same-turn protection vs cross-turn lazy archival of interrupted discussions
     if (archiveCandidate && !isTerminalDiscussionStatus(archiveCandidate.status)) {
       if (this.currentTurnDiscussionId === archiveCandidate.discussionId) {
         return this.buildLedgerSnapshotResponse(archiveCandidate);
@@ -448,12 +460,11 @@ export class AuditDiscussionService {
         revision: archiveCandidate.revision + 1,
         status: 'aborted',
         pendingUserAction: null,
-        ackedDirectiveRevision: archiveCandidate.directiveRevision,
         updatedAtMs: nowMs,
       };
     }
 
-    // 4. Archive previous discussion and start Round 1 asynchronously
+    // 5. Archive previous discussion and start Round 1 asynchronously
     const tier: AuditImportanceTier = input.tier ?? (this.state.mode === 'high' ? 'high' : 'standard');
     const maxRounds = tier === 'high' ? 3 : 2;
     const discussionId = `audit_${randomUUID()}`;
@@ -716,173 +727,10 @@ export class AuditDiscussionService {
       atMs: nowMs,
     });
 
-    this.latestDeltaByDiscussionId.set(current.discussionId, input.deltaSummary);
     this.state = { ...this.state, current: nextLedger };
     this.persistAndNotify();
 
     this.launchRoundInBackground(current.discussionId, nextRound, input.deltaSummary);
-    return response;
-  }
-
-  public async decide(input: SessionAuditDecideRequestV1): Promise<AuditCoordinatorResponse> {
-    // 1. Check committedMutations BEFORE expectedRevision (I2)
-    const cached = this.findCommittedMutation(input.decisionId, 'decide', input.discussionId);
-    if (cached) return cached;
-
-    const current = this.state.current;
-    if (!current || current.discussionId !== input.discussionId) {
-      return {
-        status: 'not_found',
-        discussionId: input.discussionId,
-      };
-    }
-
-    if (current.revision !== input.expectedRevision) {
-      return {
-        status: 'conflict_stale_revision',
-        discussionId: current.discussionId,
-        currentRevision: current.revision,
-        ledger: current,
-      };
-    }
-
-    if (current.status !== 'awaiting_user' || !current.pendingUserAction) {
-      return {
-        status: 'invalid_state',
-        discussionId: current.discussionId,
-        revision: current.revision,
-        ledger: current,
-      };
-    }
-
-    const nowMs = this.now();
-    const nextRevision = current.revision + 1;
-
-    // Handle 15% quota reserve guard authorization
-    if (current.pendingUserAction.reason === 'reserve_guard') {
-      const reserveAuth = current.pendingUserAction.reserveAuthorization;
-      if (!reserveAuth || !input.reserveDecision) {
-        return {
-          status: 'invalid_decision',
-          discussionId: current.discussionId,
-          revision: current.revision,
-        };
-      }
-
-      if (input.reserveDecision === 'decline') {
-        const nextLedger: AuditDiscussionLedgerV1 = {
-          ...current,
-          revision: nextRevision,
-          status: 'incomplete',
-          pendingUserAction: null,
-          updatedAtMs: nowMs,
-        };
-        const response = this.buildLedgerSnapshotResponse(nextLedger);
-        nextLedger.committedMutations = appendCommittedMutation(nextLedger, {
-          idempotencyKey: input.decisionId,
-          op: 'decide',
-          resultingRevision: nextRevision,
-          responseSnapshot: response as Record<string, unknown>,
-          atMs: nowMs,
-        });
-        this.state = { ...this.state, current: nextLedger };
-        this.persistAndNotify();
-        return response;
-      }
-
-      const reserveKey = `${reserveAuth.round}:${reserveAuth.accountId}`;
-      const approvedReserveKeys = current.approvedReserveKeys.includes(reserveKey)
-        ? current.approvedReserveKeys
-        : [...current.approvedReserveKeys, reserveKey];
-
-      const nextLedger: AuditDiscussionLedgerV1 = {
-        ...current,
-        revision: nextRevision,
-        status: 'running',
-        pendingUserAction: null,
-        approvedReserveKeys,
-        updatedAtMs: nowMs,
-      };
-      const response = this.buildLedgerSnapshotResponse(nextLedger);
-      nextLedger.committedMutations = appendCommittedMutation(nextLedger, {
-        idempotencyKey: input.decisionId,
-        op: 'decide',
-        resultingRevision: nextRevision,
-        responseSnapshot: response as Record<string, unknown>,
-        atMs: nowMs,
-      });
-      this.state = { ...this.state, current: nextLedger };
-      this.persistAndNotify();
-
-      const delta = this.latestDeltaByDiscussionId.get(current.discussionId)
-        ?? current.roundsHistory.find((r) => r.round === current.round)?.deltaSummary
-        ?? null;
-      this.launchRoundInBackground(current.discussionId, current.round, delta);
-      return response;
-    }
-
-    // Handle human disagreement / ask_user point decisions (supports partial or batch!)
-    const decisionByPointId = new Map((input.decisions ?? []).map((d) => [d.pointId, d]));
-    const updatedPoints: AuditDiscussionPointV1[] = current.points.map((point) => {
-      const dec = decisionByPointId.get(point.pointId);
-      if (!dec) return point;
-      return {
-        ...point,
-        status: 'user_decided',
-        userDecision: {
-          pointId: point.pointId,
-          decision: dec.decision,
-          ...(dec.customDirective ? { customDirective: dec.customDirective } : {}),
-          decidedAtMs: nowMs,
-        },
-      };
-    });
-
-    const remainingOpenIds = updatedPoints
-      .filter((p) => (p.severity === 'blocker' || p.severity === 'major') && (p.status === 'open' || p.status === 'disputed'))
-      .map((p) => p.pointId);
-
-    let nextLedger: AuditDiscussionLedgerV1;
-    if (remainingOpenIds.length > 0) {
-      nextLedger = {
-        ...current,
-        revision: nextRevision,
-        status: 'awaiting_user',
-        points: updatedPoints,
-        pendingUserAction: {
-          reason: 'disagreement',
-          openPointIds: remainingOpenIds,
-        },
-        updatedAtMs: nowMs,
-      };
-    } else {
-      const baseConverged: AuditDiscussionLedgerV1 = {
-        ...current,
-        revision: nextRevision,
-        status: 'converged',
-        points: updatedPoints,
-        pendingUserAction: null,
-        directiveRevision: nextRevision,
-        ackedDirectiveRevision: null,
-        updatedAtMs: nowMs,
-      };
-      nextLedger = {
-        ...baseConverged,
-        finalDirective: synthesizeHumanFinalDirective(baseConverged),
-      };
-    }
-
-    const response = this.buildLedgerSnapshotResponse(nextLedger);
-    nextLedger.committedMutations = appendCommittedMutation(nextLedger, {
-      idempotencyKey: input.decisionId,
-      op: 'decide',
-      resultingRevision: nextRevision,
-      responseSnapshot: response as Record<string, unknown>,
-      atMs: nowMs,
-    });
-
-    this.state = { ...this.state, current: nextLedger };
-    this.persistAndNotify();
     return response;
   }
 
@@ -1119,7 +967,6 @@ export class AuditDiscussionService {
       primaryAgentId: this.deps.primaryAgentId,
       tier: startingLedger.tier,
       round,
-      approvedReserveKeys: startingLedger.approvedReserveKeys,
       signal: controller.signal,
       buildPrompt: ({ sameProviderAdversarial }) => {
         const snap = this.state.current ?? startingLedger;
@@ -1144,28 +991,6 @@ export class AuditDiscussionService {
     if (!current || current.discussionId !== discussionId || current.status !== 'running') return;
 
     const nowMs = this.now();
-
-    // 1. Check if any slot hit the <15% same-provider reserve guard
-    const reserveHit = results.find(
-      (r): r is Extract<AuditRoundSlotExecutionResult, { outcome: 'reserve_guard' }> =>
-        r.outcome === 'reserve_guard',
-    );
-    if (reserveHit) {
-      const nextLedger: AuditDiscussionLedgerV1 = {
-        ...current,
-        revision: current.revision + 1,
-        status: 'awaiting_user',
-        pendingUserAction: {
-          reason: 'reserve_guard',
-          openPointIds: [],
-          reserveAuthorization: reserveHit.reserveAuthorization,
-        },
-        updatedAtMs: nowMs,
-      };
-      this.state = { ...this.state, current: nextLedger };
-      this.persistAndNotify();
-      return;
-    }
 
     const succeeded = results.filter(
       (r): r is Extract<AuditRoundSlotExecutionResult, { outcome: 'succeeded' }> =>
@@ -1381,12 +1206,6 @@ export class AuditDiscussionService {
 
     const updatedExistingPoints: AuditDiscussionPointV1[] = current.points.map((point) => {
       if (point.status !== 'open' && point.status !== 'disputed') return point;
-      const lastReply = point.primaryReplies[point.primaryReplies.length - 1];
-      // Points marked `ask_user` stay `disputed` for human decision
-      if (lastReply?.action === 'ask_user') {
-        return point;
-      }
-
       const roundVerdicts = verdictsByPointId.get(point.pointId) ?? [];
       if (roundVerdicts.length === 0) {
         return point;

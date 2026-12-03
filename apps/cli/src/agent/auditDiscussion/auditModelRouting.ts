@@ -378,7 +378,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
     round: number;
     sessionId: string;
     discussionId: string;
-    approvedReserveKeys: readonly string[];
     settings: AuditDiscussionSettingsV1;
     primaryModelInfo: AuditPrimaryModelInfo;
     buildPrompt: (ctx: Readonly<{ sameProviderAdversarial: boolean }>) => string;
@@ -431,11 +430,8 @@ export function createAuditRoundExecutor(deps: Readonly<{
           if (lease.lowestRemainingPercent === null) {
             extraBadges.push('quota_unknown');
           } else if (lease.lowestRemainingPercent < AUDIT_RESERVE_FLOOR_PERCENT) {
-            const reserveKey = `${params.round}:${lease.accountId}`;
-            if (!params.approvedReserveKeys.includes(reserveKey)) {
-              lastFailureReason = `${params.candidateAgentId} (${lease.accountId}) skipped: remaining quota ${Math.round(lease.lowestRemainingPercent)}% is below ${AUDIT_RESERVE_FLOOR_PERCENT}% reserve floor`;
-              continue;
-            }
+            lastFailureReason = `${params.candidateAgentId} (${lease.accountId}) skipped: remaining quota ${Math.round(lease.lowestRemainingPercent)}% is below ${AUDIT_RESERVE_FLOOR_PERCENT}% reserve floor`;
+            continue;
           }
         }
 
@@ -549,7 +545,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
     round: number;
     sessionId: string;
     discussionId: string;
-    approvedReserveKeys: readonly string[];
     settings: AuditDiscussionSettingsV1;
     primaryModelInfo: AuditPrimaryModelInfo;
     buildPrompt: (ctx: Readonly<{ sameProviderAdversarial: boolean }>) => string;
@@ -569,7 +564,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
         round: params.round,
         sessionId: params.sessionId,
         discussionId: params.discussionId,
-        approvedReserveKeys: params.approvedReserveKeys,
         settings: params.settings,
         primaryModelInfo: params.primaryModelInfo,
         buildPrompt: params.buildPrompt,
@@ -589,7 +583,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
           round: params.round,
           sessionId: params.sessionId,
           discussionId: params.discussionId,
-          approvedReserveKeys: params.approvedReserveKeys,
           settings: params.settings,
           primaryModelInfo: params.primaryModelInfo,
           buildPrompt: params.buildPrompt,
@@ -609,7 +602,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
           round: params.round,
           sessionId: params.sessionId,
           discussionId: params.discussionId,
-          approvedReserveKeys: params.approvedReserveKeys,
           settings: params.settings,
           primaryModelInfo: params.primaryModelInfo,
           buildPrompt: params.buildPrompt,
@@ -632,7 +624,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
       round: params.round,
       sessionId: params.sessionId,
       discussionId: params.discussionId,
-      approvedReserveKeys: params.approvedReserveKeys,
       settings: params.settings,
       primaryModelInfo: params.primaryModelInfo,
       buildPrompt: params.buildPrompt,
@@ -650,7 +641,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
       round: params.round,
       sessionId: params.sessionId,
       discussionId: params.discussionId,
-      approvedReserveKeys: params.approvedReserveKeys,
       settings: params.settings,
       primaryModelInfo: params.primaryModelInfo,
       buildPrompt: params.buildPrompt,
@@ -668,7 +658,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
       round: params.round,
       sessionId: params.sessionId,
       discussionId: params.discussionId,
-      approvedReserveKeys: params.approvedReserveKeys,
       settings: params.settings,
       primaryModelInfo: params.primaryModelInfo,
       buildPrompt: params.buildPrompt,
@@ -694,7 +683,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
         round: params.round,
         sessionId: params.sessionId,
         discussionId: params.discussionId,
-        approvedReserveKeys: params.approvedReserveKeys,
         settings,
         primaryModelInfo,
         buildPrompt: params.buildPrompt,
@@ -716,7 +704,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
         round: params.round,
         sessionId: params.sessionId,
         discussionId: params.discussionId,
-        approvedReserveKeys: params.approvedReserveKeys,
         settings,
         primaryModelInfo,
         buildPrompt: params.buildPrompt,
@@ -744,7 +731,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
         round: params.round,
         sessionId: params.sessionId,
         discussionId: params.discussionId,
-        approvedReserveKeys: params.approvedReserveKeys,
         settings,
         primaryModelInfo,
         buildPrompt: params.buildPrompt,
@@ -761,7 +747,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
         round: params.round,
         sessionId: params.sessionId,
         discussionId: params.discussionId,
-        approvedReserveKeys: params.approvedReserveKeys,
         settings,
         primaryModelInfo,
         buildPrompt: params.buildPrompt,
@@ -798,7 +783,6 @@ export function createAuditRoundExecutor(deps: Readonly<{
       round: params.round,
       sessionId: params.sessionId,
       discussionId: params.discussionId,
-      approvedReserveKeys: params.approvedReserveKeys,
       settings,
       primaryModelInfo,
       buildPrompt: params.buildPrompt,

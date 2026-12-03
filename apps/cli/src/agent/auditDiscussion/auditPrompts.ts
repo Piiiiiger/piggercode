@@ -252,42 +252,20 @@ export function buildAuditRoundFollowUpPrompt(params: Readonly<{
   return sections.join('\n\n');
 }
 
-export function synthesizeHumanFinalDirective(ledger: AuditDiscussionLedgerV1): string {
-  const lines: string[] = [
-    `# Audit Discussion Final Directive (${ledger.discussionId})`,
-    `Goal: ${ledger.brief.goal}`,
-    '',
-  ];
-
-  for (const point of ledger.points) {
-    if (point.userDecision) {
-      const dec = point.userDecision;
-      if (dec.decision === 'custom_directive') {
-        lines.push(`- [${point.pointId}] USER CUSTOM DIRECTIVE (${point.title}): ${dec.customDirective}`);
-      } else if (dec.decision === 'accept_primary') {
-        const lastReply = point.primaryReplies[point.primaryReplies.length - 1];
-        lines.push(
-          `- [${point.pointId}] USER ACCEPTED PRIMARY (${point.title}): ${
-            lastReply?.rationale ?? lastReply?.deltaSummary ?? 'Proceed with Primary proposal.'
-          }`,
-        );
-      } else {
-        lines.push(`- [${point.pointId}] USER ACCEPTED AUDITOR (${point.title}): ${point.claim}`);
-      }
-    } else if (point.status === 'resolved' && (point.severity === 'blocker' || point.severity === 'major')) {
-      const lastReply = point.primaryReplies[point.primaryReplies.length - 1];
-      lines.push(
-        `- [${point.pointId}] CONVERGED (${point.title}): ${
-          lastReply?.action === 'revise'
-            ? `Apply agreed revision — ${lastReply.deltaSummary}`
-            : `Verified defense — ${lastReply?.rationale ?? point.claim}`
-        }`,
-      );
-    }
-  }
-
-  return lines.join('\n');
-}
+/**
+ * What the primary does once a discussion settles. The auditors and the primary settle what they can between them;
+ * only a disagreement still defended after the last round, or a question the primary put to the user, reaches the user.
+ * One text for every agent: the per-turn prompt (Claude, agy) and Codex's developer instructions both use it.
+ */
+export const AUDIT_SETTLED_DISCUSSION_RULES = [
+  'When the discussion settles, act on its `status`, `questionsForUser` and `disputedPointIds`:',
+  '- `"converged"` and both lists empty: carry out the agreed plan or fix.',
+  '- `"incomplete"` and both lists empty: the auditors could not finish. Tell the user in plain words that the audit did not finish and which concerns remain unverified, then continue the task.',
+  '- `questionsForUser` or `disputedPointIds` not empty: those choices are the user’s. Explain each in the user’s language and in plain words, without point ids or audit terms: the options, why each side holds its view, what each option changes, and which you recommend. Then end your turn and wait for the answer; do not act on those choices before it.',
+  '- After the user answers: continue the original task as decided, without another audit for that answer unless it adds new work or widens the scope.',
+  '- `"aborted"`: the user cancelled the discussion. Continue the task without it and without asking about it.',
+  '- If `audit_start` hands back a discussion that belongs to an earlier task, ask the user to cancel it in the audit panel, then call `audit_start` again.',
+].join('\n');
 
 export function buildSessionAuditTurnPromptContent(params: Readonly<{
   mode: SessionAuditMode;
@@ -296,6 +274,8 @@ export function buildSessionAuditTurnPromptContent(params: Readonly<{
   const { mode, ledger } = params;
   const blocks: string[] = [];
 
+  // A decision the user made in the audit panel of CLI <= 0.3.67, not yet confirmed (AuditDiscussionService's
+  // `hasUnacknowledgedDirective`): delivered every turn until `audit_ack` confirms it. Nothing writes one any more.
   const hasUnackedDirective =
     ledger !== null
     && ledger.directiveRevision !== null
@@ -308,7 +288,7 @@ export function buildSessionAuditTurnPromptContent(params: Readonly<{
       [
         `[PIGGERCODE_AUDIT_DIRECTIVE revision=${ledger.directiveRevision} discussionId=${ledger.discussionId}]`,
         'The user has resolved the pending audit discussion disagreement(s). Before proceeding or starting any new audit discussion:',
-        `1. Call MCP tool \`audit_ack\` with \`{ "discussionId": "${ledger.discussionId}", "ackId": "<unique-id>", "directiveRevision": ${ledger.directiveRevision} }\`.`,
+        `1. Confirm it with \`audit_ack\` (MCP tool, or \`session audit ack\` in the \`piggercode-audit\` skill) and \`{ "discussionId": "${ledger.discussionId}", "ackId": "<unique-id>", "directiveRevision": ${ledger.directiveRevision} }\`.`,
         '2. Implement strictly according to the binding Final Directive below:',
         ledger.finalDirective ?? '',
       ].join('\n'),
@@ -331,8 +311,8 @@ export function buildSessionAuditTurnPromptContent(params: Readonly<{
         'Workflow for `"standard"` and `"high"` tasks (invoke via `mcp__piggercode__audit_*` MCP tools or the `piggercode-audit` CLI skill):',
         '1. Inspect the relevant canonical owners first, then call `audit_start` with `{ "requestId": "<unique-id>", "tier": "standard" | "high", "brief": { "kind": "proposal" | "diff", "goal": "...", "ownerPaths": [...], "summary": "...", "risksOrAssumptions": [...] } }` (write `goal` and `summary` in the user’s language).',
         '2. Poll `audit_wait({ discussionId, afterRevision, timeoutSeconds: 45 })` until status leaves `"running"`.',
-        '3. While status is `"awaiting_primary"` (including the final reconciliation reply after `maxRounds`), evaluate every open/disputed blocker/major point critically: apply the Deletion Test, `revise` genuine flaws, `defend` sound designs with workspace `path` + `lineStart..lineEnd` evidence, or record non-blocking `ask_user` items for genuine user/product choices via `audit_reply`, then `audit_wait` if status returns `"running"`.',
-        '4. Once status reaches `"converged"` or `"incomplete"`: if `questionsForUser` is non-empty, ask those product questions naturally in chat; if `disputedPointIds` is non-empty (`"incomplete"`), proceed with the best technical plan/fix and briefly disclose the retained disagreement and rationale to the user in their language.',
+        '3. While status is `"awaiting_primary"` (including the final reconciliation reply after `maxRounds`), evaluate every open/disputed blocker/major point critically: apply the Deletion Test, `revise` genuine flaws, `defend` sound designs with workspace `path` + `lineStart..lineEnd` evidence, or `ask_user` only for a genuine product choice that the user alone can make, via `audit_reply`; then `audit_wait` if status returns `"running"`.',
+        '4. ' + AUDIT_SETTLED_DISCUSSION_RULES,
       ].join('\n'),
     );
   }

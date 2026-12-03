@@ -9,12 +9,6 @@ export function shellQuoteSingle(value: string): string {
   return `'${value.replace(/'/gu, `'\\''`)}'`;
 }
 
-export function quoteCrossPlatformHookArg(value: string): string {
-  if (process.platform === 'win32') {
-    return `"${value.replace(/"/gu, '""')}"`;
-  }
-  return shellQuoteSingle(value);
-}
 
 export function buildAuditPromptHookScriptSource(params: Readonly<{
   lastStateFilePath: string;
@@ -23,12 +17,11 @@ export function buildAuditPromptHookScriptSource(params: Readonly<{
   if (params.outputFormat === 'agy_inject_steps') {
     return [
       "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
-      'if (process.platform !== "win32") { try { process.chdir("/"); } catch {} }',
+      'try { process.chdir("/"); } catch {}',
       `const lastFile = ${JSON.stringify(params.lastStateFilePath)};`,
       'const promptFile = process.env.PIGGERCODE_AUDIT_PROMPT_FILE ?? "";',
       'const current = promptFile && existsSync(promptFile) ? readFileSync(promptFile, "utf8").trim() : "";',
-      'const hadPrevious = existsSync(lastFile);',
-      'const previous = hadPrevious ? readFileSync(lastFile, "utf8").trim() : "";',
+      'const previous = existsSync(lastFile) ? readFileSync(lastFile, "utf8").trim() : "";',
       'if (current === previous) {',
       '  process.stdout.write("{}\\n");',
       '  process.exit(0);',
@@ -42,7 +35,7 @@ export function buildAuditPromptHookScriptSource(params: Readonly<{
 
   return [
     "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
-    'if (process.platform !== "win32") { try { process.chdir("/"); } catch {} }',
+    'try { process.chdir("/"); } catch {}',
     `const lastFile = ${JSON.stringify(params.lastStateFilePath)};`,
     'const promptFile = process.env.PIGGERCODE_AUDIT_PROMPT_FILE ?? "";',
     'const current = promptFile && existsSync(promptFile) ? readFileSync(promptFile, "utf8").trim() : "";',
@@ -73,5 +66,5 @@ export async function materializeAuditPromptHookScript(params: Readonly<{
     outputFormat: params.outputFormat,
   });
   await writeFile(params.scriptPath, source, { encoding: 'utf8', mode: 0o600 });
-  return `${quoteCrossPlatformHookArg(params.runtimeCommand)} ${quoteCrossPlatformHookArg(params.scriptPath)}`;
+  return `${shellQuoteSingle(params.runtimeCommand)} ${shellQuoteSingle(params.scriptPath)}`;
 }

@@ -267,27 +267,36 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
 
       const hooksJsonPath = join(isolatedSettingsPath, '.agents', 'hooks.json');
       expect(existsSync(hooksJsonPath)).toBe(true);
+      // Antigravity hooks.json contract: PreToolUse handlers sit in a `matcher` group.
       const parsedHooks = JSON.parse(readFileSync(hooksJsonPath, 'utf8')) as Record<
         string,
-        { PreToolUse?: Array<{ type?: string; command: string }> }
+        { PreToolUse?: Array<{ matcher?: string; hooks?: Array<{ type?: string; command?: string }> }> }
       >;
-      const preToolCommand = parsedHooks['piggercode-shared-folder-guard']?.PreToolUse?.[0]?.command;
+      const guardGroup = parsedHooks['piggercode-shared-folder-guard']?.PreToolUse?.[0];
+      expect(guardGroup?.matcher).toBe('*');
+      expect(guardGroup?.hooks?.[0]?.type).toBe('command');
+      const preToolCommand = guardGroup?.hooks?.[0]?.command;
       expect(preToolCommand).toBeTruthy();
 
-      const runGuard = (toolName: string) =>
+      // Input carries `toolCall.name`; output is a top-level `decision`.
+      const runGuard = (input: string) =>
         JSON.parse(
           execFileSync('/bin/sh', ['-c', preToolCommand!], {
             cwd: isolatedSettingsPath,
-            input: JSON.stringify({ tool_name: toolName, tool_input: {} }),
+            input,
             encoding: 'utf8',
           }),
-        ) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
+        ) as { decision?: string; reason?: string };
+      const toolCall = (name: string) =>
+        JSON.stringify({ toolCall: { id: 'toolu_1', name, args: {} }, hookEventName: 'PreToolUse' });
 
-      expect(runGuard('run_command').hookSpecificOutput?.permissionDecision).toBe('deny');
-      expect(runGuard('grep_search').hookSpecificOutput?.permissionDecision).toBe('deny');
-      expect(runGuard('find_by_name').hookSpecificOutput?.permissionDecision).toBe('deny');
-      expect(runGuard('read_file').hookSpecificOutput?.permissionDecision).toBe('allow');
-      expect(runGuard('list_dir').hookSpecificOutput?.permissionDecision).toBe('allow');
+      expect(runGuard(toolCall('run_command')).decision).toBe('deny');
+      expect(runGuard(toolCall('grep_search')).decision).toBe('deny');
+      expect(runGuard(toolCall('find_by_name')).decision).toBe('deny');
+      expect(runGuard(toolCall('mcp__piggercode__audit_start')).decision).toBe('deny');
+      expect(runGuard('not json').decision).toBe('deny');
+      expect(runGuard(toolCall('read_file')).decision).toBe('allow');
+      expect(runGuard(toolCall('list_dir')).decision).toBe('allow');
 
       await sfBackend.dispose();
 
@@ -310,5 +319,131 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
       if (prevOverride === undefined) delete process.env.PIGGERCODE_AGY_PATH;
       else process.env.PIGGERCODE_AGY_PATH = prevOverride;
     }
+  });
+
+  // Fake agy over ACP for the shared-folder guard tests. It records each process start ("main" when started with
+  // --add-dir, so the shared folder is in its workspace, otherwise "probe"), each model and mode switch, and each
+  // prompt, which makes one read_file call. When `loadsHooks` is set, the call first runs the PreToolUse commands from
+  // <cwd>/.agents/hooks.json with agy's hook input, as agy does when it loads the file.
+  const writeFakeAgy = (name: string, loadsHooks: boolean): { bin: string; record: string } => {
+    const script = join(tempDir, `${name}.mjs`);
+    const record = join(tempDir, `${name}.record`);
+    writeFileSync(
+      script,
+      [
+        "import readline from 'node:readline';",
+        "import { execFileSync } from 'node:child_process';",
+        "import { appendFileSync, readFileSync } from 'node:fs';",
+        `const record = ${JSON.stringify(record)};`,
+        'const role = process.argv.some((arg) => arg.startsWith("--add-dir=")) ? "main" : "probe";',
+        'appendFileSync(record, "start " + role + "\\n");',
+        'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });',
+        'const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");',
+        'rl.on("line", (line) => {',
+        '  if (!line.trim()) return;',
+        '  const msg = JSON.parse(line);',
+        '  if (msg.method === "initialize") {',
+        '    send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });',
+        '  } else if (msg.method === "session/new") {',
+        '    send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "agy-sf-" + role } });',
+        '  } else if (msg.method === "session/set_model" || msg.method === "session/set_mode") {',
+        '    appendFileSync(record, (msg.method === "session/set_model" ? "model " + role + " " + msg.params.modelId : "mode " + role + " " + msg.params.modeId) + "\\n");',
+        '    send({ jsonrpc: "2.0", id: msg.id, result: {} });',
+        '  } else if (msg.method === "session/prompt") {',
+        `    if (${loadsHooks ? 'true' : 'false'}) {`,
+        '      const hooks = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));',
+        '      for (const entry of Object.values(hooks)) for (const group of entry.PreToolUse ?? []) for (const hook of group.hooks ?? []) {',
+        '        execFileSync("/bin/sh", ["-c", hook.command], { input: JSON.stringify({ toolCall: { id: "toolu_" + role, name: "read_file", args: {} } }) });',
+        '      }',
+        '    }',
+        '    appendFileSync(record, "tool " + role + "\\n");',
+        '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "tool_call", toolCallId: "toolu_" + role, status: "in_progress", kind: "read", title: "read_file", rawInput: { Path: "note.txt" } } } });',
+        '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "tool_call_update", toolCallId: "toolu_" + role, status: "completed" } } });',
+        '    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });',
+        '  } else if (msg.id !== undefined && msg.method) {',
+        '    send({ jsonrpc: "2.0", id: msg.id, result: {} });',
+        '  }',
+        '});',
+      ].join('\n'),
+      'utf8',
+    );
+    const bin = join(tempDir, name);
+    writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { encoding: 'utf8', mode: 0o755 });
+    return { bin, record };
+  };
+
+  const withFakeAgy = async (fakeAgyBin: string, run: () => Promise<void>): Promise<void> => {
+    const prevOverride = process.env.PIGGERCODE_AGY_PATH;
+    process.env.PIGGERCODE_AGY_PATH = fakeAgyBin;
+    try {
+      await run();
+    } finally {
+      if (prevOverride === undefined) delete process.env.PIGGERCODE_AGY_PATH;
+      else process.env.PIGGERCODE_AGY_PATH = prevOverride;
+    }
+  };
+
+  const createSharedFolderRun = (modelId?: string): AgentBackend =>
+    getExecutionRunBackendDescriptor('agy')!.factory({
+      cwd: workspaceRoot,
+      backendId: 'agy',
+      ...(modelId ? { modelId } : {}),
+      permissionMode: 'read-only',
+      sharedFolderReadOnly: true,
+      permissionHandler: {
+        handleToolCall: async () => ({ decision: 'denied' }),
+      },
+      isolation: {
+        settingsPath: mkdtempSync(join(tempDir, 'agy-sf-run-')),
+      },
+    });
+
+  const runSharedFolderTurn = async (open: (backend: AgentBackend) => Promise<string>, modelId?: string): Promise<void> => {
+    const backend = createSharedFolderRun(modelId);
+    try {
+      const sessionId = await open(backend);
+      await backend.sendPrompt(sessionId, 'Inspect note.txt');
+      await backend.waitForResponseComplete!();
+    } finally {
+      await backend.dispose();
+    }
+  };
+
+  it('confirms the guard in an agy process that cannot reach the shared folder, using the run model, before the run starts, and refuses the run when agy ignores hooks.json', async () => {
+    const startNew = async (backend: AgentBackend) => (await backend.startSession()).sessionId;
+
+    const guarded = writeFakeAgy('fake-agy-loads-hooks', true);
+    await withFakeAgy(guarded.bin, () => runSharedFolderTurn(startNew, 'gemini-4-neon-high'));
+    expect(readFileSync(guarded.record, 'utf8')).toBe(
+      'start probe\nmodel probe gemini-4-neon-high\nmode probe plan\ntool probe\n'
+        + 'start main\nmode main plan\nmodel main gemini-4-neon-high\ntool main\n',
+    );
+
+    const unguarded = writeFakeAgy('fake-agy-ignores-hooks', false);
+    await expect(withFakeAgy(unguarded.bin, () => runSharedFolderTurn(startNew))).rejects.toThrow(/shared-folder guard hook/);
+    expect(readFileSync(unguarded.record, 'utf8')).toBe('start probe\nmode probe plan\ntool probe\n');
+  });
+
+  it('confirms the guard the same way before a shared-folder run resumes its agy session', async () => {
+    const resume = async (backend: AgentBackend) =>
+      (await backend.loadSessionWithReplayCapture!('agy-sf-earlier')).sessionId;
+
+    const guarded = writeFakeAgy('fake-agy-loads-hooks-resume', true);
+    await withFakeAgy(guarded.bin, () => runSharedFolderTurn(resume));
+    expect(readFileSync(guarded.record, 'utf8')).toBe('start probe\nmode probe plan\ntool probe\nstart main\nmode main plan\ntool main\n');
+
+    const unguarded = writeFakeAgy('fake-agy-ignores-hooks-resume', false);
+    await expect(withFakeAgy(unguarded.bin, () => runSharedFolderTurn(resume))).rejects.toThrow(/shared-folder guard hook/);
+    expect(readFileSync(unguarded.record, 'utf8')).toBe('start probe\nmode probe plan\ntool probe\n');
+  });
+
+  it('starts no agy process for a shared-folder run that was disposed before its guard check', async () => {
+    const fake = writeFakeAgy('fake-agy-disposed', true);
+    await withFakeAgy(fake.bin, async () => {
+      const backend = createSharedFolderRun();
+      await backend.dispose();
+      await expect(backend.startSession()).rejects.toThrow();
+    });
+    expect(existsSync(fake.record)).toBe(false);
   });
 });

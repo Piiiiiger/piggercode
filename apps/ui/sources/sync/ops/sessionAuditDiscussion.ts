@@ -1,6 +1,5 @@
 import type {
   SessionAuditAbortRequestV1,
-  SessionAuditDecideRequestV1,
   SessionAuditGetRequestV1,
   SessionAuditGetResponseV1,
   SessionAuditMode,
@@ -77,29 +76,6 @@ export async function sessionAuditGet(
       sessionId,
       serverId,
       method: SESSION_RPC_METHODS.SESSION_AUDIT_GET,
-      payload: request,
-    });
-    return normalizeRpcError(res) ?? res;
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-export async function sessionAuditDecide(
-  sessionId: string,
-  request: SessionAuditDecideRequestV1,
-  opts?: Readonly<{ serverId?: string | null }>,
-): Promise<SessionAuditMutationResult> {
-  if (!canUseSessionRpc(sessionId)) return createUnavailableResult();
-  const serverId = opts?.serverId ?? resolvePreferredServerIdForSessionId(sessionId);
-  try {
-    const res = await sessionRpcWithServerScope<
-      Record<string, unknown> & { ok: true; status: string },
-      SessionAuditDecideRequestV1
-    >({
-      sessionId,
-      serverId,
-      method: SESSION_RPC_METHODS.SESSION_AUDIT_DECIDE,
       payload: request,
     });
     return normalizeRpcError(res) ?? res;

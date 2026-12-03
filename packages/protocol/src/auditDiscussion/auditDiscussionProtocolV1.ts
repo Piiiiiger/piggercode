@@ -499,49 +499,6 @@ export const SessionAuditGetResponseV1Schema = z
   .passthrough();
 export type SessionAuditGetResponseV1 = z.infer<typeof SessionAuditGetResponseV1Schema>;
 
-export const SessionAuditPointDecisionInputV1Schema = z
-  .object({
-    pointId: z.string().trim().min(1).max(64),
-    decision: AuditUserDecisionKindSchema,
-    customDirective: z.string().trim().min(1).max(8_000).optional(),
-  })
-  .passthrough()
-  .superRefine((value, ctx) => {
-    if (
-      value.decision === 'custom_directive'
-      && (!value.customDirective || value.customDirective.trim().length === 0)
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['customDirective'],
-        message: 'custom_directive requires non-empty customDirective text',
-      });
-    }
-  });
-export type SessionAuditPointDecisionInputV1 = z.infer<typeof SessionAuditPointDecisionInputV1Schema>;
-
-export const SessionAuditDecideRequestV1Schema = z
-  .object({
-    discussionId: z.string().trim().min(1).max(200),
-    decisionId: z.string().trim().min(1).max(200),
-    expectedRevision: z.number().int().min(1),
-    decisions: z.array(SessionAuditPointDecisionInputV1Schema).max(100).optional(),
-    reserveDecision: z.enum(['approve_once', 'decline']).optional(),
-  })
-  .passthrough()
-  .superRefine((value, ctx) => {
-    const hasPointDecisions = Array.isArray(value.decisions) && value.decisions.length > 0;
-    const hasReserveDecision = value.reserveDecision !== undefined;
-    if (!hasPointDecisions && !hasReserveDecision) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['decisions'],
-        message: 'session.audit.decide requires either non-empty decisions or reserveDecision',
-      });
-    }
-  });
-export type SessionAuditDecideRequestV1 = z.infer<typeof SessionAuditDecideRequestV1Schema>;
-
 export const SessionAuditAbortRequestV1Schema = z
   .object({
     discussionId: z.string().trim().min(1).max(200).optional(),

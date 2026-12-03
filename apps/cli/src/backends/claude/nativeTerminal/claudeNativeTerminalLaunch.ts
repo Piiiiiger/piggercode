@@ -26,25 +26,16 @@ export type ClaudeNativeTerminalLaunch = Readonly<{
 export type ClaudeNativeTerminalAuditLaunchConfig = Readonly<{
   mcpConfigFilePath: string;
   promptFilePath: string;
-  claudeHookCommand?: string | null;
+  claudeHookCommand: string;
   httpAuditUrl: string;
 }>;
-
-function shellQuoteSingle(value: string): string {
-  return `'${value.replace(/'/gu, `'\\''`)}'`;
-}
 
 function claudeSettingsArgs(
   ultracode: boolean,
   statusLineCommand?: string | null,
-  auditPromptFilePath?: string | null,
   auditHookCommand?: string | null,
 ): string[] {
-  const hookCommand =
-    auditHookCommand?.trim()
-    || (auditPromptFilePath
-      ? `if [ -s ${shellQuoteSingle(auditPromptFilePath)} ]; then cat ${shellQuoteSingle(auditPromptFilePath)}; fi`
-      : null);
+  const hookCommand = auditHookCommand?.trim() || null;
   const settings: Record<string, unknown> = {
     tui: 'fullscreen',
     ...(ultracode ? { ultracode: true } : {}),
@@ -109,12 +100,7 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
     modelId,
     ultracode: readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'ultracode'),
   });
-  const settings = claudeSettingsArgs(
-    ultracode,
-    params.statusLineCommand,
-    params.audit?.promptFilePath ?? null,
-    params.audit?.claudeHookCommand ?? null,
-  );
+  const settings = claudeSettingsArgs(ultracode, params.statusLineCommand, params.audit?.claudeHookCommand ?? null);
   const mcpArgs = params.audit?.mcpConfigFilePath ? ['--mcp-config', params.audit.mcpConfigFilePath] : [];
   const choices = claudeControlArgs({ controls: params.controls, modelId, effort, ultracode });
   const appendedPrompt = params.appendSystemPrompt?.trim()

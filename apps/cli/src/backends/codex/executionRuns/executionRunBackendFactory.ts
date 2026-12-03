@@ -78,7 +78,6 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
         env,
         permissionHandler: opts.permissionHandler,
         permissionMode,
-        ...(opts.sharedFolderReadOnly ? { sharedFolderReadOnly: true } : {}),
         start: opts.start ?? null,
       }),
       {

@@ -11,30 +11,8 @@ import type {
 } from '@/backends/codex/appServer/reviews/codexAppServerReviewTypes';
 import { resolveCodexAppServerNativeReviewRequest } from '@/backends/codex/appServer/reviews/resolveCodexAppServerNativeReviewRequest';
 import { parseSpecialCommand } from '@/cli/parsers/specialCommands';
-import { logger } from '@/ui/logger';
 import { readNonBlankOpaqueIdentifier } from '@/utils/opaqueIdentifiers';
 import type { PermissionResult } from '@/agent/permissions/permissionResult';
-
-const LOCAL_SSHFS_SCAN_CMD_RE =
-  /(?:^|[;&|]\s*)(?:rg|ripgrep|ugrep|find|grep\s+-[A-Za-z]*r|git\s+(?:status|grep|diff|log))\b/u;
-
-function isLikelyLocalSharedFolderScanToolCall(input: unknown): boolean {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
-  const record = input as Record<string, unknown>;
-  const rawCmd =
-    typeof record.cmd === 'string'
-      ? record.cmd
-      : typeof record.command === 'string'
-        ? record.command
-        : Array.isArray(record.command)
-          ? record.command.filter((x): x is string => typeof x === 'string').join(' ')
-          : '';
-  const trimmed = rawCmd.trim();
-  if (!trimmed) return false;
-  // Remote commands routed over `ssh <computer>` run on the owning host, not against local SSHFS.
-  if (/^ssh\s+/u.test(trimmed)) return false;
-  return LOCAL_SSHFS_SCAN_CMD_RE.test(trimmed);
-}
 
 function isCodexProvider(provider: ACPProvider): boolean {
   return String(provider ?? '').trim().toLowerCase() === 'codex';
@@ -127,7 +105,6 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
   cwd: string;
   env?: NodeJS.ProcessEnv;
   permissionMode: PermissionMode;
-  sharedFolderReadOnly?: boolean;
   start?: ExecutionRunBackendStartContext | null;
   permissionHandler?: Readonly<{
     handleToolCall: (toolCallId: string, toolName: string, input: unknown) => Promise<PermissionResult>;
@@ -174,12 +151,6 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
       if (callId) {
         toolNameByCallId.set(callId, toolName);
       }
-      if (args.sharedFolderReadOnly && isLikelyLocalSharedFolderScanToolCall(body.input)) {
-        logger.infoFile(
-          '[codex-execution-run] Observed local scan command inside sharedFolderReadOnly run',
-          { toolName, cwd: args.cwd },
-        );
-      }
       emit({
         type: 'tool-call',
         toolName,
@@ -225,12 +196,6 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
         const toolName = typeof message.name === 'string' ? message.name : 'CodexTool';
         if (callId) {
           toolNameByCallId.set(callId, toolName);
-        }
-        if (args.sharedFolderReadOnly && isLikelyLocalSharedFolderScanToolCall(message.input)) {
-          logger.infoFile(
-            '[codex-execution-run] Observed local scan command inside sharedFolderReadOnly run',
-            { toolName, cwd: args.cwd },
-          );
         }
         emit({
           type: 'tool-call',

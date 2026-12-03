@@ -163,7 +163,6 @@ describe('auditModelRouting (U1b)', () => {
       primaryAgentId: 'agy',
       tier: 'standard',
       round: 1,
-      approvedReserveKeys: [],
       buildPrompt: () => 'prompt',
       signal: new AbortController().signal,
     });
@@ -201,7 +200,6 @@ describe('auditModelRouting (U1b)', () => {
       primaryAgentId: 'agy',
       tier: 'standard',
       round: 1,
-      approvedReserveKeys: [],
       buildPrompt: ({ sameProviderAdversarial }) =>
         sameProviderAdversarial ? 'CHARTER:SAME_PROVIDER_ADVERSARIAL' : 'NORMAL',
       signal: new AbortController().signal,
@@ -284,7 +282,6 @@ describe('auditModelRouting (U1b)', () => {
       primaryAgentId: 'claude',
       tier: 'standard',
       round: 1,
-      approvedReserveKeys: [],
       buildPrompt: () => 'p',
       signal: new AbortController().signal,
     });
@@ -301,7 +298,6 @@ describe('auditModelRouting (U1b)', () => {
       primaryAgentId: 'claude',
       tier: 'standard',
       round: 1,
-      approvedReserveKeys: [],
       buildPrompt: () => 'p',
       signal: new AbortController().signal,
     });
@@ -320,7 +316,6 @@ describe('auditModelRouting (U1b)', () => {
       primaryAgentId: 'claude',
       tier: 'standard',
       round: 1,
-      approvedReserveKeys: [],
       buildPrompt: () => 'p',
       signal: new AbortController().signal,
     });
@@ -398,7 +393,6 @@ describe('auditModelRouting (U1b)', () => {
       primaryAgentId: 'codex',
       tier: 'standard',
       round: 1,
-      approvedReserveKeys: [],
       buildPrompt: ({ sameProviderAdversarial }) => `same=${sameProviderAdversarial}`,
       signal: new AbortController().signal,
     });
@@ -421,7 +415,6 @@ describe('auditModelRouting (U1b)', () => {
       primaryAgentId: 'agy',
       tier: 'high',
       round: 1,
-      approvedReserveKeys: [],
       buildPrompt: ({ sameProviderAdversarial }) => `same=${sameProviderAdversarial}`,
       signal: new AbortController().signal,
     });
@@ -540,7 +533,6 @@ describe('auditModelRouting (U1b)', () => {
       primaryAgentId: 'agy',
       tier: 'standard',
       round: 1,
-      approvedReserveKeys: [],
       buildPrompt: () => 'p',
       signal: new AbortController().signal,
     });
@@ -562,7 +554,6 @@ describe('auditModelRouting (U1b)', () => {
         primaryAgentId: 'agy',
         tier: 'standard',
         round: 1,
-        approvedReserveKeys: [],
         buildPrompt: () => 'p',
         signal: new AbortController().signal,
       });

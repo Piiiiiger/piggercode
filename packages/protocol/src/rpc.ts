@@ -347,7 +347,6 @@ export const SESSION_RPC_METHODS = {
   EPHEMERAL_TASK_RUN: 'ephemeral.task.run',
   SESSION_AUDIT_SET_MODE: 'session.audit.setMode',
   SESSION_AUDIT_GET: 'session.audit.get',
-  SESSION_AUDIT_DECIDE: 'session.audit.decide',
   SESSION_AUDIT_ABORT: 'session.audit.abort',
 } as const;
 

@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -642,7 +642,186 @@ describe('AuditDiscussionService (U1a)', () => {
     ]);
   });
 
-  it('recovers crashed running ledger as incomplete on reopen and preserves unacked directives across reopen', async () => {
+  it('lists only still-defended points as disputed when the follow-up audit round cannot run (a revised point is adopted, not disputed)', async () => {
+    const executeRound: AuditRoundExecutor = async ({ round }) => {
+      if (round === 1) {
+        return [
+          {
+            outcome: 'succeeded',
+            participant: {
+              slotId: 'auditor-1',
+              requestedAgentId: 'codex',
+              effectiveAgentId: 'codex',
+              effectiveModelId: 'gpt-6.2-sol',
+              sameProviderAdversarial: false,
+              badges: [],
+            },
+            rawOutput: JSON.stringify({
+              verdict: 'issues_found',
+              summary: 'Two actionable points',
+              points: [
+                {
+                  severity: 'blocker',
+                  title: 'Missing epoch check',
+                  claim: 'Retired epochs must be refused.',
+                  evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+                },
+                {
+                  severity: 'major',
+                  title: 'Unneeded cache',
+                  claim: 'Drop the cache layer.',
+                  evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 3 }],
+                },
+              ],
+            }),
+          },
+        ];
+      }
+      return [{ outcome: 'unavailable', reason: 'codex quota exhausted' }];
+    };
+
+    const service = new AuditDiscussionService({
+      sessionId: 'sess-1',
+      primaryAgentId: 'claude',
+      workspaceRoot,
+      ledgerFilePath,
+      promptFilePath,
+      initialMode: 'on',
+      executeRound,
+    });
+
+    const started = await service.start({
+      requestId: 'start-unverified-follow-up',
+      tier: 'standard',
+      brief: {
+        kind: 'proposal',
+        goal: 'Fix the epoch fence',
+        ownerPaths: ['src/owner.ts'],
+        summary: 'Initial design',
+        risksOrAssumptions: [],
+      },
+    });
+    const afterR1 = await service.wait({
+      discussionId: started.discussionId!,
+      afterRevision: started.revision!,
+      timeoutSeconds: 10,
+    });
+    expect(afterR1.status).toBe('awaiting_primary');
+
+    const reply = await service.reply({
+      discussionId: started.discussionId!,
+      replyId: 'rep-unverified',
+      expectedRevision: afterR1.revision!,
+      deltaSummary: 'Added the epoch check; kept the cache',
+      items: [
+        { pointId: 'P1', action: 'revise', deltaSummary: 'Added the epoch check' },
+        {
+          pointId: 'P2',
+          action: 'defend',
+          rationale: 'The cache is the canonical owner of this lookup',
+          evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+        },
+      ],
+    });
+    expect(reply.status).toBe('running');
+
+    const final = await service.wait({
+      discussionId: started.discussionId!,
+      afterRevision: reply.revision!,
+      timeoutSeconds: 10,
+    });
+    expect(final.status).toBe('incomplete');
+    expect(final.disputedPointIds).toEqual(['P2']);
+  });
+
+  it('hands nothing to the user from a discussion the user cancelled, while keeping its replies readable', async () => {
+    const executeRound: AuditRoundExecutor = async ({ round, signal }) => {
+      if (round === 1) {
+        return [
+          {
+            outcome: 'succeeded',
+            participant: {
+              slotId: 'auditor-1',
+              requestedAgentId: 'codex',
+              effectiveAgentId: 'codex',
+              effectiveModelId: 'gpt-6.2-sol',
+              sameProviderAdversarial: false,
+              badges: [],
+            },
+            rawOutput: JSON.stringify({
+              verdict: 'issues_found',
+              summary: 'Two actionable points',
+              points: [
+                {
+                  severity: 'blocker',
+                  title: 'Token expiry',
+                  claim: 'Old tokens must stop working.',
+                  evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+                },
+                {
+                  severity: 'major',
+                  title: 'Missing epoch check',
+                  claim: 'Retired epochs must be refused.',
+                  evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 3 }],
+                },
+              ],
+            }),
+          },
+        ];
+      }
+      // The follow-up round is still running when the user cancels
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      return [];
+    };
+    const service = new AuditDiscussionService({
+      sessionId: 'sess-1',
+      primaryAgentId: 'claude',
+      workspaceRoot,
+      ledgerFilePath,
+      promptFilePath,
+      initialMode: 'on',
+      executeRound,
+    });
+
+    const started = await service.start({
+      requestId: 'start-cancelled',
+      tier: 'standard',
+      brief: {
+        kind: 'proposal',
+        goal: 'Rotate tokens',
+        ownerPaths: ['src/owner.ts'],
+        summary: 'Initial design',
+        risksOrAssumptions: [],
+      },
+    });
+    const afterR1 = await service.wait({
+      discussionId: started.discussionId!,
+      afterRevision: started.revision!,
+      timeoutSeconds: 10,
+    });
+    expect(afterR1.status).toBe('awaiting_primary');
+    const reply = await service.reply({
+      discussionId: started.discussionId!,
+      replyId: 'rep-before-cancel',
+      expectedRevision: afterR1.revision!,
+      deltaSummary: 'Asked about expiry; added the epoch check',
+      items: [
+        { pointId: 'P1', action: 'ask_user', question: 'Should old tokens stop at once?', options: ['At once', 'After 5 minutes'] },
+        { pointId: 'P2', action: 'revise', deltaSummary: 'Added the epoch check' },
+      ],
+    });
+    expect(reply.status).toBe('running');
+
+    const cancelled = await service.abort({ discussionId: started.discussionId! });
+    expect(cancelled.status).toBe('aborted');
+    expect(cancelled.questionsForUser ?? []).toEqual([]);
+    expect(cancelled.disputedPointIds ?? []).toEqual([]);
+    const snap = service.status({ discussionId: started.discussionId! });
+    expect(snap.questionsForUser ?? []).toEqual([]);
+    expect(snap.ledger?.points.find((p) => p.pointId === 'P1')?.primaryReplies.at(-1)?.action).toBe('ask_user');
+  });
+
+  it('recovers crashed running ledger as incomplete on reopen and lists only answered disagreements', async () => {
     const crashedState = {
       v: 1,
       sessionId: 'sess-1',
@@ -682,6 +861,68 @@ describe('AuditDiscussionService (U1a)', () => {
             auditorVerdicts: [],
             userDecision: null,
           },
+          {
+            pointId: 'P2',
+            createdRound: 1,
+            raisedBySlotId: 'auditor-1',
+            raisedByAgentId: 'codex',
+            severity: 'major',
+            title: 'Revision refuted before the primary could answer',
+            claim: 'The first fix is incomplete',
+            evidenceRefs: [],
+            status: 'open',
+            primaryReplies: [{ round: 1, action: 'revise', deltaSummary: 'First fix', atMs: 700 }],
+            auditorVerdicts: [
+              { round: 2, slotId: 'auditor-1', agentId: 'codex', verdict: 'contest', rationale: 'Still incomplete', evidenceRefs: [], atMs: 900 },
+            ],
+            userDecision: null,
+          },
+          {
+            pointId: 'P3',
+            createdRound: 1,
+            raisedBySlotId: 'auditor-1',
+            raisedByAgentId: 'codex',
+            severity: 'blocker',
+            title: 'Defended design',
+            claim: 'The cache must go',
+            evidenceRefs: [],
+            status: 'open',
+            primaryReplies: [
+              {
+                round: 1,
+                action: 'defend',
+                rationale: 'The cache is the canonical owner',
+                evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+                atMs: 700,
+              },
+            ],
+            auditorVerdicts: [],
+            userDecision: null,
+          },
+          {
+            pointId: 'P4',
+            createdRound: 1,
+            raisedBySlotId: 'auditor-1',
+            raisedByAgentId: 'codex',
+            severity: 'major',
+            title: 'Defence contested again before the primary could answer',
+            claim: 'The lock is not needed',
+            evidenceRefs: [],
+            status: 'disputed',
+            primaryReplies: [
+              {
+                round: 1,
+                action: 'defend',
+                rationale: 'The lock guards the cache',
+                evidenceRefs: [{ path: 'src/owner.ts', lineStart: 1, lineEnd: 2 }],
+                atMs: 700,
+              },
+            ],
+            auditorVerdicts: [
+              { round: 2, slotId: 'auditor-1', agentId: 'codex', verdict: 'contest', rationale: 'Nothing else writes it', evidenceRefs: [], atMs: 900 },
+            ],
+            userDecision: null,
+          },
         ],
         pendingUserAction: null,
         approvedReserveKeys: [],
@@ -695,7 +936,6 @@ describe('AuditDiscussionService (U1a)', () => {
       recentArchived: [],
     };
 
-    const { mkdirSync } = require('node:fs') as typeof import('node:fs');
     mkdirSync(join(tempDir, 'sessions', 'sess-1'), { recursive: true });
     writeFileSync(ledgerFilePath, JSON.stringify(crashedState, null, 2), 'utf8');
 
@@ -733,6 +973,10 @@ describe('AuditDiscussionService (U1a)', () => {
     expect(recoveredSnap.ledger?.discussionId).toBe('disc-crashed');
     expect(recoveredSnap.ledger?.status).toBe('incomplete');
     expect(recoveredSnap.ledger?.points[0]?.title).toBe('Preserved finding');
+    // Only a point the primary last defended, with no newer rebuttal, is a disagreement for the user (P3). An unanswered
+    // point (P1), a revision refuted before the primary could answer (P2) and a defence contested again before the
+    // primary could answer (P4) are unfinished work, not disputes.
+    expect(recoveredSnap.disputedPointIds).toEqual(['P3']);
     expect(summaries.some((s) => s.status === 'incomplete')).toBe(true);
 
     // Starting a new discussion archives the incomplete one and fast-paths 1-round no_material_issues -> converged
@@ -764,7 +1008,7 @@ describe('AuditDiscussionService (U1a)', () => {
     // Old discussion remains inspectable by explicit discussionId
     expect(recovered.status({ discussionId: 'disc-crashed' }).ledger?.status).toBe('incomplete');
 
-    // Legacy awaiting_user / awaiting_primary ledgers (even with unacked directiveRevision) self-heal on reopen so subsequent start() succeeds
+    // Legacy awaiting_user / awaiting_primary ledgers self-heal on reopen so subsequent start() succeeds
     for (const staleStatus of ['awaiting_primary', 'awaiting_user'] as const) {
       const stalePath = join(tempDir, 'sessions', `sess-${staleStatus}`, 'audit-ledger.json');
       mkdirSync(join(tempDir, 'sessions', `sess-${staleStatus}`), { recursive: true });
@@ -783,9 +1027,6 @@ describe('AuditDiscussionService (U1a)', () => {
                 staleStatus === 'awaiting_user'
                   ? { reason: 'disagreement', openPointIds: ['P1'] }
                   : null,
-              directiveRevision: 4,
-              ackedDirectiveRevision: null,
-              finalDirective: 'Legacy directive',
             },
           },
           null,
@@ -816,6 +1057,56 @@ describe('AuditDiscussionService (U1a)', () => {
       expect(fresh.status).toBe('running');
       expect(fresh.discussionId).not.toBe(`disc-${staleStatus}`);
     }
+  });
+
+  it('delivers a decision the user made under CLI 0.3.67 until the primary confirms it with audit_ack', async () => {
+    // Written by AuditDiscussionService.decide() at 1422a15cfb (CLI 0.3.67): start -> ask_user reply -> decide(custom_directive).
+    const legacyLedger = readFileSync(join(__dirname, '__fixtures__', 'cli-0.3.67-decided-ledger.json'), 'utf8');
+    const legacyLedgerPath = join(tempDir, 'sessions', 'sess-legacy', 'audit-ledger.json');
+    mkdirSync(dirname(legacyLedgerPath), { recursive: true });
+    writeFileSync(legacyLedgerPath, legacyLedger, 'utf8');
+    const open = () =>
+      new AuditDiscussionService({
+        sessionId: 'sess-legacy',
+        primaryAgentId: 'codex',
+        workspaceRoot,
+        ledgerFilePath: legacyLedgerPath,
+        promptFilePath,
+        executeRound: async () => [],
+      });
+    const brief = {
+      kind: 'proposal' as const,
+      goal: 'Next task',
+      ownerPaths: ['src/owner.ts'],
+      summary: 'After the legacy decision',
+      risksOrAssumptions: [],
+    };
+
+    const first = open();
+    const decided = first.status({}).ledger!;
+    expect(decided.status).toBe('converged');
+    // Claude and agy read it from the per-turn prompt, with how to confirm it
+    expect(readFileSync(promptFilePath, 'utf8')).toContain('Keep deleted sessions for 30 days.');
+    expect(readFileSync(promptFilePath, 'utf8')).toContain('audit_ack');
+
+    // A finished turn and a reopened session prove nothing about delivery: the decision stays
+    first.noteUserTurn();
+    const reopened = open();
+    expect(readFileSync(promptFilePath, 'utf8')).toContain('Keep deleted sessions for 30 days.');
+
+    // Codex has no per-turn prompt: audit_start hands the decision over instead of archiving it
+    const handedOver = await reopened.start({ requestId: 'start-1', brief });
+    expect(handedOver).toMatchObject({
+      status: 'unacked_directive_pending',
+      discussionId: decided.discussionId,
+      directiveRevision: 4,
+    });
+    expect(handedOver.finalDirective).toContain('Keep deleted sessions for 30 days.');
+
+    const acked = await reopened.ack({ discussionId: decided.discussionId, ackId: 'ack-1', directiveRevision: 4 });
+    expect(acked.status).toBe('acknowledged');
+    expect(readFileSync(promptFilePath, 'utf8')).not.toContain('Keep deleted sessions for 30 days.');
+    expect((await reopened.start({ requestId: 'start-2', brief })).status).toBe('running');
   });
 
   it('prevents same-turn duplicate start clobbering while lazily archiving interrupted prior-turn discussions after noteUserTurn()', async () => {
