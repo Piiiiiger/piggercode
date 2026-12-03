@@ -28,6 +28,7 @@ const workspacePackages: readonly WorkspacePackageSpec[] = [
     packageSourceRoot: resolve('../../packages/cli-common/src'),
     sourceFileAliases: {
       cliDistBuildManifest: resolve('../../packages/cli-common/cliDistBuildManifest.cjs'),
+      expandHomeDirPath: resolve('../../packages/cli-common/expandHomeDirPath.cjs'),
       processInstance: resolve('../../packages/cli-common/processInstance.mjs'),
       runtimeImportProbePolicy: resolve('../../packages/cli-common/runtimeImportProbePolicy.mjs'),
     },

@@ -550,4 +550,106 @@ describe("statusline hang regressions", () => {
     expect(stripAnsi(outputs[0]!)).toContain("feat-fast");
     expect(spawned).toHaveLength(1);
   });
+
+  it("relocates statusline process cwd on POSIX while preserving relative env paths, quota positional arg, and Claude account label semantics", async () => {
+    const relocate = (entrypointMod as Record<string, unknown>).relocateStatuslineProcessCwd as
+      | ((argv?: readonly string[], env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform) => string[])
+      | undefined;
+    expect(typeof relocate).toBe("function");
+
+    const root = makeTempDir("pc-sl-relocate-");
+    const repoSubdir = join(root, "my-secret-repo");
+    mkdirSync(repoSubdir, { recursive: true });
+    const origCwd = process.cwd();
+    const savedRawClaude = process.env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR;
+    const savedClaudeCfg = process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const fakeUserHome = join(root, "fake-home");
+      mkdirSync(fakeUserHome, { recursive: true });
+      process.chdir(repoSubdir);
+      const fakeEnv: NodeJS.ProcessEnv = {
+        HOME: fakeUserHome,
+        PIGGERCODE_HOME_DIR: " .pc-home ",
+        CLAUDE_CONFIG_DIR: " .claude-custom ",
+        CODEX_HOME: "~/.codex-rel",
+        XDG_CACHE_HOME: ".cache-rel",
+      };
+      const rebasedArgv = relocate!(["__refresh-claude-quota", " .claude-arg "], fakeEnv, "linux");
+      if (process.platform !== "win32") {
+        expect(process.cwd()).toBe("/");
+      }
+      expect(rebasedArgv).toEqual(["__refresh-claude-quota", join(repoSubdir, ".claude-arg")]);
+      expect(fakeEnv.PIGGERCODE_HOME_DIR).toBe(join(repoSubdir, ".pc-home"));
+      expect(fakeEnv.CLAUDE_CONFIG_DIR).toBe(join(repoSubdir, ".claude-custom"));
+      expect(fakeEnv.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR).toBe(" .claude-custom ");
+      expect(fakeEnv.CODEX_HOME).toBe(join(fakeUserHome, ".codex-rel"));
+      expect(fakeEnv.XDG_CACHE_HOME).toBe(join(repoSubdir, ".cache-rel"));
+
+      const tildeEnv: NodeJS.ProcessEnv = {
+        HOME: fakeUserHome,
+        PIGGERCODE_HOME_DIR: "~/.piggercode-dev",
+        CLAUDE_CONFIG_DIR: "~/.claude",
+      };
+      const tildeArgv = relocate!(["__refresh-claude-quota", "~/.claude-quota-arg"], tildeEnv, "linux");
+      expect(tildeArgv).toEqual(["__refresh-claude-quota", join(fakeUserHome, ".claude-quota-arg")]);
+      expect(tildeEnv.PIGGERCODE_HOME_DIR).toBe(join(fakeUserHome, ".piggercode-dev"));
+      expect(tildeEnv.CLAUDE_CONFIG_DIR).toBe(join(fakeUserHome, ".claude"));
+      expect(tildeEnv.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR).toBe("~/.claude");
+
+      // Verify Claude panel account label does NOT leak `my-secret-repo` from rebased CLAUDE_CONFIG_DIR
+      process.env.CLAUDE_CONFIG_DIR = fakeEnv.CLAUDE_CONFIG_DIR;
+      process.env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR = fakeEnv.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR;
+      const outputs: string[] = [];
+      const runEntry = entrypointMod.runCliStatuslineEntrypoint as unknown as (
+        argv: readonly string[],
+        deps?: Record<string, unknown>,
+      ) => Promise<void>;
+      await runEntry(["claude"], {
+        stdinText: JSON.stringify({
+          session_id: "s-label-check",
+          cwd: "/tmp/work",
+          model: { display_name: "Claude Opus" },
+        }),
+        cacheDir: join(root, "cache"),
+        roots: [join(root, "empty-projects")],
+        writeStdout: (s: string) => outputs.push(s),
+        spawnBackground: () => undefined,
+      });
+      expect(outputs).toHaveLength(1);
+      expect(stripAnsi(outputs[0]!)).not.toContain("my-secret-repo");
+
+      // Also verify `CLAUDE_CONFIG_DIR=~/.claude` does not label the account with `~`
+      const savedHome = process.env.HOME;
+      try {
+        process.env.HOME = fakeUserHome;
+        process.env.CLAUDE_CONFIG_DIR = tildeEnv.CLAUDE_CONFIG_DIR;
+        process.env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR = tildeEnv.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR;
+        const tildeOutputs: string[] = [];
+        await runEntry(["claude"], {
+          stdinText: JSON.stringify({
+            session_id: "s-tilde-label-check",
+            cwd: "/tmp/work",
+            model: { display_name: "Claude Opus" },
+          }),
+          cacheDir: join(root, "cache"),
+          roots: [join(root, "empty-projects")],
+          writeStdout: (s: string) => tildeOutputs.push(s),
+          spawnBackground: () => undefined,
+        });
+        expect(tildeOutputs).toHaveLength(1);
+        expect(stripAnsi(tildeOutputs[0]!)).not.toContain("[~]");
+        expect(stripAnsi(tildeOutputs[0]!)).not.toContain("(~)");
+        expect(stripAnsi(tildeOutputs[0]!)).not.toMatch(/(?:^|\s|\|)~/);
+      } finally {
+        if (savedHome === undefined) delete process.env.HOME;
+        else process.env.HOME = savedHome;
+      }
+    } finally {
+      process.chdir(origCwd);
+      if (savedClaudeCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = savedClaudeCfg;
+      if (savedRawClaude === undefined) delete process.env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR;
+      else process.env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR = savedRawClaude;
+    }
+  });
 });

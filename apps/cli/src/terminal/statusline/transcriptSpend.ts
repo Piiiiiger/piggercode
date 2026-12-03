@@ -15,6 +15,8 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
+import { expandHomeDirPath } from '@piggercode/cli-common/expandHomeDirPath';
+
 import { estimateTokenCost, PRICING_SCHEMA_VERSION, resolveModelFamily } from './pricing';
 
 export type StatuslineProviderKind = 'claude' | 'codex' | 'agy';
@@ -72,7 +74,8 @@ const AGY_NEEDLE_A_BUF = Buffer.from('"input_tokens"');
 const AGY_NEEDLE_B_BUF = Buffer.from('"output_tokens"');
 
 export function defaultStatuslineCacheDir(home: string = homedir()): string {
-  const base = process.env.XDG_CACHE_HOME?.trim() || join(home, '.cache');
+  const rawXdg = process.env.XDG_CACHE_HOME?.trim();
+  const base = (rawXdg ? expandHomeDirPath(rawXdg, process.env) : '') || join(home, '.cache');
   return join(base, 'piggercode', 'statusline');
 }
 
@@ -527,10 +530,12 @@ export function resolveDefaultProviderSpendRoots(
   transcriptPath?: string | null,
 ): string[] {
   const roots = new Set<string>();
-  const piggerHome = env.PIGGERCODE_HOME_DIR?.trim() || join(home, '.piggercode');
+  const rawPiggerHome = env.PIGGERCODE_HOME_DIR?.trim();
+  const piggerHome = (rawPiggerHome ? expandHomeDirPath(rawPiggerHome, env) : '') || join(home, '.piggercode');
 
   if (provider === 'claude') {
-    const activeClaudeDir = env.CLAUDE_CONFIG_DIR?.trim() || join(home, '.claude');
+    const rawClaudeDir = env.CLAUDE_CONFIG_DIR?.trim();
+    const activeClaudeDir = (rawClaudeDir ? expandHomeDirPath(rawClaudeDir, env) : '') || join(home, '.claude');
     roots.add(join(activeClaudeDir, 'projects'));
     roots.add(join(home, '.claude', 'projects'));
     const csHomes = join(piggerHome, 'connected-services', 'homes');
@@ -547,7 +552,8 @@ export function resolveDefaultProviderSpendRoots(
       }
     }
   } else if (provider === 'codex') {
-    const activeCodexHome = env.CODEX_HOME?.trim() || join(home, '.codex');
+    const rawCodexHome = env.CODEX_HOME?.trim();
+    const activeCodexHome = (rawCodexHome ? expandHomeDirPath(rawCodexHome, env) : '') || join(home, '.codex');
     roots.add(join(activeCodexHome, 'sessions'));
     roots.add(join(home, '.codex', 'sessions'));
   } else {

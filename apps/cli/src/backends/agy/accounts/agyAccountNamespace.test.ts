@@ -43,6 +43,14 @@ describe('wrapAgyLaunchInLoginNamespace', () => {
     expect(wrapped.args.slice(wrapped.args.indexOf('-c') + 2)).toEqual([
       'sh', '/logins/b; rm -rf /', '/bin/agy', '--conversation=c1', '--prompt-interactive=$(touch x)',
     ]);
+
+    const stripped = wrapAgyLaunchInLoginNamespace({
+      accountHomeDir: '/logins/b',
+      cli: { command: '/bin/agy', args: [] },
+      stripPwd: true,
+    });
+    const strippedScript = stripped.args[stripped.args.indexOf('-c') + 1]!;
+    expect(strippedScript).toContain('unset PIGGERCODE_AGY_LOGIN_LINK PIGGERCODE_AGY_LOGIN_UID PWD OLDPWD');
   });
 });
 
@@ -127,5 +135,20 @@ describe.runIf(process.platform === 'linux' && (() => {
       env: { ...process.env, HOME: home, [AGY_LOGIN_LINK_ENV_VAR]: join(home, 'removed-link') },
       encoding: 'utf8',
     })).toThrow();
+
+    // When `stripPwd` is requested on a shared/network mount, neither PWD nor OLDPWD leaks into the child environment.
+    const pwdChecked = wrapAgyLaunchInLoginNamespace({
+      accountHomeDir: login,
+      cli: {
+        command: process.execPath,
+        args: ['-e', 'process.stdout.write(JSON.stringify({ pwd: process.env.PWD ?? null, oldpwd: process.env.OLDPWD ?? null }))'],
+      },
+      stripPwd: true,
+    });
+    const pwdSeen = JSON.parse(execFileSync(pwdChecked.command, pwdChecked.args, {
+      env: { ...process.env, HOME: home, PWD: '/mnt/stalled-share', OLDPWD: '/mnt/prev-share' },
+      encoding: 'utf8',
+    })) as { pwd: string | null; oldpwd: string | null };
+    expect(pwdSeen).toEqual({ pwd: null, oldpwd: null });
   });
 });

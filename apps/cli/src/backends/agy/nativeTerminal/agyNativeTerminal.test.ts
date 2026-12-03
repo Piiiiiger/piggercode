@@ -202,11 +202,20 @@ describe('planAgyNativeTerminalLaunch', () => {
       expect(typeof command).toBe('string');
 
       // agy runs it with `sh -c`, the state as JSON on stdin, in its own environment.
-      const statePath = join(await tempDir(), 'state.json');
+      // Even when a shadowed `cat` sits ahead on PATH, the title command resolves system tools from
+      // `/usr/bin:/bin`, runs from `/`, and writes via a PID-scoped `.$$.tmp` file without colliding.
+      const poisonBin = await tempDir();
+      const poisonCat = join(poisonBin, 'cat');
+      await writeFile(poisonCat, '#!/bin/sh\nexit 99\n', { mode: 0o755 });
+      expect(command).toContain('cd / && PATH=/usr/bin:/bin &&');
+      expect(command).toContain('.$$.tmp');
+
+      const stateDir = await tempDir();
+      const statePath = join(stateDir, 'state.json');
       const state = JSON.stringify({ conversation_id: FIRST, agent_state: 'working' });
       const run = spawnSync('sh', ['-c', command!], {
         input: state,
-        env: { ...process.env, [AGY_STATE_FILE_ENV_VAR]: statePath },
+        env: { ...process.env, PATH: `${poisonBin}:${process.env.PATH ?? '/usr/bin:/bin'}`, [AGY_STATE_FILE_ENV_VAR]: statePath },
         encoding: 'utf8',
       });
       expect(run.status).toBe(0);
@@ -581,6 +590,32 @@ describe('agy native terminal launch on a login', () => {
     const { provider } = await setup({ requestLaunchAccount: async () => ({ error: 'No daemon running' }) });
     const launch = await provider.planLaunch(planArgs);
     expect(launch.cli.command).toBe('/opt/agy');
+  });
+
+  it('strips PWD and OLDPWD only when the session directory is on a shared or network mount, preserving PATH verbatim', async () => {
+    vi.stubEnv('PWD', '/home/u/code/repo');
+    vi.stubEnv('OLDPWD', '/home/u/code');
+    vi.stubEnv('PATH', 'node_modules/.bin:/usr/bin:/bin');
+    try {
+      const shared = await setup({
+        isNetworkMount: () => true,
+        requestLaunchAccount: async () => ({ ok: true as const, accountId: 'b', accountHomeDir: '/logins/b', unavailable: [] }),
+      });
+      const sharedLaunch = await shared.provider.planLaunch({ ...planArgs, directory: '/home/u/code/repo' });
+      expect(sharedLaunch.env.PWD).toBeUndefined();
+      expect(sharedLaunch.env.OLDPWD).toBeUndefined();
+      expect(sharedLaunch.env.PATH).toBe('node_modules/.bin:/usr/bin:/bin');
+      const nsScript = sharedLaunch.cli.args[sharedLaunch.cli.args.indexOf('-c') + 1]!;
+      expect(nsScript).toContain('unset PIGGERCODE_AGY_LOGIN_LINK PIGGERCODE_AGY_LOGIN_UID PWD OLDPWD');
+
+      const local = await setup({ isNetworkMount: () => false });
+      const localLaunch = await local.provider.planLaunch({ ...planArgs, directory: '/srv/local-repo' });
+      expect(localLaunch.env.PWD).toBe('/home/u/code/repo');
+      expect(localLaunch.env.OLDPWD).toBe('/home/u/code');
+      expect(localLaunch.env.PATH).toBe('node_modules/.bin:/usr/bin:/bin');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('files what agy reports under the login it runs on, with the runner and the process count', async () => {

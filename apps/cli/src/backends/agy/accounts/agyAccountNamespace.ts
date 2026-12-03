@@ -29,15 +29,20 @@ export const AGY_LOGIN_UID_ENV_VAR = 'PIGGERCODE_AGY_LOGIN_UID';
 /** Tells agy to read and write its OAuth token file directly instead of probing or using a desktop D-Bus keyring. */
 export const AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR = 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE';
 
-const NAMESPACE_SCRIPT = [
-  `{ [ -z "\${${AGY_LOGIN_LINK_ENV_VAR}:-}" ] || [ "$(readlink -f -- "$${AGY_LOGIN_LINK_ENV_VAR}")" = "$1" ]; }`,
-  `{ [ -z "\${${AGY_LOGIN_UID_ENV_VAR}:-}" ] || [ ! -f "$1/.piggercode-uid" ] || [ "$(tr -d '\\r\\n' < "$1/.piggercode-uid")" = "$${AGY_LOGIN_UID_ENV_VAR}" ]; }`,
-  `unset ${AGY_LOGIN_LINK_ENV_VAR} ${AGY_LOGIN_UID_ENV_VAR}`,
-  `mount --bind "$1/${AGY_TOKEN_PATH_PARTS.join('/')}" "$HOME/${AGY_TOKEN_PATH_PARTS.join('/')}"`,
-  `mount --bind "$1/${AGY_CREDENTIAL_DIR_PARTS.join('/')}" "$HOME/${AGY_CREDENTIAL_DIR_PARTS.join('/')}"`,
-  'shift',
-  'exec setpriv --ambient-caps=-all --inh-caps=-all -- "$@"',
-].join(' && ');
+function buildNamespaceScript(stripPwd: boolean): string {
+  const unsetVars = stripPwd
+    ? `${AGY_LOGIN_LINK_ENV_VAR} ${AGY_LOGIN_UID_ENV_VAR} PWD OLDPWD`
+    : `${AGY_LOGIN_LINK_ENV_VAR} ${AGY_LOGIN_UID_ENV_VAR}`;
+  return [
+    `{ [ -z "\${${AGY_LOGIN_LINK_ENV_VAR}:-}" ] || [ "$(readlink -f -- "$${AGY_LOGIN_LINK_ENV_VAR}")" = "$1" ]; }`,
+    `{ [ -z "\${${AGY_LOGIN_UID_ENV_VAR}:-}" ] || [ ! -f "$1/.piggercode-uid" ] || [ "$(tr -d '\\r\\n' < "$1/.piggercode-uid")" = "$${AGY_LOGIN_UID_ENV_VAR}" ]; }`,
+    `unset ${unsetVars}`,
+    `mount --bind "$1/${AGY_TOKEN_PATH_PARTS.join('/')}" "$HOME/${AGY_TOKEN_PATH_PARTS.join('/')}"`,
+    `mount --bind "$1/${AGY_CREDENTIAL_DIR_PARTS.join('/')}" "$HOME/${AGY_CREDENTIAL_DIR_PARTS.join('/')}"`,
+    'shift',
+    'exec setpriv --ambient-caps=-all --inh-caps=-all -- "$@"',
+  ].join(' && ');
+}
 
 const UNSHARE_ARGS = ['--user', '--map-current-user', '--keep-caps', '--mount'] as const;
 
@@ -45,10 +50,12 @@ const UNSHARE_ARGS = ['--user', '--map-current-user', '--keep-caps', '--mount'] 
 export function wrapAgyLaunchInLoginNamespace(params: Readonly<{
   accountHomeDir: string;
   cli: Readonly<{ command: string; args: readonly string[] }>;
+  /** Clears inherited/shell-synthesized `PWD` and `OLDPWD` when `agy` starts in a shared/network mount. */
+  stripPwd?: boolean;
 }>): Readonly<{ command: string; args: string[] }> {
   return {
     command: 'unshare',
-    args: [...UNSHARE_ARGS, 'sh', '-c', NAMESPACE_SCRIPT, 'sh', params.accountHomeDir, params.cli.command, ...params.cli.args],
+    args: [...UNSHARE_ARGS, 'sh', '-c', buildNamespaceScript(params.stripPwd === true), 'sh', params.accountHomeDir, params.cli.command, ...params.cli.args],
   };
 }
 

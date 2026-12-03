@@ -44,6 +44,7 @@ import type { NativeTerminalActivity } from '@/terminal/nativeTerminal/nativeTer
 import { createOwnTerminalPane, type OwnTerminalPane } from '@/terminal/nativeTerminal/ownTerminalPane';
 import type { NativeTerminalControls, NativeTerminalProvider } from '@/terminal/nativeTerminal/runNativeTerminal';
 import type { NativeTerminalCliSpec, NativeTerminalSessionClient } from '@/terminal/nativeTerminal/runNativeTerminalSession';
+import { isSharedOrNetworkMount } from '@/terminal/statusline/gitInfo';
 import { resolveCliStatuslineShellCommand } from '@/terminal/statusline/resolveStatuslineLaunch';
 import { logger } from '@/ui/logger';
 import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSessionDetectionEnv';
@@ -74,7 +75,7 @@ export const AGY_STATE_TITLE_SETTING = {
   type: 'command',
   // Even when the user's own settings turn their title command off.
   enabled: true,
-  command: `cat > "$${AGY_STATE_FILE_ENV_VAR}.tmp" && mv -f "$${AGY_STATE_FILE_ENV_VAR}.tmp" "$${AGY_STATE_FILE_ENV_VAR}"`,
+  command: `cd / && PATH=/usr/bin:/bin && cat > "$${AGY_STATE_FILE_ENV_VAR}.$$.tmp" && mv -f "$${AGY_STATE_FILE_ENV_VAR}.$$.tmp" "$${AGY_STATE_FILE_ENV_VAR}"`,
 };
 const BASE_AGY_SESSION_SETTINGS = {
   altScreenMode: 'always',
@@ -85,10 +86,22 @@ const AGY_SESSION_SETTINGS = JSON.stringify(BASE_AGY_SESSION_SETTINGS);
 /** How often the state file is read: how late a notification can be, for one small read a second. */
 const STATE_READ_INTERVAL_MS = 1_000;
 
-/** The environment agy starts in, with the file its title command keeps its state in. */
-export function agyLaunchEnv(statePath: string): NodeJS.ProcessEnv {
+/**
+ * The environment agy starts in, with the file its title command keeps its state in.
+ * In a shared/network folder, `PWD` and `OLDPWD` are cleared (`PATH` stays untouched): POSIX `/bin/sh` (`dash` and
+ * `bash`) stats `$PWD` and `.` before parsing `-c` whenever `PWD` is set, which blocks past agy's 5s statusline/title
+ * runner timeout while an SSHFS mount is reconnecting; with `PWD` unset `/bin/sh` reads kernel dentry RAM (`getcwd`).
+ */
+export function agyLaunchEnv(
+  statePath: string,
+  options?: Readonly<{ directory?: string | null; isNetworkMount?: (path: string) => boolean }>,
+): NodeJS.ProcessEnv {
   const env = stripNestedSessionDetectionEnv(process.env);
   delete env[PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR];
+  if (options?.directory && (options.isNetworkMount ?? isSharedOrNetworkMount)(options.directory)) {
+    delete env.PWD;
+    delete env.OLDPWD;
+  }
   env[AGY_STATE_FILE_ENV_VAR] = statePath;
   return env;
 }
@@ -115,6 +128,8 @@ export type AgyNativeTerminalDeps = Readonly<{
   resolveStatusLineCommand?: () => Promise<string | null>;
   /** Syncs ~/.gemini/config/rules/piggercode-shared-folders.md on machines with accepted shared-folder computers. */
   syncSharedFoldersRule?: (realHomeDir: string) => Promise<void>;
+  /** Whether the session directory sits on a shared or network filesystem. */
+  isNetworkMount?: (path: string) => boolean;
 }>;
 
 export async function syncAgySharedFoldersRule(params: Readonly<{
@@ -204,6 +219,7 @@ async function materializeAgySessionAuditCustomizations(params: Readonly<{
   const hookScriptPath = join(agentsDir, 'piggercode-audit-pre-invocation.mjs');
   const hookScriptSource = [
     "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
+    'if (process.platform !== "win32") { try { process.chdir("/"); } catch {} }',
     `const lastFile = ${JSON.stringify(lastInjectedPath)};`,
     'const promptFile = process.env.PIGGERCODE_AUDIT_PROMPT_FILE ?? "";',
     'const current = promptFile && existsSync(promptFile) ? readFileSync(promptFile, "utf8").trim() : "";',
@@ -266,9 +282,11 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
     flavor: 'agy',
     name: 'Antigravity',
     logPrefix: '[agy-terminal]',
-    planLaunch: async ({ resumeId, firstPrompt, controls, agyAccountAssignment, audit, rotateAuditWiring }) => {
+    planLaunch: async ({ directory, resumeId, firstPrompt, controls, agyAccountAssignment, audit, rotateAuditWiring }) => {
       const runnerKey = randomUUID();
       const resume = resumeId?.trim() || null;
+      const isNetworkMount = deps.isNetworkMount ?? isSharedOrNetworkMount;
+      const onNetworkMount = Boolean(directory && isNetworkMount(directory));
       // Once the real home joined the logins, its own login is no fallback: it may be one the person removed.
       const homeAdopted = await deps.isHomeAdopted();
       const fallbackAccount = homeAdopted ? null : { accountId: AGY_DEFAULT_ACCOUNT_ID, homeDir: null };
@@ -316,7 +334,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         const statePath = join(stateDir, 'state.json');
         const extraDirArgs = audit ? [`--add-dir=${stateDir}`] : [];
         const cli = { command: agy.command, args: [...agy.args, ...extraDirArgs, ...launch.args] };
-        const env = agyLaunchEnv(statePath);
+        const env = agyLaunchEnv(statePath, { directory, isNetworkMount });
         if (audit) {
           env.PIGGERCODE_AUDIT_PROMPT_FILE = audit.promptFilePath;
           env.PIGGERCODE_AUDIT_ENDPOINT_URL = audit.httpAuditUrl;
@@ -351,7 +369,13 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
           });
         };
         return {
-          cli: plan.accountHomeDir ? wrapAgyLaunchInLoginNamespace({ accountHomeDir: plan.accountHomeDir, cli }) : cli,
+          cli: plan.accountHomeDir
+            ? wrapAgyLaunchInLoginNamespace({
+                accountHomeDir: plan.accountHomeDir,
+                cli,
+                ...(onNetworkMount ? { stripPwd: true } : {}),
+              })
+            : cli,
           env,
           beforeStart: async () => {
             await checkTargetCurrent();

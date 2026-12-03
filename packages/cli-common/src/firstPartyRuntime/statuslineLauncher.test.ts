@@ -34,6 +34,18 @@ async function createStatuslinePayload(rootDir: string, versionId: string): Prom
       '  if (mode === "throw-test") {',
       `    throw new Error("boom-from-${versionId}");`,
       '  }',
+      '  if (mode === "cwd-env-probe" || mode === "__refresh-claude-quota") {',
+      '    process.stdout.write(JSON.stringify({',
+      '      cwd: process.cwd(),',
+      '      home: process.env.PIGGERCODE_HOME_DIR ?? null,',
+      '      claude: process.env.CLAUDE_CONFIG_DIR ?? null,',
+      '      rawClaude: process.env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR ?? null,',
+      '      codex: process.env.CODEX_HOME ?? null,',
+      '      xdg: process.env.XDG_CACHE_HOME ?? null,',
+      '      arg1: argv[1] ?? null,',
+      '    }) + "\\n");',
+      '    return;',
+      '  }',
       `  process.stdout.write(\`panel:${versionId}:\${mode}\\n\`);`,
       '}',
       '',
@@ -97,6 +109,61 @@ describe('statuslineLauncher & protected version pruning', () => {
       expect(afterPrune.status).toBe(0);
       expect(afterPrune.stdout).toBe('panel:0.3.60:agy\n');
       expect(afterPrune.stderr).toBe('');
+
+      if (process.platform !== 'win32') {
+        const launchSubdir = join(homeDir, 'workspace-subdir');
+        await mkdir(launchSubdir, { recursive: true });
+        const relHomeDir = join(launchSubdir, '.pc-rel');
+        await installVersionedPayload({
+          componentId: 'happier-cli',
+          processEnv: { ...process.env, PIGGERCODE_HOME_DIR: relHomeDir },
+          versionId: '0.3.60',
+          payloadRoot: await createStatuslinePayload(homeDir, '0.3.60-rel'),
+        });
+        const relLauncherPath = join(relHomeDir, 'cli', 'statusline.mjs');
+        const fakeHome = join(homeDir, 'fake-user-home');
+        await mkdir(fakeHome, { recursive: true });
+        const probed = spawnSync(
+          process.execPath,
+          ['--no-warnings', '--no-deprecation', relLauncherPath, '__refresh-claude-quota', '~/.claude-arg'],
+          {
+            cwd: launchSubdir,
+            env: {
+              ...process.env,
+              HOME: fakeHome,
+              PIGGERCODE_HOME_DIR: ' .pc-rel ',
+              CLAUDE_CONFIG_DIR: ' .claude-custom ',
+              CODEX_HOME: '~/.codex-tilde',
+              XDG_CACHE_HOME: '.xdg-cache',
+            },
+            encoding: 'utf8',
+            input: '{}',
+          },
+        );
+        expect(probed.status).toBe(0);
+        expect(JSON.parse(probed.stdout)).toEqual({
+          cwd: '/',
+          home: relHomeDir,
+          claude: join(launchSubdir, '.claude-custom'),
+          rawClaude: ' .claude-custom ',
+          codex: join(fakeHome, '.codex-tilde'),
+          xdg: join(launchSubdir, '.xdg-cache'),
+          arg1: join(fakeHome, '.claude-arg'),
+        });
+
+        const relErr = spawnSync(
+          process.execPath,
+          ['--no-warnings', '--no-deprecation', relLauncherPath, 'throw-test'],
+          {
+            cwd: launchSubdir,
+            env: { ...process.env, PIGGERCODE_HOME_DIR: ' .pc-rel ' },
+            encoding: 'utf8',
+            input: '{}',
+          },
+        );
+        expect(relErr.status).toBe(0);
+        expect(existsSync(join(relHomeDir, 'cache', 'statusline', 'statusline-last-error.json'))).toBe(true);
+      }
 
       const runtimeErr = runLauncher(['throw-test']);
       expect(runtimeErr.status).toBe(0);

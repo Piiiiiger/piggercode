@@ -13,8 +13,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { expandHomeDirPath, resolveHomeDirFromEnvironment } from '@piggercode/cli-common/expandHomeDirPath';
 
 import { readClaudeTranscriptActivity } from './claudeActivity';
 
@@ -119,11 +121,58 @@ function resolveConnectedClaudeAccountLabel(env: NodeJS.ProcessEnv): string | nu
       // Ignore malformed env marker.
     }
   }
-  const cfg = env.CLAUDE_CONFIG_DIR?.trim();
-  if (cfg && cfg !== join(homedir(), '.claude')) {
+  const rawCfg = (env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR ?? env.CLAUDE_CONFIG_DIR)?.trim();
+  const cfg = rawCfg ? expandHomeDirPath(rawCfg, env) : '';
+  const defaultClaudeDir = join(resolveHomeDirFromEnvironment(env), '.claude');
+  if (cfg && cfg !== defaultClaudeDir && cfg !== join(homedir(), '.claude')) {
     return cfg.split('/').filter(Boolean).at(-2) ?? null;
   }
   return null;
+}
+
+export function relocateStatuslineProcessCwd(
+  argv: readonly string[] = [],
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const outArgv = [...argv];
+  if (platform === 'win32') {
+    return outArgv;
+  }
+  let initialCwd = '';
+  try {
+    initialCwd = process.cwd();
+  } catch {
+    initialCwd = '';
+  }
+  const mode = (outArgv[0] ?? '').trim();
+  if (mode === '__refresh-claude-quota' && typeof outArgv[1] === 'string') {
+    const expandedArg = expandHomeDirPath(outArgv[1].trim(), env, platform);
+    if (expandedArg) {
+      outArgv[1] = !isAbsolute(expandedArg) && initialCwd ? resolve(initialCwd, expandedArg) : expandedArg;
+    }
+  }
+  if (env.CLAUDE_CONFIG_DIR !== undefined && env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR === undefined) {
+    env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR = env.CLAUDE_CONFIG_DIR;
+  }
+  for (const key of ['PIGGERCODE_HOME_DIR', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CACHE_HOME'] as const) {
+    const rawVal = env[key];
+    const trimmedVal = typeof rawVal === 'string' ? rawVal.trim() : '';
+    if (trimmedVal) {
+      const expandedVal = expandHomeDirPath(trimmedVal, env, platform);
+      if (!isAbsolute(expandedVal) && initialCwd) {
+        env[key] = resolve(initialCwd, expandedVal);
+      } else if (expandedVal !== rawVal) {
+        env[key] = expandedVal;
+      }
+    }
+  }
+  try {
+    process.chdir('/');
+  } catch {
+    // Best-effort working directory release.
+  }
+  return outArgv;
 }
 
 function windowStartFromResetIso(resetsAt: string | null | undefined, lengthMs: number, nowMs: number): number | null {
@@ -425,7 +474,8 @@ export async function runCliStatuslineEntrypoint(
   });
 
   if (mode === '__refresh-claude-quota') {
-    const claudeConfigDir = argv[1]?.trim() || process.env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude');
+    const rawClaudeDir = argv[1]?.trim() || process.env.CLAUDE_CONFIG_DIR?.trim() || '';
+    const claudeConfigDir = (rawClaudeDir ? expandHomeDirPath(rawClaudeDir, process.env) : '') || join(homedir(), '.claude');
     await refreshClaudeQuotaCacheFile({ claudeConfigDir, ...(deps?.cacheDir ? { cacheDir: deps.cacheDir } : {}) });
     return;
   }
@@ -599,7 +649,8 @@ function isDirectCliExecution(): boolean {
 }
 
 if (process.env.PIGGERCODE_CLI_DIST_INTEGRITY_PROBE !== '1' && isDirectCliExecution()) {
-  void runCliStatuslineEntrypoint(process.argv.slice(2)).catch((err) => {
+  const relocatedArgv = relocateStatuslineProcessCwd(process.argv.slice(2));
+  void runCliStatuslineEntrypoint(relocatedArgv).catch((err) => {
     try {
       const cacheDir = defaultStatuslineCacheDir();
       mkdirSync(cacheDir, { recursive: true });

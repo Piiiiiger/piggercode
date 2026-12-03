@@ -22,7 +22,7 @@ import {
   resolveFirstPartyInstallLayout,
   resolveInstalledFirstPartyComponentPaths,
 } from '@piggercode/cli-common/firstPartyRuntime';
-import { resolveHappyHomeDirFromEnvironment } from '@piggercode/cli-common/providers';
+import { expandHomeDirPath, resolveHappyHomeDirFromEnvironment } from '@piggercode/cli-common/providers';
 import type { PublicReleaseRingId } from '@piggercode/release-runtime/releaseRings';
 import { parse as parseToml, stringify as stringifyToml, type TomlTable, type TomlValue } from 'smol-toml';
 
@@ -586,62 +586,56 @@ function isRecognizedStatuslineJsRuntimeToken(token: string): boolean {
  * are never misidentified as PiggerCode-owned entries.
  */
 function parseSimpleQuotedShellArgv(command: string, platform: NodeJS.Platform): string[] | null {
-  const trimmed = command.trim();
-  if (!trimmed) return null;
+  if (!command) return null;
 
   const tokens: string[] = [];
   let i = 0;
-  while (i < trimmed.length) {
-    while (i < trimmed.length && /\s/.test(trimmed[i]!)) i += 1;
-    if (i >= trimmed.length) break;
-
-    const ch = trimmed[i]!;
-    if (ch === '|' || ch === '&' || ch === ';' || ch === '<' || ch === '>' || ch === '`' || ch === '\n' || ch === '\r') {
-      return null;
-    }
+  while (i < command.length) {
+    while (i < command.length && (command[i] === ' ' || command[i] === '\t')) i += 1;
+    if (i >= command.length) break;
 
     let token = '';
     let progressed = false;
-    while (i < trimmed.length && !/\s/.test(trimmed[i]!)) {
-      const c = trimmed[i]!;
-      if (c === '|' || c === '&' || c === ';' || c === '<' || c === '>' || c === '`') {
+    while (i < command.length && command[i] !== ' ' && command[i] !== '\t') {
+      const c = command[i]!;
+      if (c === '|' || c === '&' || c === ';' || c === '<' || c === '>' || c === '`' || c === '\n' || c === '\r') {
         return null;
       }
       if (c === "'") {
         i += 1;
-        while (i < trimmed.length && trimmed[i] !== "'") {
-          token += trimmed[i]!;
+        while (i < command.length && command[i] !== "'") {
+          token += command[i]!;
           i += 1;
         }
-        if (i >= trimmed.length) return null;
+        if (i >= command.length) return null;
         i += 1; // consume closing '
         progressed = true;
       } else if (c === '"') {
         i += 1;
-        while (i < trimmed.length) {
-          if (trimmed[i] === '"') {
-            if (platform === 'win32' && trimmed[i + 1] === '"') {
+        while (i < command.length) {
+          if (command[i] === '"') {
+            if (platform === 'win32' && command[i + 1] === '"') {
               token += '"';
               i += 2;
               continue;
             }
             break;
           }
-          if (platform !== 'win32' && trimmed[i] === '\\' && i + 1 < trimmed.length) {
-            const next = trimmed[i + 1]!;
+          if (platform !== 'win32' && command[i] === '\\' && i + 1 < command.length) {
+            const next = command[i + 1]!;
             if (next === '"' || next === '\\' || next === '$' || next === '`') {
               token += next;
               i += 2;
               continue;
             }
           }
-          if (platform !== 'win32' && (trimmed[i] === '$' || trimmed[i] === '`')) {
+          if (platform !== 'win32' && (command[i] === '$' || command[i] === '`')) {
             return null;
           }
-          token += trimmed[i]!;
+          token += command[i]!;
           i += 1;
         }
-        if (i >= trimmed.length) return null;
+        if (i >= command.length) return null;
         i += 1; // consume closing "
         progressed = true;
       } else {
@@ -1091,8 +1085,10 @@ export function collectConfigReferencedManagedCliVersionIds(params?: Readonly<{
   const processEnv = params?.processEnv ?? process.env;
   const platform = params?.platform ?? process.platform;
   const home = params?.homeDir ?? homedir();
-  const claudeConfigDir = params?.claudeConfigDir ?? (processEnv.CLAUDE_CONFIG_DIR?.trim() || join(home, '.claude'));
-  const codexHome = params?.codexHome ?? (processEnv.CODEX_HOME?.trim() || join(home, '.codex'));
+  const rawClaudeDir = processEnv.CLAUDE_CONFIG_DIR?.trim();
+  const rawCodexHome = processEnv.CODEX_HOME?.trim();
+  const claudeConfigDir = params?.claudeConfigDir ?? ((rawClaudeDir ? expandHomeDirPath(rawClaudeDir, processEnv, platform) : '') || join(home, '.claude'));
+  const codexHome = params?.codexHome ?? ((rawCodexHome ? expandHomeDirPath(rawCodexHome, processEnv, platform) : '') || join(home, '.codex'));
 
   const found = new Set<string>();
   const maybeRecord = (entry: Readonly<{ channel: PublicReleaseRingId; versionId: string }> | null) => {
@@ -1166,8 +1162,10 @@ export function repairManagedStatuslineLocalConfigs(params?: Readonly<{
   const processEnv = params?.processEnv ?? process.env;
   const platform = params?.platform ?? process.platform;
   const home = params?.homeDir ?? homedir();
-  const claudeConfigDir = params?.claudeConfigDir ?? (processEnv.CLAUDE_CONFIG_DIR?.trim() || join(home, '.claude'));
-  const codexHome = params?.codexHome ?? (processEnv.CODEX_HOME?.trim() || join(home, '.codex'));
+  const rawClaudeDir = processEnv.CLAUDE_CONFIG_DIR?.trim();
+  const rawCodexHome = processEnv.CODEX_HOME?.trim();
+  const claudeConfigDir = params?.claudeConfigDir ?? ((rawClaudeDir ? expandHomeDirPath(rawClaudeDir, processEnv, platform) : '') || join(home, '.claude'));
+  const codexHome = params?.codexHome ?? ((rawCodexHome ? expandHomeDirPath(rawCodexHome, processEnv, platform) : '') || join(home, '.codex'));
 
   const claudeSettingsPath = join(claudeConfigDir, 'settings.json');
   const agySettingsPath = join(home, '.gemini', 'antigravity-cli', 'settings.json');

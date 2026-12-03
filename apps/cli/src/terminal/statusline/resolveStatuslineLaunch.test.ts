@@ -322,7 +322,7 @@ describe('resolveStatuslineLaunch', () => {
       codexUpdated: false,
     });
 
-    // Composite / user-wrapped commands are never rewritten
+    // Composite / user-wrapped commands and unquoted multi-line scripts are never rewritten
     const compositeCmd = `'${wrapperPath}' '${staleEntrypoint}' 'claude' | sed 's/x/y/'`;
     expect(
       rewriteStaleManagedStatuslineShellCommand(compositeCmd, {
@@ -331,5 +331,30 @@ describe('resolveStatuslineLaunch', () => {
         platform: 'linux',
       }),
     ).toBeNull();
+
+    for (const newlineInjected of [
+      `\n'${wrapperPath}' '${staleEntrypoint}' 'agy'`,
+      `'${wrapperPath}' '${staleEntrypoint}' 'agy'\n`,
+      `'${wrapperPath}'\n'${staleEntrypoint}' 'agy'`,
+      `'${wrapperPath}' '${staleEntrypoint}'\n 'agy'`,
+      `'${wrapperPath}' '${staleEntrypoint}'\r 'agy'`,
+    ]) {
+      expect(
+        rewriteStaleManagedStatuslineShellCommand(newlineInjected, {
+          expectedProvider: 'agy',
+          processEnv: { ...process.env, PIGGERCODE_HOME_DIR: happyHome },
+          platform: 'linux',
+        }),
+      ).toBeNull();
+    }
+
+    // Horizontal padding (spaces/tabs) still matches cleanly
+    expect(
+      rewriteStaleManagedStatuslineShellCommand(` \t '${wrapperPath}' '${staleEntrypoint}' 'agy' \t `, {
+        expectedProvider: 'agy',
+        processEnv: { ...process.env, PIGGERCODE_HOME_DIR: happyHome },
+        platform: 'linux',
+      }),
+    ).toBe(`'${directNodePath}' '--no-warnings' '--no-deprecation' '${expectedLauncher}' 'agy'`);
   });
 });

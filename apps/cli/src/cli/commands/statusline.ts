@@ -1,8 +1,13 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { expandHomeDirPath } from '@piggercode/cli-common/expandHomeDirPath';
+
 import type { CommandContext } from '@/cli/commandRegistry';
-import { runCliStatuslineEntrypoint } from '@/terminal/statusline/cliStatuslineEntrypoint';
+import {
+  relocateStatuslineProcessCwd,
+  runCliStatuslineEntrypoint,
+} from '@/terminal/statusline/cliStatuslineEntrypoint';
 import {
   installStatuslineIntoLocalConfigs,
   repairManagedStatuslineLocalConfigs,
@@ -13,7 +18,8 @@ export async function handleStatuslineCliCommand(context: CommandContext): Promi
   const sub = context.args[1]?.trim() ?? 'setup';
 
   if (sub === 'claude' || sub === 'agy' || sub === 'codex' || sub === '__refresh-claude-quota' || sub === '__refresh-panel-snapshot') {
-    await runCliStatuslineEntrypoint(context.args.slice(1));
+    const relocatedArgs = relocateStatuslineProcessCwd(context.args.slice(1));
+    await runCliStatuslineEntrypoint(relocatedArgs);
     return;
   }
 
@@ -33,10 +39,12 @@ export async function handleStatuslineCliCommand(context: CommandContext): Promi
 
   if (sub === 'repair') {
     const home = homedir();
+    const rawClaudeDir = process.env.CLAUDE_CONFIG_DIR?.trim();
+    const rawCodexHome = process.env.CODEX_HOME?.trim();
     const report = repairManagedStatuslineLocalConfigs({
       homeDir: home,
-      claudeConfigDir: process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, '.claude'),
-      codexHome: process.env.CODEX_HOME?.trim() || join(home, '.codex'),
+      claudeConfigDir: (rawClaudeDir ? expandHomeDirPath(rawClaudeDir, process.env) : '') || join(home, '.claude'),
+      codexHome: (rawCodexHome ? expandHomeDirPath(rawCodexHome, process.env) : '') || join(home, '.codex'),
       processEnv: process.env,
     });
     console.log(JSON.stringify(report, null, 2));
@@ -58,13 +66,15 @@ export async function handleStatuslineCliCommand(context: CommandContext): Promi
   }
 
   const home = homedir();
+  const rawClaudeDir = process.env.CLAUDE_CONFIG_DIR?.trim();
+  const rawCodexHome = process.env.CODEX_HOME?.trim();
   const report = installStatuslineIntoLocalConfigs({
     claudeSpec,
     agySpec,
     codexSpec,
     homeDir: home,
-    claudeConfigDir: process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, '.claude'),
-    codexHome: process.env.CODEX_HOME?.trim() || join(home, '.codex'),
+    claudeConfigDir: (rawClaudeDir ? expandHomeDirPath(rawClaudeDir, process.env) : '') || join(home, '.claude'),
+    codexHome: (rawCodexHome ? expandHomeDirPath(rawCodexHome, process.env) : '') || join(home, '.codex'),
   });
 
   console.log(JSON.stringify(report, null, 2));

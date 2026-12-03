@@ -4,6 +4,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, r
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { expandHomeDirPath } from '@piggercode/cli-common/expandHomeDirPath';
+
 import { defaultStatuslineCacheDir } from './transcriptSpend';
 
 export type ClaudeWindowReading = Readonly<{
@@ -231,7 +233,8 @@ export function resolveClaudeQuotaNonBlocking(params: Readonly<{
   nowMs?: number;
 }>): ClaudeQuotaState | null {
   const nowMs = params.nowMs ?? Date.now();
-  const configDir = params.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR?.trim() ?? join(homedir(), '.claude');
+  const rawEnvClaudeDir = process.env.CLAUDE_CONFIG_DIR?.trim();
+  const configDir = params.claudeConfigDir ?? ((rawEnvClaudeDir ? expandHomeDirPath(rawEnvClaudeDir, process.env) : '') || join(homedir(), '.claude'));
   const live = parseLiveRateLimitsFromStatus(params.liveRateLimits, nowMs);
   const token = readClaudeOauthAccessToken(configDir);
 
