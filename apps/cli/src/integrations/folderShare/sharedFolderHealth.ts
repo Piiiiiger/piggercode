@@ -10,12 +10,21 @@ import {
   realHomeOf,
   startMountProbe,
   type MountProbe,
+  type SharedFolderMount,
 } from './sharedFolderMounts';
 
 /** How long one answer of a shared folder stands before the folder is asked again. */
 const SHARED_FOLDER_ANSWER_FRESH_MS = 10_000;
 
 export type SharedFolderPathCheck = Readonly<{ inSharedFolder: boolean; problem: string | null }>;
+
+/**
+ * Where a path in a shared folder is: in a mounted folder (`path` as the home names it, and the machine of the
+ * computer that shares it, null when this server has no key of that computer), or at a place nothing is mounted at.
+ */
+export type SharedFolderLocation =
+  | Readonly<{ kind: 'mounted'; mount: SharedFolderMount; path: string; machineId: string | null }>
+  | Readonly<{ kind: 'notConnected'; problem: string }>;
 
 /**
  * This home's authorized_keys, where the server records the places computers may mount their folders at
@@ -82,6 +91,11 @@ export function createSharedFolderHealth(deps: Readonly<{
     return null;
   };
 
+  const shown = (homeDir: string, folder: string) => isWithin(folder, homeDir) ? `~/${relative(homeDir, folder)}` : folder;
+
+  const notConnected = (homeDir: string, place: Readonly<{ label: string; path: string }>) =>
+    `${shown(homeDir, place.path)} is a folder the computer ${place.label} shares here, and that computer is not connected now (asleep or offline), so the folder is not here. Try again once it is back.`;
+
   return {
     /**
      * Whether `path` lies in a shared folder, mounted or not: reads of the mount table and authorized_keys,
@@ -93,18 +107,29 @@ export function createSharedFolderHealth(deps: Readonly<{
       const normalized = asNamedUnderHome(homeDir, resolve(path));
       return mountOf(homeDir, normalized) !== undefined || placeOf(homeDir, normalized) !== null;
     },
+    /**
+     * Where `path` is when it lies in a shared folder, null elsewhere: reads of the mount table and
+     * authorized_keys, the path taken as written, as `covers` does; nothing touches the folder.
+     */
+    locate(path: string): SharedFolderLocation | null {
+      const homeDir = homeDirOf();
+      const normalized = asNamedUnderHome(homeDir, resolve(path));
+      const mount = mountOf(homeDir, normalized);
+      if (mount) {
+        const computer = listAcceptedComputers(readKeys(homeDir)).find((candidate) => candidate.label === mount.label);
+        return { kind: 'mounted', mount, path: normalized, machineId: computer?.machineId ?? null };
+      }
+      const place = placeOf(homeDir, normalized);
+      return place ? { kind: 'notConnected', problem: notConnected(homeDir, place) } : null;
+    },
     async check(path: string): Promise<SharedFolderPathCheck> {
       const homeDir = homeDirOf();
       const normalized = asNamedUnderHome(homeDir, resolve(path));
-      const shown = (folder: string) => isWithin(folder, homeDir) ? `~/${relative(homeDir, folder)}` : folder;
       const mount = mountOf(homeDir, normalized);
       if (!mount) {
         const place = placeOf(homeDir, normalized);
         if (!place) return { inSharedFolder: false, problem: null };
-        return {
-          inSharedFolder: true,
-          problem: `${shown(place.path)} is a folder the computer ${place.label} shares here, and that computer is not connected now (asleep or offline), so the folder is not here. Try again once it is back.`,
-        };
+        return { inSharedFolder: true, problem: notConnected(homeDir, place) };
       }
       const key = `${mount.device} ${mount.path}`;
       let entry = asked.get(key);
@@ -125,7 +150,7 @@ export function createSharedFolderHealth(deps: Readonly<{
       if (await entry.answers) return { inSharedFolder: true, problem: null };
       return {
         inSharedFolder: true,
-        problem: `${shown(mount.path)} is a folder the computer ${mount.label} shares here, and that computer is not answering now (asleep or offline). Try again once it is back.`,
+        problem: `${shown(homeDir, mount.path)} is a folder the computer ${mount.label} shares here, and that computer is not answering now (asleep or offline). Try again once it is back.`,
       };
     },
   };
@@ -139,3 +164,4 @@ const sharedFolderHealth = createSharedFolderHealth();
  */
 export const isInSharedFolder = (path: string): boolean => sharedFolderHealth.covers(path);
 export const checkSharedFolderPath = (path: string): Promise<SharedFolderPathCheck> => sharedFolderHealth.check(path);
+export const locateSharedFolderPath = (path: string): SharedFolderLocation | null => sharedFolderHealth.locate(path);

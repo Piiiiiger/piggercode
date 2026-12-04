@@ -2489,6 +2489,22 @@ export {
   createSaplingScmCapabilities,
   createScmCapabilities,
 } from './scmCapabilities.js';
+export {
+  SCM_SHARED_FOLDER_READ_METHODS,
+  ScmSharedFolderReadRequestSchema,
+  isScmSharedFolderReadMethod,
+  mapScmSharedFolderRequestPaths,
+  mapScmSharedFolderResponsePaths,
+  parseScmSharedFolderInnerRequest,
+  parseScmSharedFolderResponse,
+  restrictScmSharedFolderResponse,
+  type ScmSharedFolderPathMap,
+  type ScmSharedFolderReadInnerRequest,
+  type ScmSharedFolderReadMethod,
+  type ScmSharedFolderReadRequest,
+  type ScmSharedFolderReadResponse,
+} from './scmSharedFolder.js';
+export { SCM_DIFF_COMMIT_RPC_TIMEOUT_MS, SCM_RPC_TIMEOUT_MS, resolveScmRpcTimeoutMs } from './scmRpcTimeouts.js';
 
 export {
   VOICE_ACTIONS_BLOCK,

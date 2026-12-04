@@ -1,6 +1,7 @@
 import { createUserScopedSocket } from '@/api/session/sockets';
 import { fetchAccountMachineReplacements } from '@/api/machine/fetchAccountMachineReplacements';
 import { MachineRpcEncryptionError, resolveMachineRpcEncryption } from '@/api/machine/resolveMachineRpcEncryption';
+import { machineRpcStageBudgetMs, machineRpcTimeoutError } from '@/api/machine/machineRpcDeadline';
 import { decodeBase64, decrypt, encodeBase64, encrypt } from '@/api/encryption';
 import type { Credentials } from '@/persistence';
 import { waitForSocketConnect } from '@/session/transport/socket/waitForSocketConnect';
@@ -28,6 +29,12 @@ export async function callExactMachineRpc(params: Readonly<{
   authorization?: SocketRpcAuthorizationContext;
   /** null delegates acknowledgement expiry to the relay's finite forwarding deadline. */
   timeoutMs?: number | null;
+  /**
+   * When the whole call must be over, whatever `timeoutMs` allows: each stage (the machine's keys, the connection,
+   * the answer) gets at most the time left, the relay is told it, and no stage starts once it has passed
+   * (`MACHINE_RPC_TIMEOUT`).
+   */
+  deadlineAtMs?: number;
 }>): Promise<unknown> {
   const machineId = params.machineId.trim();
   if (!machineId) throw new Error('Machine id is required');
@@ -39,6 +46,7 @@ export async function callExactMachineRpc(params: Readonly<{
   const connectTimeoutMs = typeof params.timeoutMs === 'number' && params.timeoutMs > 0
     ? params.timeoutMs
     : resolveSessionControlSocketConnectTimeoutMs();
+  const deadlineAtMs = params.deadlineAtMs;
   const requestId = randomUUID();
   let requestEmitted = false;
   let responseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -65,12 +73,23 @@ export async function callExactMachineRpc(params: Readonly<{
   };
 
   try {
-    const machineEncryption = await resolveMachineRpcEncryption({ credentials: params.credentials, machineId, timeoutMs: connectTimeoutMs });
-    const connectPromise = waitForSocketConnect(socket as unknown as import('socket.io-client').Socket, connectTimeoutMs);
+    const machineEncryption = await resolveMachineRpcEncryption({
+      credentials: params.credentials,
+      machineId,
+      timeoutMs: connectTimeoutMs,
+      deadlineAtMs,
+    });
+    const connectPromise = waitForSocketConnect(
+      socket as unknown as import('socket.io-client').Socket,
+      machineRpcStageBudgetMs(connectTimeoutMs, deadlineAtMs),
+    );
     const connectedOrDisconnected = Promise.race([connectPromise, disconnectGuard.disconnected]);
     socket.connect();
     await connectedOrDisconnected;
     disconnectGuard.throwIfDisconnected();
+    const answerTimeoutMs = timeoutMs === null && deadlineAtMs === undefined
+      ? null
+      : machineRpcStageBudgetMs(timeoutMs ?? Number.POSITIVE_INFINITY, deadlineAtMs);
 
     const encodedRequest = machineEncryption.encryptionVariant === 'plain' ? params.request : encodeBase64(encrypt(
       machineEncryption.encryptionKey,
@@ -78,13 +97,11 @@ export async function callExactMachineRpc(params: Readonly<{
       params.request,
     ));
     const responsePromise = new Promise<{ ok: boolean; result?: unknown; error?: string; errorCode?: string }>((resolve, reject) => {
-      if (timeoutMs !== null) {
+      if (answerTimeoutMs !== null) {
         responseTimer = setTimeout(() => {
           cancelRequest();
-          reject(Object.assign(new Error('Machine RPC call timeout'), {
-            code: 'MACHINE_RPC_TIMEOUT',
-          }));
-        }, timeoutMs);
+          reject(machineRpcTimeoutError());
+        }, answerTimeoutMs);
       }
       try {
         requestEmitted = true;
@@ -94,7 +111,7 @@ export async function callExactMachineRpc(params: Readonly<{
             method: `${machineId}:${params.method}`,
             params: encodedRequest,
             requestId,
-            ...(timeoutMs !== null ? { timeoutMs } : {}),
+            ...(answerTimeoutMs !== null ? { timeoutMs: answerTimeoutMs } : {}),
             ...(params.authorization ? { authorization: params.authorization } : {}),
           },
           (payload: { ok: boolean; result?: unknown; error?: string; errorCode?: string }) => resolve(payload),

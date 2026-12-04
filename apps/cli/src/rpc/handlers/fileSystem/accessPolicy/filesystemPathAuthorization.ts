@@ -28,7 +28,8 @@ function pathApi(platform: NodeJS.Platform) {
   return platform === 'win32' ? win32 : posix;
 }
 
-async function resolveRealPathForAuthorization(pathValue: string, platform: NodeJS.Platform): Promise<string> {
+/** `pathValue`'s real path, also for a path that does not exist yet: its deepest existing ancestor's, then the rest. */
+export async function resolveRealPathForAuthorization(pathValue: string, platform: NodeJS.Platform): Promise<string> {
   const resolved = normalizeFilesystemPathForPolicy(pathValue, platform);
   if (platform !== process.platform) {
     return resolved;

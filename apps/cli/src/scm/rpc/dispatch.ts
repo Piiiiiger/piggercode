@@ -1,5 +1,3 @@
-import { resolve } from 'path';
-
 import type { ScmBackendPreference } from '@piggercode/protocol';
 import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
 
@@ -8,8 +6,16 @@ import { defaultScmBackendRegistry } from '@/scm/defaultRegistry';
 import type { ScmBackendRegistry } from '@/scm/registry';
 import type { ScmBackendSelection, ScmProvisioningBackendSelection } from '@/scm/registry';
 import { resolveScmSelection } from '@/scm/resolveScmSelection';
-import { createNonRepositorySnapshot, resolveCwd, resolveTildePath, type ScmFilesystemAccessPolicy } from '@/scm/runtime';
-import type { ScmBackendContext, ScmConnectedAccountCredentialResolver } from '@/scm/types';
+import {
+    createNonRepositorySnapshot,
+    resolveCwd,
+    resolveTildePath,
+    scmProjectKey,
+    type ScmFilesystemAccessPolicy,
+} from '@/scm/runtime';
+import type { ScmBackendContext, ScmConnectedAccountCredentialResolver, ScmRepoDetection } from '@/scm/types';
+
+import { routeScmInSharedFolder, type ScmSharedFolderRouting } from './sharedFolderForward';
 
 type ScmRequestBase = {
     cwd?: string;
@@ -21,6 +27,12 @@ type ScmErrorResponse = {
     error?: string;
     errorCode?: string;
 };
+
+/** Asked once a call's repository is known, before the call runs in it: a refusal to answer with, or null to go on. */
+export type ScmRepositoryGuard = (args: Readonly<{
+    cwd: string;
+    detection: ScmRepoDetection;
+}>) => Promise<ScmErrorResponse | null>;
 
 function fallbackError<TResponse extends ScmErrorResponse>(error: unknown): TResponse {
     const message = error instanceof Error ? error.message : 'Unknown error';
@@ -62,9 +74,16 @@ export function notRepositoryResponse<TResponse extends ScmErrorResponse>(
 
 export async function runScmRoute<TRequest extends ScmRequestBase, TResponse extends ScmErrorResponse>(input: {
     request: TRequest;
+    /** The RPC method the call came as: in a folder another computer shares here, only reads are passed on. */
+    method: string;
     workingDirectory: string;
     accessPolicy?: ScmFilesystemAccessPolicy;
     connectedAccounts?: ScmConnectedAccountCredentialResolver;
+    /** How this machine reaches the computers whose folders are mounted here; without it every call runs here. */
+    sharedFolders?: ScmSharedFolderRouting;
+    repositoryGuard?: ScmRepositoryGuard;
+    /** The worktrees besides its own place the call may look at (`ScmBackendContext.readableWorktree`). */
+    readableWorktree?: (worktreePath: string) => Promise<boolean>;
     onNonRepository: (args: { cwd: string; workingDirectory: string }) => Promise<TResponse> | TResponse;
     runWithBackend: (args: {
         context: ScmBackendContext;
@@ -78,6 +97,16 @@ export async function runScmRoute<TRequest extends ScmRequestBase, TResponse ext
             defaultDirectory: resolveTildePath(input.workingDirectory),
             accessPolicy,
         });
+        const routed = input.sharedFolders
+            ? await routeScmInSharedFolder<TResponse>({
+                method: input.method,
+                request: input.request,
+                workingDirectory: normalizedWorkingDirectory,
+                accessPolicy,
+                routing: input.sharedFolders,
+            })
+            : null;
+        if (routed) return routed;
         const cwdResult = await resolveCwd(input.request.cwd, normalizedWorkingDirectory, accessPolicy);
         if (!cwdResult.ok) {
             return invalidPathResponse<TResponse>(cwdResult.error);
@@ -105,9 +134,15 @@ export async function runScmRoute<TRequest extends ScmRequestBase, TResponse ext
                 selectedBackendId: resolved.selection.backend.id,
             });
         }
+        const refusal = input.repositoryGuard
+            ? await input.repositoryGuard({ cwd: cwdResult.cwd, detection: resolved.context.detection })
+            : null;
+        if (refusal) return refusal as TResponse;
 
         return await input.runWithBackend({
-            context: resolved.context,
+            context: input.readableWorktree
+                ? { ...resolved.context, readableWorktree: input.readableWorktree }
+                : resolved.context,
             selection: resolved.selection,
         });
     } catch (error) {
@@ -117,9 +152,12 @@ export async function runScmRoute<TRequest extends ScmRequestBase, TResponse ext
 
 export async function runScmProvisioningRoute<TRequest extends ScmRequestBase, TResponse extends ScmErrorResponse>(input: {
     request: TRequest;
+    /** As for `runScmRoute`: a call in a folder another computer shares here is refused, as it is not a read. */
+    method: string;
     workingDirectory: string;
     accessPolicy?: ScmFilesystemAccessPolicy;
     connectedAccounts?: ScmConnectedAccountCredentialResolver;
+    sharedFolders?: ScmSharedFolderRouting;
     runWithBackend: (args: {
         context: ScmBackendContext;
         selection: ScmProvisioningBackendSelection;
@@ -132,6 +170,16 @@ export async function runScmProvisioningRoute<TRequest extends ScmRequestBase, T
             defaultDirectory: resolveTildePath(input.workingDirectory),
             accessPolicy,
         });
+        const routed = input.sharedFolders
+            ? await routeScmInSharedFolder<TResponse>({
+                method: input.method,
+                request: input.request,
+                workingDirectory: normalizedWorkingDirectory,
+                accessPolicy,
+                routing: input.sharedFolders,
+            })
+            : null;
+        if (routed) return routed;
         const cwdResult = await resolveCwd(input.request.cwd, normalizedWorkingDirectory, accessPolicy);
         if (!cwdResult.ok) {
             return invalidPathResponse<TResponse>(cwdResult.error);
@@ -153,7 +201,7 @@ export async function runScmProvisioningRoute<TRequest extends ScmRequestBase, T
 
         const context: ScmBackendContext = {
             cwd: cwdResult.cwd,
-            projectKey: `${resolve(resolveTildePath(normalizedWorkingDirectory))}:${cwdResult.cwd}`,
+            projectKey: scmProjectKey(normalizedWorkingDirectory, cwdResult.cwd),
             detection: selection.detection,
             ...(input.connectedAccounts ? { connectedAccounts: input.connectedAccounts } : {}),
         };
@@ -171,7 +219,7 @@ export function createNonRepositoryScmSnapshotResponse(input: {
     return {
         success: true,
         snapshot: createNonRepositorySnapshot({
-            projectKey: `${resolve(resolveTildePath(input.workingDirectory))}:${input.cwd}`,
+            projectKey: scmProjectKey(input.workingDirectory, input.cwd),
             fetchedAt: input.fetchedAt ?? Date.now(),
         }),
     };

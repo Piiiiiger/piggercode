@@ -120,6 +120,11 @@ export type ScmBackendContext = {
     projectKey: string;
     detection: ScmRepoDetection;
     connectedAccounts?: ScmConnectedAccountCredentialResolver;
+    /**
+     * Whether the call may look at the worktree at `worktreePath` besides its own place; every worktree when absent.
+     * A read for a folder another computer shares looks only at worktrees inside it (`serveScmSharedFolderRead`).
+     */
+    readableWorktree?: (worktreePath: string) => Promise<boolean>;
 };
 
 export type ScmBackendSelection = {

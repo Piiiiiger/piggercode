@@ -30,6 +30,8 @@ import { join } from 'node:path';
 
 import type { ScmWorktree, ScmWorktreeEnrichmentEntry } from '@piggercode/protocol';
 
+import { checkSharedFolderPath, isInSharedFolder } from '@/integrations/folderShare/sharedFolderHealth';
+
 import { runScmCommand } from '../../runtime';
 
 export const DEFAULT_WORKTREE_STATUS_CONCURRENCY = 8;
@@ -52,6 +54,8 @@ export const DEFAULT_DIRTY_FILE_STAT_BUDGET_MS = 200;
 export type EnrichGitWorktreesWithStatusInput = Readonly<{
     worktrees: ReadonlyArray<ScmWorktree>;
     includeWorktreeStatus: boolean | undefined;
+    /** The worktrees the call may look at (`ScmBackendContext.readableWorktree`); the others keep no status. */
+    readableWorktree?: (worktreePath: string) => Promise<boolean>;
     /** Override the concurrency cap (default 8). Mostly for tests. */
     concurrency?: number;
     /** Override the per-git-call timeout (default 1500ms). Mostly for tests. */
@@ -97,6 +101,10 @@ export async function enrichGitWorktreesWithStatus(
                 nextIndex += 1;
                 if (index >= worktrees.length) return;
                 const original = worktrees[index]!;
+                if (input.readableWorktree && !(await input.readableWorktree(original.path))) {
+                    enriched[index] = { ...original };
+                    continue;
+                }
 
                 input.onPerWorktreeStart?.(original.path);
                 try {
@@ -253,6 +261,11 @@ async function readWorktreeEnrichmentMetrics(
     timeoutMs: number,
     dirtyOpts: DirtyFileScanOptions,
 ): Promise<WorktreeEnrichmentMetrics> {
+    // A worktree in a folder another computer shares here is read only while that folder answers: git is refused
+    // there then, and a stat of it would wait for the folder's connection to end.
+    if (isInSharedFolder(worktreePath) && (await checkSharedFolderPath(worktreePath)).problem !== null) {
+        return { changeCount: undefined, lastActivityAt: undefined };
+    }
     const [headTime, porcelainEntries] = await Promise.all([
         readHeadCommitTimeMs(worktreePath, timeoutMs),
         readWorktreePorcelainEntries(worktreePath, timeoutMs),

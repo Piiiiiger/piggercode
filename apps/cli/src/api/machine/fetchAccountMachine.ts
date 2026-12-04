@@ -11,12 +11,14 @@ export async function fetchAccountMachine(params: Readonly<{
   credentials: Readonly<{ token: string }>;
   machineId: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }>): Promise<AccountMachineInventoryRow | null> {
   const response = await axios.get<unknown>(
     `${resolveServerHttpBaseUrl()}/v1/machines/${encodeURIComponent(params.machineId)}`,
     {
       headers: { Authorization: `Bearer ${params.credentials.token}` },
       ...(params.timeoutMs && params.timeoutMs > 0 ? { timeout: params.timeoutMs } : {}),
+      ...(params.signal ? { signal: params.signal } : {}),
       validateStatus: () => true,
     },
   );

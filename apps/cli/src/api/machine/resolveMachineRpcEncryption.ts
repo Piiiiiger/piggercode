@@ -10,6 +10,7 @@ import { decodeBase64, encodeBase64 } from '@/api/encryption';
 import type { Credentials } from '@/persistence';
 
 import { fetchAccountMachine } from './fetchAccountMachine';
+import { machineRpcStageBudgetMs, withinMachineRpcDeadline } from './machineRpcDeadline';
 import { getAccountEncryptionMode } from '@/api/connectedServices/connectedServiceCredentialApi';
 
 export type MachineRpcEncryptionErrorReason =
@@ -73,14 +74,27 @@ export function resolvePublishedMachineEncryptionContext(credentials: Credential
 export async function resolveMachineRpcEncryption(params: Readonly<{
   credentials: Credentials;
   machineId: string;
+  /** Each request's own limit. */
   timeoutMs?: number;
+  /** When the whole lookup must be over: a request still running then is stopped, and none starts after it. */
+  deadlineAtMs?: number;
 }>): Promise<MachineEncryptionContext> {
-  const machine = await fetchAccountMachine(params);
-  // Released relays and legacy machines may omit the published key. This is
-  // their genuine credential-key path, never a fallback after a failed opener.
-  const publishedKey = machine?.dataEncryptionKey;
-  const expectedAccountMode = typeof publishedKey === 'string' && isPlainMachineDataKeyMarker(publishedKey)
-    ? await getAccountEncryptionMode({ token: params.credentials.token, timeoutMs: params.timeoutMs })
-    : 'e2ee';
-  return resolvePublishedMachineEncryptionContext(params.credentials, publishedKey, expectedAccountMode);
+  const requestTimeoutMs = () => params.deadlineAtMs === undefined
+    ? params.timeoutMs
+    : machineRpcStageBudgetMs(params.timeoutMs ?? Number.POSITIVE_INFINITY, params.deadlineAtMs);
+  return withinMachineRpcDeadline(params.deadlineAtMs, async (signal) => {
+    const machine = await fetchAccountMachine({
+      credentials: params.credentials,
+      machineId: params.machineId,
+      timeoutMs: requestTimeoutMs(),
+      signal,
+    });
+    // Released relays and legacy machines may omit the published key. This is
+    // their genuine credential-key path, never a fallback after a failed opener.
+    const publishedKey = machine?.dataEncryptionKey;
+    const expectedAccountMode = typeof publishedKey === 'string' && isPlainMachineDataKeyMarker(publishedKey)
+      ? await getAccountEncryptionMode({ token: params.credentials.token, timeoutMs: requestTimeoutMs(), signal })
+      : 'e2ee';
+    return resolvePublishedMachineEncryptionContext(params.credentials, publishedKey, expectedAccountMode);
+  });
 }

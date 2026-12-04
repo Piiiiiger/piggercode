@@ -32,6 +32,7 @@ export function registerScmPullRequestHandlers(
         async (request) =>
             runScmRoute<ScmPullRequestListRequest, ScmPullRequestListResponse>({
                 request,
+                method: RPC_METHODS.SCM_PULL_REQUEST_LIST,
                 ...routeBase,
                 onNonRepository: async () => notRepositoryResponse<ScmPullRequestListResponse>(),
                 runWithBackend: ({ context, selection }) =>
@@ -48,6 +49,7 @@ export function registerScmPullRequestHandlers(
         async (request) =>
             runScmRoute<ScmPullRequestGetRequest, ScmPullRequestGetResponse>({
                 request,
+                method: RPC_METHODS.SCM_PULL_REQUEST_GET,
                 ...routeBase,
                 onNonRepository: async () => notRepositoryResponse<ScmPullRequestGetResponse>(),
                 runWithBackend: ({ context, selection }) =>
@@ -65,6 +67,7 @@ export function registerScmPullRequestHandlers(
         async (request) =>
             runScmRoute<ScmPullRequestOpenComposeRequest, ScmPullRequestOpenComposeResponse>({
                 request,
+                method: RPC_METHODS.SCM_PULL_REQUEST_OPEN_COMPOSE,
                 ...routeBase,
                 onNonRepository: async () => notRepositoryResponse<ScmPullRequestOpenComposeResponse>(),
                 runWithBackend: ({ context, selection }) =>
@@ -82,6 +85,7 @@ export function registerScmPullRequestHandlers(
             runMutatingRoute(() =>
                 runScmRoute<ScmPullRequestOpenOrReuseRequest, ScmPullRequestOpenOrReuseResponse>({
                     request,
+                    method: RPC_METHODS.SCM_PULL_REQUEST_OPEN_OR_REUSE,
                     ...routeBase,
                     onNonRepository: async () => notRepositoryResponse<ScmPullRequestOpenOrReuseResponse>(),
                     runWithBackend: ({ context, selection }) =>
@@ -100,6 +104,7 @@ export function registerScmPullRequestHandlers(
             runMutatingRoute(() =>
                 runScmRoute<ScmPullRequestCheckoutRequest, ScmPullRequestCheckoutResponse>({
                     request,
+                    method: RPC_METHODS.SCM_PULL_REQUEST_CHECKOUT,
                     ...routeBase,
                     onNonRepository: async () => notRepositoryResponse<ScmPullRequestCheckoutResponse>(),
                     runWithBackend: ({ context, selection }) =>
@@ -118,6 +123,7 @@ export function registerScmPullRequestHandlers(
             runMutatingRoute(() =>
                 runScmRoute<ScmPullRequestPrepareWorktreeRequest, ScmPullRequestPrepareWorktreeResponse>({
                     request,
+                    method: RPC_METHODS.SCM_PULL_REQUEST_PREPARE_WORKTREE,
                     ...routeBase,
                     onNonRepository: async () => notRepositoryResponse<ScmPullRequestPrepareWorktreeResponse>(),
                     runWithBackend: ({ context, selection }) =>
@@ -136,6 +142,7 @@ export function registerScmPullRequestHandlers(
             runMutatingRoute(() =>
                 runScmRoute<ScmPullRequestRunStackedRequest, ScmPullRequestRunStackedResponse>({
                     request,
+                    method: RPC_METHODS.SCM_PULL_REQUEST_RUN_STACKED,
                     ...routeBase,
                     onNonRepository: async () => notRepositoryResponse<ScmPullRequestRunStackedResponse>(),
                     runWithBackend: ({ context, selection }) =>

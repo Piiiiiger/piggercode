@@ -31,6 +31,7 @@ vi.mock('@/api/session/sockets', () => ({
 vi.mock('axios', () => ({
   default: {
     get: (...args: unknown[]) => axiosGet(...args),
+    isAxiosError: (error: unknown) => (error as { isAxiosError?: unknown } | null)?.isAxiosError === true,
   },
 }));
 vi.mock('@/configuration', async (importOriginal) => ({
@@ -46,7 +47,7 @@ import { readRpcErrorCode, RpcError } from '@piggercode/protocol/rpcErrors';
 import { SOCKET_RPC_EVENTS } from '@piggercode/protocol/socketRpc';
 import { readRpcRequestDisposition } from './rpcRequestDisposition';
 
-import { callMachineRpc } from './machineRpc';
+import { callExactMachineRpc, callMachineRpc } from './machineRpc';
 
 describe('callMachineRpc', () => {
   beforeEach(() => {
@@ -343,6 +344,153 @@ describe('callMachineRpc', () => {
     expect(socket.disconnect).toHaveBeenCalledTimes(1);
     expect(socket.close).toHaveBeenCalledTimes(1);
     expect(socketHandlers.get('disconnect')).toHaveLength(0);
+  });
+
+  it('ends a call by the deadline it is given, before its own longer timeout, and cancels it at the relay', async () => {
+    vi.useFakeTimers();
+    const machineKey = new Uint8Array(32).fill(3);
+    const credentials = {
+      token: 'account-token',
+      encryption: { type: 'dataKey' as const, publicKey: machineKey, machineKey },
+    };
+    // The relay takes the call and the machine never answers.
+    socket.emit.mockImplementation(() => undefined);
+
+    const outcome = callExactMachineRpc({
+      credentials,
+      machineId: 'machine-session',
+      method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
+      request: {},
+      timeoutMs: 10_000,
+      deadlineAtMs: Date.now() + 50,
+    }).then(() => 'answered', (caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(60);
+
+    expect(await Promise.race([outcome, Promise.resolve('still waiting')])).toMatchObject({ code: 'MACHINE_RPC_TIMEOUT' });
+    const call = socket.emit.mock.calls[0]?.[1];
+    expect(call?.timeoutMs).toBeLessThanOrEqual(50);
+    expect(socket.emit.mock.calls[1]).toEqual([SOCKET_RPC_EVENTS.CANCEL, { requestId: call?.requestId }]);
+    expect(socket.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  /** The relay's answers for a machine in a plain account: its row after `rowAfterMs`, the account's mode at once. */
+  function answerPlainMachine(rowAfterMs: number) {
+    const asked: Array<Readonly<{ mode: boolean; timeout: number | undefined }>> = [];
+    axiosGet.mockImplementation((url: unknown, options: { timeout?: number }) => {
+      const mode = String(url).endsWith('/v1/account/encryption');
+      asked.push({ mode, timeout: options.timeout });
+      return new Promise((resolve) => setTimeout(() => resolve(mode
+        ? { status: 200, data: { mode: 'plain', updatedAt: 1 } }
+        : { status: 200, data: { machine: { id: 'plain', dataEncryptionKey: MACHINE_PLAIN_DATA_KEY_MARKER } } }), mode ? 0 : rowAfterMs));
+    });
+    return asked;
+  }
+
+  it('gives the account\'s mode only what the machine\'s row left of the deadline', async () => {
+    vi.useFakeTimers();
+    const asked = answerPlainMachine(30);
+
+    const outcome = callExactMachineRpc({
+      credentials: { token: 'token', encryption: null },
+      machineId: 'plain',
+      method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
+      request: {},
+      timeoutMs: null,
+      deadlineAtMs: Date.now() + 50,
+    }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(100);
+    await outcome;
+
+    expect(asked.map((ask) => ask.mode)).toEqual([false, true]);
+    expect(asked[0]?.timeout).toBeLessThanOrEqual(50);
+    expect(asked[1]?.timeout).toBeLessThanOrEqual(20);
+  });
+
+  it('without a deadline gives each request of the key lookup its own whole timeout', async () => {
+    vi.useFakeTimers();
+    const asked = answerPlainMachine(30);
+
+    const outcome = callExactMachineRpc({
+      credentials: { token: 'token', encryption: null },
+      machineId: 'plain',
+      method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
+      request: {},
+      timeoutMs: 50,
+    }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(200);
+    await outcome;
+
+    expect(asked).toEqual([{ mode: false, timeout: 50 }, { mode: true, timeout: 50 }]);
+  });
+
+  it.each([
+    ['no row for the machine', { status: 404, data: {} }],
+    ['a machine in a plain account', { status: 200, data: { machine: { id: 'machine-session', dataEncryptionKey: MACHINE_PLAIN_DATA_KEY_MARKER } } }],
+  ])('starts nothing more once its deadline has passed (%s), and says it ran out of time', async (_label, row) => {
+    vi.useFakeTimers();
+    const machineKey = new Uint8Array(32).fill(3);
+    const asked: string[] = [];
+    // The machine's row comes back only after the deadline.
+    axiosGet.mockImplementation((url: unknown) => {
+      asked.push(String(url));
+      return new Promise((resolve) => setTimeout(() => resolve(row), 60));
+    });
+
+    const outcome = callExactMachineRpc({
+      credentials: { token: 'account-token', encryption: { type: 'dataKey' as const, publicKey: machineKey, machineKey } },
+      machineId: 'machine-session',
+      method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
+      request: {},
+      timeoutMs: null,
+      deadlineAtMs: Date.now() + 50,
+    }).then(() => 'answered', (caught: unknown) => caught);
+    // Long enough for a request started after the deadline to come back too.
+    await vi.advanceTimersByTimeAsync(200);
+
+    const error = await outcome;
+    expect(error).toMatchObject({ code: 'MACHINE_RPC_TIMEOUT' });
+    expect(readRpcRequestDisposition(error)).toBe('notSent');
+    // Only the machine's row was asked: not the account's mode, once the deadline had passed.
+    expect(asked).toHaveLength(1);
+    expect(socket.connect).not.toHaveBeenCalled();
+    expect(socket.emit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the machine\'s row', false],
+    ['the account\'s mode', true],
+  ])('stops a request for %s still coming in at its deadline, and says it ran out of time', async (_label, modeComesLate) => {
+    vi.useFakeTimers();
+    // The relay's answer to one request is still coming in at the deadline, which Axios's own timeout never ends: it
+    // restarts with each part of an answer. Only the request's signal stops it, as Axios stops a request on it.
+    axiosGet.mockImplementation((url: unknown, options: { signal?: AbortSignal }) => {
+      const mode = String(url).endsWith('/v1/account/encryption');
+      const answer = mode
+        ? { status: 200, data: { mode: 'plain', updatedAt: 1 } }
+        : { status: 200, data: { machine: { id: 'plain', dataEncryptionKey: MACHINE_PLAIN_DATA_KEY_MARKER } } };
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(answer), mode === modeComesLate ? 10_000 : 0);
+        options.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(Object.assign(new Error('canceled'), { name: 'CanceledError', code: 'ERR_CANCELED', isAxiosError: true }));
+        }, { once: true });
+      });
+    });
+
+    const outcome = callExactMachineRpc({
+      credentials: { token: 'token', encryption: null },
+      machineId: 'plain',
+      method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
+      request: {},
+      timeoutMs: null,
+      deadlineAtMs: Date.now() + 50,
+    }).then(() => 'answered', (caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(60);
+
+    const error = await Promise.race([outcome, Promise.resolve('still waiting')]);
+    expect(error).toMatchObject({ code: 'MACHINE_RPC_TIMEOUT' });
+    expect(readRpcRequestDisposition(error)).toBe('notSent');
+    expect(socket.connect).not.toHaveBeenCalled();
   });
 
   it('does not miss a disconnect that settles with the connection wait', async () => {

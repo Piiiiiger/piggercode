@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute, relative, sep } from 'path';
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
@@ -6,7 +7,10 @@ import { realpath } from 'node:fs/promises';
 import { createScmCapabilities, type ScmWorkingSnapshot } from '@piggercode/protocol';
 
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
-import { authorizeFilesystemPath } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemPathAuthorization';
+import {
+    authorizeFilesystemPath,
+    resolveFilesystemTargetPath,
+} from '@/rpc/handlers/fileSystem/accessPolicy/filesystemPathAuthorization';
 import { validatePath } from '@/rpc/handlers/pathSecurity';
 import { expandHomeDirPath } from '@/utils/path/expandHomeDirPath';
 
@@ -87,6 +91,21 @@ function writeChildStdin(childStdin: ChildStdinLike | null | undefined, stdin: s
     }
 }
 
+/** The SCM commands of a read for a folder this computer shares (`runScmCommandsForSharedFolderRead`). */
+const sharedFolderReadCommands = new AsyncLocalStorage<Readonly<{ signal: AbortSignal | undefined }>>();
+
+const SCM_COMMAND_CANCELLED_MESSAGE = 'The source control command was cancelled: its caller stopped waiting.';
+
+/**
+ * Runs `run` with the SCM commands it starts confined as a read for a folder this computer shares is
+ * (`scm.sharedFolder.read`). Patches name a submodule by its commits only: `diff.submodule=log` or `diff` would read
+ * the submodule's own repository, which may lie outside the folder. Once `signal` aborts, a running command ends at
+ * once and no other starts.
+ */
+export function runScmCommandsForSharedFolderRead<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+    return sharedFolderReadCommands.run({ signal }, run);
+}
+
 export async function runScmCommand(input: {
     bin: 'git' | 'sl';
     cwd: string;
@@ -103,7 +122,11 @@ export async function runScmCommand(input: {
         const shared = await checkSharedFolderPath(input.cwd);
         if (shared.problem) return { success: false, stdout: '', stderr: shared.problem, exitCode: -1 };
     }
+    const sharedFolderRead = sharedFolderReadCommands.getStore();
     const globalArgs = input.bin === 'git' ? ['--no-optional-locks'] : [];
+    if (input.bin === 'git' && sharedFolderRead) {
+        globalArgs.push('-c', 'diff.submodule=short');
+    }
     // Working-tree diffs can refresh the index even with --no-optional-locks.
     if (input.bin === 'git' && input.args[0] === 'diff') {
         globalArgs.push('-c', 'diff.autoRefreshIndex=false');
@@ -111,6 +134,8 @@ export async function runScmCommand(input: {
     const args = inSharedFolder
         ? [...globalArgs, input.bin === 'git' ? '-C' : '--cwd', input.cwd, ...input.args]
         : [...globalArgs, ...input.args];
+    const signal = sharedFolderRead?.signal;
+    if (signal?.aborted) return { success: false, stdout: '', stderr: SCM_COMMAND_CANCELLED_MESSAGE, exitCode: -1 };
     return await new Promise((resolvePromise) => {
         const child = spawn(input.bin, args, {
             cwd: inSharedFolder ? '/' : input.cwd,
@@ -128,9 +153,19 @@ export async function runScmCommand(input: {
         const timeoutMs = input.timeoutMs ?? 15_000;
         const maxOutputBytes = resolveScmMaxOutputBytes(input.maxOutputBytes);
 
+        // Ended before it is done: git with the processes it started (filters, hooks), which would otherwise run on.
+        // The process-tree owner is loaded only then: it brings the logger, which this runner's imports never load
+        // (the logger prunes logs and hooks the process's exit when it is first imported).
+        const endEarly = () => {
+            void import('@/agent/runtime/process/killProcessTree')
+                .then(({ killProcessTree }) => killProcessTree(child))
+                .catch(() => undefined);
+        };
+
         const done = (result: ScmExecResult) => {
             if (resolved) return;
             resolved = true;
+            signal?.removeEventListener('abort', cancel);
             resolvePromise(result);
         };
 
@@ -141,7 +176,7 @@ export async function runScmCommand(input: {
             if (remaining <= 0) {
                 outputLimitExceeded = true;
                 stderr += `\nSCM command output limit exceeded (${maxOutputBytes} bytes)`;
-                child.kill('SIGKILL');
+                endEarly();
                 return;
             }
 
@@ -155,7 +190,7 @@ export async function runScmCommand(input: {
                 outputBytes = maxOutputBytes;
                 outputLimitExceeded = true;
                 stderr += `\nSCM command output limit exceeded (${maxOutputBytes} bytes)`;
-                child.kill('SIGKILL');
+                endEarly();
                 return;
             }
 
@@ -169,10 +204,17 @@ export async function runScmCommand(input: {
 
         const timer = setTimeout(() => {
             timedOut = true;
-            child.kill('SIGKILL');
+            endEarly();
             // Answer now: a process a hung folder holds cannot end before that folder's connection does.
             done({ success: false, stdout, stderr, exitCode: -1, timedOut, outputLimitExceeded });
         }, timeoutMs);
+
+        function cancel(): void {
+            clearTimeout(timer);
+            endEarly();
+            done({ success: false, stdout, stderr: SCM_COMMAND_CANCELLED_MESSAGE, exitCode: -1, timedOut, outputLimitExceeded });
+        }
+        signal?.addEventListener('abort', cancel, { once: true });
 
         child.stdout.on('data', (chunk) => {
             appendOutput('stdout', Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -211,16 +253,37 @@ export async function runScmCommand(input: {
     });
 }
 
+/** The place a call names: its `cwd` (`~` expanded), or the working directory when it names none. */
+function scmPlaceOf(rawCwd: string | undefined, normalizedWorkingDirectory: string): string {
+    if (!rawCwd) return normalizedWorkingDirectory;
+    return rawCwd.trim().startsWith('~') ? resolveTildePath(rawCwd) : rawCwd;
+}
+
 export async function resolveCwd(
     rawCwd: string | undefined,
     workingDirectory: string,
     accessPolicy: ScmFilesystemAccessPolicy = { kind: 'osUser' }
 ): Promise<{ ok: true; cwd: string } | { ok: false; error: string }> {
     const normalizedWorkingDirectory = resolveTildePath(workingDirectory);
-    if (!rawCwd) return authorizeScmCwd(normalizedWorkingDirectory, normalizedWorkingDirectory, accessPolicy);
+    return authorizeScmCwd(scmPlaceOf(rawCwd, normalizedWorkingDirectory), normalizedWorkingDirectory, accessPolicy);
+}
 
-    const normalizedRawCwd = rawCwd.trim().startsWith('~') ? resolveTildePath(rawCwd) : rawCwd;
-    return authorizeScmCwd(normalizedRawCwd, normalizedWorkingDirectory, accessPolicy);
+/**
+ * The place a call names as an absolute path, resolved as written against the working directory (`..` and `.`
+ * resolved, no link followed): what `resolveCwd` gives under the OS user's own access, without touching the place.
+ */
+export function resolveScmTargetPath(rawCwd: string | undefined, workingDirectory: string): string | null {
+    const normalizedWorkingDirectory = resolveTildePath(workingDirectory);
+    const resolved = resolveFilesystemTargetPath({
+        targetPath: scmPlaceOf(rawCwd, normalizedWorkingDirectory),
+        defaultDirectory: normalizedWorkingDirectory,
+    });
+    return resolved.valid ? resolved.resolvedPath : null;
+}
+
+/** The key the app files a place's source control under: the working directory and the place. */
+export function scmProjectKey(workingDirectory: string, cwd: string): string {
+    return `${path.resolve(resolveTildePath(workingDirectory))}:${cwd}`;
 }
 
 export async function normalizePathspec(

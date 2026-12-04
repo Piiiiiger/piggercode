@@ -10,6 +10,8 @@ import {
     type ConnectedServiceId,
 } from '@piggercode/protocol';
 
+import { RPC_METHODS } from '@piggercode/protocol/rpc';
+
 import { runScmRoute } from './dispatch';
 import type { ScmBackendContext } from '@/scm/types';
 
@@ -39,6 +41,7 @@ describe('runScmRoute', () => {
         };
         const routeInput = {
             request: { cwd: '.' },
+            method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
             workingDirectory: workspace,
             connectedAccounts,
             onNonRepository: () => ({ success: false, errorCode: SCM_OPERATION_ERROR_CODES.NOT_REPOSITORY }),
@@ -62,6 +65,7 @@ describe('runScmRoute', () => {
 
         const response = await runScmRoute<{ cwd?: string }, TestResponse>({
             request: { cwd: outside },
+            method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
             workingDirectory: workspace,
             accessPolicy: {
                 kind: 'restrictedRoots',
@@ -91,6 +95,7 @@ describe('runScmRoute', () => {
 
         const response = await runScmRoute<{ cwd?: string }, TestResponse>({
             request: { cwd: externalRepo },
+            method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
             workingDirectory: defaultDirectory,
             onNonRepository,
             runWithBackend,
@@ -116,6 +121,7 @@ describe('runScmRoute', () => {
 
         const response = await runScmRoute<{ cwd?: string }, TestResponse>({
             request: { cwd: outside },
+            method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
             workingDirectory: defaultDirectory,
             accessPolicy: {
                 kind: 'restrictedRoots',
@@ -142,6 +148,7 @@ describe('runScmRoute', () => {
 
         const response = await runScmRoute<{ cwd?: string }, TestResponse>({
             request: { cwd: '.' },
+            method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
             workingDirectory: workspace,
             onNonRepository,
             runWithBackend,
@@ -170,6 +177,7 @@ describe('runScmRoute', () => {
                 cwd: '.',
                 backendPreference: { kind: 'prefer', backendId: 'git' },
             },
+            method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
             workingDirectory: workspace,
             onNonRepository,
             runWithBackend,

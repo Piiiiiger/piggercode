@@ -65,7 +65,7 @@ import type {
     ScmWorktreesEnrichmentRequest,
     ScmWorktreesEnrichmentResponse,
 } from '@piggercode/protocol';
-import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
+import { SCM_OPERATION_ERROR_CODES, resolveScmRpcTimeoutMs } from '@piggercode/protocol';
 import { isRpcMethodNotAvailableError, isRpcMethodNotFoundError, type RpcErrorCarrier } from '@piggercode/protocol/rpcErrors';
 import { RPC_ERROR_MESSAGES, RPC_METHODS } from '@piggercode/protocol/rpc';
 
@@ -73,14 +73,6 @@ import { storage } from '@/sync/domains/state/storage';
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
 
 const SCM_UNSUPPORTED_RESPONSE_ERROR = 'SCM_UNSUPPORTED_RESPONSE_ERROR';
-const SCM_DIFF_COMMIT_TIMEOUT_MS = 120_000;
-
-function resolveScmRpcTimeoutMs(method: string): number | undefined {
-    if (method === RPC_METHODS.SCM_DIFF_COMMIT) {
-        return SCM_DIFF_COMMIT_TIMEOUT_MS;
-    }
-    return undefined;
-}
 
 export function scmFallbackError<T extends { success: boolean; error?: string; errorCode?: string }>(error: unknown): T {
     if (error instanceof Error && error.message === SCM_UNSUPPORTED_RESPONSE_ERROR) {

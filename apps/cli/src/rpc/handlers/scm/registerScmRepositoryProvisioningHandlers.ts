@@ -31,6 +31,7 @@ export function registerScmRepositoryProvisioningHandlers(
             runMutatingRoute(() =>
                 runScmProvisioningRoute<ScmRepositoryInitRequest, ScmRepositoryInitResponse>({
                     request,
+                    method: RPC_METHODS.SCM_REPOSITORY_INIT,
                     ...routeBase,
                     runWithBackend: ({ context, selection }) =>
                         selection.backend.repository?.init({ context, request }) ?? Promise.resolve({
@@ -51,6 +52,7 @@ export function registerScmRepositoryProvisioningHandlers(
         async (request) =>
             runScmProvisioningRoute<ScmHostingRepositoryDescribePublishTargetsRequest, ScmHostingRepositoryDescribePublishTargetsResponse>({
                 request,
+                method: RPC_METHODS.SCM_HOSTING_REPOSITORY_DESCRIBE_PUBLISH_TARGETS,
                 ...routeBase,
                 runWithBackend: ({ context, selection }) =>
                     selection.backend.repository?.describePublishTargets({ context, request }) ?? Promise.resolve({
@@ -67,6 +69,7 @@ export function registerScmRepositoryProvisioningHandlers(
             runMutatingRoute(() =>
                 runScmRoute<ScmHostingRepositoryPublishRequest, ScmHostingRepositoryPublishResponse>({
                     request,
+                    method: RPC_METHODS.SCM_HOSTING_REPOSITORY_PUBLISH,
                     ...routeBase,
                     onNonRepository: async () => notRepositoryResponse<ScmHostingRepositoryPublishResponse>(),
                     runWithBackend: ({ context, selection }) =>
@@ -85,6 +88,7 @@ export function registerScmRepositoryProvisioningHandlers(
             runMutatingRoute(() =>
                 runScmRoute<ScmRepositoryRemoveIndexLockRequest, ScmRepositoryRemoveIndexLockResponse>({
                     request,
+                    method: RPC_METHODS.SCM_REPOSITORY_REMOVE_INDEX_LOCK,
                     ...routeBase,
                     onNonRepository: async () => notRepositoryResponse<ScmRepositoryRemoveIndexLockResponse>(),
                     runWithBackend: ({ context, selection }) =>

@@ -1,5 +1,6 @@
 import type { ScmDiffFileRequest, ScmDiffFileResponse, ScmStatusSnapshotRequest, ScmStatusSnapshotResponse, ScmWorkingSnapshot } from '@piggercode/protocol';
 import { ScmStatusSnapshotResponseSchema } from '@piggercode/protocol';
+import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import {
   createNonRepositoryScmSnapshotResponse,
@@ -32,6 +33,7 @@ export async function loadScmCommitMessageContext(params: Readonly<{
 
   const snapshotRes = await runScmRoute<ScmStatusSnapshotRequest, ScmStatusSnapshotResponse>({
     request: {},
+    method: RPC_METHODS.SCM_STATUS_SNAPSHOT,
     workingDirectory,
     onNonRepository: async ({ cwd }) =>
       createNonRepositoryScmSnapshotResponse({
@@ -88,6 +90,7 @@ export async function loadScmCommitMessageContext(params: Readonly<{
     if (remaining <= 0) break;
     const diffRes = await runScmRoute<ScmDiffFileRequest, ScmDiffFileResponse>({
       request: { path, area: 'both' },
+      method: RPC_METHODS.SCM_DIFF_FILE,
       workingDirectory,
       onNonRepository: async () => notRepositoryResponse<ScmDiffFileResponse>(),
       runWithBackend: ({ context, selection }) => selection.backend.diffFile({ context, request: { path, area: 'both' } }),

@@ -415,6 +415,8 @@ export class ApiMachineClient {
         registerScmHandlers(this.rpcHandlerManager, machineRpcWorkingDirectory, {
             accessPolicy: filesystemAccessPolicy,
             connectedAccounts: deps?.connectedAccounts,
+            // Reads in a folder another computer shares here are answered by that computer.
+            ...(deps?.accountCredentials ? { sharedFolders: { credentials: deps.accountCredentials } } : {}),
         });
     }
 

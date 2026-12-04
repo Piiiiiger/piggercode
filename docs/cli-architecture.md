@@ -2563,6 +2563,55 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   browser) would keep the share from mounting again, since `serve` never mounts over files. Seen on
   2026-11-18: sessions reopened while the computer slept left folders behind in its place, and every
   reconnect was refused until they were removed.
+- **Source control in a shared folder is read on the computer.** git over the mount takes minutes on a
+  large repository: every stat is a round trip, and the index's stat data never matches the server's
+  view, so git reads every file again. The SCM command cap ended it, and the review panel showed only
+  "Failed to read repository status" (2026-12-04). So the SCM route (`runScmRoute`, through
+  `routeScmInSharedFolder` in `scm/rpc/sharedFolderForward.ts`) places a call as written
+  (`locateSharedFolderPath`: the mount table and `authorized_keys`, nothing touches the mount). A read in
+  a mounted shared folder goes to the computer that shares it as `scm.sharedFolder.read`
+  (`callExactMachineRpc` to the machine its `authorized_keys` line names). The call is over before the
+  app stops waiting: by `resolveScmRpcTimeoutMs` less 5 s, the app's own deadline less the way back. Each
+  stage gets only what is left of that, and none starts once it has passed; the lookup of the machine's key
+  is stopped at it even while an answer is still coming in (`withinMachineRpcDeadline`). The reads are the ones
+  `scmSharedFolder.ts` lists: describe, snapshot, file and commit diffs, log, branches, stashes and worktree
+  enrichment. Anything else there is refused (`FEATURE_UNSUPPORTED`) without running git, and so is a
+  change elsewhere that would act on a place in a shared folder: removing a worktree there, or making a pull
+  request's worktree from a checkout there. The answers offer only reads: write, worktree, hosting and
+  pull-request capabilities are off, and a
+  snapshot carries no hosting provider or pull request, so the panel shows the repository read-only. A
+  place with nothing mounted gets the not-connected refusal above, and under restricted roots every call
+  in a shared folder is refused. A place travels as the folder, named as the computer's settings name it,
+  and a `/`-separated path inside it (`.` for the folder itself). Paths come back the same way, so neither
+  side's absolute paths cross; the server forms its own project key. A place is known by its path as
+  written, or as spelled through the home's real path. A link elsewhere on the server that leads into a
+  mount is not followed, since that would touch the mount, so a call through one runs here as before.
+  A repository here whose worktree lies in a shared folder reads that worktree's status, and resolves its
+  path, only while the folder answers (`worktreeStatusEnricher.ts`, `repository.ts`).
+- **The computer reads only inside the folder it shares.** On the computer, `scm/rpc/sharedFolderServe.ts`
+  runs the read through the same route as its own handler, and only:
+  - while Remote commands are on there, since git runs the repository's own configuration (hooks,
+    filters, fsmonitor);
+  - in a folder it shares;
+  - at a real path inside that folder's real path, the boundary of the sandbox the folder is served from;
+  - in a repository wholly inside the folder: its root and where it keeps its history (for git its git
+    and common directories, for Sapling its `.sl` and the store a shared checkout reads,
+    `.sl/sharedpath`), all of them existing. A guard in `runScmRoute` checks this once the repository is
+    found, before the read runs. A repository nested in it (a submodule) is not read: a patch for the
+    server shows a submodule by its commits only, whatever the repository configures
+    (`diff.submodule=short` in `runScmCommand`, inside `runScmCommandsForSharedFolderRead`). Read on the
+    computer itself, the repository's own setting holds.
+
+  A snapshot asked with its worktrees' status (`includeWorktreeStatus`) gets it for the worktrees inside
+  the folder; the others keep none (`ScmBackendContext.readableWorktree`). A remote whose address is a
+  path on the computer keeps only its name, and a refusal writes the computer's home as `~` and the
+  folder's real place (the folder may be a link out of the home) as `~/<folder>`. When the server stops
+  waiting (its deadline passes and it sends `CANCEL`), the computer ends the read: the command running ends
+  with the processes it started (filters, hooks: `killProcessTree`) and no other starts
+  (`runScmCommandsForSharedFolderRead`). Other SCM calls run on when the app stops waiting, each command to
+  its own time limit (`runScmCommand`); one that runs out of time or past its output limit ends the same
+  way. An older computer answers `METHOD_NOT_AVAILABLE`
+  or `METHOD_NOT_FOUND`, which read as asleep, offline or too old.
 - **No synchronous filesystem call on a user path in the daemon.** A path a request names may lie in a
   mount that hangs, and `realpathSync`, `statSync` or `existsSync` on it would stop the whole event loop
   (every terminal stream, the connection to the relay) until the mount's connection ends. The request

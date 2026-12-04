@@ -158,6 +158,37 @@ describe('whether a path in a shared folder can be used now', () => {
     }
   });
 
+  it('locates a path in a mounted shared folder, naming the folder, the computer and its machine, touching nothing', () => {
+    const { asked, probe } = probes(true);
+    const health = createSharedFolderHealth({
+      homeDir: () => home,
+      readMountinfo: mountinfo,
+      readAuthorizedKeys: () => shareLine('laptop', 'code'),
+      probe,
+    });
+
+    expect(health.locate('/home/u/code/app/../app/src')).toEqual({
+      kind: 'mounted',
+      mount: { path: '/home/u/code', label: 'laptop', folder: 'code', device: '0:52' },
+      path: '/home/u/code/app/src',
+      machineId: 'machine-1',
+    });
+    expect(health.locate('/home/u/work/buff')).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it('locates a place no folder is mounted at as not connected, with the words a check gives', async () => {
+    const health = createSharedFolderHealth({
+      homeDir: () => home,
+      readMountinfo: () => '',
+      readAuthorizedKeys: () => shareLine('laptop', 'code'),
+    });
+
+    const located = health.locate('/home/u/code/app');
+    expect(located).toEqual({ kind: 'notConnected', problem: (await health.check('/home/u/code/app')).problem });
+    expect(located?.kind === 'notConnected' && located.problem).toContain('laptop');
+  });
+
   it('asks the folder itself once it is mounted at its place', async () => {
     const { asked, probe } = probes(true);
     const health = createSharedFolderHealth({

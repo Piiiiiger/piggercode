@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
+import { SCM_OPERATION_ERROR_CODES, SCM_RPC_TIMEOUT_MS } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { RPC_ERROR_CODES, RPC_ERROR_MESSAGES } from '@piggercode/protocol/rpc';
 
@@ -53,7 +53,7 @@ describe('machineScm', () => {
                     backendId: 'sapling',
                 },
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
     });
 
@@ -115,7 +115,7 @@ describe('machineScm', () => {
                     displayName: 'feature-auth',
                     baseRef: 'main',
                 },
-                timeoutMs: undefined,
+                timeoutMs: SCM_RPC_TIMEOUT_MS,
             },
         );
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(
@@ -127,7 +127,7 @@ describe('machineScm', () => {
                     cwd: '/repo',
                     worktreePath: '/repo/.dev/worktree/feature-auth',
                 },
-                timeoutMs: undefined,
+                timeoutMs: SCM_RPC_TIMEOUT_MS,
             },
         );
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(
@@ -138,7 +138,7 @@ describe('machineScm', () => {
                 payload: {
                     cwd: '/repo',
                 },
-                timeoutMs: undefined,
+                timeoutMs: SCM_RPC_TIMEOUT_MS,
             },
         );
     });
@@ -200,7 +200,7 @@ describe('machineScm', () => {
                 name: 'origin',
                 fetchUrl: 'git@example.com:repo.git',
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(2, {
             machineId: 'machine-1',
@@ -211,7 +211,7 @@ describe('machineScm', () => {
                 fetchUrl: 'git@example.com:next.git',
                 pushUrl: null,
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(3, {
             machineId: 'machine-1',
@@ -220,7 +220,7 @@ describe('machineScm', () => {
                 cwd: '/repo',
                 name: 'origin',
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(4, {
             machineId: 'machine-1',
@@ -229,7 +229,7 @@ describe('machineScm', () => {
                 cwd: '/repo',
                 sourceRef: 'origin/main',
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(5, {
             machineId: 'machine-1',
@@ -238,7 +238,7 @@ describe('machineScm', () => {
                 cwd: '/repo',
                 sourceRef: 'origin/main',
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(6, {
             machineId: 'machine-1',
@@ -247,7 +247,7 @@ describe('machineScm', () => {
                 cwd: '/repo',
                 operation: 'merge',
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(7, {
             machineId: 'machine-1',
@@ -256,7 +256,7 @@ describe('machineScm', () => {
                 cwd: '/repo',
                 operation: 'rebase',
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
     });
 
@@ -322,7 +322,7 @@ describe('machineScm', () => {
                 cwd: '/repo',
                 head: 'feature/prs',
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
         expect(machineRpcWithServerScopeMock).toHaveBeenNthCalledWith(2, {
             machineId: 'machine-1',
@@ -332,7 +332,7 @@ describe('machineScm', () => {
                 base: 'main',
                 head: 'feature/prs',
             },
-            timeoutMs: undefined,
+            timeoutMs: SCM_RPC_TIMEOUT_MS,
         });
     });
 });

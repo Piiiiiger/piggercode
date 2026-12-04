@@ -7,6 +7,8 @@ import type {
 } from '@piggercode/protocol';
 import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
 
+import { checkSharedFolderPath, isInSharedFolder } from '@/integrations/folderShare/sharedFolderHealth';
+
 import { runScmCommand } from '../../runtime';
 import { buildGitSnapshot, resolveGitHostingProviderFromOutputs } from './statusSnapshot';
 import { inspectGitCheckoutIdentity } from './checkoutIdentity';
@@ -155,6 +157,7 @@ export async function getGitSnapshot(input: {
         const enrichedWorktrees = await enrichGitWorktreesWithStatus({
             worktrees: snapshot.repo.worktrees,
             includeWorktreeStatus: true,
+            readableWorktree: context.readableWorktree,
         });
         return {
             success: true,
@@ -184,13 +187,16 @@ export async function getGitSnapshot(input: {
  *      caller might pass the equivalent `/var/...` symlink path, and a strict
  *      string compare would reject those legitimate paths. `realpath` failures
  *      (missing path, EACCES, etc.) fall back to the trim-only form so a
- *      genuinely foreign path is still rejected by intersection.
+ *      genuinely foreign path is still rejected by intersection. A path in a
+ *      folder another computer shares here is resolved only while that folder
+ *      answers; otherwise it too keeps the trim-only form.
  */
 async function canonicalizeWorktreePathForCompare(path: string): Promise<string> {
     if (typeof path !== 'string' || path.length === 0) return path;
     const trimmed = path === '/' || path === '\\'
         ? path
         : (path.endsWith('/') || path.endsWith('\\') ? path.slice(0, -1) : path);
+    if (isInSharedFolder(trimmed) && (await checkSharedFolderPath(trimmed)).problem !== null) return trimmed;
     try {
         return await realpath(trimmed);
     } catch {

@@ -1,10 +1,9 @@
-import { resolve } from 'node:path';
-
 import type { ScmBackendPreference } from '@piggercode/protocol';
 
 import type { ScmBackendSelection } from './registry';
 import type { ScmBackendContext, ScmConnectedAccountCredentialResolver } from './types';
 import type { ScmBackendRegistry } from './registry';
+import { scmProjectKey } from './runtime';
 
 export type ResolvedScmSelection = Readonly<{
     selection: ScmBackendSelection;
@@ -31,7 +30,7 @@ export async function resolveScmSelection(input: Readonly<{
         selection,
         context: {
             cwd: input.cwd,
-            projectKey: `${resolve(input.workingDirectory)}:${input.cwd}`,
+            projectKey: scmProjectKey(input.workingDirectory, input.cwd),
             detection: selection.detection,
             ...(input.connectedAccounts ? { connectedAccounts: input.connectedAccounts } : {}),
         } satisfies ScmBackendContext,
