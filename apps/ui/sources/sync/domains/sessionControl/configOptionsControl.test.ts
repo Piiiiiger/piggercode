@@ -61,7 +61,7 @@ describe('computeSessionConfigOptionControls', () => {
 
 });
 
-describe('ultracode override of the reasoning effort control', () => {
+describe('reasoning effort control with ultracode on', () => {
     const configOptions = [
         {
             id: 'reasoning_effort',
@@ -76,26 +76,16 @@ describe('ultracode override of the reasoning effort control', () => {
         { id: 'ultracode', name: 'Ultracode', type: 'boolean', currentValue: 'false' },
     ];
 
-    it('marks the reasoning effort control disabled while ultracode is effectively on', () => {
+    it('keeps Thinking selectable while Ultracode is on, since Claude keeps the chosen level', () => {
+        // Claude Code 2.1.336: `/effort ultracode on` prints "Effort stays <level>".
         const controls = computeSessionConfigOptionControlsForProvider({
             providerId: 'claude',
             configOptions,
             overrides: { ultracode: { value: 'true' } },
         });
         const effort = controls?.find((control) => control.option.id === 'reasoning_effort');
-        expect(effort?.disabled).toBe(true);
-        expect(effort?.disabledByOptionName).toBe('Ultracode');
-        const ultracode = controls?.find((control) => control.option.id === 'ultracode');
-        expect(ultracode?.disabled).not.toBe(true);
-    });
-
-    it('keeps the reasoning effort control enabled while ultracode is off', () => {
-        const controls = computeSessionConfigOptionControlsForProvider({
-            providerId: 'claude',
-            configOptions,
-        });
-        const effort = controls?.find((control) => control.option.id === 'reasoning_effort');
-        expect(effort?.disabled).not.toBe(true);
-        expect(effort?.disabledByOptionName).toBeUndefined();
+        expect(effort).toBeDefined();
+        expect(effort).not.toHaveProperty('disabled');
+        expect(effort).not.toHaveProperty('disabledByOptionName');
     });
 });

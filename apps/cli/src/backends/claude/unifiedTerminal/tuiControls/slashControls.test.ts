@@ -468,24 +468,6 @@ describe('effort change confirmation dialog (incident cmq8y3nlx, L6)', () => {
     expect(port.sentLiteral).toEqual(['2', '/effort low']);
   });
 
-  it('accepts an xhigh dialog target when ultracode was requested (ultracode maps to xhigh)', async () => {
-    const DIALOG_XHIGH = EFFORT_DIALOG.replaceAll('high', 'xhigh');
-    const SET_ULTRACODE = [
-      '❯ /effort ultracode',
-      '  ⎿  Set effort level to ultracode (this session only): xhigh + dynamic workflow orchestration',
-      '╭─────╮',
-      '│ >   │',
-      '╰─────╯',
-    ].join('\n');
-    const port = createFakeControlPort({ captures: [IDLE, IDLE, DIALOG_XHIGH, SET_ULTRACODE] });
-    const { guard } = await makeGuard();
-
-    const result = await applyEffortControl(contextFor(port, guard), 'ultracode');
-
-    expect(result).toMatchObject({ kind: 'applied', effective: 'ultracode' });
-    expect(port.sentLiteral).toEqual(['/effort ultracode', '1']);
-  });
-
   it('cancels and fails precisely when the dialog never accepts the bounded answers', async () => {
     const port = createFakeControlPort({ captures: [IDLE, IDLE, EFFORT_DIALOG] });
     const { guard, settingsPath, original } = await makeGuard();
@@ -768,18 +750,6 @@ describe('resume effort re-apply skip (incident cmq7pyqkj, U2)', () => {
 
     expect(port.sentLiteral).toContain('/effort high');
     expect(result.kind).toBe('applied');
-  });
-
-  it('never skips an ultracode request on plain xhigh evidence (ultracode is a setting, not a level)', async () => {
-    const SET_XHIGH = ['❯ /effort xhigh', '  ⎿  Set effort level to xhigh', '╭─────╮', '│ >   │', '╰─────╯'].join('\n');
-    const SET_ULTRACODE = ['❯ /effort ultracode', '  ⎿  Set effort level to ultracode (this session only)', '╭─────╮', '│ >   │', '╰─────╯'].join('\n');
-    const port = createFakeControlPort({ captures: [SET_XHIGH, SET_XHIGH, SET_ULTRACODE] });
-    const { guard } = await makeGuard();
-
-    const result = await applyEffortControl(contextFor(port, guard), 'ultracode');
-
-    expect(port.sentLiteral).toContain('/effort ultracode');
-    expect(result).toMatchObject({ kind: 'applied', effective: 'ultracode' });
   });
 });
 

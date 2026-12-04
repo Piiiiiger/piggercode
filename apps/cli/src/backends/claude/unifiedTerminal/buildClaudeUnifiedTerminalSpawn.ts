@@ -284,7 +284,7 @@ function buildClaudeArgs<Mode extends EnhancedMode>(
   const settingsOverlay = resolveClaudeLaunchSettingsOverlayArg({
     settingsPath: input.hookSettingsPath,
     launchSettings: {
-      ...(terminalOptions.ultracodeEnabled ? { ultracode: true } : {}),
+      ...(terminalOptions.ultracodeLaunchSetting !== null ? { ultracode: terminalOptions.ultracodeLaunchSetting } : {}),
       ...(statuslineSettings ? { statusLine: statuslineSettings } : {}),
       ...buildClaudePermissionModeLaunchSettings(permissionMode),
     },

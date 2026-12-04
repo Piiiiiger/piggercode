@@ -12,7 +12,8 @@ import type { RawJSONLines } from '../types';
  */
 export type ClaudeControlCommandRowShape =
   | Readonly<{ kind: 'command'; name: string; args: string }>
-  | Readonly<{ kind: 'stdout' }>
+  /** `text`: what the command printed, without the tags. */
+  | Readonly<{ kind: 'stdout'; text: string }>
   | Readonly<{ kind: 'shell_command'; command: string }>
   | Readonly<{ kind: 'shell_output' }>
   | Readonly<{ kind: 'local_caveat' }>;
@@ -73,7 +74,12 @@ export function readClaudeControlCommandRowShape(message: RawJSONLines): ClaudeC
   const shellInput = message.isMeta === true ? null : /^<bash-input>([\s\S]*)<\/bash-input>$/u.exec(trimmed);
   if (shellInput) return { kind: 'shell_command', command: `!${shellInput[1]}` };
   if (message.isMeta !== true && /^<bash-(?:stdout|stderr)>/u.test(trimmed)) return { kind: 'shell_output' };
-  if (trimmed.startsWith(CLAUDE_CONTROL_COMMAND_TRANSCRIPT_PREFIXES[1])) return { kind: 'stdout' };
+  if (trimmed.startsWith(CLAUDE_CONTROL_COMMAND_TRANSCRIPT_PREFIXES[1])) {
+    return {
+      kind: 'stdout',
+      text: trimmed.slice(CLAUDE_CONTROL_COMMAND_TRANSCRIPT_PREFIXES[1].length).replace(/<\/local-command-stdout>$/u, '').trim(),
+    };
+  }
   if (!trimmed.startsWith(CLAUDE_CONTROL_COMMAND_TRANSCRIPT_PREFIXES[0])) return null;
   const nameMatch = COMMAND_NAME_TAG.exec(trimmed);
   if (!nameMatch) return null;

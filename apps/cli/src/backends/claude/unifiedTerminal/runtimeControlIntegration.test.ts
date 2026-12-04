@@ -16,7 +16,8 @@ import {
 import { createClaudeUnifiedTuiControlController } from './tuiControls/controller';
 import { createFakeControlPort, type FakeControlPort } from './tuiControls/fakeControlPort';
 import { createClaudeSettingsGuard, type SettingsGuard } from './tuiControls/settingsGuard';
-import { DEFAULT_CLAUDE_TUI_CONTROL_TIMINGS } from './tuiControls/types';
+import { DEFAULT_CLAUDE_TUI_CONTROL_TIMINGS, type ClaudeTuiControlControllerDeps } from './tuiControls/types';
+import { createClaudeUnifiedAcceptedPromptTranscriptDiscovery } from './acceptedPromptTranscriptDiscovery';
 
 const tempRoots: string[] = [];
 afterEach(async () => {
@@ -37,7 +38,7 @@ async function makeGuard(): Promise<SettingsGuard> {
   return createClaudeSettingsGuard({ configDir: dir });
 }
 
-async function makeController(port: FakeControlPort, featureEnabled = true) {
+async function makeController(port: FakeControlPort, featureEnabled = true, deps: Partial<ClaudeTuiControlControllerDeps> = {}) {
   return createClaudeUnifiedTuiControlController({
     port,
     featureEnabled,
@@ -45,6 +46,7 @@ async function makeController(port: FakeControlPort, featureEnabled = true) {
     wait: async () => undefined,
     timings: DEFAULT_CLAUDE_TUI_CONTROL_TIMINGS,
     nowMs: () => 1000,
+    ...deps,
   });
 }
 
@@ -83,11 +85,19 @@ describe('mapEnhancedModeToDesiredRuntimeConfig', () => {
     expect(desired.reasoningEffort).toBe('medium');
   });
 
-  it('maps ultracode gated by xhigh capability of the mode model', () => {
+  it('maps ultracode as a launch does: only a model that offers it gets an on or off', () => {
     expect(mapEnhancedModeToDesiredRuntimeConfig(mode({ model: 'claude-fable-5', ultracode: true })).ultracode).toBe(true);
-    // Requested but not honorable on this model → resolved off.
-    expect(mapEnhancedModeToDesiredRuntimeConfig(mode({ model: 'claude-sonnet-4-6', ultracode: true })).ultracode).toBe(false);
     expect(mapEnhancedModeToDesiredRuntimeConfig(mode({ model: 'claude-fable-5', ultracode: false })).ultracode).toBe(false);
+    // A model without it, or a discovered one whose tiers have not arrived yet, gets no control:
+    // typing `off` there would answer a chosen "on" with the opposite.
+    expect(mapEnhancedModeToDesiredRuntimeConfig(mode({ model: 'claude-sonnet-4-6', ultracode: true })).ultracode).toBeUndefined();
+    expect(mapEnhancedModeToDesiredRuntimeConfig(mode({ model: 'claude-opus-9', ultracode: true })).ultracode).toBeUndefined();
+    expect(mapEnhancedModeToDesiredRuntimeConfig(mode({
+      model: 'claude-opus-9',
+      ultracode: true,
+      modelEffortLevels: ['low', 'high', 'xhigh'],
+      modelEffortLevelsModelId: 'claude-opus-9',
+    })).ultracode).toBe(true);
     // No opinion → undefined (no control attempted).
     expect(mapEnhancedModeToDesiredRuntimeConfig(mode({ model: 'claude-fable-5' })).ultracode).toBeUndefined();
   });
@@ -159,9 +169,26 @@ describe('createBlockedApplyStarvationTracker (F2 stuck-unsafe-window honesty)',
 
 describe('createClaudeUnifiedRuntimeControlBridge', () => {
   it('applies an ultracode change before the prompt and emits a launchOption outcome', async () => {
-    const ULTRACODE_OK = ['Set effort level to ultracode', '╭─────╮', '│ >   │', '╰─────╯'].join('\n');
-    const port = createFakeControlPort({ captures: [IDLE, IDLE, ULTRACODE_OK] });
-    const controller = await makeController(port);
+    const reply = 'Ultracode on (this session only): dynamic workflows on every task. Effort stays high.';
+    const ULTRACODE_OK = ['❯ /effort ultracode on', `  ⎿  ${reply}`, '╭─────╮', '│ >   │', '╰─────╯'].join('\n');
+    // Claude writes the command and its reply to the session transcript (2.1.336); the reply row's
+    // parent is the command row, which is how this command's own reply is found.
+    const discovery = createClaudeUnifiedAcceptedPromptTranscriptDiscovery({ acceptedPromptWindowMs: 5_000, nowMs: () => 1_000 });
+    const port: FakeControlPort = createFakeControlPort({
+      captures: [IDLE, IDLE, ULTRACODE_OK],
+      onSendSpecialKey: (key) => {
+        if (key !== 'Enter' || port.sentLiteral.at(-1) !== '/effort ultracode on') return;
+        const common = { type: 'user', promptId: 'p-1', timestamp: new Date(1_100).toISOString() } as const;
+        discovery.observeControlCommandTranscript({ ...common, uuid: 'command-1', parentUuid: 'caveat-1',
+          message: { role: 'user', content: '<command-name>/effort</command-name>\n            <command-message>effort</command-message>\n            <command-args>ultracode on</command-args>' } });
+        discovery.observeControlCommandTranscript({ ...common, uuid: 'stdout-1', parentUuid: 'command-1',
+          message: { role: 'user', content: `<local-command-stdout>${reply}</local-command-stdout>` } });
+      },
+    });
+    const controller = await makeController(port, true, {
+      onControlCommandWillSubmit: (text) => discovery.recordIndependentControlCommand({ message: text }),
+      readControlCommandReply: (submissionId) => discovery.readIndependentControlCommandReply(submissionId),
+    });
     const events: ClaudeUnifiedRuntimeConfigOutcomeEvent[] = [];
     const bridge = createClaudeUnifiedRuntimeControlBridge({
       controller,
@@ -172,11 +199,11 @@ describe('createClaudeUnifiedRuntimeControlBridge', () => {
     const result = await bridge.applyBeforePrompt(mode({ model: 'claude-fable-5', ultracode: true }));
 
     expect(result.promptMayProceed).toBe(true);
-    expect(port.sentLiteral).toContain('/effort ultracode');
+    expect(port.sentLiteral).toEqual(['/effort ultracode on']);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       status: 'applied',
-      changes: [expect.objectContaining({ key: 'launchOption', requested: true, effective: 'ultracode' })],
+      changes: [expect.objectContaining({ key: 'launchOption', requested: true, effective: true })],
     });
   });
 

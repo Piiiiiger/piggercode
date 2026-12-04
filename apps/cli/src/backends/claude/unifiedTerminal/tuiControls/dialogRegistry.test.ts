@@ -106,9 +106,11 @@ describe('Claude unified recognized dialog registry', () => {
     expect(visible).toMatchObject({
       kind: 'recognized',
       dialogId: 'effort_change',
+      // Only the effort control answers it: ultracode's own command (`/effort ultracode on|off`)
+      // never opens this dialog in Claude Code 2.1.336.
       owner: {
         kind: 'slash_controls',
-        controlKeys: ['reasoningEffort', 'launchOption'],
+        controlKeys: ['reasoningEffort'],
       },
       options: [
         { choice: 'confirm', answer: { kind: 'literal', text: '1' } },

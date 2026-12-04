@@ -138,6 +138,7 @@ describe('buildClaudeUnifiedTerminalSpawn', () => {
         },
       }),
       readReasoningEffortState: () => ({ value: input.current, updatedAt: input.currentUpdatedAt }),
+      readUltracodeState: () => ({ value: undefined, updatedAt: 0 }),
       installedRuntimeCapabilities: { supportsEffort: input.supportsEffort, supportsUltracode: true },
     });
     const spawn = await buildClaudeUnifiedTerminalSpawn({
@@ -159,6 +160,55 @@ describe('buildClaudeUnifiedTerminalSpawn', () => {
     expect(args).toContain('existing-native-session');
     expect(prepared.reasoningEffort).toBe(input.currentUpdatedAt > 20 ? input.current : 'low');
     expect(prepared.reasoningEffortUpdatedAt).toBe(Math.max(input.currentUpdatedAt, 20));
+  });
+
+  it.each([
+    { saved: 'false', current: undefined, currentUpdatedAt: 0, expected: false },
+    { saved: 'true', current: undefined, currentUpdatedAt: 0, expected: true },
+    // A newer choice already taken from a message wins over the older saved one.
+    { saved: 'false', current: true, currentUpdatedAt: 30, expected: true },
+  ])('prepares empty resumed native launch with the saved Ultracode choice ($saved/$current)', async (input) => {
+    // Same real readiness producer and spawn serialization as the effort case above: an empty
+    // Resume has no message, so only the saved choice can make the launch override Claude's own
+    // `ultracode` setting.
+    const providerDir = await mkdtemp(join(tmpdir(), 'happier-unified-native-launch-'));
+    tempDirs.push(providerDir);
+    const cliPath = join(providerDir, 'claude');
+    await writeFile(cliPath, '', { mode: 0o755 });
+    const initialMode: EnhancedMode = { permissionMode: 'read-only', model: 'claude-opus-5-5', ultracode: input.current };
+    const prepared = await prepareClaudeUnifiedTerminalInitialMode({
+      initialMode,
+      modelId: 'claude-opus-5-5',
+      modelEffortTracker: createClaudeModelEffortLevelsTracker({ resolveTimeoutMs: () => 1_000 }),
+      getMetadataSnapshot: () => createTestMetadata({
+        sessionConfigOptionOverridesV1: {
+          v: 1,
+          updatedAt: 20,
+          overrides: { ultracode: { value: input.saved, updatedAt: 20 } },
+        },
+      }),
+      readReasoningEffortState: () => ({ value: undefined, updatedAt: 0 }),
+      readUltracodeState: () => ({ value: input.current, updatedAt: input.currentUpdatedAt }),
+      installedRuntimeCapabilities: { supportsEffort: true, supportsUltracode: true },
+    });
+    const spawn = await buildClaudeUnifiedTerminalSpawn({
+      path: '/workspace/project',
+      happySessionId: 'empty-resumed-happier-session',
+      first: { message: '', mode: initialMode },
+      claudeArgs: ['--resume', 'existing-native-session'],
+      deps: {
+        resolveClaudeCliPath: () => cliPath,
+        ensureClaudeJsRuntimeExecutable: async () => '/managed/node',
+        claudeLocalLauncherPath: '/happier/scripts/claude_local_launcher.cjs',
+        terminalLaunchSpecRunnerPath: '/happier/scripts/terminal_launch_spec_runner.cjs',
+      },
+    });
+    const launch = await readLaunchSpecFromSpawn(spawn);
+    const args = launch.args ?? [];
+    const settings = args.flatMap((arg, index) => arg === '--settings' ? [JSON.parse(args[index + 1] ?? '{}') as unknown] : []);
+    expect(settings).toEqual([expect.objectContaining({ ultracode: input.expected })]);
+    expect(prepared.ultracode).toBe(input.expected);
+    expect(prepared.ultracodeUpdatedAt).toBe(Math.max(input.currentUpdatedAt, 20));
   });
 
   it('always allows later dangerous permission bypass without starting default sessions in bypass mode', async () => {
@@ -427,7 +477,8 @@ async function readOverlayFromArgs(args: readonly string[], hookSettingsPath: st
   return JSON.parse(await readFile(overlayArg, 'utf8')) as Record<string, unknown>;
 }
 
-  it('merges ultracode into the single --settings overlay when the mode enables it', async () => {
+  // An explicit off goes too: Claude's own settings may hold `ultracode: true` (2.1.336).
+  it.each([true, false])('merges ultracode %s into the single --settings overlay when the mode chooses it', async (ultracode) => {
     const { mkdtemp, readFile, stat, writeFile } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
@@ -443,7 +494,7 @@ async function readOverlayFromArgs(args: readonly string[], hookSettingsPath: st
           mode: {
             permissionMode: 'default',
             model: 'claude-fable-5',
-            ultracode: true,
+            ultracode,
           },
         },
         hookSettingsPath,
@@ -460,7 +511,7 @@ async function readOverlayFromArgs(args: readonly string[], hookSettingsPath: st
       const launchSpec = await readLaunchSpecFromSpawn(spawn);
       const args = launchSpec.args ?? [];
       const overlay = await readOverlayFromArgs(args, hookSettingsPath);
-      expect(overlay.ultracode).toBe(true);
+      expect(overlay.ultracode).toBe(ultracode);
       expect(overlay).not.toHaveProperty('skipDangerousModePermissionPrompt');
       // The hook settings content survives the merge.
       expect(overlay.permissions).toEqual({ allow: ['mcp__piggercode__change_title'] });
@@ -864,7 +915,7 @@ async function readOverlayFromArgs(args: readonly string[], hookSettingsPath: st
     expect(args[settingsIndex + 1]).toBe('/tmp/settings.json');
   });
 
-  it('keeps the hook settings file path untouched when ultracode is off or unsupported', async () => {
+  it('keeps the hook settings file path untouched when the model does not offer ultracode', async () => {
     const spawn = await buildClaudeUnifiedTerminalSpawn({
       path: '/workspace/project',
       first: {

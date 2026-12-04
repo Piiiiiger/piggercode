@@ -545,6 +545,7 @@ describe('createClaudeUnifiedTerminalReadinessBridge', () => {
       wait: async () => undefined,
       settleMs: 1,
       startupMode: { permissionMode: 'default', reasoningEffort: 'high' },
+      launchEffort: 'high',
       isRuntimeControlInFlight: () => false,
     });
     const captureInputState = vi

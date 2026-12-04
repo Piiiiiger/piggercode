@@ -4,6 +4,7 @@ import {
   sendResultToFailure,
   type ControlRuntime,
 } from './controlRuntime';
+import { stripTerminalControlSequences } from '@/integrations/terminalHost/controlCapture';
 import type { ControlAttemptResult } from './outcome';
 import type { ClaudeUnifiedIndependentControlSubmissionResolution } from '../acceptedPromptTranscriptDiscovery';
 import {
@@ -49,6 +50,11 @@ export type SlashControlContext = Readonly<{
   onCommandSubmissionResolved?: ((
     input: ClaudeUnifiedIndependentControlSubmissionResolution,
   ) => void) | undefined;
+  /**
+   * What Claude printed in reply to one submission (`onCommandWillSubmit`'s id): its transcript
+   * stdout row, or null until that row arrives. Unlike the screen, it cannot show an older reply.
+   */
+  readCommandReply?: ((submissionId: string) => string | null) | undefined;
   /**
    * Fired the moment the command text is WRITTEN into the composer, before any verification or
    * Enter (incident cmq8y3nlx, RESUME2): a typed-but-never-submitted command can survive the
@@ -154,12 +160,15 @@ type LeftoverDialogResolution = Readonly<{
 }>;
 
 type SlashControlSpec = Readonly<{
-  key: 'model' | 'reasoningEffort';
+  key: 'model' | 'reasoningEffort' | 'launchOption';
   commandText: string;
   /** Resolve any follow-up dialog (e.g. `Switch model?`) and return the post-dialog screen state. */
   resolveFinalState: (state: ClaudeScreenState) => Promise<ClaudeScreenState>;
-  /** Return the effective value when the command is verified, or null when unverified. */
-  verify: (state: ClaudeScreenState) => string | null;
+  /**
+   * Return the effective value when the command is verified, or null when unverified. `reply` is
+   * what Claude printed for this very submission (`SlashControlContext.readCommandReply`), when known.
+   */
+  verify: (state: ClaudeScreenState, reply: string | null) => string | boolean | null;
   /**
    * True when the state shows this control's OWN follow-up dialog. A leftover one at the initial
    * capture (a queued command executing at turn end, incident cmq8y3nlx L6) is answered
@@ -168,8 +177,8 @@ type SlashControlSpec = Readonly<{
   ownsDialog?: ((state: ClaudeScreenState) => boolean) | undefined;
   /** Answer a leftover own-dialog found at the initial capture (under the settings guard). */
   resolveLeftoverDialog?: ((state: ClaudeScreenState) => Promise<LeftoverDialogResolution>) | undefined;
-  /** Precise failure reason when the control's follow-up dialog resolved as declined. */
-  detectDeclined?: ((state: ClaudeScreenState) => string | null) | undefined;
+  /** Precise failure reason when the control's follow-up dialog, or Claude's reply, declined it. */
+  detectDeclined?: ((state: ClaudeScreenState, reply: string | null) => string | null) | undefined;
   /**
    * Return the effective value when the safe-window screen ALREADY shows the requested value
    * (incident cmq7pyqkj, U2: a resumed TUI re-renders this conversation's effort evidence; typing
@@ -266,6 +275,7 @@ async function runSlashControl(ctx: SlashControlContext, spec: SlashControlSpec)
     // Resolve a leftover own-dialog first: a confirmed dialog goes straight to verification (the
     // command already ran); a dismissed one (stale target) falls through to typing the command.
     let preVerifyState: ClaudeScreenState | null = null;
+    let submissionId: string | null = null;
     if (leftoverDialog && spec.resolveLeftoverDialog) {
       const resolution = await spec.resolveLeftoverDialog(state0);
       if (resolution.action === 'confirmed') {
@@ -333,7 +343,7 @@ async function runSlashControl(ctx: SlashControlContext, spec: SlashControlSpec)
         return { kind: 'failed', reason: COMPOSER_CONTENT_MISMATCH_REASON };
       }
 
-      const submissionId = ctx.onCommandWillSubmit?.(spec.commandText) ?? null;
+      submissionId = ctx.onCommandWillSubmit?.(spec.commandText) ?? null;
       const sendEnterResult = await port.sendSpecialKey('Enter');
       if (submissionId !== null) {
         ctx.onCommandSubmissionResolved?.({
@@ -359,7 +369,7 @@ async function runSlashControl(ctx: SlashControlContext, spec: SlashControlSpec)
 
     type PollEvaluation = Readonly<{
       declinedReason: string | null;
-      effective: string | null;
+      effective: string | boolean | null;
       queuedByProvider: boolean;
       unrecognizedDialog: boolean;
       settled: boolean;
@@ -370,9 +380,10 @@ async function runSlashControl(ctx: SlashControlContext, spec: SlashControlSpec)
         // stale scrollback text must never verify "through" an open unknown dialog.
         return { declinedReason: null, effective: null, queuedByProvider: false, unrecognizedDialog: true, settled: true };
       }
-      const declined = spec.detectDeclined?.(state) ?? null;
+      const reply = submissionId !== null ? ctx.readCommandReply?.(submissionId) ?? null : null;
+      const declined = spec.detectDeclined?.(state, reply) ?? null;
       if (declined !== null) return { declinedReason: declined, effective: null, queuedByProvider: false, unrecognizedDialog: false, settled: true };
-      const verified = spec.verify(state);
+      const verified = spec.verify(state, reply);
       if (verified !== null) return { declinedReason: null, effective: verified, queuedByProvider: false, unrecognizedDialog: false, settled: true };
       if (state.generating || state.queuedMessageBannerVisible) {
         // A turn started while the command was in flight: Claude queued it (probe P-D). It was
@@ -504,16 +515,13 @@ export async function applyEffortControl(ctx: SlashControlContext, effort: strin
   const normalized = normalizeSlashControlValue(effort);
   if (!normalized) return { kind: 'failed', reason: 'invalid_control_value' };
   const requested = normalized.toLowerCase();
-  // `/effort ultracode` runs at xhigh, so the dialog announces "Switching to xhigh" (binary source
-  // 2.1.173: `ultracode` maps to `xhigh` before the confirmation component renders).
-  const acceptableTargets = requested === 'ultracode' ? ['ultracode', 'xhigh'] : [requested];
 
   let confirmAnswers = 0;
   let answeredConfirm = false;
   let keptCountAtConfirm = 0;
 
   const targetMatches = (state: ClaudeScreenState): boolean =>
-    state.effortChangeDialogTarget === null || acceptableTargets.includes(state.effortChangeDialogTarget);
+    state.effortChangeDialogTarget === null || state.effortChangeDialogTarget === requested;
 
   const answerDialog = async (state: ClaudeScreenState, option: '1' | '2'): Promise<ClaudeScreenState> => {
     if (option === '1') {
@@ -554,9 +562,6 @@ export async function applyEffortControl(ctx: SlashControlContext, effort: strin
     },
     verify: (state) => (isClaudeUnifiedRegisteredDialogVisible(state, EFFORT_CHANGE_DIALOG) ? null : state.visibleEffort),
     detectAlreadyEffective: (state) => {
-      // Ultracode is a session-only setting, not a level: plain xhigh/ultracode scrollback evidence
-      // never proves it, so an ultracode request is always typed.
-      if (requested === 'ultracode') return null;
       // Latest confirmation row wins (kept outranks older set rows by screen position): a resumed
       // TUI re-renders this conversation's effort evidence, and matching evidence means re-typing
       // `/effort` is pure churn (incident cmq7pyqkj, U2).
@@ -572,6 +577,55 @@ export async function applyEffortControl(ctx: SlashControlContext, effort: strin
         return EFFORT_CHANGE_DECLINED_REASON;
       }
       return null;
+    },
+  });
+}
+
+/**
+ * Claude Code's replies to `/effort ultracode on|off` (2.1.336, isolated probe 12-04). The setting
+ * leaves the effort level alone ("Effort stays high."); a refusal names its cause. Any other reply
+ * leaves the setting's state unknown, so it fails rather than verifies.
+ */
+const ULTRACODE_REPLIES: ReadonlyArray<Readonly<{ pattern: RegExp; outcome: ClaudeUltracodeReply }>> = [
+  { pattern: /^Ultracode on\b/i, outcome: { kind: 'set', on: true } },
+  { pattern: /^Ultracode off\b/i, outcome: { kind: 'set', on: false } },
+  { pattern: /^Ultracode needs dynamic workflows\b/i, outcome: { kind: 'refused', reason: 'needs_dynamic_workflows' } },
+  { pattern: /^Ultracode isn['’]t available on\b/i, outcome: { kind: 'refused', reason: 'unavailable_on_model' } },
+  { pattern: /^Effort is fixed on\b/i, outcome: { kind: 'refused', reason: 'effort_fixed' } },
+  { pattern: /^Unknown option:/i, outcome: { kind: 'refused', reason: 'unknown_option' } },
+];
+
+export type ClaudeUltracodeReply =
+  | Readonly<{ kind: 'set'; on: boolean }>
+  | Readonly<{ kind: 'refused'; reason: string }>;
+
+export function classifyClaudeUltracodeReply(reply: string): ClaudeUltracodeReply {
+  const text = stripTerminalControlSequences(reply).trim();
+  return ULTRACODE_REPLIES.find((entry) => entry.pattern.test(text))?.outcome
+    ?? { kind: 'refused', reason: 'unrecognized_reply' };
+}
+
+/**
+ * Turns Claude Code's session-only Ultracode setting on or off with `/effort ultracode on|off`.
+ * Claude prints the same reply every time, so the screen cannot tell this command's reply from an
+ * older one: the result comes only from the reply Claude wrote for this submission.
+ */
+export async function applyUltracodeControl(ctx: SlashControlContext, on: boolean): Promise<ControlAttemptResult> {
+  const replyOutcome = (reply: string | null): ClaudeUltracodeReply | null =>
+    reply === null ? null : classifyClaudeUltracodeReply(reply);
+  return runSlashControl(ctx, {
+    key: 'launchOption',
+    commandText: `/effort ultracode ${on ? 'on' : 'off'}`,
+    resolveFinalState: async (state) => state,
+    verify: (_state, reply) => {
+      const outcome = replyOutcome(reply);
+      return outcome?.kind === 'set' && outcome.on === on ? on : null;
+    },
+    detectDeclined: (_state, reply) => {
+      const outcome = replyOutcome(reply);
+      if (outcome === null) return null;
+      if (outcome.kind === 'refused') return outcome.reason;
+      return outcome.on === on ? null : 'unrecognized_reply';
     },
   });
 }

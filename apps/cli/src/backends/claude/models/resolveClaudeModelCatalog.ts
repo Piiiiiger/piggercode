@@ -8,6 +8,7 @@ import { parseBooleanEnv, type ConnectedServiceBindingsV1 } from '@piggercode/pr
 import { buildDiscoveredClaudeModelDescriptor } from './deriveDiscoveredClaudeModel';
 import { fetchAnthropicModels, type AnthropicModelEntry } from './fetchAnthropicModels';
 import type { Credentials } from '@/persistence';
+import { logger } from '@/ui/logger';
 import {
   resolveClaudeModelProbeTarget,
 } from './resolveClaudeModelProbeTarget';
@@ -193,6 +194,12 @@ export async function resolveClaudeModelCatalogResolution(
     });
 
     const resolvedAtMs = nowMs();
+    if (entries === null) {
+      // Callers fall back without a sign of it: a model PiggerCode does not list then runs without
+      // its chosen thinking level or Ultracode. Logged once per failed fetch (failures are cached).
+      const fallback = cached?.resolution.source === 'dynamic' ? 'the last fetched list' : 'the built-in list';
+      logger.warnFile(`[claude-models] Could not fetch the account's model list; using ${fallback}`);
+    }
     const resolution: ClaudeModelCatalogResolution = entries !== null
       ? { models: buildAuthoritativeDynamicCatalog(entries), source: 'dynamic', observedAt: resolvedAtMs }
       : cached?.resolution.source === 'dynamic'

@@ -4,6 +4,7 @@ import type { EnhancedMode } from '../loop';
 import {
   buildUnifiedTerminalRuntimeConfigRestartChanges,
   createUnifiedTerminalGateOffRestartNoticeTracker,
+  splitUnifiedTerminalRestartNoticeChanges,
   type GateOffRestartNoticeEmission,
 } from './runtimeConfigRestartNotice';
 
@@ -92,5 +93,36 @@ describe('buildUnifiedTerminalRuntimeConfigRestartChanges (shared comparator)', 
       requested: 'resume_from_summary',
       reason: 'claudeUnifiedTerminalResumeChoice',
     });
+  });
+});
+
+describe('splitUnifiedTerminalRestartNoticeChanges', () => {
+  it('leaves an Ultracode change to the runtime controls, which apply it live, and asks for a restart without them', () => {
+    // An explicit off differs from no choice: it overrides Claude's own settings.
+    const changes = buildUnifiedTerminalRuntimeConfigRestartChanges(
+      { ...baseMode, model: 'claude-opus-5-5' },
+      { ...baseMode, model: 'claude-opus-5-5', ultracode: false },
+    );
+    expect(changes).toEqual([{ key: 'launchOption', previous: null, requested: false, reason: 'ultracode' }]);
+
+    expect(splitUnifiedTerminalRestartNoticeChanges(changes, { tuiRuntimeControlEnabled: true }))
+      .toEqual({ restartChanges: [], unsupportedChanges: [] });
+    expect(splitUnifiedTerminalRestartNoticeChanges(changes, { tuiRuntimeControlEnabled: false }))
+      .toEqual({ restartChanges: changes, unsupportedChanges: [] });
+  });
+
+  it('keeps launch-only options on the restart notice while the runtime controls handle the rest', () => {
+    const changes = buildUnifiedTerminalRuntimeConfigRestartChanges(
+      { ...baseMode, fallbackModel: 'claude-sonnet-4-6', claudeRemoteMaxThinkingTokens: 1_000 },
+      { ...baseMode, model: 'claude-opus-5-5', fallbackModel: 'claude-opus-4-8', reasoningEffort: 'high', claudeRemoteMaxThinkingTokens: 2_000 },
+    );
+
+    const live = splitUnifiedTerminalRestartNoticeChanges(changes, { tuiRuntimeControlEnabled: true });
+    expect(live.restartChanges.map((c) => c.key)).toEqual(['fallbackModel']);
+    expect(live.unsupportedChanges).toEqual([]);
+
+    const gateOff = splitUnifiedTerminalRestartNoticeChanges(changes, { tuiRuntimeControlEnabled: false });
+    expect(gateOff.restartChanges.map((c) => c.key)).toEqual(['model', 'fallbackModel', 'reasoningEffort']);
+    expect(gateOff.unsupportedChanges.map((c) => c.key)).toEqual(['maxThinkingTokens']);
   });
 });

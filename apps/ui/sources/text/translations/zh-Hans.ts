@@ -6705,7 +6705,6 @@ export const zhHans: TranslationStructure = {
       startIn: ({ name }: { name: string }) => `开始于：${name}`,
       optionsSectionTitle: "选项",
       currentValue: ({ value }: { value: string }) => `当前：${value}`,
-      optionOverriddenBy: ({ name }: { name: string }) => `已被 ${name} 覆盖`,
       pendingValue: ({
         current,
         requested,

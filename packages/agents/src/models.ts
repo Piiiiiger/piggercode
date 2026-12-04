@@ -101,7 +101,7 @@ export function buildClaudeUltracodeModelOption(): AgentModelOption {
   return {
     id: 'ultracode',
     name: 'Ultracode',
-    description: 'Maximum reasoning with dynamic workflows (forces XHigh effort). Applies to the current session only.',
+    description: 'Dynamic workflows on every task, at the chosen thinking level. Applies to the current session only.',
     type: 'boolean',
     currentValue: 'false',
   };
@@ -121,8 +121,8 @@ function withClaudeEffortModelOptions(model: AgentModelDescriptor): AgentModelDe
     options,
   }];
 
-  // Ultracode is a session-only Claude Code setting (forces xhigh + Dynamic Workflows),
-  // orthogonal to the effort axis — surfaced as a boolean toggle, never a 6th effort pill.
+  // Ultracode is a session-only Claude Code setting (Dynamic Workflows on every task; the effort
+  // stays as chosen), orthogonal to the effort axis — a boolean toggle, never a 6th effort pill.
   if (isClaudeUltracodeSupportedModelId(model.id)) {
     modelOptions.push(buildClaudeUltracodeModelOption());
   }

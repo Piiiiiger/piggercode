@@ -280,6 +280,17 @@ export function resolveInstalledClaudeCliIdentity(processEnv: NodeJS.ProcessEnv 
 }
 
 /**
+ * Time budget for one `claude --help` probe, also used for the model catalog lookup at session start:
+ * `PIGGERCODE_CLAUDE_HELP_PROBE_TIMEOUT_MS` when set, else 3 s on CI and 1.5 s elsewhere.
+ */
+export function resolveClaudeHelpProbeTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.PIGGERCODE_CLAUDE_HELP_PROBE_TIMEOUT_MS;
+  const parsed = typeof raw === 'string' ? Number(raw) : Number.NaN;
+  if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  return env.CI ? 3_000 : 1_500;
+}
+
+/**
  * Installed-runtime capabilities for the Claude binary this process would launch.
  *
  * Cached and de-duplicated per binary fingerprint **within one process**: three `claude --help`

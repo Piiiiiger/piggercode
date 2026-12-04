@@ -302,6 +302,19 @@ resolution and launch-option hashing see the same value and hashing stays pure. 
 `resolveClaudeEffectiveEffortForModel`, also when it is the model's usual one: left out, claude would
 use the level saved in its own settings instead.
 
+Ultracode is a session-only Claude Code setting (Dynamic Workflows on every task), not an effort
+level, and it keeps the chosen level: Claude Code 2.1.336 answers `/effort ultracode on` with
+"Effort stays <level>". Since CLI 0.3.71 every launch resolves it with
+`resolveClaudeUltracodeLaunchSetting`: for a model that offers it (xhigh-capable; a model without a
+curated row only with the tiers the API reported, which the native terminal looks up with the
+account settings and environment `claude` itself gets) an explicit on or off goes as
+`"ultracode": true|false` in the one `--settings` overlay, together with the level as `--effort`;
+no choice, or a model without it, leaves Claude's own settings in charge. A running unified
+terminal's runtime controls make the same decision: they type `/effort ultracode on|off` only for a
+model that offers it, and verify the change from that command's own reply in the transcript;
+Claude's refusals (dynamic workflows off, a model without it, a fixed effort, an unknown option)
+become the failure reason. The app keeps Thinking selectable while Ultracode is on.
+
 Claude dynamic discovery is one canonical allow/deny decision at that catalog owner. The account
 setting `claudeDynamicModelProbeEnabled` defaults to `true`; setting it to `false`, or setting
 `PIGGERCODE_CLAUDE_DYNAMIC_MODEL_PROBE_ENABLED=0` in the CLI/daemon environment, returns the static

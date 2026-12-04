@@ -1,6 +1,6 @@
 import { readSpawnConfigOptionOverrideValue } from '@piggercode/protocol';
 
-import { resolveClaudeEffectiveEffortForModel, resolveClaudeUltracodeForModel } from '@/backends/claude/utils/claudeEffort';
+import { resolveClaudeEffectiveEffortForModel, resolveClaudeUltracodeLaunchSetting } from '@/backends/claude/utils/claudeEffort';
 import { resolveClaudeSdkPermissionModeFromEnhancedMode } from '@/backends/claude/utils/permissionMode';
 import type { NativeTerminalControls } from '@/terminal/nativeTerminal/runNativeTerminal';
 
@@ -21,7 +21,7 @@ export type ClaudeNativeTerminalLaunch = Readonly<{
  * device views a session through its own tmux client, and the window takes the size of the device in use; the
  * fullscreen renderer draws its screen anew at every size, while the default one reflows what it printed into
  * broken, repeated lines (2026-11-14, phone and computer open at once).
- * Claude reads one `--settings` flag, so Ultracode, when chosen, goes in the same one.
+ * Claude reads one `--settings` flag, so Ultracode, when chosen on or off, goes in the same one.
  */
 export type ClaudeNativeTerminalAuditLaunchConfig = Readonly<{
   mcpConfigFilePath: string;
@@ -31,14 +31,14 @@ export type ClaudeNativeTerminalAuditLaunchConfig = Readonly<{
 }>;
 
 function claudeSettingsArgs(
-  ultracode: boolean,
+  ultracode: boolean | null,
   statusLineCommand?: string | null,
   auditHookCommand?: string | null,
 ): string[] {
   const hookCommand = auditHookCommand?.trim() || null;
   const settings: Record<string, unknown> = {
     tui: 'fullscreen',
-    ...(ultracode ? { ultracode: true } : {}),
+    ...(ultracode !== null ? { ultracode } : {}),
     ...(statusLineCommand
       ? {
           statusLine: {
@@ -69,6 +69,17 @@ function claudeSettingsArgs(
   return ['--settings', JSON.stringify(settings)];
 }
 
+/** The effort tiers the Anthropic Models API reported for one model (`resolveClaudeReportedEffortLevels`). */
+export type ClaudeReportedEffortLevels = Readonly<{ modelId: string; levels: readonly string[] }>;
+
+/** The model a launch runs: the one chosen, else the one the resumed conversation last answered with. */
+export function resolveClaudeNativeTerminalModelId(params: Readonly<{
+  controls: NativeTerminalControls;
+  lastReplyChoices: ClaudeReplyChoices | null;
+}>): string | null {
+  return params.controls.modelId ?? params.lastReplyChoices?.modelId ?? null;
+}
+
 /**
  * What a 「终端」 session asks `claude` for. A conversation with a transcript is resumed; one that
  * has none yet (Claude writes it with the first message) starts again under the same id, so reopening
@@ -85,6 +96,11 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
   transcriptExists: (claudeSessionId: string) => boolean;
   /** The model and thinking level the conversation to resume last answered with, when known. */
   lastReplyChoices?: ClaudeReplyChoices | null;
+  /**
+   * The tiers reported for the model this launch runs, the only evidence of what a model PiggerCode
+   * does not list supports; tiers reported for another model are ignored.
+   */
+  reportedEffortLevels?: ClaudeReportedEffortLevels | null;
   newClaudeSessionId: () => string;
   statusLineCommand?: string | null;
   appendSystemPrompt?: string | null;
@@ -93,16 +109,20 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
   const resume = params.resumeClaudeSessionId?.trim() ?? '';
   const resuming = resume !== '' && params.transcriptExists(resume);
   const lastReply = resuming ? params.lastReplyChoices ?? null : null;
-  const modelId = params.controls.modelId ?? lastReply?.modelId ?? null;
+  const modelId = resolveClaudeNativeTerminalModelId({ controls: params.controls, lastReplyChoices: lastReply });
   const effort = readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'reasoning_effort')
     ?? (lastReply && lastReply.modelId === modelId ? lastReply.effort : null);
-  const ultracode = resolveClaudeUltracodeForModel({
+  const supportedLevels = params.reportedEffortLevels && params.reportedEffortLevels.modelId === modelId
+    ? params.reportedEffortLevels.levels
+    : undefined;
+  const ultracode = resolveClaudeUltracodeLaunchSetting({
     modelId,
     ultracode: readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'ultracode'),
+    supportedLevels,
   });
   const settings = claudeSettingsArgs(ultracode, params.statusLineCommand, params.audit?.claudeHookCommand ?? null);
   const mcpArgs = params.audit?.mcpConfigFilePath ? ['--mcp-config', params.audit.mcpConfigFilePath] : [];
-  const choices = claudeControlArgs({ controls: params.controls, modelId, effort, ultracode });
+  const choices = claudeControlArgs({ controls: params.controls, modelId, effort, supportedLevels });
   const appendedPrompt = params.appendSystemPrompt?.trim()
     ? ['--append-system-prompt', params.appendSystemPrompt.trim()]
     : [];
@@ -124,17 +144,17 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
  * The model and thinking level to run (the new-session screen's, or the resumed conversation's own) and the chosen
  * permissions; plan mode is one of Claude's permission modes. A thinking level goes as a flag even when it is the
  * model's usual one: claude would otherwise use the level in its own settings files, which the screen does not show.
- * Ultracode sets the level itself.
+ * Ultracode leaves the level as it is (Claude Code 2.1.336), so the level goes with it too.
  */
 function claudeControlArgs(params: Readonly<{
   controls: NativeTerminalControls;
   modelId: string | null;
   effort: unknown;
-  ultracode: boolean;
+  supportedLevels: readonly string[] | undefined;
 }>): string[] {
   const { controls, modelId } = params;
   const args = modelId ? ['--model', modelId] : [];
-  const effort = params.ultracode ? null : resolveClaudeEffectiveEffortForModel({ modelId, effort: params.effort });
+  const effort = resolveClaudeEffectiveEffortForModel({ modelId, effort: params.effort, supportedLevels: params.supportedLevels });
   if (effort) args.push('--effort', effort);
   const permissionMode = resolveClaudeSdkPermissionModeFromEnhancedMode({
     permissionMode: controls.permissionMode ?? 'default',

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { EnhancedMode } from '@/backends/claude/loop';
+
 import { createPermissionHandlerSessionStub } from '../../utils/permissionHandler.testkit';
 import { createFakeControlPort } from '../tuiControls/fakeControlPort';
 import { parseClaudeScreenState } from '../tuiControls/screenState';
@@ -514,6 +516,7 @@ describe('createClaudeUnifiedResumeChoiceStartupResolver', () => {
       wait: async () => undefined,
       settleMs: 1,
       startupMode: { permissionMode: 'default', reasoningEffort: 'high' },
+      launchEffort: 'high',
       isRuntimeControlInFlight: () => false,
     });
 
@@ -538,6 +541,7 @@ describe('createClaudeUnifiedResumeChoiceStartupResolver', () => {
       wait: async () => undefined,
       settleMs: 1,
       startupMode: { permissionMode: 'default', reasoningEffort: 'high' },
+      launchEffort: 'high',
       isRuntimeControlInFlight: () => false,
     });
 
@@ -551,36 +555,50 @@ describe('createClaudeUnifiedResumeChoiceStartupResolver', () => {
     expect(port.sentKeys).toEqual([]);
   });
 
+  // Claude Code 2.1.336: Ultracode keeps the effort level, so the launch passes the chosen level
+  // with it and only a dialog for that level is accepted.
+  async function answerEffortDialog(capture: string, startupMode: EnhancedMode, launchEffort: string | null) {
+    const { session } = createPermissionHandlerSessionStub('resume-choice-session');
+    const broker = new ClaudeUnifiedDialogChoiceBroker(session);
+    const port = createFakeControlPort({ captures: [capture, IDLE] });
+    const resolver = createClaudeUnifiedResumeChoiceStartupResolver({
+      choice: 'ask_every_time',
+      broker,
+      port,
+      wait: async () => undefined,
+      settleMs: 1,
+      startupMode,
+      launchEffort,
+      isRuntimeControlInFlight: () => false,
+    });
+    await expect(resolver({
+      screenState: parseClaudeScreenState(capture),
+      observedAtMs: 1,
+      abortSignal: new AbortController().signal,
+    })).resolves.toEqual({ status: 'handled' });
+    await broker.dispose();
+    return port.sentLiteral;
+  }
+
+  it('accepts the effort dialog for the level the launch passed with Ultracode on', async () => {
+    expect(await answerEffortDialog(EFFORT_DIALOG_HIGH, { permissionMode: 'default', ultracode: true, reasoningEffort: 'high' }, 'high'))
+      .toEqual(['1']);
+  });
+
   it.each([
     ['ultracode', EFFORT_DIALOG_ULTRACODE],
     ['xhigh', EFFORT_DIALOG_XHIGH],
-  ] as const)(
-    'accepts an orphan %s effort target when startup configured Ultracode',
-    async (_target, capture) => {
-      const { session } = createPermissionHandlerSessionStub('resume-choice-session');
-      const broker = new ClaudeUnifiedDialogChoiceBroker(session);
-      const port = createFakeControlPort({ captures: [capture, IDLE] });
-      const resolver = createClaudeUnifiedResumeChoiceStartupResolver({
-        choice: 'ask_every_time',
-        broker,
-        port,
-        wait: async () => undefined,
-        settleMs: 1,
-        startupMode: { permissionMode: 'default', ultracode: true },
-        isRuntimeControlInFlight: () => false,
-      });
+  ] as const)('goes back from a %s target the launch did not pass, Ultracode on or not', async (_target, capture) => {
+    expect(await answerEffortDialog(capture, { permissionMode: 'default', ultracode: true, reasoningEffort: 'high' }, 'high'))
+      .toEqual(['2']);
+    expect(await answerEffortDialog(capture, { permissionMode: 'default', ultracode: true }, null)).toEqual(['2']);
+  });
 
-      await expect(resolver({
-        screenState: parseClaudeScreenState(capture),
-        observedAtMs: 1,
-        abortSignal: new AbortController().signal,
-      })).resolves.toEqual({ status: 'handled' });
-
-      expect(port.sentLiteral).toEqual(['1']);
-      expect(port.sentKeys).toEqual([]);
-      expect(port.sentRaw).toEqual([]);
-    },
-  );
+  it('compares the dialog with the level the launch passed, not the one requested', async () => {
+    // The launch steps a requested level down to one the model has.
+    expect(await answerEffortDialog(EFFORT_DIALOG_XHIGH, { permissionMode: 'default', model: 'claude-opus-9', modelEffortLevels: ['low', 'high', 'xhigh'], modelEffortLevelsModelId: 'claude-opus-9', reasoningEffort: 'max' }, 'xhigh'))
+      .toEqual(['1']);
+  });
 
   it('leaves an effort-change dialog to the runtime-control apply episode while that driver owns it', async () => {
     const { session } = createPermissionHandlerSessionStub('resume-choice-session');
@@ -593,6 +611,7 @@ describe('createClaudeUnifiedResumeChoiceStartupResolver', () => {
       wait: async () => undefined,
       settleMs: 1,
       startupMode: { permissionMode: 'default', reasoningEffort: 'high' },
+      launchEffort: 'high',
       isRuntimeControlInFlight: () => true,
     });
 

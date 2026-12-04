@@ -375,13 +375,22 @@ describe('claudeRemoteAgentSdk options and hooks', () => {
         expect(onEffectiveModel).toHaveBeenCalledWith({ modelId: runtimeModel, reasoningEffort: effort });
     });
 
-    it('passes ultracode through the --settings extraArg for xhigh-capable models', async () => {
+    // Claude Code 2.1.336: Ultracode adds dynamic workflows and keeps the effort level, so the
+    // chosen level goes with it and is the one reported back.
+    it.each([
+        { name: 'on, with the chosen level', model: 'claude-fable-5', mode: { ultracode: true, reasoningEffort: 'max' }, settings: { ultracode: true }, effort: 'max' },
+        { name: 'explicitly off', model: 'claude-fable-5', mode: { ultracode: false }, settings: { ultracode: false }, effort: undefined },
+        { name: 'not chosen', model: 'claude-fable-5', mode: {}, settings: undefined, effort: undefined },
+        { name: 'on, for a model without it', model: 'claude-sonnet-4-6', mode: { ultracode: true }, settings: undefined, effort: undefined },
+    ])('passes Ultracode $name through the --settings extraArg', async ({ model, mode, settings, effort }) => {
         let capturedOptions: any = null;
+        const onEffectiveModel = vi.fn();
 
         const createQuery = vi.fn((_params: any) => {
             capturedOptions = _params.options;
             return {
                 async *[Symbol.asyncIterator]() {
+                    yield { type: 'system', subtype: 'init', model, session_id: 'ultracode-init' } as any;
                     yield { type: 'result' } as any;
                 },
                 close: vi.fn(),
@@ -399,7 +408,7 @@ describe('claudeRemoteAgentSdk options and hooks', () => {
             didSendFirst = true;
             return {
                 message: 'hello',
-                mode: makeMode({ permissionMode: 'default', model: 'claude-fable-5', ultracode: true } as any),
+                mode: makeMode({ permissionMode: 'default', model, ...mode } as any),
             };
         });
 
@@ -415,61 +424,15 @@ describe('claudeRemoteAgentSdk options and hooks', () => {
             onReady: () => {},
             onSessionFound: () => {},
             onMessage: () => {},
+            onEffectiveModel,
             createQuery,
         } as any);
 
         expect(capturedOptions).toBeTruthy();
-        expect(capturedOptions.extraArgs).toMatchObject({
-            settings: JSON.stringify({ ultracode: true }),
-        });
-    });
-
-    it('omits the ultracode settings extraArg for models without xhigh support', async () => {
-        let capturedOptions: any = null;
-
-        const createQuery = vi.fn((_params: any) => {
-            capturedOptions = _params.options;
-            return {
-                async *[Symbol.asyncIterator]() {
-                    yield { type: 'result' } as any;
-                },
-                close: vi.fn(),
-                setPermissionMode: vi.fn(),
-                setModel: vi.fn(),
-                setMaxThinkingTokens: vi.fn(),
-                supportedCommands: vi.fn(async () => []),
-                supportedModels: vi.fn(async () => []),
-            } as any;
-        });
-
-        let didSendFirst = false;
-        const nextMessage = vi.fn(async () => {
-            if (didSendFirst) return null;
-            didSendFirst = true;
-            return {
-                message: 'hello',
-                mode: makeMode({ permissionMode: 'default', model: 'claude-sonnet-4-6', ultracode: true } as any),
-            };
-        });
-
-        await claudeRemoteAgentSdk({
-            sessionId: null,
-            transcriptPath: null,
-            path: '/tmp',
-            claudeArgs: [],
-            claudeExecutablePath: '/tmp/claude',
-            canCallTool: async () => ({ behavior: 'allow', updatedInput: {} }),
-            isAborted: () => false,
-            nextMessage,
-            onReady: () => {},
-            onSessionFound: () => {},
-            onMessage: () => {},
-            createQuery,
-        } as any);
-
-        expect(capturedOptions).toBeTruthy();
-        const settingsArg = capturedOptions.extraArgs?.settings;
-        expect(settingsArg).toBeUndefined();
+        expect(capturedOptions.extraArgs?.settings).toBe(settings === undefined ? undefined : JSON.stringify(settings));
+        expect(capturedOptions.effort).toBe(effort);
+        if (effort) expect(onEffectiveModel).toHaveBeenCalledWith({ modelId: model, reasoningEffort: effort });
+        else expect(onEffectiveModel).not.toHaveBeenCalled();
     });
 
     it('passes a [1m]-suffixed model id unmutated while still resolving effort', async () => {

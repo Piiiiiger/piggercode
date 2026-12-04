@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildClaudeEffortCliArgs,
   resolveClaudeDefaultEffortForModel,
-  resolveClaudeUltracodeForModel,
+  resolveClaudeUltracodeLaunchSetting,
   resolveModeEffortLevelsForModel,
 } from './claudeEffort';
 
@@ -73,7 +73,7 @@ describe('buildClaudeEffortCliArgs', () => {
     // reported tiers there is no evidence for it, so nothing may be forwarded — clamping against
     // the curated Opus 5 table would apply another model's capabilities.
     expect(buildClaudeEffortCliArgs({ modelId: 'claude-opus-5-preview', effort: 'max' })).toEqual([]);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-opus-5-preview', ultracode: true })).toBe(false);
+    expect(resolveClaudeUltracodeLaunchSetting({ modelId: 'claude-opus-5-preview', ultracode: true })).toBeNull();
     // With its own reported tiers it behaves normally.
     expect(buildClaudeEffortCliArgs({
       modelId: 'claude-opus-5-preview',
@@ -95,38 +95,50 @@ describe('buildClaudeEffortCliArgs', () => {
   });
 });
 
-describe('resolveClaudeUltracodeForModel', () => {
-  it('enables ultracode only when requested AND the model is xhigh-capable', () => {
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-fable-5', ultracode: true })).toBe(true);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-opus-5', ultracode: true })).toBe(true);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-opus-4-8', ultracode: true })).toBe(true);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'opus', ultracode: true })).toBe(true);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-fable-5[1m]', ultracode: true })).toBe(true);
-  });
-
-  it('never enables ultracode for non-xhigh models or when not requested', () => {
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-sonnet-4-6', ultracode: true })).toBe(false);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-opus-4-6', ultracode: true })).toBe(false);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-haiku-4-5', ultracode: true })).toBe(false);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-fable-5', ultracode: false })).toBe(false);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-fable-5', ultracode: undefined })).toBe(false);
-    expect(resolveClaudeUltracodeForModel({ modelId: undefined, ultracode: true })).toBe(false);
-    expect(resolveClaudeUltracodeForModel({ modelId: 'default', ultracode: true })).toBe(false);
-  });
-
-  it('honors ultracode for a discovered model only against its reported tiers', () => {
-    expect(resolveClaudeUltracodeForModel({
+describe('resolveClaudeUltracodeLaunchSetting', () => {
+  // Every launch path and the live control use this value: true or false overrides Claude's own
+  // settings for the process, null leaves them alone.
+  it('passes an explicit on or off for a model that offers ultracode, in any form the choice arrives', () => {
+    for (const ultracode of [true, 'true', ' TRUE ']) {
+      expect(resolveClaudeUltracodeLaunchSetting({ modelId: 'claude-opus-5-5', ultracode })).toBe(true);
+    }
+    // xhigh-capable models, alias- and `[1m]`-tolerant.
+    for (const modelId of ['claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'opus', 'claude-fable-5[1m]']) {
+      expect(resolveClaudeUltracodeLaunchSetting({ modelId, ultracode: true })).toBe(true);
+    }
+    expect(resolveClaudeUltracodeLaunchSetting({
       modelId: 'claude-opus-9',
       ultracode: true,
       supportedLevels: ['low', 'high', 'xhigh'],
     })).toBe(true);
-    expect(resolveClaudeUltracodeForModel({
+    for (const ultracode of [false, 'false', ' False ']) {
+      expect(resolveClaudeUltracodeLaunchSetting({ modelId: 'claude-opus-5-5', ultracode })).toBe(false);
+    }
+    expect(resolveClaudeUltracodeLaunchSetting({
+      modelId: 'claude-opus-9',
+      ultracode: false,
+      supportedLevels: ['low', 'high', 'xhigh'],
+    })).toBe(false);
+  });
+
+  it('leaves the setting to Claude when nothing was chosen or the model does not offer it', () => {
+    expect(resolveClaudeUltracodeLaunchSetting({ modelId: 'claude-opus-5-5', ultracode: undefined })).toBeNull();
+    expect(resolveClaudeUltracodeLaunchSetting({ modelId: 'claude-opus-5-5', ultracode: 'maybe' })).toBeNull();
+    expect(resolveClaudeUltracodeLaunchSetting({ modelId: 'claude-sonnet-4-6', ultracode: false })).toBeNull();
+    for (const modelId of ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'default']) {
+      expect(resolveClaudeUltracodeLaunchSetting({ modelId, ultracode: true })).toBeNull();
+    }
+    expect(resolveClaudeUltracodeLaunchSetting({ modelId: undefined, ultracode: false })).toBeNull();
+    expect(resolveClaudeUltracodeLaunchSetting({ modelId: undefined, ultracode: true })).toBeNull();
+    // A discovered model qualifies only with the tiers the API reported for it: a stale session
+    // `ultracode` override is not evidence of support.
+    expect(resolveClaudeUltracodeLaunchSetting({ modelId: 'claude-opus-9', ultracode: false })).toBeNull();
+    expect(resolveClaudeUltracodeLaunchSetting({ modelId: 'claude-opus-9', ultracode: true })).toBeNull();
+    expect(resolveClaudeUltracodeLaunchSetting({
       modelId: 'claude-opus-9',
       ultracode: true,
       supportedLevels: ['low', 'medium', 'high'],
-    })).toBe(false);
-    // Same rule as effort: a stale session `ultracode` override is not evidence of support.
-    expect(resolveClaudeUltracodeForModel({ modelId: 'claude-opus-9', ultracode: true })).toBe(false);
+    })).toBeNull();
   });
 });
 

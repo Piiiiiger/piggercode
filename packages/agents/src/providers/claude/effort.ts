@@ -45,8 +45,8 @@ export function isClaudeEffortMaxSupportedModelId(modelIdRaw: unknown): boolean 
 }
 
 /**
- * Ultracode is a session-only Claude Code SETTING (forces xhigh + Dynamic Workflows),
- * not a 6th effort level. It is offered on xhigh-capable models.
+ * Ultracode is a session-only Claude Code SETTING (Dynamic Workflows on every task; the effort
+ * stays as chosen), not a 6th effort level. Claude offers it on xhigh-capable models.
  */
 export function isClaudeUltracodeSupportedModelId(modelIdRaw: unknown): boolean {
   return resolveClaudeEffortLevelsForModelId(modelIdRaw).includes('xhigh');

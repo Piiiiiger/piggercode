@@ -33,7 +33,7 @@ import {
     buildUnifiedTerminalRuntimeConfigRestartChanges,
     CLAUDE_UNIFIED_TERMINAL_RESTART_ONLY_OPTIONS_MESSAGE,
     CLAUDE_UNIFIED_TERMINAL_UNSUPPORTED_OPTIONS_MESSAGE,
-    type ClaudeRuntimeConfigOutcomeChange,
+    splitUnifiedTerminalRestartNoticeChanges,
 } from './unifiedTerminal/runtimeConfigRestartNotice';
 import { resolveCliFeatureDecision } from '@/features/featureDecisionService';
 import { bindClaudeUnifiedTerminalSession } from './unifiedTerminal/bindClaudeUnifiedTerminalSession';
@@ -1428,19 +1428,9 @@ export async function claudeRemoteLauncher(
             ): void => {
                 if (lastUnifiedTerminalRestartOnlyNoticeHash === nextHash) return;
                 lastUnifiedTerminalRestartOnlyNoticeHash = nextHash;
-                const changes = buildUnifiedTerminalRuntimeConfigRestartChanges(currentMode, nextMode);
-                // When the TUI runtime-control controller is active it applies model/permission/effort live
-                // and reports max-thinking as unsupported through the verified-control outcome path, so those
-                // keys must NOT also ride the blanket restart/unsupported notice. Truly launch-only options
-                // (fallbackModel, host/launchOption) keep the restart notice.
-                const tuiControllerHandledKeys: ReadonlySet<ClaudeRuntimeConfigOutcomeChange['key']> = tuiRuntimeControlEnabled
-                    ? new Set(['model', 'permissionMode', 'reasoningEffort', 'maxThinkingTokens'])
-                    : new Set();
-                const unsupportedChanges = changes.filter(
-                    (change) => change.key === 'maxThinkingTokens' && !tuiControllerHandledKeys.has(change.key),
-                );
-                const restartChanges = changes.filter(
-                    (change) => change.key !== 'maxThinkingTokens' && !tuiControllerHandledKeys.has(change.key),
+                const { restartChanges, unsupportedChanges } = splitUnifiedTerminalRestartNoticeChanges(
+                    buildUnifiedTerminalRuntimeConfigRestartChanges(currentMode, nextMode),
+                    { tuiRuntimeControlEnabled },
                 );
 
                 if (restartChanges.length > 0) {

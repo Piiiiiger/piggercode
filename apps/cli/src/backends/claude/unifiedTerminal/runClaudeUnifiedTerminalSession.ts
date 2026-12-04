@@ -28,6 +28,7 @@ import {
 } from './createClaudeUnifiedHookLifecycleBridge';
 import { createReplayableHookSubscription } from './createReplayableHookSubscription';
 import { createClaudeUnifiedTranscriptBridge } from './createClaudeUnifiedTranscriptBridge';
+import { resolveClaudeTerminalCliOptions } from '../cli/terminalOptions';
 import type { ClaudeWorkflowActivityObservationContext } from '../workflows/claudeWorkflowActivitySource';
 import { isClaudeMainChainCompactBoundary } from '../localControl/readClaudeTranscriptTurnSignal';
 import type { ClaudeRemoteSubagentFileCollector } from '../remote/sidechains/claudeRemoteSubagentFileCollector';
@@ -502,6 +503,8 @@ export type ClaudeUnifiedTerminalSessionOptions<Mode extends EnhancedMode = Enha
   createStartupDialogResolver?: ((params: Readonly<{
     controlPort: TerminalControlPort;
     startupMode: Mode;
+    /** The thinking level the launch passes as `--effort` for `startupMode`, null for none. */
+    launchEffort: string | null;
     isRuntimeControlInFlight: () => boolean;
     onResumeSummaryCompactionSubmitted: () => void;
   }>) => ClaudeUnifiedStartupDialogResolver | null | undefined) | undefined;
@@ -1668,6 +1671,9 @@ export async function runClaudeUnifiedTerminalSession<Mode extends EnhancedMode 
             onControlCommandSubmissionResolved: (input) => {
               acceptedPromptTranscriptDiscovery.recordIndependentControlCommandDisposition(input);
             },
+            readControlCommandReply: (submissionId) => (
+              acceptedPromptTranscriptDiscovery.readIndependentControlCommandReply(submissionId)
+            ),
             onControlCommandTextEntered: (commandText) => ownComposerTextLog.record(commandText),
           });
           runtimeControlBridge = createClaudeUnifiedRuntimeControlBridge({
@@ -1747,7 +1753,7 @@ export async function runClaudeUnifiedTerminalSession<Mode extends EnhancedMode 
           changes.push({ key: 'reasoningEffort', requested: desired.reasoningEffort, ...(blockedReason ? { reason: blockedReason } : {}) });
         }
         if (desired.ultracode !== undefined) {
-          changes.push({ key: 'launchOption', requested: 'ultracode', ...(blockedReason ? { reason: blockedReason } : {}) });
+          changes.push({ key: 'launchOption', requested: desired.ultracode, ...(blockedReason ? { reason: blockedReason } : {}) });
         }
         if (desired.maxThinkingTokens !== undefined) {
           changes.push({ key: 'maxThinkingTokens', requested: desired.maxThinkingTokens, ...(blockedReason ? { reason: blockedReason } : {}) });
@@ -2003,6 +2009,8 @@ export async function runClaudeUnifiedTerminalSession<Mode extends EnhancedMode 
         ? (opts.createStartupDialogResolver?.({
           controlPort: startupDialogControlPort,
           startupMode: startupInput.mode,
+          // The same owner the spawn's arguments come from, so an adopted terminal gets it too.
+          launchEffort: resolveClaudeTerminalCliOptions({ mode: startupInput.mode, claudeArgs: opts.claudeArgs }).launchEffort,
           isRuntimeControlInFlight: () => runtimeControlBridge?.isControlInFlight() === true,
           onResumeSummaryCompactionSubmitted: () => {
             // Claude owns the `/compact` turn triggered by this dialog choice. Fence every

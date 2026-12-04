@@ -94,6 +94,7 @@ export function createClaudeUnifiedTerminalSharedCallbacks<Mode extends Enhanced
     createStartupDialogResolver: ({
       controlPort,
       startupMode,
+      launchEffort,
       isRuntimeControlInFlight,
       onResumeSummaryCompactionSubmitted,
     }) => {
@@ -104,6 +105,7 @@ export function createClaudeUnifiedTerminalSharedCallbacks<Mode extends Enhanced
         wait: delay,
         settleMs: DEFAULT_CLAUDE_TUI_CONTROL_TIMINGS.commandSettleMs,
         startupMode,
+        launchEffort,
         isRuntimeControlInFlight,
         onResumeSummaryCompactionSubmitted,
       });

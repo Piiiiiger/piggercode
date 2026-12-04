@@ -2,11 +2,30 @@ import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AnthropicModelEntry } from '@/backends/claude/models/fetchAnthropicModels';
 import { configOptionOverrides, fakeServerSession, NO_CONTROLS } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
 
-import { claudeNativeTerminalEnv, followClaudeTitle } from './claudeNativeTerminal';
+const { fetchAnthropicModelsMock, readClaudeCodeNativeCredentialMock } = vi.hoisted(() => ({
+  fetchAnthropicModelsMock: vi.fn<(...args: unknown[]) => Promise<AnthropicModelEntry[] | null>>(),
+  readClaudeCodeNativeCredentialMock: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+}));
+
+// The model lookup's boundaries: the Anthropic Models API and Claude's own credential file.
+vi.mock('@/backends/claude/models/fetchAnthropicModels', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/backends/claude/models/fetchAnthropicModels')>();
+  return { ...actual, fetchAnthropicModels: fetchAnthropicModelsMock };
+});
+
+vi.mock('@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile')>();
+  return { ...actual, readClaudeCodeNativeCredential: readClaudeCodeNativeCredentialMock };
+});
+
+import { resetClaudeModelCatalogCacheForTests } from '@/backends/claude/models/resolveClaudeModelCatalog';
+
+import { claudeNativeTerminalEnv, followClaudeTitle, resolveClaudeNativeTerminalReportedEffortLevels } from './claudeNativeTerminal';
 import { sanitizeClaudeSubscriptionSettingsJson } from '../connectedServices/syncClaudeConnectedServiceHome';
 import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
 import { planClaudeNativeTerminalLaunch } from './claudeNativeTerminalLaunch';
@@ -156,14 +175,47 @@ describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices'
       .toEqual([...RENDERER, '--session-id', 'new-id', '--', 'hi']);
   });
 
-  it('turns Ultracode on in the one settings flag claude reads, which then sets the thinking level itself', () => {
+  it('turns Ultracode on in the one settings flag claude reads and keeps the chosen thinking level', () => {
+    // Claude Code 2.1.336: Ultracode adds dynamic workflows and leaves the thinking level as it is.
     const launched = args({
       modelId: 'claude-opus-5-5',
       configOptionOverrides: configOptionOverrides({ ultracode: 'true', reasoning_effort: 'max' }),
     });
     expect(launched.filter((arg) => arg === '--settings')).toHaveLength(1);
     expect(JSON.parse(launched[launched.indexOf('--settings') + 1] ?? '')).toEqual({ tui: 'fullscreen', ultracode: true });
-    expect(launched).not.toContain('--effort');
+    expect(launched.slice(launched.indexOf('--effort'), launched.indexOf('--effort') + 2)).toEqual(['--effort', 'max']);
+  });
+
+  it('turns Ultracode off when off was chosen, whatever claude\'s own settings say', () => {
+    const settingsOf = (launched: readonly string[]) => JSON.parse(launched[launched.indexOf('--settings') + 1] ?? '');
+    expect(settingsOf(args({ modelId: 'claude-opus-5-5', configOptionOverrides: configOptionOverrides({ ultracode: 'false' }) })))
+      .toEqual({ tui: 'fullscreen', ultracode: false });
+    // Nothing chosen, or a model without Ultracode: claude's own settings stay in charge.
+    expect(settingsOf(args({ modelId: 'claude-opus-5-5' }))).toEqual({ tui: 'fullscreen' });
+    expect(settingsOf(args({ modelId: 'claude-sonnet-4-6', configOptionOverrides: configOptionOverrides({ ultracode: 'false' }) })))
+      .toEqual({ tui: 'fullscreen' });
+  });
+
+  it('gives a model PiggerCode does not list its thinking level and Ultracode from the levels it reports', () => {
+    const launch = (reportedEffortLevels: Readonly<{ modelId: string; levels: readonly string[] }> | null) => planClaudeNativeTerminalLaunch({
+      resumeClaudeSessionId: null,
+      firstPrompt: null,
+      controls: {
+        ...NO_CONTROLS,
+        modelId: 'claude-opus-9',
+        configOptionOverrides: configOptionOverrides({ reasoning_effort: 'xhigh', ultracode: 'true' }),
+      },
+      transcriptExists: () => false,
+      newClaudeSessionId: () => 'new-id',
+      reportedEffortLevels,
+    }).args;
+
+    expect(launch({ modelId: 'claude-opus-9', levels: ['low', 'high', 'xhigh'] }))
+      .toEqual(['--settings', '{"tui":"fullscreen","ultracode":true}', '--session-id', 'new-id', '--model', 'claude-opus-9', '--effort', 'xhigh']);
+    // No evidence, or levels another model reported: neither goes.
+    for (const reported of [null, { modelId: 'claude-opus-8', levels: ['low', 'high', 'xhigh'] }]) {
+      expect(launch(reported)).toEqual([...RENDERER, '--session-id', 'new-id', '--model', 'claude-opus-9']);
+    }
   });
 
   it('embeds the built-in statusLine command in the same single --settings JSON flag', () => {
@@ -190,6 +242,85 @@ describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices'
         refreshInterval: 15,
       },
     });
+  });
+});
+
+describe('resolveClaudeNativeTerminalReportedEffortLevels', () => {
+  const OPUS_9: AnthropicModelEntry[] = [{
+    id: 'claude-opus-9',
+    displayName: 'Opus 9',
+    capabilities: { effort: { supported: true, low: { supported: true }, high: { supported: true }, xhigh: { supported: true } } },
+  }];
+
+  beforeEach(() => {
+    fetchAnthropicModelsMock.mockReset();
+    readClaudeCodeNativeCredentialMock.mockReset();
+    readClaudeCodeNativeCredentialMock.mockResolvedValue(null);
+    resetClaudeModelCatalogCacheForTests();
+  });
+  afterEach(() => resetClaudeModelCatalogCacheForTests());
+
+  it('looks the model up with the credentials claude itself is started with', async () => {
+    fetchAnthropicModelsMock.mockResolvedValue(OPUS_9);
+
+    const reported = await resolveClaudeNativeTerminalReportedEffortLevels({
+      modelId: 'claude-opus-9',
+      env: { ANTHROPIC_API_KEY: 'sk-ant-child-account' },
+      accountSettings: null,
+    });
+
+    expect(reported).toEqual({ modelId: 'claude-opus-9', levels: ['low', 'high', 'xhigh'] });
+    expect(fetchAnthropicModelsMock).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'sk-ant-child-account' }));
+  });
+
+  it('makes no lookup when the account turned model lookups off, so such a model starts without a level', async () => {
+    fetchAnthropicModelsMock.mockResolvedValue(OPUS_9);
+
+    const reported = await resolveClaudeNativeTerminalReportedEffortLevels({
+      modelId: 'claude-opus-9',
+      env: { ANTHROPIC_API_KEY: 'sk-ant-child-account' },
+      accountSettings: { claudeDynamicModelProbeEnabled: false },
+    });
+
+    expect(fetchAnthropicModelsMock).not.toHaveBeenCalled();
+    expect(readClaudeCodeNativeCredentialMock).not.toHaveBeenCalled();
+    expect(planClaudeNativeTerminalLaunch({
+      resumeClaudeSessionId: null,
+      firstPrompt: null,
+      controls: { ...NO_CONTROLS, modelId: 'claude-opus-9', configOptionOverrides: configOptionOverrides({ reasoning_effort: 'high' }) },
+      transcriptExists: () => false,
+      newClaudeSessionId: () => 'new-id',
+      reportedEffortLevels: reported,
+    }).args).not.toContain('--effort');
+  });
+
+  it('makes no lookup for a model PiggerCode lists, or when no model was chosen', async () => {
+    for (const modelId of ['claude-opus-5-5', null]) {
+      await expect(resolveClaudeNativeTerminalReportedEffortLevels({ modelId, env: { ANTHROPIC_API_KEY: 'sk-ant-x' }, accountSettings: null }))
+        .resolves.toBeNull();
+    }
+    expect(fetchAnthropicModelsMock).not.toHaveBeenCalled();
+  });
+
+  it('lets claude start without a level when the model list cannot be fetched', async () => {
+    // A failed request answers null (fetchAnthropicModels never throws).
+    fetchAnthropicModelsMock.mockResolvedValue(null);
+
+    const reported = await resolveClaudeNativeTerminalReportedEffortLevels({
+      modelId: 'claude-opus-9',
+      env: { ANTHROPIC_API_KEY: 'sk-ant-x' },
+      accountSettings: null,
+    });
+
+    expect(reported).toEqual({ modelId: 'claude-opus-9', levels: [] });
+    expect(planClaudeNativeTerminalLaunch({
+      resumeClaudeSessionId: null,
+      firstPrompt: null,
+      controls: { ...NO_CONTROLS, modelId: 'claude-opus-9', configOptionOverrides: configOptionOverrides({ reasoning_effort: 'high' }) },
+      transcriptExists: () => false,
+      newClaudeSessionId: () => 'new-id',
+      reportedEffortLevels: reported,
+    }).args).not.toContain('--effort');
   });
 });
 

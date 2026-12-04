@@ -6548,7 +6548,6 @@ export const en = {
             optionsSectionTitle: 'Options',
             currentValue: ({ value }: { value: string }) => `Current: ${value}`,
             pendingValue: ({ current, requested }: { current: string; requested: string }) => `Pending: ${current} → ${requested}`,
-            optionOverriddenBy: ({ name }: { name: string }) => `Overridden by ${name}`,
         },
         actionMenu: {
             title: 'ACTIONS',

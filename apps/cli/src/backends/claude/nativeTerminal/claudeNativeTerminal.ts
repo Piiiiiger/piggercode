@@ -7,6 +7,8 @@ import type { TerminalControlCapture } from '@piggercode/agents';
 import type { TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
 import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
+import { resolveClaudeReportedEffortLevels } from '@/backends/claude/models/claudeModelEffortLevelsTracker';
+import { resolveClaudeHelpProbeTimeoutMs } from '@/backends/claude/sessionControls/probeClaudeInstalledRuntimeCapabilities';
 import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { prepareClaudeSubprocessEnv } from '@/backends/claude/spawn/buildClaudeSubprocessEnv';
 import { resolveClaudeSessionEnvOverlay } from '@/backends/claude/spawn/resolveClaudeSessionEnvOverlay';
@@ -37,7 +39,11 @@ import {
 import { resolveCliStatuslineShellCommand } from '@/terminal/statusline/resolveStatuslineLaunch';
 import { logger } from '@/ui/logger';
 
-import { planClaudeNativeTerminalLaunch } from './claudeNativeTerminalLaunch';
+import {
+  planClaudeNativeTerminalLaunch,
+  resolveClaudeNativeTerminalModelId,
+  type ClaudeReportedEffortLevels,
+} from './claudeNativeTerminalLaunch';
 import { claudeSessionStatusPath, followClaudeSessionStatus } from './claudeSessionStatusFollower';
 import { readClaudeLastReplyChoices } from './claudeTranscriptReplyChoices';
 import { createClaudeTranscriptTitleFollower } from './claudeTranscriptTitleFollower';
@@ -155,7 +161,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
   flavor: 'claude',
   name: 'Claude Code',
   logPrefix: '[claude-terminal]',
-  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment, audit, rotateAuditWiring }) => {
+  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment, audit, rotateAuditWiring, getAccountSettings }) => {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
     const claude = requireProviderCliLaunchSpec('claude', { processEnv: ambientBaseEnv });
     const statusLineCommand = await resolveCliStatuslineShellCommand('claude');
@@ -177,14 +183,20 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
       const transcriptOf = (claudeSessionId: string) => join(projectDir, `${claudeSessionId}.jsonl`);
       const resumeCandidate = plan.conversationId?.trim() || null;
       const resumeTranscript = resumeCandidate ? transcriptOf(resumeCandidate) : null;
+      const lastReplyChoices = resumeTranscript && existsSync(resumeTranscript)
+        ? await readClaudeLastReplyChoices(resumeTranscript)
+        : null;
       const launch = planClaudeNativeTerminalLaunch({
         resumeClaudeSessionId: resumeCandidate,
         firstPrompt: plan.firstPrompt,
         controls,
         transcriptExists: (claudeSessionId) => existsSync(transcriptOf(claudeSessionId)),
-        lastReplyChoices: resumeTranscript && existsSync(resumeTranscript)
-          ? await readClaudeLastReplyChoices(resumeTranscript)
-          : null,
+        lastReplyChoices,
+        reportedEffortLevels: await resolveClaudeNativeTerminalReportedEffortLevels({
+          modelId: resolveClaudeNativeTerminalModelId({ controls, lastReplyChoices }),
+          env,
+          accountSettings: getAccountSettings?.() ?? null,
+        }),
         newClaudeSessionId: randomUUID,
         statusLineCommand,
         appendSystemPrompt: sharedFoldersPrompt,
@@ -261,6 +273,30 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
     };
   },
 };
+
+/**
+ * The effort tiers the Anthropic Models API reports for the model a terminal runs, looked up as chat
+ * sessions do (`resolveClaudeReportedEffortLevels`) but with the environment `claude` itself gets, so
+ * the lookup uses its account. A model PiggerCode does not list then starts at its chosen thinking
+ * level, with Ultracode when chosen. Its tiers are empty, and it starts without either as before,
+ * when the account turned model lookups off (no request is made) or the lookup cannot place it
+ * (the catalog logs a failed fetch). Null for a listed model or no model.
+ */
+export async function resolveClaudeNativeTerminalReportedEffortLevels(params: Readonly<{
+  modelId: string | null;
+  env: NodeJS.ProcessEnv;
+  accountSettings: Readonly<Record<string, unknown>> | null;
+}>): Promise<ClaudeReportedEffortLevels | null> {
+  const { modelId } = params;
+  if (!modelId) return null;
+  const levels = await resolveClaudeReportedEffortLevels({
+    modelId,
+    timeoutMs: resolveClaudeHelpProbeTimeoutMs(),
+    accountSettings: params.accountSettings,
+    processEnv: params.env,
+  });
+  return levels ? { modelId, levels } : null;
+}
 
 /**
  * Claude Code's environment in a terminal: the user's own, plus what chat sessions get for the folder

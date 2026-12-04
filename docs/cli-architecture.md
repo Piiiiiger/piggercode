@@ -2082,8 +2082,9 @@ Since CLI 0.3.24 both also get the new-session screen's choices, which the runne
 `resolveClaudeSdkPermissionModeFromEnhancedMode` (plan mode is Claude's `plan`; 「默认」 passes none); since CLI 0.3.28 also
 the chosen thinking level as `--effort <level>` (`resolveClaudeEffectiveEffortForModel`: only with a chosen model that has
 that level, and also when it is the model's usual one, because claude would otherwise use the `effortLevel` of its own
-settings files) and Ultracode as `"ultracode": true` in the one `--settings` flag (then no `--effort`: Ultracode sets the
-level); since CLI 0.3.37 a resumed Claude conversation without a chosen model or level goes on with the model and level of
+settings files) and Ultracode as `"ultracode": true` in the one `--settings` flag (since CLI 0.3.71 an explicit off as
+`"ultracode": false`, and the chosen level goes with it: Ultracode keeps the level, see `docs/agents-catalog.md`);
+since CLI 0.3.37 a resumed Claude conversation without a chosen model or level goes on with the model and level of
 its last reply (`readClaudeLastReplyChoices`: the newest reply in the transcript that is not a subagent's or a `<synthetic>`
 notice, its `requestedModel`/`message.model` and `effort`), because claude's own `--resume` keeps neither and the app's
 「重新打开」 sends none; a level goes only with the model it was used with, and an unreadable transcript leaves both to

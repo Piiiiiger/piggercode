@@ -100,7 +100,6 @@ export function AgentInputSessionConfigOptionsSection(props: AgentInputSessionCo
                         : null;
 
                 const isSelect = option.type === 'select' && (option.options?.length ?? 0) > 0;
-                const isDisabled = control.disabled === true;
 
                 return (
                     <View key={option.id} testID={`agent-input-config-option:${option.id}`} style={styles.configCard}>
@@ -111,11 +110,9 @@ export function AgentInputSessionConfigOptionsSection(props: AgentInputSessionCo
                             testID={`agent-input-config-option-summary:${option.id}`}
                             style={styles.optionDescription}
                         >
-                            {isDisabled
-                                ? t('agentInput.acp.optionOverriddenBy', { name: control.disabledByOptionName ?? '' })
-                                : control.isPending && requestedLabel
-                                    ? t('agentInput.acp.pendingValue', { current: currentLabel, requested: requestedLabel })
-                                    : t('agentInput.acp.currentValue', { value: currentLabel })}
+                            {control.isPending && requestedLabel
+                                ? t('agentInput.acp.pendingValue', { current: currentLabel, requested: requestedLabel })
+                                : t('agentInput.acp.currentValue', { value: currentLabel })}
                         </Text>
                         {option.description ? (
                             <Text style={styles.optionDescription}>
@@ -124,7 +121,7 @@ export function AgentInputSessionConfigOptionsSection(props: AgentInputSessionCo
                         ) : null}
 
                         {isSelect ? (
-                            <View style={[styles.choiceRow, isDisabled ? styles.choiceRowDisabled : null]} pointerEvents={isDisabled ? 'none' : 'auto'}>
+                            <View style={styles.choiceRow}>
                                 {option.options?.map((choice) => {
                                     const isSelected = choice.value === effectiveValue;
                                     return (
@@ -132,7 +129,6 @@ export function AgentInputSessionConfigOptionsSection(props: AgentInputSessionCo
                                             testID={`agent-input-config-option-option:${option.id}:${String(choice.value)}`}
                                             key={`${option.id}:${String(choice.value)}`}
                                             onPress={() => {
-                                                if (isDisabled) return;
                                                 props.onSelectValue?.(option.id, choice.value);
                                             }}
                                             style={({ pressed }) => [
@@ -210,9 +206,6 @@ const styles = StyleSheet.create((theme) => ({
         flexWrap: 'wrap',
         gap: 6,
         paddingTop: 2,
-    },
-    choiceRowDisabled: {
-        opacity: 0.4,
     },
     choicePill: {
         minHeight: 30,

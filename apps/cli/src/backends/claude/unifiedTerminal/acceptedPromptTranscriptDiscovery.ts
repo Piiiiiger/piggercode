@@ -133,6 +133,12 @@ export type ClaudeUnifiedAcceptedPromptTranscriptDiscovery = Readonly<{
   recordIndependentControlCommandDisposition(
     input: ClaudeUnifiedIndependentControlSubmissionResolution,
   ): boolean;
+  /**
+   * What Claude printed in reply to one independent control submission (the `<local-command-stdout>`
+   * row whose parent is that submission's command row), or null until the transcript holds it.
+   * Repeated commands print identical replies, so only this pairing tells a new reply from an old one.
+   */
+  readIndependentControlCommandReply(submissionId: string): string | null;
   observeControlCommandTranscript(value: unknown): boolean;
   consumeAcceptedPromptByBatch(input: Readonly<{
     message: string;
@@ -362,6 +368,7 @@ export function createClaudeUnifiedAcceptedPromptTranscriptDiscovery(opts: Reado
   // Its UUID is the input's parentUuid (Claude Code 2.1.302); output alone cannot
   // establish completion because ordinary shell commands may continue into inference.
   const localCommandCaveats = new Map<string, number>();
+  const independentControlReplies = new Map<string, { text: string; expiresAtMs: number }>();
   const nowMs = opts.nowMs ?? Date.now;
   const acceptedPromptWindowMs = Math.max(100, Math.trunc(opts.acceptedPromptWindowMs));
   const controlCommandBindingRetentionMs = acceptedPromptWindowMs * 2;
@@ -389,7 +396,7 @@ export function createClaudeUnifiedAcceptedPromptTranscriptDiscovery(opts: Reado
     }
     // Related retry registrations share an episode horizon, so extending an older registration can
     // make expiry order differ from insertion order. Prune each entry independently while retaining
-    // array order for FIFO ownership among the registrations that remain live.
+    // registration order among the registrations that remain live.
     for (let index = independentControlCommands.length - 1; index >= 0; index -= 1) {
       if ((independentControlCommands[index]?.expiresAtMs ?? referenceMs) < referenceMs) {
         independentControlCommands.splice(index, 1);
@@ -408,6 +415,9 @@ export function createClaudeUnifiedAcceptedPromptTranscriptDiscovery(opts: Reado
     }
     for (const [uuid, expiresAtMs] of localCommandCaveats) {
       if (expiresAtMs < referenceMs) localCommandCaveats.delete(uuid);
+    }
+    for (const [submissionId, reply] of independentControlReplies) {
+      if (reply.expiresAtMs < referenceMs) independentControlReplies.delete(submissionId);
     }
     for (let index = nativeQueuedCommandCustody.length - 1; index >= 0; index -= 1) {
       const custody = nativeQueuedCommandCustody[index];
@@ -523,8 +533,14 @@ export function createClaudeUnifiedAcceptedPromptTranscriptDiscovery(opts: Reado
     }
 
     // A strictly post-fence controller command is the strongest available origin evidence. Keep
-    // independent controls in their own FIFO domain instead of comparing their registration order
-    // with durable attempts: an older identical attempt must never steal controller-owned evidence.
+    // independent controls in their own domain instead of comparing their registration order with
+    // durable attempts: an older identical attempt must never steal controller-owned evidence.
+    // Among identical controls the newest registration wins: the controller sends one control at a
+    // time, so the newest is the submission still waiting for its reply, while an older one's
+    // attempt has already ended (its write may never have reached Claude). Limit: if a lagging screen
+    // let the retry go in while Claude still held the older write, the retry reads that older answer.
+    // For `/effort ultracode on|off` the two differ only when a setting changed between the two runs;
+    // a refusal read that way is reported once and the control is sent again with the next message.
     const exactIndependentCandidates = independentCandidates.filter((candidate) => candidate.exact);
     const eligibleIndependentCandidates = exactIndependentCandidates.length > 0
       ? exactIndependentCandidates
@@ -536,7 +552,7 @@ export function createClaudeUnifiedAcceptedPromptTranscriptDiscovery(opts: Reado
       ) {
         return { kind: 'ambiguous' };
       }
-      return [...eligibleIndependentCandidates].sort((a, b) => a.order - b.order)[0]?.origin
+      return [...eligibleIndependentCandidates].sort((a, b) => b.order - a.order)[0]?.origin
         ?? { kind: 'unknown' };
     }
     // Missing, older or equal-millisecond evidence cannot cross the pre-Enter provenance fence,
@@ -665,6 +681,12 @@ export function createClaudeUnifiedAcceptedPromptTranscriptDiscovery(opts: Reado
       const binding = matchingBindings[0];
       if (binding) {
         binding.stdoutObserved = true;
+        if (shape.kind === 'stdout' && binding.origin.kind === 'independent_control') {
+          independentControlReplies.set(binding.origin.controlCommandId, {
+            text: shape.text,
+            expiresAtMs: binding.expiresAtMs,
+          });
+        }
         maybeEmitAttemptLocalCommandCompletion(binding);
       }
     }
@@ -987,9 +1009,9 @@ export function createClaudeUnifiedAcceptedPromptTranscriptDiscovery(opts: Reado
       pruneExpired(submittedAtMs);
       const id = `independent-control-${nextIndependentControlCommandId++}`;
       const expiresAtMs = submittedAtMs + acceptedPromptWindowMs;
-      // A delayed predecessor row must never consume a newer retry during the gap between their
-      // individual expiry times. All registrations whose provider echoes are indistinguishable stay
-      // live through the newest registration's horizon, then expire as one bounded episode.
+      // Registrations whose provider echoes are indistinguishable stay live through the newest
+      // registration's horizon and expire as one bounded episode, so a delayed predecessor row and
+      // the retry's own row are both absorbed as controller evidence, whichever arrives first.
       for (const control of independentControlCommands) {
         if (!controlRegistrationsMayShareTranscriptEvidence(control.normalizedText, normalizedText)) continue;
         control.expiresAtMs = Math.max(control.expiresAtMs, expiresAtMs);
@@ -1016,6 +1038,11 @@ export function createClaudeUnifiedAcceptedPromptTranscriptDiscovery(opts: Reado
       if (!control) return false;
       control.disposition = input.disposition;
       return true;
+    },
+
+    readIndependentControlCommandReply(submissionId) {
+      const reply = independentControlReplies.get(submissionId);
+      return reply && reply.expiresAtMs >= nowMs() ? reply.text : null;
     },
 
     observeControlCommandTranscript,

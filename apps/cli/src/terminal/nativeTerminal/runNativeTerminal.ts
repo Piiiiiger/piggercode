@@ -69,6 +69,11 @@ export type NativeTerminalProvider = Readonly<{
     audit?: NativeTerminalAuditLaunchWiring;
     /** Mints a new childEpoch + token fence when replacing the CLI in-place on account switch. */
     rotateAuditWiring?: () => Promise<NativeTerminalAuditLaunchWiring>;
+    /**
+     * The account's settings as last read; the first read has finished before planLaunch runs. For a
+     * launch that honors one of them, such as Claude's model lookups.
+     */
+    getAccountSettings?: () => NativeTerminalAccountSettings['settings'] | null;
   }>) => NativeTerminalLaunch | Promise<NativeTerminalLaunch>;
 }>;
 
@@ -104,7 +109,7 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
     startedBy: opts.startedBy,
     terminalRuntime: opts.terminalRuntime,
   });
-  const readSettings = accountSettingsReader(opts.credentials, opts.provider.logPrefix);
+  const accountSettings = accountSettingsReader(opts.credentials, opts.provider.logPrefix);
   const configOptionOverrides = readNewestSessionConfigOptionOverridesMetadataStateV1(
     metadata as Record<string, unknown>,
   );
@@ -114,6 +119,9 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
   });
 
   try {
+    // A local cache read (the relay refresh goes on in the background): a launch that honors the
+    // account's settings must not start before they are known.
+    await accountSettings.firstRead;
     const launch = await opts.provider.planLaunch({
       directory,
       resumeId: opts.resumeId?.trim() || null,
@@ -131,6 +139,7 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
             rotateAuditWiring: () => auditHost.rotateChildEpoch(),
           }
         : {}),
+      getAccountSettings: () => accountSettings.read()?.settings ?? null,
     });
     const { session } = await initializeBackendRunSession({
       api,
@@ -156,7 +165,7 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
         cwd: directory,
         primaryAgentId: opts.provider.flavor as AuditAgentId,
         initialMetadata: metadata,
-        getAccountSettings: () => readSettings()?.settings ?? null,
+        getAccountSettings: () => accountSettings.read()?.settings ?? null,
         primaryModelInfo: {
           modelId: opts.controls.modelId,
           reasoningEffort: typeof reasoningEffortRaw === 'string' ? reasoningEffortRaw : null,
@@ -178,7 +187,7 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
         agentName: opts.provider.name,
         pushSender: api.push(),
       },
-      readAccountSettings: readSettings,
+      readAccountSettings: accountSettings.read,
       process,
       exit: (code) => process.exit(code),
       holdFailedExit: (exitCode) => holdFailedExitUntilEnter(opts.provider.name, exitCode),
@@ -200,24 +209,34 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
 /**
  * The account's settings, as last read: each look also refreshes them in the background (cached
  * between reads, fetched at most once per cache lifetime), so a notification or the unused check never
- * waits for the relay. Only the notification choices and the unused limit are used; the CLI got its
- * environment before the first read and gets none of the account's settings.
+ * waits for the relay. `firstRead` settles once the first look has read the cached settings. Used: the
+ * notification choices, the unused limit, the audit host, and what a provider's launch honors (Claude's
+ * model lookups); the CLI gets none of the account's settings in its own configuration.
  */
-function accountSettingsReader(credentials: Credentials, logPrefix: string): () => NativeTerminalAccountSettings | null {
-  const refresh = (): void => {
-    void bootstrapAccountSettingsContext({ credentials, mode: 'fast' })
+function accountSettingsReader(credentials: Credentials, logPrefix: string): Readonly<{
+  read: () => NativeTerminalAccountSettings | null;
+  firstRead: Promise<void>;
+}> {
+  const refresh = (): Promise<void> => {
+    const bootstrapped = bootstrapAccountSettingsContext({ credentials, mode: 'fast' });
+    void bootstrapped
       .then((context) => context.whenRefreshed)
       .catch((error) => {
         logger.infoFile(`${logPrefix} Could not refresh the account settings`, serializeAxiosErrorForLog(error));
       });
+    // Failures are logged above; a reader without settings reads null.
+    return bootstrapped.then(() => undefined, () => undefined);
   };
-  refresh();
-  return () => {
-    refresh();
-    const snapshot = getActiveAccountSettingsSnapshot();
-    return snapshot && snapshot.source !== 'none'
-      ? { settings: snapshot.settings, settingsSecretsReadKeys: snapshot.settingsSecretsReadKeys }
-      : null;
+  const firstRead = refresh();
+  return {
+    firstRead,
+    read: () => {
+      void refresh();
+      const snapshot = getActiveAccountSettingsSnapshot();
+      return snapshot && snapshot.source !== 'none'
+        ? { settings: snapshot.settings, settingsSecretsReadKeys: snapshot.settingsSecretsReadKeys }
+        : null;
+    },
   };
 }
 

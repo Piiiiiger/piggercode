@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createClaudeUnifiedAcceptedPromptTranscriptDiscovery } from '../acceptedPromptTranscriptDiscovery';
 import { createClaudeUnifiedTuiControlController } from './controller';
 import { createFakeControlPort, type FakeControlPort } from './fakeControlPort';
 import { createClaudeSettingsGuard, type SettingsGuard } from './settingsGuard';
@@ -87,110 +88,144 @@ describe('createClaudeUnifiedTuiControlController — ordering and aggregation',
 });
 
 describe('createClaudeUnifiedTuiControlController — ultracode (session-only setting)', () => {
-  const ULTRACODE_OK = ['Set effort level to ultracode', '╭─────╮', '│ >   │', '╰─────╯'].join('\n');
+  // Claude Code 2.1.336 (12-04 probe): `/effort ultracode on|off` keeps the effort level and prints
+  // the same reply every time, so the screen cannot tell this command's reply from an older one.
+  // Each run also writes a command row and a reply row (parentUuid = the command row) to the
+  // session transcript; only that pairing answers for one submission.
+  const ON_REPLY = 'Ultracode on (this session only): dynamic workflows on every task. Effort stays high.';
+  const OFF_REPLY = 'Ultracode off. Effort stays high.';
+  const screenWith = (...rows: string[]) => [...rows, '╭─────╮', '│ >   │', '╰─────╯', '  ? for shortcuts'].join('\n');
+  const OLD_ON_ON_SCREEN = screenWith('❯ /effort ultracode on', `  ⎿  ${ON_REPLY}`);
 
-  it('applies ultracode via /effort ultracode under the launchOption change key', async () => {
-    const port = createFakeControlPort({ captures: [IDLE, IDLE, ULTRACODE_OK] });
-    const controller = await controllerFor(port);
+  /** The real transcript pairing, fed the rows Claude writes when it runs a command. */
+  function ultracodeTranscript() {
+    const discovery = createClaudeUnifiedAcceptedPromptTranscriptDiscovery({ acceptedPromptWindowMs: 5_000, nowMs: () => 1_000 });
+    let rows = 0;
+    return {
+      deps: {
+        onControlCommandWillSubmit: (text: string) => discovery.recordIndependentControlCommand({ message: text }),
+        readControlCommandReply: (submissionId: string) => discovery.readIndependentControlCommandReply(submissionId),
+      } satisfies Partial<ClaudeTuiControlControllerDeps>,
+      write(args: string, reply: string) {
+        rows += 1;
+        const common = { type: 'user', promptId: `p-${rows}`, timestamp: new Date(1_100 + rows).toISOString() } as const;
+        discovery.observeControlCommandTranscript({ ...common, uuid: `command-${rows}`, parentUuid: `caveat-${rows}`,
+          message: { role: 'user', content: `<command-name>/effort</command-name>\n            <command-message>effort</command-message>\n            <command-args>${args}</command-args>` } });
+        discovery.observeControlCommandTranscript({ ...common, uuid: `stdout-${rows}`, parentUuid: `command-${rows}`,
+          message: { role: 'user', content: `<local-command-stdout>${reply}</local-command-stdout>` } });
+      },
+    };
+  }
 
-    const outcome = await controller.applyDesiredRuntimeConfig({
-      desired: { ultracode: true },
-      reason: 'before_prompt',
+  /** A port whose Enter makes Claude answer the ultracode command just typed with `reply`. */
+  function portAnswering(captures: readonly string[], transcript: ReturnType<typeof ultracodeTranscript>, reply: (args: string) => string | null) {
+    const port: FakeControlPort = createFakeControlPort({
+      captures,
+      onSendSpecialKey: (key) => {
+        const typed = port.sentLiteral.at(-1) ?? '';
+        if (key !== 'Enter' || !typed.startsWith('/effort ultracode')) return;
+        const args = typed.slice('/effort '.length);
+        const text = reply(args);
+        if (text !== null) transcript.write(args, text);
+      },
     });
+    return port;
+  }
 
-    expect(port.sentLiteral).toContain('/effort ultracode');
-    expect(outcome.status).toBe('applied');
+  it('turns ultracode on with /effort ultracode on and verifies it from that command\'s own reply', async () => {
+    const transcript = ultracodeTranscript();
+    const port = portAnswering([IDLE, IDLE, screenWith('❯ /effort ultracode on', `  ⎿  ${ON_REPLY}`)], transcript, () => ON_REPLY);
+    const controller = await controllerFor(port, transcript.deps);
+
+    const outcome = await controller.applyDesiredRuntimeConfig({ desired: { ultracode: true }, reason: 'before_prompt' });
+
+    expect(port.sentLiteral).toEqual(['/effort ultracode on']);
     expect(outcome.promptMayProceed).toBe(true);
-    expect(outcome.changes[0]).toMatchObject({
-      key: 'launchOption',
-      requested: true,
-      status: 'applied',
-      effective: 'ultracode',
-    });
+    expect(outcome.changes).toEqual([
+      expect.objectContaining({ key: 'launchOption', requested: true, status: 'applied', effective: true }),
+    ]);
   });
 
-  it('orders ultracode after the effort control and skips the off-path when effort was just set', async () => {
-    const port = createFakeControlPort({ captures: [IDLE, IDLE, EFFORT_OK] });
-    const controller = await controllerFor(port);
+  it('turns ultracode off with its own command, whatever the effort control in the same batch does', async () => {
+    const transcript = ultracodeTranscript();
+    const port = portAnswering([IDLE, IDLE, EFFORT_OK, IDLE, IDLE, IDLE], transcript, () => OFF_REPLY);
+    const controller = await controllerFor(port, transcript.deps);
 
     const outcome = await controller.applyDesiredRuntimeConfig({
       desired: { reasoningEffort: 'high', ultracode: false },
       reason: 'before_prompt',
     });
 
-    // A single /effort command: setting an effort level already clears ultracode.
-    expect(port.sentLiteral).toEqual(['/effort high']);
-    expect(outcome.status).toBe('applied');
+    // Claude 2.1.336: `/effort <level>` keeps ultracode on, so setting a level never turns it off.
+    expect(port.sentLiteral).toEqual(['/effort high', '/effort ultracode off']);
     expect(outcome.changes.map((c) => c.key)).toEqual(['reasoningEffort', 'launchOption']);
-    expect(outcome.changes[1]).toMatchObject({
-      key: 'launchOption',
-      requested: false,
-      status: 'applied',
-      timing: 'skipped_already_effective',
-    });
+    expect(outcome.changes[1]).toMatchObject({ key: 'launchOption', requested: false, status: 'applied', effective: false });
   });
 
-  it('turns ultracode off by re-selecting an effort level (model default fallback)', async () => {
-    const port = createFakeControlPort({ captures: [IDLE, IDLE, EFFORT_OK] });
-    const controller = await controllerFor(port);
+  it('turns ultracode off after switching to a model that does not offer it', async () => {
+    const transcript = ultracodeTranscript();
+    const port = portAnswering([IDLE, IDLE, MODEL_OK, IDLE, IDLE, IDLE], transcript, () => OFF_REPLY);
+    const controller = await controllerFor(port, transcript.deps);
 
     const outcome = await controller.applyDesiredRuntimeConfig({
-      desired: { ultracode: false },
+      desired: { model: 'claude-sonnet-4-6', ultracode: false },
       reason: 'before_prompt',
     });
 
-    expect(port.sentLiteral).toEqual(['/effort high']);
-    expect(outcome.status).toBe('applied');
-    expect(outcome.changes[0]).toMatchObject({ key: 'launchOption', requested: false, status: 'applied' });
+    expect(port.sentLiteral).toEqual(['/model claude-sonnet-4-6', '/effort ultracode off']);
+    expect(outcome.changes[1]).toMatchObject({ key: 'launchOption', status: 'applied', effective: false });
+    expect(outcome.promptMayProceed).toBe(true);
   });
 
-  it('uses the model default effort as the ultracode-off fallback when known', async () => {
-    const port = createFakeControlPort({
-      captures: [
-        IDLE, IDLE, MODEL_OK, // model
-        IDLE, IDLE, ['Set effort level to xhigh', '╭─────╮', '│ >   │', '╰─────╯'].join('\n'),
-      ],
-    });
-    const controller = await controllerFor(port);
+  it('does not count an identical earlier reply on screen as this command\'s result', async () => {
+    const transcript = ultracodeTranscript();
+    // The earlier group is still at the bottom and the top of the screen moves, but Claude never
+    // answers this submission.
+    const port = portAnswering([OLD_ON_ON_SCREEN, OLD_ON_ON_SCREEN, screenWith('older line scrolled', '❯ /effort ultracode on', `  ⎿  ${ON_REPLY}`)], transcript, () => null);
+    const controller = await controllerFor(port, transcript.deps);
 
-    const outcome = await controller.applyDesiredRuntimeConfig({
-      desired: { model: 'claude-opus-4-7', ultracode: false },
-      reason: 'before_prompt',
-    });
+    const outcome = await controller.applyDesiredRuntimeConfig({ desired: { ultracode: true }, reason: 'before_prompt' });
 
-    expect(port.sentLiteral).toEqual(['/model claude-opus-4-7', '/effort xhigh']);
-    expect(outcome.status).toBe('applied');
+    expect(outcome.changes[0]).toMatchObject({ key: 'launchOption', status: 'applied', timing: 'queued_until_safe_window', reason: 'delivered_unverified' });
+    expect(outcome.changes[0]?.effective).toBeUndefined();
   });
 
-  // D15c (session cmq7pyqkj, 2026-06-12): an effort apply that fails mid-batch (e.g. TOCTOU drift)
-  // must not drag the dependent ultracode-off change into the FAILED group — the "Could not apply:
-  // Launch option" row was misleading. The dependent change defers to the next prompt instead.
-  it('defers ultracode-off (launchOption) instead of failing it when the in-batch effort apply fails', async () => {
-    // Effort control: idle pre-state, then the recapture after typing shows a turn started (TOCTOU)
-    // so the effort change fails with toctou_drift_before_submit.
-    const port = createFakeControlPort({ captures: [IDLE, IDLE, GENERATING] });
-    const controller = await controllerFor(port);
+  it('verifies from this command\'s reply even when the screen looks exactly as it did before Enter', async () => {
+    const transcript = ultracodeTranscript();
+    const port = portAnswering([OLD_ON_ON_SCREEN], transcript, () => ON_REPLY);
+    const controller = await controllerFor(port, transcript.deps);
 
-    const outcome = await controller.applyDesiredRuntimeConfig({
-      desired: { reasoningEffort: 'low', ultracode: false },
-      reason: 'before_prompt',
-    });
+    const outcome = await controller.applyDesiredRuntimeConfig({ desired: { ultracode: true }, reason: 'before_prompt' });
 
-    expect(outcome.changes[0]).toMatchObject({
-      key: 'reasoningEffort',
-      status: 'applied',
-      timing: 'next_idle',
-      reason: 'queued_by_provider',
-    });
-    expect(outcome.changes[1]).toMatchObject({
-      key: 'launchOption',
-      requested: false,
-      status: 'applied',
-      timing: 'next_idle',
-      reason: 'effort_control_deferred',
-    });
-    // The batch still blocks the prompt (effort failed), but launchOption itself is not a failure.
-    expect(outcome.promptMayProceed).toBe(false);
+    expect(outcome.changes[0]).toMatchObject({ key: 'launchOption', status: 'applied', effective: true });
+  });
+
+  it.each([
+    ['Ultracode needs dynamic workflows turned on (see /config). Options: low, medium, high, xhigh, max, auto', true, 'needs_dynamic_workflows'],
+    ['Ultracode isn\'t available on Sonnet 4.6. Options: low, medium, high', true, 'unavailable_on_model'],
+    ['Effort is fixed on Mix', false, 'effort_fixed'],
+    ['Unknown option: ultracode off. Options: low, medium, high, xhigh, max, auto', false, 'unknown_option'],
+    ['Something Claude has never said before', true, 'unrecognized_reply'],
+  ])('fails with Claude\'s own reason when it answers %j', async (reply, on, reason) => {
+    const transcript = ultracodeTranscript();
+    const port = portAnswering([IDLE, IDLE, IDLE], transcript, () => reply);
+    const controller = await controllerFor(port, transcript.deps);
+
+    const outcome = await controller.applyDesiredRuntimeConfig({ desired: { ultracode: on }, reason: 'before_prompt' });
+
+    expect(port.sentLiteral).toEqual([`/effort ultracode ${on ? 'on' : 'off'}`]);
+    expect(outcome.changes[0]).toMatchObject({ key: 'launchOption', requested: on, status: 'failed', reason });
+  });
+
+  it('ignores an older refusal still on screen and takes this command\'s reply', async () => {
+    const transcript = ultracodeTranscript();
+    const oldRefusal = screenWith('❯ /effort ultracode on', '  ⎿  Ultracode needs dynamic workflows turned on (see /config). Options: low');
+    const port = portAnswering([oldRefusal, oldRefusal, oldRefusal, oldRefusal], transcript, () => ON_REPLY);
+    const controller = await controllerFor(port, transcript.deps);
+
+    const outcome = await controller.applyDesiredRuntimeConfig({ desired: { ultracode: true }, reason: 'before_prompt' });
+
+    expect(outcome.changes[0]).toMatchObject({ key: 'launchOption', status: 'applied', effective: true });
   });
 });
 

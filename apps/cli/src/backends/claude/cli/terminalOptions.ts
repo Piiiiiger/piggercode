@@ -1,7 +1,7 @@
 import type { EnhancedMode } from '@/backends/claude/loop';
 import {
-    buildClaudeEffortCliArgs,
-    resolveClaudeUltracodeForModel,
+    resolveClaudeEffectiveEffortForModel,
+    resolveClaudeUltracodeLaunchSetting,
     resolveModeEffortLevelsForModel,
 } from '@/backends/claude/utils/claudeEffort';
 import { getClaudeRemoteSystemPrompt } from '@/backends/claude/utils/remoteSystemPrompt';
@@ -24,12 +24,15 @@ export type ClaudeTerminalCliOptions = Readonly<{
     customSystemPrompt: string;
     appendSystemPrompt: string;
     /**
-     * Resolved session-only ultracode setting (requested AND xhigh-capable model).
+     * The session-only ultracode setting the launch gives Claude: true or false for a model that
+     * offers it, null to leave Claude's own settings in charge.
      *
      * Not emitted as a CLI arg here: ultracode must ride the single `--settings` overlay,
      * which the spawn builder owns (it merges this into the hook settings overlay).
      */
-    ultracodeEnabled: boolean;
+    ultracodeLaunchSetting: boolean | null;
+    /** The thinking level passed as `--effort` (stepped down to one the model has), or null for none. */
+    launchEffort: string | null;
     diagnostics: readonly ClaudeTerminalCliOptionsDiagnostic[];
 }>;
 
@@ -193,11 +196,15 @@ export function resolveClaudeTerminalCliOptions(params: Readonly<{
     const customSystemPrompt = normalizeString(argOverrides.customSystemPrompt) || normalizeString(params.mode.customSystemPrompt);
     const modeAppendSystemPrompt = normalizeString(argOverrides.appendSystemPrompt) || normalizeString(params.mode.appendSystemPrompt);
 
-    extraArgs.push(...buildClaudeEffortCliArgs({
+    const supportedLevels = resolveModeEffortLevelsForModel(params.mode, effectiveModel);
+    const launchEffort = resolveClaudeEffectiveEffortForModel({
         modelId: effectiveModel,
         effort: argOverrides.effort ?? params.mode.reasoningEffort,
-        supportedLevels: resolveModeEffortLevelsForModel(params.mode, effectiveModel),
-    }));
+        supportedLevels,
+    });
+    if (launchEffort) {
+        extraArgs.push('--effort', launchEffort);
+    }
     if (effectiveModel) {
         extraArgs.push('--model', effectiveModel);
     }
@@ -235,11 +242,12 @@ export function resolveClaudeTerminalCliOptions(params: Readonly<{
         extraArgs: Object.freeze([...extraArgs]),
         customSystemPrompt,
         appendSystemPrompt,
-        ultracodeEnabled: resolveClaudeUltracodeForModel({
+        ultracodeLaunchSetting: resolveClaudeUltracodeLaunchSetting({
             modelId: effectiveModel,
             ultracode: params.mode.ultracode,
-            supportedLevels: resolveModeEffortLevelsForModel(params.mode, effectiveModel),
+            supportedLevels,
         }),
+        launchEffort,
         diagnostics: Object.freeze([...diagnostics]),
     });
 }

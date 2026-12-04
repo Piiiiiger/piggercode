@@ -125,6 +125,19 @@ describe('hashClaudeEnhancedModeForQueue', () => {
         }
     });
 
+    it('tells an explicit Ultracode off from no choice, so the Agent SDK relaunches with it off', () => {
+        // No choice leaves Claude's own settings in charge (they may hold `ultracode: true`); an
+        // explicit off is passed at launch, so the two launches differ.
+        const unchosen = hashClaudeEnhancedModeForQueue(makeMode({ claudeRemoteAgentSdkEnabled: true, model: 'claude-opus-5-5' }));
+        const off = hashClaudeEnhancedModeForQueue(makeMode({ claudeRemoteAgentSdkEnabled: true, model: 'claude-opus-5-5', ultracode: false }));
+        expect(off).not.toBe(unchosen);
+
+        // A model without Ultracode is launched without the setting either way.
+        const unchosenSonnet = hashClaudeEnhancedModeForQueue(makeMode({ claudeRemoteAgentSdkEnabled: true, model: 'claude-sonnet-4-6' }));
+        const offSonnet = hashClaudeEnhancedModeForQueue(makeMode({ claudeRemoteAgentSdkEnabled: true, model: 'claude-sonnet-4-6', ultracode: false }));
+        expect(offSonnet).toBe(unchosenSonnet);
+    });
+
     it('does not change for an ultracode request the model cannot honor', () => {
         const base = hashClaudeEnhancedModeForQueue(makeMode({
             claudeRemoteAgentSdkEnabled: true,

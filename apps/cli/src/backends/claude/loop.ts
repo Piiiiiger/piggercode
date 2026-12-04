@@ -49,9 +49,10 @@ export interface EnhancedMode {
     /**
      * Session-only Claude Code ultracode setting (generic config option id: ultracode).
      *
-     * Forces xhigh effort + Dynamic Workflows. NOT an effort level: it rides the
-     * `--settings {"ultracode":true}` overlay (spawn) or `/effort ultracode` (unified TUI),
-     * never `--effort` or the SDK `effort` option. Only honored on xhigh-capable models.
+     * Dynamic Workflows on every task; the effort stays as chosen (Claude Code 2.1.336). NOT an
+     * effort level: it rides the `--settings {"ultracode":true|false}` overlay (spawn) or
+     * `/effort ultracode on|off` (unified TUI), never `--effort` or the SDK `effort` option.
+     * Only honored on xhigh-capable models; unset leaves Claude's own settings in charge.
      */
     ultracode?: boolean;
     /**

@@ -76,18 +76,30 @@ describe('resolveClaudeTerminalCliOptions', () => {
         expect(resolved.appendSystemPrompt).toContain('Do not create TODO');
     });
 
-    it('resolves ultracode only for xhigh-capable models', () => {
-        expect(resolveClaudeTerminalCliOptions({
-            mode: makeMode({ model: 'claude-fable-5', ultracode: true }),
-        }).ultracodeEnabled).toBe(true);
+    it('sets Ultracode on or off for a model that offers it and leaves it to Claude otherwise', () => {
+        const setting = (overrides: Partial<EnhancedMode>) => resolveClaudeTerminalCliOptions({ mode: makeMode(overrides) }).ultracodeLaunchSetting;
+        expect(setting({ model: 'claude-fable-5', ultracode: true })).toBe(true);
+        expect(setting({ model: 'claude-fable-5', ultracode: false })).toBe(false);
+        expect(setting({ model: 'claude-fable-5' })).toBeNull();
+        expect(setting({ model: 'claude-sonnet-4-6', ultracode: true })).toBeNull();
+    });
 
-        expect(resolveClaudeTerminalCliOptions({
-            mode: makeMode({ model: 'claude-sonnet-4-6', ultracode: true }),
-        }).ultracodeEnabled).toBe(false);
-
-        expect(resolveClaudeTerminalCliOptions({
-            mode: makeMode({ model: 'claude-fable-5' }),
-        }).ultracodeEnabled).toBe(false);
+    it('starts at the chosen thinking level with Ultracode on, and says which level it passed', () => {
+        // Claude Code 2.1.336: Ultracode keeps the effort level.
+        // A model that reports tiers up to xhigh: the chosen max steps down to xhigh.
+        const resolved = resolveClaudeTerminalCliOptions({
+            mode: makeMode({
+                model: 'claude-opus-9',
+                modelEffortLevels: ['low', 'high', 'xhigh'],
+                modelEffortLevelsModelId: 'claude-opus-9',
+                reasoningEffort: 'max',
+                ultracode: true,
+            }),
+        });
+        expect(resolved.ultracodeLaunchSetting).toBe(true);
+        expect(resolved.extraArgs.slice(0, 2)).toEqual(['--effort', 'xhigh']);
+        expect(resolved.launchEffort).toBe('xhigh');
+        expect(resolveClaudeTerminalCliOptions({ mode: makeMode({ model: 'claude-fable-5', ultracode: true }) }).launchEffort).toBeNull();
     });
 
     it('keeps a [1m]-suffixed model id unmutated while still resolving effort', () => {

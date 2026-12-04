@@ -7,7 +7,7 @@ import type {
 import type { InFlightConfigApplyOutcome } from '@/agent/runtime/permission/bindPermissionModeQueue';
 import {
   resolveClaudeEffectiveEffortForModel,
-  resolveClaudeUltracodeForModel,
+  resolveClaudeUltracodeLaunchSetting,
   resolveModeEffortLevelsForModel,
 } from '@/backends/claude/utils/claudeEffort';
 
@@ -183,15 +183,15 @@ export function mapEnhancedModeToDesiredRuntimeConfig(mode: EnhancedMode): Claud
   if (typeof mode.claudeRemoteMaxThinkingTokens === 'number') {
     desired.maxThinkingTokens = mode.claudeRemoteMaxThinkingTokens;
   }
-  if (typeof mode.ultracode === 'boolean') {
-    // Capability-gate here so the controller never types `/effort ultracode` at a model
-    // that does not offer it (conservative: an unhonorable request resolves to off).
-    desired.ultracode = resolveClaudeUltracodeForModel({
-        modelId: mode.model,
-        ultracode: mode.ultracode,
-        supportedLevels: resolveModeEffortLevelsForModel(mode, mode.model),
-    });
-  }
+  // The same decision a launch makes: only a model that offers Ultracode gets an on or off. Without
+  // that evidence (no xhigh, or a discovered model whose tiers have not arrived) nothing is typed, so
+  // a chosen "on" is never answered with `/effort ultracode off`.
+  const ultracode = resolveClaudeUltracodeLaunchSetting({
+    modelId: mode.model,
+    ultracode: mode.ultracode,
+    supportedLevels: resolveModeEffortLevelsForModel(mode, mode.model),
+  });
+  if (ultracode !== null) desired.ultracode = ultracode;
   return desired;
 }
 

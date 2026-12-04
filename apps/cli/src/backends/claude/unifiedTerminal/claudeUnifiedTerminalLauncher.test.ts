@@ -878,13 +878,14 @@ describe('claudeUnifiedTerminalLauncher', () => {
     });
   });
 
-  it('passes a startup dialog resolver that handles orphan effort dialogs with the startup mode effort', async () => {
+  it('passes a startup dialog resolver that handles orphan effort dialogs with the level the launch passed', async () => {
     setProcessTty(false);
     const session = createSession();
     mocks.runClaudeUnifiedTerminalSession.mockImplementationOnce(async (opts: {
       createStartupDialogResolver?: (input: {
         controlPort: ReturnType<typeof createFakeControlPort>;
         startupMode: EnhancedMode;
+        launchEffort: string | null;
       }) => ((input: {
         screenState: ReturnType<typeof parseClaudeScreenState>;
         observedAtMs: number;
@@ -899,6 +900,7 @@ describe('claudeUnifiedTerminalLauncher', () => {
           claudeUnifiedTerminalEnabled: true,
           reasoningEffort: 'high',
         },
+        launchEffort: 'high',
       });
       expect(resolver).toBeDefined();
       await expect(resolver?.({

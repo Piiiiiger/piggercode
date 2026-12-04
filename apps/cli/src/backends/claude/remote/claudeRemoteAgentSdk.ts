@@ -38,7 +38,7 @@ import {
     resolveModeEffortLevelsForModel,
     buildClaudeUltracodeSettingsJson,
     resolveClaudeEffectiveEffortForModel,
-    resolveClaudeUltracodeForModel,
+    resolveClaudeUltracodeLaunchSetting,
 } from '@/backends/claude/utils/claudeEffort';
 import { withCurrentHappierSessionId } from '@/agent/runtime/session/currentSessionIdEnv';
 
@@ -710,10 +710,11 @@ export async function claudeRemoteAgentSdk(opts: {
             effort: argOverrides.effort ?? mode.reasoningEffort,
             supportedLevels: effortSupportedLevels,
         });
-        // Ultracode is a session-only SETTING, not an effort level. The vendored Agent SDK
-        // (0.2.123) has no typed `ultracode` option yet, so it rides the spawned CLI's
-        // `--settings` overlay via extraArgs. Revisit on SDK bump (typed control request).
-        const resolvedUltracode = resolveClaudeUltracodeForModel({
+        // Ultracode is a session-only SETTING, not an effort level: the chosen effort goes with it.
+        // The vendored Agent SDK (0.2.123) has no typed `ultracode` option yet, so it rides the
+        // spawned CLI's `--settings` overlay via extraArgs; an explicit off goes too, since Claude's
+        // own settings may hold `ultracode: true`. Revisit on SDK bump (typed control request).
+        const ultracodeSetting = resolveClaudeUltracodeLaunchSetting({
             modelId: effortModelId,
             ultracode: mode.ultracode,
             supportedLevels: effortSupportedLevels,
@@ -723,7 +724,7 @@ export async function claudeRemoteAgentSdk(opts: {
             out['replay-user-messages'] = null;
             if (debugEnabled) out.debug = debugCategories.length > 0 ? debugCategories.join(',') : null;
             if (verboseEnabled) out.verbose = null;
-            if (resolvedUltracode) out.settings = buildClaudeUltracodeSettingsJson();
+            if (ultracodeSetting !== null) out.settings = buildClaudeUltracodeSettingsJson(ultracodeSetting);
             return Object.keys(out).length > 0 ? out : undefined;
         })();
         const claudeSubprocessEnv = withCurrentHappierSessionId({
@@ -2203,9 +2204,8 @@ export async function claudeRemoteAgentSdk(opts: {
 
                     if (subtype === 'init' || subtype === 'compact_boundary') {
                         if (subtype === 'init' && typeof system.model === 'string' && system.model.trim()) {
-                            const launchEffort = resolvedUltracode ? 'xhigh' : queryOptions.effort;
-                            if (typeof launchEffort === 'string') {
-                                opts.onEffectiveModel?.({ modelId: system.model.trim(), reasoningEffort: launchEffort });
+                            if (typeof queryOptions.effort === 'string') {
+                                opts.onEffectiveModel?.({ modelId: system.model.trim(), reasoningEffort: queryOptions.effort });
                             }
                         }
                         if (system.session_id) {

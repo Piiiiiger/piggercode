@@ -5,7 +5,7 @@ import type { EnhancedMode } from '@/backends/claude/loop';
 import { resolveClaudeSdkPermissionModeFromEnhancedMode } from '@/backends/claude/utils/permissionMode';
 import {
     resolveClaudeEffectiveEffortForModel,
-    resolveClaudeUltracodeForModel,
+    resolveClaudeUltracodeLaunchSetting,
     resolveModeEffortLevelsForModel,
 } from '@/backends/claude/utils/claudeEffort';
 import { normalizeClaudeRemoteMode } from './normalizeClaudeRemoteMode';
@@ -52,7 +52,7 @@ function buildClaudeUnifiedTerminalLaunchOptionsHashInput(mode: EnhancedMode): R
         effort: mode.reasoningEffort,
         supportedLevels,
     });
-    const resolvedUltracode = resolveClaudeUltracodeForModel({
+    const resolvedUltracode = resolveClaudeUltracodeLaunchSetting({
         modelId: mode.model,
         ultracode: mode.ultracode,
         supportedLevels,
@@ -102,7 +102,7 @@ export function hashClaudeEnhancedModeForQueue(mode: EnhancedMode): string {
         effort: mode.reasoningEffort,
         supportedLevels,
     });
-    const resolvedUltracode = resolveClaudeUltracodeForModel({
+    const resolvedUltracode = resolveClaudeUltracodeLaunchSetting({
         modelId: mode.model,
         ultracode: mode.ultracode,
         supportedLevels,

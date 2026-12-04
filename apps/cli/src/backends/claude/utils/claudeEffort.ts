@@ -205,35 +205,41 @@ export function resolveClaudeDefaultEffortForModel(modelIdRaw: unknown): ClaudeE
     return resolveClaudeDefaultEffortForKnownAliasOrModel(modelIdRaw);
 }
 
-function normalizeUltracodeRequest(raw: unknown): boolean {
-    if (raw === true) return true;
-    return typeof raw === 'string' && raw.trim().toLowerCase() === 'true';
+/** An Ultracode choice in either form it arrives in (a mode's boolean, an override's 'true'/'false'); null for none. */
+function readUltracodeChoice(raw: unknown): boolean | null {
+    if (typeof raw === 'boolean') return raw;
+    const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    return null;
 }
 
 /**
- * Resolve the effective ultracode setting for a spawn/launch.
+ * The Ultracode setting a launch gives Claude Code: true or false overrides Claude's own settings
+ * for that process (they may hold `ultracode: true`), null leaves them in charge.
  *
- * Ultracode is a session-only Claude Code SETTING (forces xhigh + Dynamic Workflows) —
- * it is NOT an effort level and must never ride `--effort`/the SDK `effort` option.
- * It is honored only on xhigh-capable models (alias- and `[1m]`-tolerant).
+ * Ultracode is a session-only Claude Code SETTING (Dynamic Workflows on every task), NOT an effort
+ * level: it keeps whatever effort is chosen (Claude Code 2.1.336 replies "Effort stays <level>")
+ * and never rides `--effort` or the SDK `effort` option. Claude offers it on xhigh-capable models
+ * only (alias- and `[1m]`-tolerant); a discovered model qualifies only with the tiers the API
+ * reported for it.
  */
-export function resolveClaudeUltracodeForModel(params: Readonly<{
+export function resolveClaudeUltracodeLaunchSetting(params: Readonly<{
     modelId: unknown;
     ultracode: unknown;
     /** Effort tiers the model reported (Anthropic Models API). Required for discovered models. */
     supportedLevels?: readonly unknown[];
-}>): boolean {
-    if (!normalizeUltracodeRequest(params.ultracode)) return false;
+}>): boolean | null {
+    const choice = readUltracodeChoice(params.ultracode);
+    if (choice === null) return null;
 
     const normalizedModelId = normalizeClaudeModelIdForKnownCheck(params.modelId);
-    if (!normalizedModelId || normalizedModelId === 'default') return false;
+    if (!normalizedModelId || normalizedModelId === 'default') return null;
 
-    // Ultracode forces xhigh, so it needs the same evidence as an xhigh effort selection. A
-    // discovered model qualifies only when the caller passes the tiers the API reported.
-    return resolveClaudeEffortLevelsForModel(params.modelId, params.supportedLevels).includes('xhigh');
+    return resolveClaudeEffortLevelsForModel(params.modelId, params.supportedLevels).includes('xhigh') ? choice : null;
 }
 
-/** The `--settings` JSON overlay value that turns ultracode on for a spawned Claude CLI. */
-export function buildClaudeUltracodeSettingsJson(): string {
-    return JSON.stringify({ ultracode: true });
+/** The `--settings` JSON overlay value that turns Ultracode on or off for a spawned Claude CLI. */
+export function buildClaudeUltracodeSettingsJson(ultracode: boolean): string {
+    return JSON.stringify({ ultracode });
 }

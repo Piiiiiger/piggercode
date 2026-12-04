@@ -98,15 +98,42 @@ export function buildUnifiedTerminalRuntimeConfigRestartChanges(
     nextMode.claudeUnifiedTerminalResumeChoice ?? 'ask_every_time',
     'claudeUnifiedTerminalResumeChoice',
   );
-  pushRuntimeConfigOutcomeChange(
-    changes,
-    'launchOption',
-    currentMode.ultracode === true,
-    nextMode.ultracode === true,
-    'ultracode',
-  );
+  // Unset, on and off all differ: an explicit off overrides Claude's own settings.
+  pushRuntimeConfigOutcomeChange(changes, 'launchOption', currentMode.ultracode, nextMode.ultracode, 'ultracode');
 
   return changes;
+}
+
+/** Keys the runtime-control controller applies live (max thinking tokens: it reports them unsupported itself). */
+const TUI_CONTROLLER_HANDLED_KEYS: ReadonlySet<ClaudeRuntimeConfigOutcomeChange['key']> = new Set([
+  'model',
+  'permissionMode',
+  'reasoningEffort',
+  'maxThinkingTokens',
+]);
+
+/**
+ * Splits changes between the restart-only notice and the unsupported notice. With the TUI
+ * runtime-control controller on, it applies model, permissions, effort and Ultracode
+ * (`/effort ultracode on|off`) live and reports max thinking tokens through its own outcome, so
+ * none of those ride either notice; truly launch-only options (fallback model, host, resume
+ * choice) keep the restart notice.
+ */
+export function splitUnifiedTerminalRestartNoticeChanges(
+  changes: readonly ClaudeRuntimeConfigOutcomeChange[],
+  options: Readonly<{ tuiRuntimeControlEnabled: boolean }>,
+): Readonly<{
+  restartChanges: ClaudeRuntimeConfigOutcomeChange[];
+  unsupportedChanges: ClaudeRuntimeConfigOutcomeChange[];
+}> {
+  const pending = options.tuiRuntimeControlEnabled
+    ? changes.filter((change) => !TUI_CONTROLLER_HANDLED_KEYS.has(change.key)
+      && !(change.key === 'launchOption' && change.reason === 'ultracode'))
+    : changes;
+  return {
+    restartChanges: pending.filter((change) => change.key !== 'maxThinkingTokens'),
+    unsupportedChanges: pending.filter((change) => change.key === 'maxThinkingTokens'),
+  };
 }
 
 export type GateOffRestartNoticeEmission = Readonly<{
@@ -143,8 +170,9 @@ export function createUnifiedTerminalGateOffRestartNoticeTracker(params: Readonl
       if (signature === lastEmittedSignature) return;
       lastEmittedSignature = signature;
 
-      const unsupportedChanges = changes.filter((change) => change.key === 'maxThinkingTokens');
-      const restartChanges = changes.filter((change) => change.key !== 'maxThinkingTokens');
+      const { restartChanges, unsupportedChanges } = splitUnifiedTerminalRestartNoticeChanges(changes, {
+        tuiRuntimeControlEnabled: false,
+      });
       if (restartChanges.length > 0) {
         params.emit({
           status: 'requires_restart',

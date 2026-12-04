@@ -54,14 +54,10 @@ function normalizeNonEmptyString(value: string | null | undefined): string | nul
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function resolveConfiguredEffortTargets(startupMode: EnhancedMode | undefined): readonly string[] {
-  if (!startupMode) return [];
-  // This resolver only answers an effort-change dialog Claude has already rendered. The visible
-  // dialog is provider evidence that the target exists, so compare it with the configured startup
-  // intent directly. The stricter runtime-control mapper still owns whether Happier may proactively
-  // request an effort for a model whose capabilities are not evidenced.
-  if (startupMode.ultracode === true) return ['ultracode', 'xhigh'];
-  const effort = normalizeNonEmptyString(startupMode.reasoningEffort);
+function resolveConfiguredEffortTargets(launchEffort: string | null | undefined): readonly string[] {
+  // This resolver only answers an effort-change dialog Claude has already rendered: accept the
+  // level the launch passed as `--effort`, which Ultracode leaves as it is (Claude Code 2.1.336).
+  const effort = normalizeNonEmptyString(launchEffort);
   return effort ? [effort] : [];
 }
 
@@ -100,6 +96,8 @@ export function createClaudeUnifiedResumeChoiceStartupResolver(params: Readonly<
   wait: (ms: number) => Promise<void>;
   settleMs: number;
   startupMode?: EnhancedMode | undefined;
+  /** The thinking level the launch passed as `--effort` (`resolveClaudeTerminalCliOptions`), null for none. */
+  launchEffort?: string | null | undefined;
   isRuntimeControlInFlight?: (() => boolean) | undefined;
   onResumeSummaryCompactionSubmitted?: (() => void) | undefined;
 }>): ClaudeUnifiedStartupDialogResolver {
@@ -181,7 +179,7 @@ export function createClaudeUnifiedResumeChoiceStartupResolver(params: Readonly<
     lastScreenState = screenState;
     if (params.isRuntimeControlInFlight?.() !== true) {
       if (isClaudeUnifiedRegisteredDialogVisible(screenState, STARTUP_DIALOGS.effort_change)) {
-        const targets = resolveConfiguredEffortTargets(params.startupMode);
+        const targets = resolveConfiguredEffortTargets(params.launchEffort);
         const choice = screenState.effortChangeDialogTarget !== null
           && targets.includes(screenState.effortChangeDialogTarget)
           ? 'confirm'

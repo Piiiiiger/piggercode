@@ -1,13 +1,10 @@
-import type { RuntimeConfigOutcomeChangeKeyV1, RuntimeConfigOutcomeTimingV1 } from '@piggercode/protocol';
-
-import { resolveClaudeDefaultEffortForModel } from '@/backends/claude/utils/claudeEffort';
+import type { RuntimeConfigOutcomeChangeKeyV1 } from '@piggercode/protocol';
 
 import type { ControlRuntime } from './controlRuntime';
 import {
   aggregateApplyOutcome,
   controlResultToChangeOutcome,
   type ControlAttemptResult,
-  type ControlScheduleTiming,
 } from './outcome';
 import {
   applyPermissionModeControl,
@@ -16,6 +13,7 @@ import {
 import {
   applyEffortControl,
   applyModelControl,
+  applyUltracodeControl,
   EFFORT_CHANGE_DECLINED_REASON,
   type SlashControlContext,
 } from './slashControls';
@@ -86,13 +84,6 @@ function describeChangeKeys(desired: ClaudeDesiredRuntimeConfig): string {
   if (desired.maxThinkingTokens != null) keys.push('maxThinkingTokens');
   return keys.join(',') || 'none';
 }
-
-// Timings that mean "not yet effective" (mirror of the outcome aggregation set).
-const DEFERRED_CHANGE_TIMINGS: ReadonlySet<RuntimeConfigOutcomeTimingV1> = new Set([
-  'scheduled_for_next_prompt',
-  'queued_until_safe_window',
-  'next_idle',
-]);
 
 function modeChangeKey(desired: ClaudeDesiredRuntimeConfig): RuntimeConfigOutcomeChangeKeyV1 {
   const target = resolveTargetModeMarker({ permissionMode: desired.permissionMode, agentModeId: desired.agentModeId });
@@ -179,24 +170,9 @@ export function createClaudeUnifiedTuiControlController(
   type ControlPlan = Readonly<{
     key: RuntimeConfigOutcomeChangeKeyV1;
     requested: RuntimeConfigOutcomeScalar;
-    run: (batchChanges: readonly RuntimeConfigChangeOutcome[]) => Promise<ControlAttemptResult>;
+    run: () => Promise<ControlAttemptResult>;
     stash: (into: ClaudeDesiredRuntimeConfig) => ClaudeDesiredRuntimeConfig;
   }>;
-
-  /**
-   * Ultracode-off fallback effort: the `/effort` menu replaces ultracode with a level, so
-   * turning it off means re-selecting one. Preference order: the explicitly desired effort,
-   * the last verified effort (unless that is ultracode itself), the model's default effort,
-   * then `high` (the default of every xhigh-capable — i.e. ultracode-capable — model except
-   * Opus 4.7, which the model-default lookup already covers).
-   */
-  function resolveUltracodeOffFallbackEffort(desired: ClaudeDesiredRuntimeConfig): string {
-    if (desired.reasoningEffort !== undefined) return desired.reasoningEffort;
-    const verified = lastVerified.reasoningEffort;
-    if (typeof verified === 'string' && verified.length > 0 && verified !== 'ultracode') return verified;
-    const modelDefault = resolveClaudeDefaultEffortForModel(desired.model ?? lastVerified.model ?? undefined);
-    return modelDefault ?? 'high';
-  }
 
   const slashContext = (reason: ApplyRuntimeConfigReason): SlashControlContext => ({
     runtime,
@@ -206,6 +182,7 @@ export function createClaudeUnifiedTuiControlController(
     onCommandSubmitted: deps.onControlCommandTyped,
     onCommandWillSubmit: deps.onControlCommandWillSubmit,
     onCommandSubmissionResolved: deps.onControlCommandSubmissionResolved,
+    readCommandReply: deps.readControlCommandReply,
     onCommandTyped: deps.onControlCommandTextEntered,
   });
 
@@ -229,37 +206,15 @@ export function createClaudeUnifiedTuiControlController(
       });
     }
     if (desired.ultracode !== undefined) {
-      // Session-only setting mapped onto the existing `launchOption` change key (no new
-      // protocol change-key member). ON types `/effort ultracode`; OFF re-selects a level.
-      const requestedUltracode = desired.ultracode;
+      // Session-only setting on the existing `launchOption` change key (no new protocol change-key
+      // member): `/effort ultracode on|off`, which leaves the effort level as it is (Claude Code
+      // 2.1.336), so it needs nothing from the effort control in the same batch.
+      const on = desired.ultracode;
       plans.push({
         key: 'launchOption',
-        requested: requestedUltracode,
-        run: async (batchChanges) => {
-          if (requestedUltracode) {
-            return applyEffortControl(slashContext(reason), 'ultracode');
-          }
-          const effortChange = batchChanges.find((change) => change.key === 'reasoningEffort');
-          if (effortChange) {
-            // The effort control in this same batch already (or will) replace ultracode.
-            if (effortChange.status === 'applied') {
-              if (effortChange.timing !== undefined && DEFERRED_CHANGE_TIMINGS.has(effortChange.timing)) {
-                return {
-                  kind: 'scheduled',
-                  timing: effortChange.timing as ControlScheduleTiming,
-                  reason: 'effort_control_deferred',
-                };
-              }
-              return { kind: 'already_effective', effective: false };
-            }
-            return { kind: 'failed', reason: 'effort_control_not_applied' };
-          }
-          return applyEffortControl(
-            slashContext(reason),
-            resolveUltracodeOffFallbackEffort(desired),
-          );
-        },
-        stash: (into) => ({ ...into, ultracode: desired.ultracode }),
+        requested: on,
+        run: () => applyUltracodeControl(slashContext(reason), on),
+        stash: (into) => ({ ...into, ultracode: on }),
       });
     }
     const modeOnly = isModeOnlyRuntimeConfigChange(desired);
@@ -390,7 +345,7 @@ export function createClaudeUnifiedTuiControlController(
         try {
           activeOwnedDialogId = ownedDialogId;
           try {
-            result = await plan.run(changes);
+            result = await plan.run();
           } finally {
             if (activeOwnedDialogId === ownedDialogId) activeOwnedDialogId = null;
           }

@@ -31,7 +31,7 @@ export type ClaudeUnifiedDialogOwner = 'slash_controls' | 'resume_startup';
 
 export type ClaudeUnifiedDialogOwnerRegistration = Readonly<{
   kind: ClaudeUnifiedDialogOwner;
-  controlKeys: readonly ('model' | 'reasoningEffort' | 'launchOption')[];
+  controlKeys: readonly ('model' | 'reasoningEffort')[];
 }>;
 
 export type ClaudeUnifiedDialogSettingMutation =
@@ -241,7 +241,7 @@ export const CLAUDE_UNIFIED_RECOGNIZED_DIALOG_REGISTRY: readonly ClaudeUnifiedRe
   {
     dialogId: 'effort_change',
     detectorStateKey: 'effortChangeDialogVisible',
-    owner: { kind: 'slash_controls', controlKeys: ['reasoningEffort', 'launchOption'] },
+    owner: { kind: 'slash_controls', controlKeys: ['reasoningEffort'] },
     questionId: 'claudeUnifiedTerminalEffortChange',
     requestReason: 'claude_unified_terminal_effort_change',
     header: 'Claude effort',

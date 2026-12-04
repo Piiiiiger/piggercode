@@ -48,7 +48,7 @@ export const CLAUDE_TUI_MODE_MARKERS: readonly ClaudeTuiModeMarker[] = Object.fr
 export type ClaudeDesiredRuntimeConfig = Readonly<{
   /** Claude-accepted model alias or full id (e.g. `sonnet`, `claude-sonnet-4-6`). */
   model?: string | undefined;
-  /** Reasoning effort level (e.g. `low|medium|high|xhigh|max|auto|ultracode`). */
+  /** Reasoning effort level (e.g. `low|medium|high|xhigh|max|auto`); Ultracode is `ultracode`, not a level. */
   reasoningEffort?: string | undefined;
   /** Canonical Happier permission mode (`default|acceptEdits|plan|bypassPermissions|dontAsk|auto`, plus aliases). */
   permissionMode?: string | undefined;
@@ -58,9 +58,9 @@ export type ClaudeDesiredRuntimeConfig = Readonly<{
   maxThinkingTokens?: number | undefined;
   /**
    * Session-only ultracode setting (already capability-gated upstream). Applied via
-   * `/effort ultracode`; off re-selects an effort level (the `/effort` menu replaces
-   * ultracode with the chosen level). Mapped onto the `launchOption` outcome change key
-   * to stay protocol-compatible (no new change-key enum member).
+   * `/effort ultracode on|off`, which leaves the effort level as it is (Claude Code 2.1.336).
+   * Mapped onto the `launchOption` outcome change key to stay protocol-compatible (no new
+   * change-key enum member).
    */
   ultracode?: boolean | undefined;
 }>;
@@ -222,6 +222,12 @@ export type ClaudeTuiControlControllerDeps = Readonly<{
   onControlCommandSubmissionResolved?: ((
     input: ClaudeUnifiedIndependentControlSubmissionResolution,
   ) => void) | undefined;
+  /**
+   * What Claude printed in reply to one submission (the id `onControlCommandWillSubmit` returned),
+   * read from the session transcript; null until it arrives. Controls whose reply looks the same
+   * every time (`/effort ultracode on|off`) verify only from it.
+   */
+  readControlCommandReply?: ((submissionId: string) => string | null) | undefined;
   /**
    * Fired the moment a slash command's text is WRITTEN into the composer, before verification or
    * Enter (incident cmq8y3nlx, RESUME2). The integration layer records it in the own-composer-text

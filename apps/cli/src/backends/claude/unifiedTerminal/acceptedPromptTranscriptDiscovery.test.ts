@@ -476,7 +476,7 @@ describe('createClaudeUnifiedAcceptedPromptTranscriptDiscovery', () => {
     }));
   });
 
-  it('consumes multiple identical independent controls in FIFO order before matching a durable attempt', () => {
+  it('consumes every identical independent control before matching a durable attempt', () => {
     const discovery = createClaudeUnifiedAcceptedPromptTranscriptDiscovery({
       acceptedPromptWindowMs: 5_000,
       nowMs: () => 1_500,
@@ -512,6 +512,120 @@ describe('createClaudeUnifiedAcceptedPromptTranscriptDiscovery', () => {
       acceptedPromptId: durablePromptId,
       deliveryIdentity: { localIds: ['durable-model'] },
     }));
+  });
+
+  it('gives each independent control the local reply that answers its own submission', () => {
+    // Claude Code 2.1.336, isolated native probe (12-04): every `/effort ultracode on|off` writes a
+    // caveat row, a command row and a stdout row whose parentUuid is the command row's uuid.
+    // Repeated commands print identical replies, so only this pairing tells them apart.
+    let now = 1_500;
+    const discovery = createClaudeUnifiedAcceptedPromptTranscriptDiscovery({
+      acceptedPromptWindowMs: 5_000,
+      nowMs: () => now,
+    });
+    const onReply = 'Ultracode on (this session only): dynamic workflows on every task. Effort stays high.';
+    const effortRows = (suffix: string, timestampMs: number, reply: string) => {
+      const common = { type: 'user', promptId: `effort-prompt-${suffix}`, timestamp: new Date(timestampMs).toISOString() } as const;
+      return {
+        command: { ...common, uuid: `effort-command-${suffix}`, parentUuid: `effort-caveat-${suffix}`,
+          message: { role: 'user', content: '<command-name>/effort</command-name>\n            <command-message>effort</command-message>\n            <command-args>ultracode on</command-args>' } } satisfies RawJSONLines,
+        stdout: { ...common, uuid: `effort-stdout-${suffix}`, parentUuid: `effort-command-${suffix}`,
+          message: { role: 'user', content: `<local-command-stdout>${reply}</local-command-stdout>` } } satisfies RawJSONLines,
+      };
+    };
+    const first = discovery.recordIndependentControlCommand({ message: '/effort ultracode on', submittedAtMs: 1_000 });
+    if (first === null) throw new Error('registration failed');
+
+    // An identical reply from before the registration answers nothing.
+    const stale = effortRows('stale', 900, onReply);
+    discovery.observeControlCommandTranscript(stale.command);
+    discovery.observeControlCommandTranscript(stale.stdout);
+    expect(discovery.readIndependentControlCommandReply(first)).toBeNull();
+
+    const firstRows = effortRows('first', 1_100, onReply);
+    discovery.observeControlCommandTranscript(firstRows.command);
+    expect(discovery.readIndependentControlCommandReply(first)).toBeNull();
+    discovery.observeControlCommandTranscript(firstRows.stdout);
+    expect(discovery.readIndependentControlCommandReply(first)).toBe(onReply);
+
+    // The controller sends one control at a time, so the same command again is a new submission
+    // with a reply of its own.
+    const second = discovery.recordIndependentControlCommand({ message: '/effort ultracode on', submittedAtMs: 1_150 });
+    if (second === null) throw new Error('registration failed');
+    expect(discovery.readIndependentControlCommandReply(second)).toBeNull();
+    const secondRows = effortRows('second', 1_200, 'Effort is fixed on Mix');
+    discovery.observeControlCommandTranscript(secondRows.command);
+    discovery.observeControlCommandTranscript(secondRows.stdout);
+    expect(discovery.readIndependentControlCommandReply(second)).toBe('Effort is fixed on Mix');
+    expect(discovery.readIndependentControlCommandReply(first)).toBe(onReply);
+
+    // Replies are kept only as long as their command bindings.
+    now = 1_500 + 10_001;
+    expect(discovery.readIndependentControlCommandReply(first)).toBeNull();
+  });
+
+  it('gives a retried control its reply when the earlier identical write never ran', () => {
+    // A retry is registered only after the earlier attempt ended without a reply. When that earlier
+    // write never reached Claude, the retry's rows are the only ones; they must answer the retry the
+    // controller is still waiting for, or every later retry would wait in vain as well.
+    const discovery = createClaudeUnifiedAcceptedPromptTranscriptDiscovery({
+      acceptedPromptWindowMs: 5_000,
+      nowMs: () => 1_500,
+    });
+    const onReply = 'Ultracode on (this session only): dynamic workflows on every task. Effort stays high.';
+    const common = { type: 'user', promptId: 'effort-prompt-retry', timestamp: new Date(1_200).toISOString() } as const;
+    const command = { ...common, uuid: 'effort-command-retry', parentUuid: 'effort-caveat-retry',
+      message: { role: 'user', content: '<command-name>/effort</command-name>\n            <command-message>effort</command-message>\n            <command-args>ultracode on</command-args>' } } satisfies RawJSONLines;
+    const stdout = { ...common, uuid: 'effort-stdout-retry', parentUuid: 'effort-command-retry',
+      message: { role: 'user', content: `<local-command-stdout>${onReply}</local-command-stdout>` } } satisfies RawJSONLines;
+
+    const lost = discovery.recordIndependentControlCommand({ message: '/effort ultracode on', submittedAtMs: 1_000 });
+    if (lost === null) throw new Error('registration failed');
+    discovery.recordIndependentControlCommandDisposition({ submissionId: lost, disposition: 'ambiguous' });
+    const retry = discovery.recordIndependentControlCommand({ message: '/effort ultracode on', submittedAtMs: 1_100 });
+    if (retry === null) throw new Error('registration failed');
+
+    expect(discovery.observeControlCommandTranscript(command)).toBe(true);
+    expect(discovery.observeControlCommandTranscript(stdout)).toBe(true);
+    expect(discovery.readIndependentControlCommandReply(retry)).toBe(onReply);
+    // Still controller evidence, never a durable prompt.
+    expect(discovery.findMatchingTranscript([command])).toBeNull();
+  });
+
+  it('answers a retry when the earlier identical write also ran after the retry was registered', () => {
+    // Claude runs both writes back to back here (the earlier one was held until the retry went in),
+    // and `/effort ultracode on|off` answers the same in the same state: whichever row comes first,
+    // the waiting retry reads its own answer, and both rows stay controller evidence.
+    const discovery = createClaudeUnifiedAcceptedPromptTranscriptDiscovery({
+      acceptedPromptWindowMs: 5_000,
+      nowMs: () => 1_500,
+    });
+    const onReply = 'Ultracode on (this session only): dynamic workflows on every task. Effort stays high.';
+    const rowsFor = (id: string, timestampMs: number) => {
+      const common = { type: 'user', promptId: `effort-prompt-${id}`, timestamp: new Date(timestampMs).toISOString() } as const;
+      return {
+        command: { ...common, uuid: `effort-command-${id}`, parentUuid: `effort-caveat-${id}`,
+          message: { role: 'user', content: '<command-name>/effort</command-name>\n            <command-message>effort</command-message>\n            <command-args>ultracode on</command-args>' } } satisfies RawJSONLines,
+        stdout: { ...common, uuid: `effort-stdout-${id}`, parentUuid: `effort-command-${id}`,
+          message: { role: 'user', content: `<local-command-stdout>${onReply}</local-command-stdout>` } } satisfies RawJSONLines,
+      };
+    };
+    const held = rowsFor('held', 1_200);
+    const own = rowsFor('own', 1_210);
+
+    const earlier = discovery.recordIndependentControlCommand({ message: '/effort ultracode on', submittedAtMs: 1_000 });
+    if (earlier === null) throw new Error('registration failed');
+    discovery.recordIndependentControlCommandDisposition({ submissionId: earlier, disposition: 'ambiguous' });
+    const retry = discovery.recordIndependentControlCommand({ message: '/effort ultracode on', submittedAtMs: 1_100 });
+    if (retry === null) throw new Error('registration failed');
+
+    for (const row of [held.command, held.stdout, own.command, own.stdout]) {
+      expect(discovery.observeControlCommandTranscript(row)).toBe(true);
+    }
+    expect(discovery.readIndependentControlCommandReply(retry)).toBe(onReply);
+    expect(discovery.readIndependentControlCommandReply(earlier)).toBe(onReply);
+    expect(discovery.findMatchingTranscript([held.command])).toBeNull();
+    expect(discovery.findMatchingTranscript([own.command])).toBeNull();
   });
 
   it('does not bind a replayed pre-registration command to a new independent control', () => {
@@ -769,9 +883,9 @@ describe('createClaudeUnifiedAcceptedPromptTranscriptDiscovery', () => {
       disposition: 'sent',
     })).toBe(true);
 
-    // The first row after an ambiguous write belongs to the ambiguous predecessor even when it is
-    // appended after the retry fence. The retry registration remains as the bounded second-write
-    // possibility instead of being stolen by the delayed predecessor.
+    // The row after the retry fence binds the newest registration, the retry the controller waits
+    // on. The ambiguous predecessor stays registered as the bounded possibility that its own write
+    // lands later.
     const retryRow = commandRow('actual', 1_150);
     expect(discovery.findMatchingTranscript([retryRow])).toBeNull();
 
