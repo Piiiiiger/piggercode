@@ -3,9 +3,11 @@ export const CLAUDE_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as
 export type ClaudeEffortLevel = (typeof CLAUDE_EFFORT_LEVELS)[number];
 
 const CLAUDE_EFFORT_LEVELS_BY_MODEL_ID: ReadonlyMap<string, readonly ClaudeEffortLevel[]> = new Map([
+  ['claude-fable-5-2', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-fable-5-1', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-opus-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-sonnet-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
+  ['claude-haiku-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-opus-5', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-sonnet-5', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-fable-5', ['low', 'medium', 'high', 'xhigh', 'max']],
@@ -50,11 +52,20 @@ export function isClaudeUltracodeSupportedModelId(modelIdRaw: unknown): boolean 
   return resolveClaudeEffortLevelsForModelId(modelIdRaw).includes('xhigh');
 }
 
+/** The models Claude Code starts at medium (its model config); Opus 4.7 starts at xhigh, every other model at high. */
+const CLAUDE_MEDIUM_DEFAULT_EFFORT_MODEL_IDS: ReadonlySet<string> = new Set([
+  'claude-fable-5-2',
+  'claude-opus-5-5',
+  'claude-sonnet-5-5',
+  'claude-haiku-5-5',
+]);
+
+/** The level Claude Code starts the model at when none is chosen or saved: what pickers preselect. */
 export function resolveClaudeDefaultEffortLevelForModelId(modelIdRaw: unknown): ClaudeEffortLevel | null {
   const modelId = normalizeModelId(modelIdRaw);
   const levels = resolveClaudeEffortLevelsForModelId(modelId);
   if (levels.length === 0) return null;
-  if (modelId === 'claude-opus-5-5') return 'medium';
+  if (CLAUDE_MEDIUM_DEFAULT_EFFORT_MODEL_IDS.has(modelId)) return 'medium';
   return modelId === 'claude-opus-4-7' ? 'xhigh' : 'high';
 }
 

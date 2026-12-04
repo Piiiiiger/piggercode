@@ -24,7 +24,7 @@ describe('agent model config', () => {
     const optionIdsFor = (modelId: string): string[] =>
       claudeModels.find((model) => model.id === modelId)?.modelOptions?.map((option) => option.id) ?? [];
 
-    for (const modelId of ['claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5', 'claude-opus-4-8', 'claude-opus-4-7']) {
+    for (const modelId of ['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5', 'claude-opus-4-8', 'claude-opus-4-7']) {
       expect(optionIdsFor(modelId)).toContain('ultracode');
       const ultracode = claudeModels
         .find((model) => model.id === modelId)?.modelOptions?.find((option) => option.id === 'ultracode');
@@ -51,6 +51,8 @@ describe('agent model config', () => {
     // Always-1M on the API: no opt-in toggle surfaced.
     expect(variantFor('claude-opus-5')).toBeUndefined();
     expect(variantFor('claude-opus-5-5')).toBeUndefined();
+    expect(variantFor('claude-fable-5-2')).toBeUndefined();
+    expect(variantFor('claude-haiku-5-5')).toBeUndefined();
     expect(variantFor('claude-fable-5-1')).toBeUndefined();
     expect(variantFor('claude-sonnet-5-5')).toBeUndefined();
     expect(variantFor('claude-sonnet-5')).toBeUndefined();

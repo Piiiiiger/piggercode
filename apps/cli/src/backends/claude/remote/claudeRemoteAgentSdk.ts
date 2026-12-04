@@ -37,7 +37,7 @@ import { ensureClaudeJsRuntimeExecutable } from '@/backends/claude/utils/ensureC
 import {
     resolveModeEffortLevelsForModel,
     buildClaudeUltracodeSettingsJson,
-    resolveClaudeEffortForModel,
+    resolveClaudeEffectiveEffortForModel,
     resolveClaudeUltracodeForModel,
 } from '@/backends/claude/utils/claudeEffort';
 import { withCurrentHappierSessionId } from '@/agent/runtime/session/currentSessionIdEnv';
@@ -705,7 +705,7 @@ export async function claudeRemoteAgentSdk(opts: {
                 : null;
         const effortModelId = argOverrides.model ?? mode.model;
         const effortSupportedLevels = resolveModeEffortLevelsForModel(mode, effortModelId);
-        const resolvedEffort = resolveClaudeEffortForModel({
+        const resolvedEffort = resolveClaudeEffectiveEffortForModel({
             modelId: effortModelId,
             effort: argOverrides.effort ?? mode.reasoningEffort,
             supportedLevels: effortSupportedLevels,

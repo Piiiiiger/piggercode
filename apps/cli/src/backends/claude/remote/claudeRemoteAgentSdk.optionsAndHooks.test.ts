@@ -1234,7 +1234,8 @@ describe('claudeRemoteAgentSdk options and hooks', () => {
         expect(updatedTranscript).toContain('"tool_use_id":"toolu_1"');
     });
 
-    it('omits effort when the mode specifies reasoningEffort=high (provider default)', async () => {
+    it('passes the chosen effort even when it is the model\'s usual level (high on Opus 4.6)', async () => {
+        // Left out, claude would use the level saved in its own settings instead of the chosen one.
         let capturedOptions: any = null;
 
         const createQuery = vi.fn((_params: any) => {
@@ -1279,7 +1280,7 @@ describe('claudeRemoteAgentSdk options and hooks', () => {
 
         expect(capturedOptions).toBeTruthy();
         expect(capturedOptions.model).toBe('claude-opus-4-6');
-        expect('effort' in capturedOptions ? capturedOptions.effort : undefined).toBeUndefined();
+        expect(capturedOptions.effort).toBe('high');
     });
 
     it('uses the resolved JavaScript runtime path instead of a raw node default', async () => {

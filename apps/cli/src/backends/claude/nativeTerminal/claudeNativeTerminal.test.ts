@@ -142,6 +142,15 @@ describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices'
     }
   });
 
+  it('starts the newest Fable and Haiku at the chosen thinking level, and with Ultracode when chosen', () => {
+    for (const modelId of ['claude-fable-5-2', 'claude-haiku-5-5']) {
+      expect(args({ modelId, configOptionOverrides: configOptionOverrides({ reasoning_effort: 'high' }) }))
+        .toEqual([...RENDERER, '--session-id', 'new-id', '--model', modelId, '--effort', 'high', '--', 'hi']);
+      const launched = args({ modelId, configOptionOverrides: configOptionOverrides({ ultracode: 'true' }) });
+      expect(JSON.parse(launched[launched.indexOf('--settings') + 1] ?? '')).toEqual({ tui: 'fullscreen', ultracode: true });
+    }
+  });
+
   it('leaves the thinking level to claude when no model was chosen to check it against', () => {
     expect(args({ configOptionOverrides: configOptionOverrides({ reasoning_effort: 'max' }) }))
       .toEqual([...RENDERER, '--session-id', 'new-id', '--', 'hi']);

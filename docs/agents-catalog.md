@@ -277,7 +277,11 @@ which models exist or which effort tiers they report. Its provider-owned cache i
 normalized endpoint, credential kind, and full SHA-256 credential hash. A warm cache entry avoids a
 network request; a cold session start may fetch the catalog before publishing the resolved models.
 For Claude, a successful account response is authoritative for membership and API capability/context
-facts; curated rows only enrich matching ids and serve as the fallback before the first success. A
+facts; curated rows only enrich matching ids and serve as the fallback before the first success. The
+enrichment is the name, the description, the opt-in 1M variant and the preselected thinking level: the
+level Claude Code itself starts that model at (`resolveClaudeDefaultEffortLevelForModelId`), when the
+API offers it; which levels exist stays the API's. A model with no curated row shows its API name and
+no description until a row is added. A
 later failed refresh retains the bounded last successful account snapshot, serves it during the
 failure cooldown, and retries discovery after that cooldown without replacing it on repeat failure.
 The session publisher combines the latest catalog contribution with the latest Agent SDK
@@ -293,7 +297,10 @@ When no effort has been observed, the existing catalog default remains a control
 than a verified runtime observation. Override retirement uses the same alias-aware model support
 policy as launch, so a missing bare-alias catalog row cannot erase a supported request.
 Effort tiers are resolved once when the session mode is built and travel on the mode, so spawn-time
-resolution and launch-option hashing see the same value and hashing stays pure.
+resolution and launch-option hashing see the same value and hashing stays pure. Every Claude launch
+(native and unified terminals, the CLI's own flags, Agent SDK, execution runs) passes a chosen level through
+`resolveClaudeEffectiveEffortForModel`, also when it is the model's usual one: left out, claude would
+use the level saved in its own settings instead.
 
 Claude dynamic discovery is one canonical allow/deny decision at that catalog owner. The account
 setting `claudeDynamicModelProbeEnabled` defaults to `true`; setting it to `false`, or setting

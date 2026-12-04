@@ -59,8 +59,12 @@ function buildAuthoritativeDynamicCatalog(entries: readonly AnthropicModelEntry[
     if (seenExactIds.has(exactId)) return [];
     seenExactIds.add(exactId);
 
-    const discovered = buildDiscoveredClaudeModelDescriptor(entry);
     const curated = staticByNormalizedId.get(normalizeDatedId(entry.id));
+    // The API decides which levels exist; a curated model preselects the level Claude Code starts it at.
+    const discovered = buildDiscoveredClaudeModelDescriptor(
+      entry,
+      curated ? providers.claude.resolveClaudeDefaultEffortLevelForModelId(curated.id) : null,
+    );
     if (!curated) return [discovered];
 
     return [{
@@ -222,7 +226,7 @@ export async function resolveClaudeModelCatalog(
 /**
  * Effort tiers a model descriptor reports, read off its `reasoning_effort` control.
  *
- * This is the evidence `resolveClaudeEffortForModel` needs for a discovered model, whose tiers are
+ * This is the evidence `resolveClaudeEffectiveEffortForModel` needs for a discovered model, whose tiers are
  * not in the static effort table.
  */
 export function resolveClaudeEffortLevelsFromModelDescriptor(

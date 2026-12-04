@@ -136,6 +136,60 @@ describe('resolveClaudeModelCatalog', () => {
     expect(resolveClaudeEffortLevelsFromModelDescriptor(models[0])).toEqual(['low', 'medium', 'high', 'max']);
   });
 
+  it('describes the newest Fable and Haiku when the account lists them', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-key';
+    fetchAnthropicModelsMock.mockResolvedValue([
+      { id: 'claude-fable-5-2', displayName: 'Claude Fable 5.2', maxInputTokens: 1_000_000, capabilities: fullEffort() },
+      { id: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5', maxInputTokens: 1_000_000, capabilities: fullEffort() },
+    ]);
+
+    const models = await resolveClaudeModelCatalog({ timeoutMs: 1_000 });
+
+    expect(models.map((model) => [model.id, model.name])).toEqual([
+      ['claude-fable-5-2', 'Fable 5.2'],
+      ['claude-haiku-5-5', 'Haiku 5.5'],
+    ]);
+    for (const model of models) {
+      expect(model.description?.trim()).toBeTruthy();
+      expect(model.contextWindowTokens).toBe(1_000_000);
+      expect(model.extendedContextModelId).toBeUndefined();
+    }
+  });
+
+  it('preselects the thinking level Claude Code itself starts a curated model at, among the tiers the API reports', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-key';
+    const allTiers: AnthropicModelEntry['capabilities'] = {
+      effort: {
+        supported: true,
+        low: { supported: true },
+        medium: { supported: true },
+        high: { supported: true },
+        xhigh: { supported: true },
+        max: { supported: true },
+      },
+    };
+    fetchAnthropicModelsMock.mockResolvedValue(
+      ['claude-sonnet-5-5', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-4-7', 'claude-opus-9']
+        .map((id) => ({ id, displayName: id, capabilities: allTiers })),
+    );
+
+    const models = await resolveClaudeModelCatalog({ timeoutMs: 1_000 });
+    const preselected = Object.fromEntries(models.map((model) => [
+      model.id,
+      model.modelOptions?.find((option) => option.id === 'reasoning_effort')?.currentValue,
+    ]));
+
+    expect(preselected).toEqual({
+      'claude-sonnet-5-5': 'medium',
+      'claude-fable-5-2': 'medium',
+      'claude-haiku-5-5': 'medium',
+      'claude-opus-4-7': 'xhigh',
+      // Not curated: nothing says how Claude Code starts it, so the API's own default stays.
+      'claude-opus-9': 'high',
+    });
+    expect(resolveClaudeEffortLevelsFromModelDescriptor(models[0])).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+  });
+
   it('retains every exact returned id when an alias and dated snapshot normalize to the same curated row', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-ant-key';
     fetchAnthropicModelsMock.mockResolvedValue([

@@ -15,6 +15,8 @@ import {
 
 describe('claude 1m context facts', () => {
   it('marks 1M-capable models as supported (incl. [1m] variants)', () => {
+    expect(isClaude1mContextSupportedModelId('claude-fable-5-2')).toBe(true);
+    expect(isClaude1mContextSupportedModelId('claude-haiku-5-5')).toBe(true);
     expect(isClaude1mContextSupportedModelId('claude-fable-5')).toBe(true);
     expect(isClaude1mContextSupportedModelId('claude-opus-5')).toBe(true);
     expect(isClaude1mContextSupportedModelId('claude-sonnet-5-5')).toBe(true);
@@ -34,6 +36,8 @@ describe('claude 1m context facts', () => {
   });
 
   it('marks current always-1M models as having no opt-in toggle', () => {
+    expect(isClaude1mAlwaysOnModelId('claude-fable-5-2')).toBe(true);
+    expect(isClaude1mAlwaysOnModelId('claude-haiku-5-5')).toBe(true);
     expect(isClaude1mAlwaysOnModelId('claude-fable-5')).toBe(true);
     expect(isClaude1mAlwaysOnModelId('claude-opus-5')).toBe(true);
     expect(isClaude1mAlwaysOnModelId('claude-sonnet-5-5')).toBe(true);
@@ -47,6 +51,8 @@ describe('claude 1m context facts', () => {
   it('marks only Sonnet 4.6 and Opus 4.6 as 1M opt-in models', () => {
     expect(isClaude1mContextOptInModelId('claude-sonnet-4-6')).toBe(true);
     expect(isClaude1mContextOptInModelId('claude-opus-4-6')).toBe(true);
+    expect(isClaude1mContextOptInModelId('claude-fable-5-2')).toBe(false);
+    expect(isClaude1mContextOptInModelId('claude-haiku-5-5')).toBe(false);
     expect(isClaude1mContextOptInModelId('claude-fable-5')).toBe(false);
     expect(isClaude1mContextOptInModelId('claude-opus-5')).toBe(false);
     expect(isClaude1mContextOptInModelId('claude-sonnet-5-5')).toBe(false);
@@ -75,6 +81,8 @@ describe('resolveClaudeContextWindowTokensForModelId', () => {
   });
 
   it('resolves 1M for always-1M models even with a BASE id (Unified hook/JSONL model is the base id)', () => {
+    expect(resolveClaudeContextWindowTokensForModelId('claude-fable-5-2')).toBe(1_000_000);
+    expect(resolveClaudeContextWindowTokensForModelId('claude-haiku-5-5')).toBe(1_000_000);
     expect(resolveClaudeContextWindowTokensForModelId('claude-fable-5-1')).toBe(1_000_000);
     expect(resolveClaudeContextWindowTokensForModelId('claude-opus-5-5')).toBe(1_000_000);
     expect(resolveClaudeContextWindowTokensForModelId('claude-fable-5')).toBe(1_000_000);

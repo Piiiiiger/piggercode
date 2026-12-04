@@ -20,9 +20,11 @@ function resolveSupportedEffortTiers(entry: AnthropicModelEntry): readonly Effor
 // tier above `high` would spend more than the user asked for on a model we know nothing else about.
 const DISCOVERED_DEFAULT_EFFORT_PREFERENCE: readonly EffortTier[] = ['high', 'medium', 'low', 'xhigh', 'max'];
 
-function resolveDiscoveredDefaultEffort(tiers: readonly EffortTier[]): EffortTier | null {
+function resolveDiscoveredDefaultEffort(tiers: readonly EffortTier[], preferred: string | null): EffortTier | null {
   if (tiers.length === 0) return null;
-  return DISCOVERED_DEFAULT_EFFORT_PREFERENCE.find((tier) => tiers.includes(tier)) ?? null;
+  return tiers.find((tier) => tier === preferred)
+    ?? DISCOVERED_DEFAULT_EFFORT_PREFERENCE.find((tier) => tiers.includes(tier))
+    ?? null;
 }
 
 /**
@@ -35,9 +37,11 @@ function resolveDiscoveredDefaultEffort(tiers: readonly EffortTier[]): EffortTie
  */
 export function deriveClaudeModelOptionsFromCapabilities(
   entry: AnthropicModelEntry,
+  /** The level Claude Code starts this model at, when the catalog knows it; preselected when the API offers it. */
+  preferredDefaultEffort: string | null = null,
 ): Readonly<{ contextWindowTokens?: number; modelOptions?: readonly AgentModelOption[] }> {
   const tiers = resolveSupportedEffortTiers(entry);
-  const currentValue = resolveDiscoveredDefaultEffort(tiers);
+  const currentValue = resolveDiscoveredDefaultEffort(tiers, preferredDefaultEffort);
 
   const modelOptions: AgentModelOption[] = [];
   if (tiers.length > 0 && currentValue) {
@@ -65,9 +69,12 @@ export function deriveClaudeModelOptionsFromCapabilities(
  * undefined — the API carries none, and the field is optional/cosmetic. Add the model to
  * `CLAUDE_STATIC_MODELS` later to give it a curated blurb and ordering.
  */
-export function buildDiscoveredClaudeModelDescriptor(entry: AnthropicModelEntry): AgentModelDescriptor {
+export function buildDiscoveredClaudeModelDescriptor(
+  entry: AnthropicModelEntry,
+  preferredDefaultEffort: string | null = null,
+): AgentModelDescriptor {
   const name = providers.claude.normalizeClaudeModelDisplayName(entry.displayName, entry.id);
-  const derived = deriveClaudeModelOptionsFromCapabilities(entry);
+  const derived = deriveClaudeModelOptionsFromCapabilities(entry, preferredDefaultEffort);
   return {
     id: entry.id,
     name,

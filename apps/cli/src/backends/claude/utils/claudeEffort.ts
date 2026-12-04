@@ -165,6 +165,12 @@ export function resolveModeEffortLevelsForModel(
     return mode.modelEffortLevelsModelId === normalized ? mode.modelEffortLevels : undefined;
 }
 
+/**
+ * The thinking level to start claude with: the chosen one, stepped down to what the model supports.
+ *
+ * A chosen level goes even when it is the model's usual one: left out, claude would use the level
+ * saved in its own settings (`modelSettings.<model>.effortLevel`), which PiggerCode does not show.
+ */
 export function resolveClaudeEffectiveEffortForModel(params: Readonly<{
     modelId: unknown;
     effort: unknown;
@@ -185,25 +191,12 @@ export function resolveClaudeEffectiveEffortForModel(params: Readonly<{
     return normalized;
 }
 
-export function resolveClaudeEffortForModel(params: Readonly<{
-    modelId: unknown;
-    effort: unknown;
-    /** Effort tiers the model reported (Anthropic Models API). Required for discovered models. */
-    supportedLevels?: readonly unknown[];
-}>): ClaudeEffortLevel | null {
-    const normalized = resolveClaudeEffectiveEffortForModel(params);
-    if (!normalized) return null;
-    const defaultEffort = resolveClaudeDefaultEffortForKnownAliasOrModel(params.modelId);
-
-    return normalized === defaultEffort ? null : normalized;
-}
-
 export function buildClaudeEffortCliArgs(params: Readonly<{
     modelId: unknown;
     effort: unknown;
     supportedLevels?: readonly unknown[];
 }>): string[] {
-    const resolved = resolveClaudeEffortForModel(params);
+    const resolved = resolveClaudeEffectiveEffortForModel(params);
     return resolved ? ['--effort', resolved] : [];
 }
 

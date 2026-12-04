@@ -4,7 +4,7 @@ import { hashObject } from '@/utils/deterministicJson';
 import type { EnhancedMode } from '@/backends/claude/loop';
 import { resolveClaudeSdkPermissionModeFromEnhancedMode } from '@/backends/claude/utils/permissionMode';
 import {
-    resolveClaudeEffortForModel,
+    resolveClaudeEffectiveEffortForModel,
     resolveClaudeUltracodeForModel,
     resolveModeEffortLevelsForModel,
 } from '@/backends/claude/utils/claudeEffort';
@@ -47,7 +47,7 @@ function buildClaudeUnifiedTerminalLaunchOptionsHashInput(mode: EnhancedMode): R
         agentModeId: effectiveAgentModeId,
     });
     const supportedLevels = resolveModeEffortLevelsForModel(mode, mode.model);
-    const resolvedEffort = resolveClaudeEffortForModel({
+    const resolvedEffort = resolveClaudeEffectiveEffortForModel({
         modelId: mode.model,
         effort: mode.reasoningEffort,
         supportedLevels,
@@ -95,9 +95,9 @@ export function hashClaudeEnhancedModeForQueue(mode: EnhancedMode): string {
     });
 
     // Spawn-only config for Claude: effort is a query-start option in the Agent SDK and has no dynamic setter.
-    // We normalize effort to the effective value the provider would actually apply (treating "high" as default).
+    // We normalize effort to the level the launch actually passes (a chosen level goes even when it is the usual one).
     const supportedLevels = resolveModeEffortLevelsForModel(mode, mode.model);
-    const resolvedEffort = resolveClaudeEffortForModel({
+    const resolvedEffort = resolveClaudeEffectiveEffortForModel({
         modelId: mode.model,
         effort: mode.reasoningEffort,
         supportedLevels,

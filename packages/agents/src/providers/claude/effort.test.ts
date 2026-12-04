@@ -17,6 +17,16 @@ describe('claude effort support', () => {
     expect(isClaudeUltracodeSupportedModelId('claude-fable-5-1')).toBe(true);
     expect(isClaudeUltracodeSupportedModelId('claude-opus-5-5')).toBe(true);
   });
+
+  it('uses the documented effort controls for Fable 5.2 and Haiku 5.5, which default to medium', () => {
+    // Claude Code's model config: Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 default to medium.
+    for (const modelId of ['claude-fable-5-2', 'claude-haiku-5-5']) {
+      expect(resolveClaudeEffortLevelsForModelId(modelId)).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+      expect(resolveClaudeDefaultEffortLevelForModelId(modelId)).toBe('medium');
+      expect(isClaudeUltracodeSupportedModelId(modelId)).toBe(true);
+    }
+  });
+
   it('marks Fable 5 as effort+max capable with xhigh support and high default effort', () => {
     expect(isClaudeEffortSupportedModelId('claude-fable-5')).toBe(true);
     expect(isClaudeEffortMaxSupportedModelId('claude-fable-5')).toBe(true);
@@ -31,11 +41,11 @@ describe('claude effort support', () => {
     expect(resolveClaudeDefaultEffortLevelForModelId('claude-opus-5')).toBe('high');
   });
 
-  it('marks Sonnet 5.5 as effort+max capable with xhigh support and high default effort', () => {
+  it('marks Sonnet 5.5 as effort+max capable with xhigh support and medium default effort', () => {
     expect(isClaudeEffortSupportedModelId('claude-sonnet-5-5')).toBe(true);
     expect(isClaudeEffortMaxSupportedModelId('claude-sonnet-5-5')).toBe(true);
     expect(resolveClaudeEffortLevelsForModelId('claude-sonnet-5-5')).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
-    expect(resolveClaudeDefaultEffortLevelForModelId('claude-sonnet-5-5')).toBe('high');
+    expect(resolveClaudeDefaultEffortLevelForModelId('claude-sonnet-5-5')).toBe('medium');
   });
 
   it('marks Sonnet 5 as effort+max capable with xhigh support and high default effort', () => {
@@ -71,7 +81,7 @@ describe('claude effort support', () => {
     expect(resolveClaudeEffortLevelsForModelId('claude-sonnet-4-6')).toEqual(['low', 'medium', 'high']);
   });
 
-  it('treats Haiku as not effort-capable', () => {
+  it('treats Haiku 4.5 as not effort-capable', () => {
     expect(isClaudeEffortSupportedModelId('claude-haiku-4-5')).toBe(false);
     expect(resolveClaudeEffortLevelsForModelId('claude-haiku-4-5')).toEqual([]);
   });
