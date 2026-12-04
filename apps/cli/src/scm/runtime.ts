@@ -6,6 +6,7 @@ import { realpath } from 'node:fs/promises';
 
 import { createScmCapabilities, type ScmWorkingSnapshot } from '@piggercode/protocol';
 
+import { killProcessTree } from '@/agent/runtime/process/killProcessTree';
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
 import {
     authorizeFilesystemPath,
@@ -147,72 +148,62 @@ export async function runScmCommand(input: {
         let stdout = '';
         let stderr = '';
         let resolved = false;
-        let timedOut = false;
-        let outputLimitExceeded = false;
         let outputBytes = 0;
         const timeoutMs = input.timeoutMs ?? 15_000;
         const maxOutputBytes = resolveScmMaxOutputBytes(input.maxOutputBytes);
 
-        // Ended before it is done: git with the processes it started (filters, hooks), which would otherwise run on.
-        // The process-tree owner is loaded only then: it brings the logger, which this runner's imports never load
-        // (the logger prunes logs and hooks the process's exit when it is first imported).
-        const endEarly = () => {
-            void import('@/agent/runtime/process/killProcessTree')
-                .then(({ killProcessTree }) => killProcessTree(child))
-                .catch(() => undefined);
-        };
-
         const done = (result: ScmExecResult) => {
             if (resolved) return;
             resolved = true;
+            clearTimeout(timer);
             signal?.removeEventListener('abort', cancel);
             resolvePromise(result);
         };
 
+        // Ended before it is done (out of time, past its output limit, or its caller stopped waiting): the first of these
+        // answers at once, as a process a hung folder holds cannot end before that folder's connection does, and git ends
+        // in the background with the processes it started (filters, hooks), which would otherwise run on.
+        const endEarly = (result: ScmExecResult) => {
+            if (resolved) return;
+            done(result);
+            void killProcessTree(child).catch(() => undefined);
+        };
+
         const appendOutput = (channel: 'stdout' | 'stderr', chunk: Buffer) => {
-            if (outputLimitExceeded) return;
+            if (resolved) return;
 
-            const remaining = maxOutputBytes - outputBytes;
-            if (remaining <= 0) {
-                outputLimitExceeded = true;
-                stderr += `\nSCM command output limit exceeded (${maxOutputBytes} bytes)`;
-                endEarly();
-                return;
-            }
-
-            if (chunk.length > remaining) {
-                const slice = chunk.subarray(0, remaining);
-                if (channel === 'stdout') {
-                    stdout += slice.toString();
-                } else {
-                    stderr += slice.toString();
-                }
-                outputBytes = maxOutputBytes;
-                outputLimitExceeded = true;
-                stderr += `\nSCM command output limit exceeded (${maxOutputBytes} bytes)`;
-                endEarly();
-                return;
-            }
-
+            const kept = chunk.subarray(0, maxOutputBytes - outputBytes);
             if (channel === 'stdout') {
-                stdout += chunk.toString();
+                stdout += kept.toString();
             } else {
-                stderr += chunk.toString();
+                stderr += kept.toString();
             }
-            outputBytes += chunk.length;
+            outputBytes += kept.length;
+            if (kept.length < chunk.length) {
+                endEarly({
+                    success: false,
+                    stdout,
+                    stderr: `${stderr}\nSCM command output limit exceeded (${maxOutputBytes} bytes)`,
+                    exitCode: -1,
+                    timedOut: false,
+                    outputLimitExceeded: true,
+                });
+            }
         };
 
         const timer = setTimeout(() => {
-            timedOut = true;
-            endEarly();
-            // Answer now: a process a hung folder holds cannot end before that folder's connection does.
-            done({ success: false, stdout, stderr, exitCode: -1, timedOut, outputLimitExceeded });
+            endEarly({ success: false, stdout, stderr, exitCode: -1, timedOut: true, outputLimitExceeded: false });
         }, timeoutMs);
 
         function cancel(): void {
-            clearTimeout(timer);
-            endEarly();
-            done({ success: false, stdout, stderr: SCM_COMMAND_CANCELLED_MESSAGE, exitCode: -1, timedOut, outputLimitExceeded });
+            endEarly({
+                success: false,
+                stdout,
+                stderr: SCM_COMMAND_CANCELLED_MESSAGE,
+                exitCode: -1,
+                timedOut: false,
+                outputLimitExceeded: false,
+            });
         }
         signal?.addEventListener('abort', cancel, { once: true });
 
@@ -225,28 +216,12 @@ export async function runScmCommand(input: {
         });
 
         child.on('error', (error) => {
-            clearTimeout(timer);
-            done({
-                success: false,
-                stdout,
-                stderr: error.message,
-                exitCode: -1,
-                timedOut,
-                outputLimitExceeded,
-            });
+            done({ success: false, stdout, stderr: error.message, exitCode: -1, timedOut: false, outputLimitExceeded: false });
         });
 
         child.on('close', (exitCode) => {
-            clearTimeout(timer);
             const code = typeof exitCode === 'number' ? exitCode : -1;
-            done({
-                success: code === 0 && !timedOut && !outputLimitExceeded,
-                stdout,
-                stderr,
-                exitCode: code,
-                timedOut,
-                outputLimitExceeded,
-            });
+            done({ success: code === 0, stdout, stderr, exitCode: code, timedOut: false, outputLimitExceeded: false });
         });
 
         writeChildStdin(child.stdin, input.stdin);

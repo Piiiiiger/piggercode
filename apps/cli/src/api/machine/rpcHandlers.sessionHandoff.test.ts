@@ -3897,6 +3897,9 @@ function createLoopbackMachineTransferChannels() {
 
   it('delegates source-side workspace transfer preparation to the adapter seam when starting a handoff', async () => {
     const sourcePath = '/Users/tester/projects/demo';
+    // Its own folder: the handoff writes its markers there, and a fixed one in the shared temp folder would be left
+    // behind by every run and belong to whoever ran it first.
+    const activeServerDir = await mkdtemp(join(os.tmpdir(), 'happier-adapter-seam-'));
     const registered = new Map<string, (params: unknown) => Promise<any>>();
     const createState = vi.fn(async () => ({
       workspaceReplicationMetadata: undefined,
@@ -3925,7 +3928,7 @@ function createLoopbackMachineTransferChannels() {
     vi.resetModules();
 	    vi.doMock('@/configuration', () => ({
 	      configuration: {
-	        activeServerDir: '/tmp/happier-adapter-seam',
+	        activeServerDir,
 	        activeServerId: 'test_adapter_seam',
         workspaceReplicationBlobPackTargetBytes: 4 * 1024 * 1024,
         workspaceReplicationBlobPackMaxBlobs: 64,
@@ -4012,7 +4015,7 @@ function createLoopbackMachineTransferChannels() {
       expect(started).toHaveProperty('handoffId');
       expect(createSessionHandoffWorkspaceReplicationAdapter).toHaveBeenCalledTimes(1);
       expect(prepareSourceWorkspaceTransfer).toHaveBeenCalledWith(expect.objectContaining({
-        activeServerDir: '/tmp/happier-adapter-seam',
+        activeServerDir,
         handoffId: started.handoffId,
         negotiatedTransportStrategy: 'server_routed_stream',
         sourceRootPath: sourcePath,
@@ -4026,6 +4029,7 @@ function createLoopbackMachineTransferChannels() {
       vi.doUnmock('@/configuration');
       vi.doUnmock('../../session/handoff/workspaceReplicationAdapter/sessionHandoffWorkspaceReplicationAdapter');
       vi.resetModules();
+      await rm(activeServerDir, { recursive: true, force: true });
     }
   });
 

@@ -17,8 +17,9 @@ export function machineRpcStageBudgetMs(budgetMs: number, deadlineAtMs: number |
 
 /**
  * Runs `requests` with a signal that aborts when the deadline passes, since a request's own timeout does not bound its
- * whole time (Axios restarts its `timeout` while an answer keeps coming in). Once it has aborted, the requests' failure
- * is `MACHINE_RPC_TIMEOUT`. Without a deadline the signal never aborts.
+ * whole time (Axios restarts its `timeout` while an answer keeps coming in). A failure once the deadline has passed is
+ * `MACHINE_RPC_TIMEOUT`, also when it comes before the abort does (timers due together run in any order, and a busy
+ * loop runs them late). Without a deadline the signal never aborts.
  */
 export async function withinMachineRpcDeadline<T>(
   deadlineAtMs: number | undefined,
@@ -30,7 +31,7 @@ export async function withinMachineRpcDeadline<T>(
   try {
     return await requests(deadline.signal);
   } catch (error) {
-    throw deadline.signal.aborted ? machineRpcTimeoutError() : error;
+    throw deadline.signal.aborted || Date.now() >= deadlineAtMs ? machineRpcTimeoutError() : error;
   } finally {
     clearTimeout(timer);
   }

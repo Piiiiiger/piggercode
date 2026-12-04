@@ -2589,19 +2589,22 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   mount is not followed, since that would touch the mount, so a call through one runs here as before.
   A repository here whose worktree lies in a shared folder reads that worktree's status, and resolves its
   path, only while the folder answers (`worktreeStatusEnricher.ts`, `repository.ts`).
-- **The computer reads only inside the folder it shares.** On the computer, `scm/rpc/sharedFolderServe.ts`
-  runs the read through the same route as its own handler, and only:
+- **The computer serves only a repository inside the folder it shares.** On the computer,
+  `scm/rpc/sharedFolderServe.ts` runs the read through the same route as its own handler, and only:
   - while Remote commands are on there, since git runs the repository's own configuration (hooks,
     filters, fsmonitor);
   - in a folder it shares;
   - at a real path inside that folder's real path, the boundary of the sandbox the folder is served from;
   - in a repository wholly inside the folder: its root and where it keeps its history (for git its git
     and common directories, for Sapling its `.sl` and the store a shared checkout reads,
-    `.sl/sharedpath`), all of them existing. A guard in `runScmRoute` checks this once the repository is
-    found, before the read runs. A repository nested in it (a submodule) is not read: a patch for the
-    server shows a submodule by its commits only, whatever the repository configures
-    (`diff.submodule=short` in `runScmCommand`, inside `runScmCommandsForSharedFolderRead`). Read on the
-    computer itself, the repository's own setting holds.
+    `.sl/sharedpath`), all of them existing. A guard in `runScmRoute` checks this for the repository it
+    finds, before the read runs; the repositories nested in it (submodules) are not checked. Of those the
+    server gets no content: a patch for the server shows a submodule by its commits only, whatever the
+    repository configures (`diff.submodule=short` in `runScmCommand`, inside
+    `runScmCommandsForSharedFolderRead`). Git still reads a submodule's own repository, also one outside the
+    folder: the status can mark a submodule as changed, and a patch of the changes not yet recorded can show
+    its commits. Remote commands already let that server run any command here, so this is not guarded
+    further. Read on the computer itself, the repository's own setting holds.
 
   A snapshot asked with its worktrees' status (`includeWorktreeStatus`) gets it for the worktrees inside
   the folder; the others keep none (`ScmBackendContext.readableWorktree`). A remote whose address is a
@@ -2610,8 +2613,10 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   waiting (its deadline passes and it sends `CANCEL`), the computer ends the read: the command running ends
   with the processes it started (filters, hooks: `killProcessTree`) and no other starts
   (`runScmCommandsForSharedFolderRead`). Other SCM calls run on when the app stops waiting, each command to
-  its own time limit (`runScmCommand`); one that runs out of time or past its output limit ends the same
-  way. An older computer answers `METHOD_NOT_AVAILABLE`
+  its own time limit (`runScmCommand`); one that runs out of time or past its output limit answers at once,
+  and its processes end the same way in the background, once. A process git leaves behind when git itself has
+  already exited (one a hook or filter started in the background) is not reached: with git gone, the process
+  tree no longer leads to it, as when git runs in a terminal. An older computer answers `METHOD_NOT_AVAILABLE`
   or `METHOD_NOT_FOUND`, which read as asleep, offline or too old.
 - **No synchronous filesystem call on a user path in the daemon.** A path a request names may lie in a
   mount that hangs, and `realpathSync`, `statSync` or `existsSync` on it would stop the whole event loop
