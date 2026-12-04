@@ -2198,7 +2198,13 @@ selection included) to the clipboard of the computer the view is on, never answe
 copy WebKit refused outside a key press for the next Cmd+C (Ctrl+Shift+C off a Mac), until the user copies a selection
 of their own; plain Ctrl+C still goes to the program. A view given output from before it started showing the terminal
 (on reopening; `useTerminalSurfaceState`) gets it without its copies or terminal capability/cursor/color queries, which
-already happened. A new stream (a re-attach, or another
+already happened. What is typed in a view goes to its attach one batch at a time, in order
+(`useEmbeddedTerminalTransportHandlers`, one queue per attach for all its views). When the last view of an attach
+leaves it (it shows another conversation, or closes), what was typed there and not yet sent is dropped, also when a
+view is back on the same attach before it went out; what is typed after that goes there again (since app 0.3.87; app
+0.3.84–0.3.86 sent nothing more to an attach that a view had once left, until the app was restarted). A keystroke
+that went out but got no answer, or whose connection dropped once it was out, stops input to that attach until it is
+replaced (the pane's refresh button): it may still arrive later, after newer ones. A new stream (a re-attach, or another
 terminal in the same view) starts on a fully reset terminal (RIS through xterm's write queue, also in the native WebView),
 so mouse and focus reporting left on by the previous attach do not type mouse moves into the next one before tmux runs
 again; the pane's Clear button (and a `gap` redraw) closes any interrupted OSC/DCS escape or line-drawing charset while

@@ -59,7 +59,6 @@ const terminalReaderLeaseState = vi.hoisted(() => ({
 const transportWorld = vi.hoisted(() => ({
     fencedByTarget: new Map<string, string>(),
     errorHandlers: new Set<(failure: { machineId: string; terminalId: string; errorCode: string }) => void>(),
-    clearedTargets: [] as Array<{ machineId: string; terminalId: string }>,
 }));
 
 vi.mock('@/components/sessions/terminal/terminalSurfaceStateCache', () => ({
@@ -93,10 +92,6 @@ vi.mock('@/components/sessions/terminal/useEmbeddedTerminalTransportHandlers', (
     },
     readTerminalInputFenceError: (machineId: string, terminalId: string) =>
         transportWorld.fencedByTarget.get(`${machineId}\u0000${terminalId}`) ?? null,
-    clearTerminalInputTargetState: (machineId: string, terminalId: string) => {
-        transportWorld.fencedByTarget.delete(`${machineId}\u0000${terminalId}`);
-        transportWorld.clearedTargets.push({ machineId, terminalId });
-    },
 }));
 
 vi.mock('@/components/sessions/terminal/useTerminalSurfaceState', () => ({
@@ -240,7 +235,6 @@ describe('useMachineTerminalSession', () => {
         terminalReaderLeaseState.restartHandlersByKey.clear();
         transportWorld.fencedByTarget.clear();
         transportWorld.errorHandlers.clear();
-        transportWorld.clearedTargets.length = 0;
         viewWorld.visible = true;
         viewWorld.focused = true;
         viewWorld.listeners.clear();

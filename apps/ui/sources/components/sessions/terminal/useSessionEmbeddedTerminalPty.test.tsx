@@ -11,6 +11,10 @@ import type { Machine, Session } from '@/sync/domains/state/storageTypes';
 const uploadToMachineSpy = vi.hoisted(() => vi.fn());
 const realStorageRef = vi.hoisted(() => ({ current: null as null | typeof import('@/sync/domains/state/storageStore')['storage'] }));
 const terminalEnsureSpy = vi.hoisted(() => vi.fn());
+type TerminalInput = Readonly<{ terminalId: string; data: string }>;
+const terminalInputSpy = vi.hoisted(() => vi.fn<(machineId: string, input: TerminalInput, opts?: { onIssued?: () => void }) => Promise<unknown>>());
+const terminalReadSpy = vi.hoisted(() => vi.fn());
+const terminalRepaintSpy = vi.hoisted(() => vi.fn());
 const alertSpy = vi.hoisted(() => vi.fn());
 
 // The machine end of an upload: the chunked transfer to the session's machine.
@@ -22,11 +26,11 @@ vi.mock('@/sync/domains/transfers/runtime/bulkTransferPipeline', async (importOr
 // The terminal's own machine calls (made only where a test gives the session a machine).
 vi.mock('@/sync/ops/machineTerminal', () => ({
     machineTerminalEnsure: (...args: unknown[]) => terminalEnsureSpy(...args),
-    machineTerminalRepaint: vi.fn(),
+    machineTerminalRepaint: (...args: unknown[]) => terminalRepaintSpy(...args),
     machineTerminalRestart: vi.fn(),
-    machineTerminalStreamRead: vi.fn(),
+    machineTerminalStreamRead: (...args: unknown[]) => terminalReadSpy(...args),
     machineTerminalClose: vi.fn(),
-    machineTerminalInput: vi.fn(),
+    machineTerminalInput: (...args: Parameters<typeof terminalInputSpy>) => terminalInputSpy(...args),
     machineTerminalResize: vi.fn(),
 }));
 
@@ -203,5 +207,107 @@ describe('useSessionEmbeddedTerminalPty typing', () => {
         });
         await flushHookEffects();
         expect(relayRequest).not.toHaveBeenCalled();
+    });
+});
+
+describe('useSessionEmbeddedTerminalPty in a pane that shows one conversation after another', () => {
+    type Conversation = Readonly<{ sessionId: string; terminalKey: string; terminalMode: 'session_attach' }>;
+    const conversation = (sessionId: string): Conversation => ({
+        sessionId,
+        terminalKey: `session-attach:${sessionId}`,
+        terminalMode: 'session_attach',
+    });
+
+    beforeEach(async () => {
+        // What the app keeps per PTY lives as long as the app; each test starts as a freshly opened app.
+        const { resetTerminalInputRuntimeForTests } = await import('./useEmbeddedTerminalTransportHandlers');
+        resetTerminalInputRuntimeForTests();
+        const now = Date.now();
+        realStorageRef.current!.setState({
+            sessions: Object.fromEntries(['session-a', 'session-b'].map((id) => [
+                id,
+                createSessionFixture({ id, active: true, activeAt: now, updatedAt: now }),
+            ])),
+            machines: { 'machine-1': createMachineFixture({ active: true, activeAt: now, updatedAt: now }) },
+        });
+        // Each conversation's CLI runs in a PTY of its own on the machine; attaching again reuses it.
+        terminalEnsureSpy.mockReset();
+        terminalEnsureSpy.mockImplementation(async (_machineId: string, request: Readonly<{ terminalKey: string }>) => ({
+            ok: true,
+            terminalId: `pty-${request.terminalKey}`,
+            reused: true,
+        }));
+        // A read is held open on the machine until output comes; none comes here.
+        terminalReadSpy.mockReset();
+        terminalReadSpy.mockImplementation(() => new Promise(() => {}));
+        terminalRepaintSpy.mockReset();
+        terminalRepaintSpy.mockResolvedValue({ ok: true, cursor: 0 });
+        terminalInputSpy.mockReset();
+        terminalInputSpy.mockImplementation(async (_machineId, _input, opts) => {
+            opts?.onIssued?.();
+            return { ok: true };
+        });
+    });
+
+    afterEach(() => {
+        realStorageRef.current!.setState({ sessions: {}, machines: {} });
+        standardCleanup();
+    });
+
+    async function renderPane(first: Conversation) {
+        const { useSessionEmbeddedTerminalPty } = await import('./useSessionEmbeddedTerminalPty');
+        const pane = await renderHook((shown: Conversation) => useSessionEmbeddedTerminalPty({
+            ...shown,
+            terminalRef: noRenderer,
+        }), { initialProps: first });
+        await act(async () => {
+            pane.getCurrent().onReady(80, 24);
+        });
+        return pane;
+    }
+
+    async function until(check: () => void) {
+        await vi.waitFor(async () => {
+            await flushHookEffects();
+            check();
+        });
+    }
+
+    const attachesOf = (shown: Conversation) => terminalEnsureSpy.mock.calls
+        .filter(([, request]) => (request as Readonly<{ terminalKey: string }>).terminalKey === shown.terminalKey).length;
+    const typedInto = (shown: Conversation) => terminalInputSpy.mock.calls
+        .filter(([, input]) => input.terminalId === `pty-${shown.terminalKey}`)
+        .map(([, input]) => input.data);
+
+    it('keeps typing into a conversation\'s CLI after the pane showed another conversation and came back to it', async () => {
+        const a = conversation('session-a');
+        const b = conversation('session-b');
+        const pane = await renderPane(a);
+        await until(() => expect(pane.getCurrent().status).toBe('connected'));
+        await act(async () => {
+            pane.getCurrent().onInput('1');
+        });
+        await until(() => expect(typedInto(a)).toEqual(['1']));
+
+        await pane.rerender(b);
+        await until(() => {
+            expect(attachesOf(b)).toBe(1);
+            expect(pane.getCurrent().status).toBe('connected');
+        });
+        await act(async () => {
+            pane.getCurrent().onInput('2');
+        });
+        await until(() => expect(typedInto(b)).toEqual(['2']));
+
+        // Back to the first conversation: its attach is the same PTY as before.
+        await pane.rerender(a);
+        await until(() => {
+            expect(attachesOf(a)).toBe(2);
+            expect(pane.getCurrent().status).toBe('connected');
+        });
+        await act(async () => {
+            pane.getCurrent().onInput('3');
+        });
+        await until(() => expect(typedInto(a)).toEqual(['1', '3']));
     });
 });

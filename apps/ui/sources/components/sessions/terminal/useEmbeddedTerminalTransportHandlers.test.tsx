@@ -376,6 +376,105 @@ describe('useEmbeddedTerminalTransportHandlers', () => {
         await view2.unmount();
     });
 
+    it('keeps sending what a second view of a terminal types after the first view moved on to another terminal', async () => {
+        const { useEmbeddedTerminalTransportHandlers } = await import('./useEmbeddedTerminalTransportHandlers');
+        type Props = Readonly<{
+            machineId: string | null;
+            terminalIdRef: TerminalIdRef;
+            confirmedTarget: { machineId: string; terminalId: string } | null;
+        }>;
+        const term1 = { machineId: 'machine-1', terminalId: 'term-1' };
+        const view1Ref: TerminalIdRef = { current: 'term-1' };
+        const view1Props: Props = { machineId: 'machine-1', terminalIdRef: view1Ref, confirmedTarget: term1 };
+        const view2Props: Props = { machineId: 'machine-1', terminalIdRef: { current: 'term-1' }, confirmedTarget: term1 };
+        const view1 = await renderHook((props: Props) => useEmbeddedTerminalTransportHandlers(props), { initialProps: view1Props });
+        const view2 = await renderHook((props: Props) => useEmbeddedTerminalTransportHandlers(props), { initialProps: view2Props });
+
+        // The first view shows another conversation's terminal now; the second still shows term-1.
+        view1Ref.current = 'term-2';
+        await view1.rerender({ ...view1Props, confirmedTarget: null });
+        await view1.rerender({ ...view1Props, confirmedTarget: { machineId: 'machine-1', terminalId: 'term-2' } });
+
+        view2.getCurrent().onInput('y');
+        await flushHookEffects({ cycles: 2, turns: 2, runOnlyPendingTimers: true });
+
+        expect(inputSpy.mock.calls.map(([, input]) => input)).toEqual([{ terminalId: 'term-1', data: 'y' }]);
+        await view1.unmount();
+        await view2.unmount();
+    });
+
+    it('drops what was typed but not yet sent when the last view of a terminal goes, instead of sending it once the terminal is shown again', async () => {
+        const { useEmbeddedTerminalTransportHandlers } = await import('./useEmbeddedTerminalTransportHandlers');
+        type Props = Readonly<{
+            machineId: string | null;
+            terminalIdRef: TerminalIdRef;
+            confirmedTarget: { machineId: string; terminalId: string } | null;
+        }>;
+        const props: Props = {
+            machineId: 'machine-1',
+            terminalIdRef: { current: 'term-1' },
+            confirmedTarget: { machineId: 'machine-1', terminalId: 'term-1' },
+        };
+        const first = await renderHook((p: Props) => useEmbeddedTerminalTransportHandlers(p), { initialProps: props });
+        first.getCurrent().onInput('stale\r');
+        // The view goes before what was typed in it was sent.
+        await first.unmount();
+
+        const again = await renderHook((p: Props) => useEmbeddedTerminalTransportHandlers(p), { initialProps: props });
+        again.getCurrent().onInput('fresh');
+        await flushHookEffects({ cycles: 2, turns: 2, runOnlyPendingTimers: true });
+
+        expect(inputSpy.mock.calls.map(([, input]) => input)).toEqual([{ terminalId: 'term-1', data: 'fresh' }]);
+        await again.unmount();
+    });
+
+    it('never sends a batch taken before its last view left, also once a view is back on the same terminal, and sends what is typed after without waiting for another key', async () => {
+        const emitted: Array<{ terminalId: string; data: string }> = [];
+        let releaseHeldBatch: (() => void) | undefined;
+        inputSpy.mockImplementation(async (_m, input, opts) => {
+            opts?.onIssued?.();
+            emitted.push(input);
+            return { ok: true as const };
+        });
+        // The first batch is taken for sending but is still being prepared (not out yet).
+        inputSpy.mockImplementationOnce(async (_m, input, opts) => {
+            await new Promise<void>((resolve) => {
+                releaseHeldBatch = resolve;
+            });
+            opts?.onIssued?.();
+            emitted.push(input);
+            return { ok: true as const };
+        });
+
+        const { useEmbeddedTerminalTransportHandlers } = await import('./useEmbeddedTerminalTransportHandlers');
+        type Target = { machineId: string; terminalId: string };
+        type Props = Readonly<{ machineId: string | null; terminalIdRef: TerminalIdRef; confirmedTarget: Target | null }>;
+        const terminalIdRef: TerminalIdRef = { current: 'term-a' };
+        const shown = (confirmedTarget: Target | null): Props => ({ machineId: 'machine-1', terminalIdRef, confirmedTarget });
+        const termA: Target = { machineId: 'machine-1', terminalId: 'term-a' };
+        const view = await renderHook((props: Props) => useEmbeddedTerminalTransportHandlers(props), { initialProps: shown(termA) });
+
+        view.getCurrent().onInput('cmd\r');
+        await flushHookEffects({ cycles: 1, turns: 0, runOnlyPendingTimers: true });
+        expect(inputSpy).toHaveBeenCalledTimes(1);
+
+        // The view shows another conversation, and is back on the same PTY before the batch went out.
+        terminalIdRef.current = 'term-b';
+        await view.rerender(shown(null));
+        await view.rerender(shown({ machineId: 'machine-1', terminalId: 'term-b' }));
+        terminalIdRef.current = 'term-a';
+        await view.rerender(shown(null));
+        await view.rerender(shown(termA));
+        // Typed back on the PTY while the old batch is still held.
+        view.getCurrent().onInput('fresh');
+        await flushHookEffects({ cycles: 2, turns: 2, runOnlyPendingTimers: true });
+        releaseHeldBatch?.();
+        await flushHookEffects({ cycles: 3, turns: 3, runOnlyPendingTimers: true });
+
+        expect(emitted).toEqual([{ terminalId: 'term-a', data: 'fresh' }]);
+        await view.unmount();
+    });
+
     it('uses the latest machine after rerender while a previous send is still in flight', async () => {
         let resolveFirst: (() => void) | undefined;
         inputSpy

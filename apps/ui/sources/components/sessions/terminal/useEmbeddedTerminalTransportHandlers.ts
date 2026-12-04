@@ -19,7 +19,6 @@ export type TerminalInputFailure = Readonly<{
 type HookTargetObserver = Readonly<{
     usesConfirmedLifecycle: boolean;
     isTargetLive: (target: TerminalConfirmedTarget) => boolean;
-    wasTargetSuperseded: (target: TerminalConfirmedTarget) => boolean;
     onError: (failure: TerminalInputFailure) => void;
 }>;
 
@@ -29,7 +28,10 @@ type TargetInputRuntime = {
     drainScheduled: boolean;
     drainPromise: Promise<void>;
     fencedErrorCode: string | null;
-    superseded: boolean;
+    // Counts the times every view bound to this terminal left it (moved to another terminal, or unmounted). Input
+    // typed before that is never sent, also when a view comes back to the same PTY (its conversation shown again).
+    bindingEpoch: number;
+    // The views bound to this terminal now; a view is bound to one terminal at a time.
     observers: Set<HookTargetObserver>;
 };
 
@@ -53,7 +55,7 @@ function getOrCreateTargetRuntime(target: TerminalConfirmedTarget): TargetInputR
             drainScheduled: false,
             drainPromise: Promise.resolve(),
             fencedErrorCode: null,
-            superseded: false,
+            bindingEpoch: 0,
             observers: new Set(),
         };
         targetInputRuntimes.set(key, runtime);
@@ -73,7 +75,7 @@ function notifyTargetError(runtime: TargetInputRuntime, errorCode: string): void
 }
 
 function isRuntimeTargetLive(runtime: TargetInputRuntime, allowUnmountedStandalone: boolean): boolean {
-    if (runtime.superseded || runtime.fencedErrorCode !== null) {
+    if (runtime.fencedErrorCode !== null) {
         return false;
     }
     let sawConfirmedObserver = false;
@@ -91,28 +93,16 @@ function isRuntimeTargetLive(runtime: TargetInputRuntime, allowUnmountedStandalo
     return false;
 }
 
-function wasRuntimeTargetSuperseded(runtime: TargetInputRuntime): boolean {
-    if (runtime.superseded) {
-        return true;
+function unbindObserver(runtime: TargetInputRuntime, observer: HookTargetObserver): void {
+    if (!runtime.observers.delete(observer)) return;
+    if (runtime.observers.size === 0) {
+        runtime.pendingData = '';
+        runtime.bindingEpoch += 1;
     }
-    for (const observer of runtime.observers) {
-        if (observer.wasTargetSuperseded(runtime.target)) {
-            runtime.superseded = true;
-            return true;
-        }
-    }
-    return false;
 }
 
 export function readTerminalInputFenceError(machineId: string, terminalId: string): string | null {
     return targetInputRuntimes.get(`${machineId}\u0000${terminalId}`)?.fencedErrorCode ?? null;
-}
-
-export function clearTerminalInputTargetState(machineId: string, terminalId: string): void {
-    const runtime = targetInputRuntimes.get(`${machineId}\u0000${terminalId}`);
-    if (!runtime) return;
-    runtime.pendingData = '';
-    runtime.superseded = true;
 }
 
 export function resetTerminalInputRuntimeForTests(): void {
@@ -151,15 +141,12 @@ export function useEmbeddedTerminalTransportHandlers(params: Readonly<{
                 }
                 return machineIdRef.current === target.machineId && params.terminalIdRef.current === target.terminalId;
             },
-            wasTargetSuperseded: (target) => {
-                const bound = lastBoundTargetRef.current;
-                return Boolean(bound && !sameTarget(bound, target));
-            },
             onError: (failure) => {
                 onTerminalInputErrorRef.current?.(failure);
             },
         };
     }
+    const observer = observerRef.current;
 
     const resolveActiveTarget = React.useCallback((): TerminalConfirmedTarget | null => {
         if (usesConfirmedLifecycle) {
@@ -176,21 +163,16 @@ export function useEmbeddedTerminalTransportHandlers(params: Readonly<{
     const bindObserverToTarget = React.useCallback((target: TerminalConfirmedTarget): TargetInputRuntime => {
         const prev = lastBoundTargetRef.current;
         if (prev && !sameTarget(prev, target)) {
-            if (usesConfirmedLifecycle) {
-                const oldRuntime = targetInputRuntimes.get(targetKey(prev));
-                if (oldRuntime) {
-                    oldRuntime.pendingData = '';
-                    oldRuntime.superseded = true;
-                }
+            const prevRuntime = targetInputRuntimes.get(targetKey(prev));
+            if (prevRuntime) {
+                unbindObserver(prevRuntime, observer);
             }
         }
         lastBoundTargetRef.current = target;
         const runtime = getOrCreateTargetRuntime(target);
-        if (observerRef.current) {
-            runtime.observers.add(observerRef.current);
-        }
+        runtime.observers.add(observer);
         return runtime;
-    }, [usesConfirmedLifecycle]);
+    }, [observer]);
 
     // Terminal input must be serialized per terminal instance: async encryption and relay validation happen
     // per RPC call, so concurrent machineTerminalInput calls could otherwise reach the PTY out of order.
@@ -208,7 +190,7 @@ export function useEmbeddedTerminalTransportHandlers(params: Readonly<{
         const step = async () => {
             try {
                 while (runtime.pendingData.length > 0) {
-                    if (runtime.fencedErrorCode !== null || wasRuntimeTargetSuperseded(runtime)) {
+                    if (runtime.fencedErrorCode !== null) {
                         runtime.pendingData = '';
                         return;
                     }
@@ -218,6 +200,7 @@ export function useEmbeddedTerminalTransportHandlers(params: Readonly<{
 
                     const data = runtime.pendingData;
                     runtime.pendingData = '';
+                    const bindingEpoch = runtime.bindingEpoch;
                     let issued = false;
 
                     try {
@@ -227,8 +210,7 @@ export function useEmbeddedTerminalTransportHandlers(params: Readonly<{
                             {
                                 onIssued: () => {
                                     if (
-                                        runtime.fencedErrorCode !== null
-                                        || wasRuntimeTargetSuperseded(runtime)
+                                        runtime.bindingEpoch !== bindingEpoch
                                         || !isRuntimeTargetLive(runtime, allowUnmountedStandalone)
                                     ) {
                                         throw new Error('Terminal input target superseded before emission');
@@ -243,22 +225,13 @@ export function useEmbeddedTerminalTransportHandlers(params: Readonly<{
                             return;
                         }
                     } catch (error) {
-                        if (!issued) {
-                            if (!wasRuntimeTargetSuperseded(runtime)) {
-                                runtime.pendingData = data + runtime.pendingData;
-                            } else {
-                                runtime.pendingData = '';
-                            }
-                            return;
-                        }
-
                         const rpcErrorCode = readRpcErrorCode(error);
-                        if (rpcErrorCode === RPC_ERROR_CODES.METHOD_NOT_AVAILABLE) {
-                            if (!wasRuntimeTargetSuperseded(runtime)) {
-                                runtime.pendingData = data + runtime.pendingData;
-                            } else {
-                                runtime.pendingData = '';
+                        if (!issued || rpcErrorCode === RPC_ERROR_CODES.METHOD_NOT_AVAILABLE) {
+                            if (runtime.bindingEpoch !== bindingEpoch) {
+                                // Typed before every view left this terminal: dropped. What was typed since goes now.
+                                continue;
                             }
+                            runtime.pendingData = data + runtime.pendingData;
                             return;
                         }
 
@@ -422,12 +395,14 @@ export function useEmbeddedTerminalTransportHandlers(params: Readonly<{
 
     React.useEffect(() => {
         return () => {
-            const observer = observerRef.current;
             if (!usesConfirmedLifecycle) {
                 flushActiveInputRef.current({ allowUnmountedStandalone: true });
             }
-            if (observer) {
-                for (const runtime of targetInputRuntimes.values()) {
+            for (const runtime of targetInputRuntimes.values()) {
+                if (usesConfirmedLifecycle) {
+                    unbindObserver(runtime, observer);
+                } else {
+                    // A standalone view sends what was typed in it before it went (flushed above).
                     runtime.observers.delete(observer);
                 }
             }
@@ -436,7 +411,7 @@ export function useEmbeddedTerminalTransportHandlers(params: Readonly<{
             safeTimeoutClear(resizeDebounceTimeoutRef.current);
             resizeDebounceTimeoutRef.current = null;
         };
-    }, [usesConfirmedLifecycle]);
+    }, [observer, usesConfirmedLifecycle]);
 
     return {
         initialTerminalSize,
