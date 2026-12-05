@@ -54,6 +54,29 @@ describe('pricing', () => {
     });
     expect(agy.totalUsd).toBeGreaterThan(0.2);
   });
+
+  it('prices Claude Fable 5.2 and Mythos 5.2 at their published rates', () => {
+    for (const model of ['claude-fable-5-2', 'claude-mythos-5-2']) {
+      const cost = estimateTokenCost(model, {
+        inputTokens: 100_000,
+        outputTokens: 10_000,
+        cacheWrite5mTokens: 50_000,
+        cacheWrite1hTokens: 50_000,
+        cacheReadTokens: 200_000,
+      });
+      // 0.1*8 + 0.01*40 + 0.05*10 + 0.05*16 + 0.2*0.2 = 0.8 + 0.4 + 0.5 + 0.8 + 0.04 = 2.54
+      expect(cost.totalUsd).toBeCloseTo(2.54, 5);
+      const fast = estimateTokenCost(model, {
+        inputTokens: 100_000,
+        outputTokens: 10_000,
+        cacheWrite5mTokens: 50_000,
+        cacheWrite1hTokens: 50_000,
+        cacheReadTokens: 200_000,
+        fastMode: true,
+      });
+      expect(fast.totalUsd).toBeCloseTo(5.08, 5);
+    }
+  });
 });
 
 describe('gitInfo', () => {
@@ -802,7 +825,7 @@ describe('claude panel without live usage (resumed or compacted sessions)', () =
     const resumed = await renderClaude(root, resumedPayload(transcriptPath));
     expect(resumed).toContain('358k/1.0M');
     expect(resumed).toContain('cache 40m');
-    expect(resumed).toContain('rebuild ≈$7.16');
+    expect(resumed).toContain('rebuild ≈$5.73');
 
     appendFileSync(
       transcriptPath,
@@ -845,8 +868,8 @@ describe('claude panel without live usage (resumed or compacted sessions)', () =
     expect(compacted).toContain('n/a');
     expect(compacted).toContain('≈107k/1.0M');
     expect(compacted).toContain('compacted');
-    expect(compacted).toContain('rebuild ≈$2.15');
-    expect(compacted).not.toContain('$7.16');
+    expect(compacted).toContain('rebuild ≈$1.72');
+    expect(compacted).not.toContain('$5.73');
 
     // Payload Claude Code sends right after a compaction in a live process: the old cache is still
     // warm, but nothing says what the next request costs.
@@ -861,7 +884,7 @@ describe('claude panel without live usage (resumed or compacted sessions)', () =
       },
     });
     expect(liveCompacted).toContain('≈107k/1.0M');
-    expect(liveCompacted).toContain('rebuild ≈$2.15');
+    expect(liveCompacted).toContain('rebuild ≈$1.72');
 
     // Live usage from Claude Code always wins over the transcript.
     const live = await renderClaude(root, {
@@ -880,7 +903,7 @@ describe('claude panel without live usage (resumed or compacted sessions)', () =
       },
     });
     expect(live).toContain('121k/1.0M');
-    expect(live).toContain('rebuild $2.41');
+    expect(live).toContain('rebuild $1.93');
     expect(live).not.toContain('compacted');
   });
 

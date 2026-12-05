@@ -35,7 +35,8 @@ export type EstimatedTokenCost = Readonly<{
 // their corresponding flagship / flash API reference tiers for consistent spend tracking.
 const MODEL_PRICING_TABLE: Readonly<Record<string, ModelPricingRate>> = {
   // Anthropic Claude
-  'claude-fable-5-2': { inputPerMillion: 10, outputPerMillion: 50, cacheWrite5mPerMillion: 12.5, cacheWrite1hPerMillion: 20, cacheReadPerMillion: 0.25 },
+  'claude-fable-5-2': { inputPerMillion: 8, outputPerMillion: 40, cacheWrite5mPerMillion: 10, cacheWrite1hPerMillion: 16, cacheReadPerMillion: 0.2, fastMultiplier: 2 },
+  'claude-mythos-5-2': { inputPerMillion: 8, outputPerMillion: 40, cacheWrite5mPerMillion: 10, cacheWrite1hPerMillion: 16, cacheReadPerMillion: 0.2, fastMultiplier: 2 },
   'claude-fable-5-1': { inputPerMillion: 10, outputPerMillion: 50, cacheWrite5mPerMillion: 12.5, cacheWrite1hPerMillion: 20, cacheReadPerMillion: 0.25 },
   'claude-mythos-5-1': { inputPerMillion: 10, outputPerMillion: 50, cacheWrite5mPerMillion: 12.5, cacheWrite1hPerMillion: 20, cacheReadPerMillion: 0.25 },
   'claude-fable-5': { inputPerMillion: 10, outputPerMillion: 50, cacheWrite5mPerMillion: 12.5, cacheWrite1hPerMillion: 20, cacheReadPerMillion: 1 },
@@ -84,7 +85,7 @@ const DEFAULT_RATE: ModelPricingRate = {
   cacheReadPerMillion: 0.25,
 };
 
-export const PRICING_SCHEMA_VERSION = 1;
+export const PRICING_SCHEMA_VERSION = 2;
 
 export function normalizePricingModelSlug(rawModel: string): string {
   return rawModel
