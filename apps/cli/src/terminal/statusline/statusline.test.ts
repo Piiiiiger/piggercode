@@ -11,6 +11,7 @@ import * as entrypointMod from './cliStatuslineEntrypoint';
 const { scanProviderSpend } = transcriptSpendMod;
 import { renderClaudePanel, renderAgyPanel, renderCodexUiTree } from './renderPanel';
 import { handleCodexStatuslineRpc } from './codexMcpServer';
+import { scanFileLinesBackward, scanFileLinesForward } from './transcriptLines';
 
 const ANSI_RE = /\u001b\[[0-9;]*m/g;
 const stripAnsi = (value: string): string => value.replace(ANSI_RE, '');
@@ -651,5 +652,256 @@ describe("statusline hang regressions", () => {
       if (savedRawClaude === undefined) delete process.env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR;
       else process.env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR = savedRawClaude;
     }
+  });
+});
+
+describe('transcriptLines', () => {
+  it('yields whole lines in either direction across read chunks and stops when asked', () => {
+    const root = makeTempDir('pc-sl-lines-');
+    const file = join(root, 't.jsonl');
+    // Lines longer than a read chunk (64 KiB), two-byte characters split by chunk edges (the odd
+    // offset), an order-sensitive long line, a blank line, and no final newline.
+    const ordered = Array.from({ length: 25_000 }, (_, i) => i.toString(36).padStart(5, '0')).join(',');
+    const lines = ['ab', 'é'.repeat(70_000), ordered, '', 'c', 'あ'.repeat(30_000), 'last'];
+    writeFileSync(file, lines.join('\n'));
+    const expected = lines.filter(Boolean);
+
+    const backward: string[] = [];
+    scanFileLinesBackward(file, (line) => {
+      backward.push(line);
+      return false;
+    });
+    expect(backward).toEqual([...expected].reverse());
+
+    const forward: string[] = [];
+    scanFileLinesForward(file, (line) => {
+      forward.push(line);
+      return false;
+    });
+    expect(forward).toEqual(expected);
+
+    const stopped: string[] = [];
+    scanFileLinesBackward(file, (line) => {
+      stopped.push(line);
+      return line === ordered;
+    });
+    expect(stopped).toEqual(['last', 'あ'.repeat(30_000), 'c', ordered]);
+
+    let calls = 0;
+    scanFileLinesForward(join(root, 'missing.jsonl'), () => {
+      calls += 1;
+      return false;
+    });
+    expect(calls).toBe(0);
+  });
+});
+
+describe('claude panel without live usage (resumed or compacted sessions)', () => {
+  const now = new Date('2026-12-05T05:29:00Z');
+  const isoAgo = (ms: number) => new Date(now.getTime() - ms).toISOString();
+
+  // Shapes mirror Claude Code 2.1.337 transcripts and statusline payloads captured on 2026-12-05.
+  const assistantLine = (at: string, usage: Record<string, unknown>) =>
+    JSON.stringify({
+      parentUuid: 'p',
+      isSidechain: false,
+      type: 'assistant',
+      timestamp: at,
+      uuid: `a-${at}`,
+      message: { model: 'claude-fable-5-2', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage },
+    });
+  const userLine = (at: string, text: string) =>
+    JSON.stringify({ parentUuid: 'p', isSidechain: false, type: 'user', timestamp: at, uuid: `u-${at}`, message: { role: 'user', content: text } });
+  const metaLines = [
+    JSON.stringify({ type: 'last-prompt', lastPrompt: 'go', sessionId: 's-resume' }),
+    JSON.stringify({ type: 'cost-state', sessionId: 's-resume', totalCostUSD: 65.79 }),
+  ];
+
+  // Payload Claude Code sends after `--resume`, before the first request.
+  const resumedPayload = (transcriptPath: string) => ({
+    session_id: 's-resume',
+    transcript_path: transcriptPath,
+    cwd: '/tmp/work',
+    model: { id: 'claude-fable-5-2', display_name: 'Fable 5.2' },
+    context_window: {
+      total_input_tokens: 0,
+      total_output_tokens: 0,
+      context_window_size: 1_000_000,
+      current_usage: null,
+      used_percentage: null,
+      remaining_percentage: null,
+    },
+    prompt_cache: null,
+    cost: { total_cost_usd: 65.79 },
+  });
+
+  const runEntry = entrypointMod.runCliStatuslineEntrypoint as unknown as (
+    argv: readonly string[],
+    deps?: Record<string, unknown>,
+  ) => Promise<void>;
+
+  async function renderClaude(root: string, payload: unknown): Promise<string> {
+    const outputs: string[] = [];
+    const savedClaudeCfg = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = join(root, 'claude-config');
+    try {
+      await runEntry(['claude'], {
+        stdinText: JSON.stringify(payload),
+        cacheDir: join(root, 'cache'),
+        roots: [join(root, 'empty-projects')],
+        writeStdout: (s: string) => outputs.push(s),
+        spawnBackground: () => undefined,
+        now,
+      });
+    } finally {
+      if (savedClaudeCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = savedClaudeCfg;
+    }
+    expect(outputs).toHaveLength(1);
+    return stripAnsi(outputs[0]!).split('\n').find((line) => line.startsWith('Context')) ?? '';
+  }
+
+  it('prices the rebuild from the transcript on the first frame after a resume and after a compaction', async () => {
+    const root = makeTempDir('pc-sl-recache-');
+    const transcriptPath = join(root, 's-resume.jsonl');
+    writeFileSync(
+      transcriptPath,
+      [
+        userLine(isoAgo(9 * 3_600_000), 'start'),
+        // Real transcripts open with large attachment lines (the first request sat 240–600 KB in).
+        JSON.stringify({ type: 'attachment', isSidechain: false, timestamp: isoAgo(9 * 3_600_000), attachment: { content: 'あ'.repeat(100_000) } }),
+        // The session's first request: the fixed overhead a compacted session pays again.
+        assistantLine(isoAgo(9 * 3_600_000), {
+          input_tokens: 2,
+          cache_creation_input_tokens: 76_314,
+          cache_read_input_tokens: 0,
+          output_tokens: 300,
+          cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 76_314 },
+        }),
+        // Long history keeps the first request out of the tail.
+        userLine(isoAgo(5 * 3_600_000), 'x'.repeat(400_000)),
+        assistantLine(isoAgo(2 * 3_600_000), {
+          input_tokens: 2,
+          cache_creation_input_tokens: 940,
+          cache_read_input_tokens: 356_930,
+          output_tokens: 120,
+          cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 940 },
+        }),
+        // A cache-hit-only request refreshes the 1h TTL without writing anything.
+        assistantLine(isoAgo(20 * 60_000), {
+          input_tokens: 2,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 357_870,
+          output_tokens: 40,
+          cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 },
+        }),
+        ...metaLines,
+      ].join('\n') + '\n',
+    );
+
+    const resumed = await renderClaude(root, resumedPayload(transcriptPath));
+    expect(resumed).toContain('358k/1.0M');
+    expect(resumed).toContain('cache 40m');
+    expect(resumed).toContain('rebuild ≈$7.16');
+
+    appendFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({
+          parentUuid: null,
+          logicalParentUuid: 'a-last',
+          isSidechain: false,
+          type: 'system',
+          subtype: 'compact_boundary',
+          content: 'Conversation compacted',
+          isMeta: false,
+          timestamp: isoAgo(5 * 60_000),
+          uuid: 'boundary-1',
+          level: 'info',
+          compactMetadata: { trigger: 'auto', preTokens: 360_084, postTokens: 31_140, precomputed: true },
+        }),
+        userLine(isoAgo(5 * 60_000), `This session is being continued from a previous conversation. ${'s'.repeat(200_000)}`),
+        JSON.stringify({
+          parentUuid: 'u',
+          isSidechain: false,
+          type: 'system',
+          subtype: 'informational',
+          content: 'Compacted while idle, before the prompt cache expired',
+          isMeta: false,
+          timestamp: isoAgo(5 * 60_000),
+          uuid: 'info-1',
+          level: 'notice',
+          tag: 'compacted_while_away',
+        }),
+        ...metaLines,
+      ].join('\n') + '\n',
+    );
+
+    // Same resume-shaped payload, as in the reported screenshot (Context 0%).
+    const compacted = await renderClaude(root, {
+      ...resumedPayload(transcriptPath),
+      context_window: { ...resumedPayload(transcriptPath).context_window, used_percentage: 0 },
+    });
+    expect(compacted).toContain('n/a');
+    expect(compacted).toContain('≈107k/1.0M');
+    expect(compacted).toContain('compacted');
+    expect(compacted).toContain('rebuild ≈$2.15');
+    expect(compacted).not.toContain('$7.16');
+
+    // Payload Claude Code sends right after a compaction in a live process: the old cache is still
+    // warm, but nothing says what the next request costs.
+    const liveCompacted = await renderClaude(root, {
+      ...resumedPayload(transcriptPath),
+      prompt_cache: {
+        warm: true,
+        caching_observed: true,
+        ttl: '1h',
+        expires_at: Math.floor(now.getTime() / 1000) + 3_000,
+        recache_tokens_if_cold: null,
+      },
+    });
+    expect(liveCompacted).toContain('≈107k/1.0M');
+    expect(liveCompacted).toContain('rebuild ≈$2.15');
+
+    // Live usage from Claude Code always wins over the transcript.
+    const live = await renderClaude(root, {
+      ...resumedPayload(transcriptPath),
+      context_window: {
+        used_percentage: 30,
+        context_window_size: 1_000_000,
+        current_usage: { input_tokens: 2, cache_creation_input_tokens: 500, cache_read_input_tokens: 120_000 },
+      },
+      prompt_cache: {
+        warm: true,
+        caching_observed: true,
+        ttl: '1h',
+        expires_at: Math.floor(now.getTime() / 1000) + 3_000,
+        recache_tokens_if_cold: 120_502,
+      },
+    });
+    expect(live).toContain('121k/1.0M');
+    expect(live).toContain('rebuild $2.41');
+    expect(live).not.toContain('compacted');
+  });
+
+  it('shows tokens without a price when the transcript has no cache writes to infer the TTL from', async () => {
+    const root = makeTempDir('pc-sl-recache-nottl-');
+    const transcriptPath = join(root, 's-nottl.jsonl');
+    writeFileSync(
+      transcriptPath,
+      [
+        userLine(isoAgo(3_600_000), 'start'),
+        assistantLine(isoAgo(3_600_000), {
+          input_tokens: 2,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 50_000,
+          output_tokens: 10,
+        }),
+      ].join('\n') + '\n',
+    );
+    const line = await renderClaude(root, resumedPayload(transcriptPath));
+    expect(line).toContain('50k/1.0M');
+    expect(line).not.toContain('rebuild');
+    expect(line).not.toContain('cache ');
   });
 });

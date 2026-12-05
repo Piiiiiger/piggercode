@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { scanFileLinesBackward } from './transcriptLines';
 
 export type RunningToolSummary = Readonly<{
   name: string;
@@ -47,39 +47,16 @@ function extractClaudeToolTarget(name: string, input: Record<string, unknown>): 
 
 export function readClaudeTranscriptActivity(transcriptPath: string | null | undefined): PanelActivitySummary | null {
   if (!transcriptPath) return null;
-  let st;
-  try {
-    st = statSync(transcriptPath);
-  } catch {
-    return null;
-  }
-  if (st.size <= 0) return null;
-
-  const start = Math.max(0, st.size - TAIL_BYTES);
-  const length = st.size - start;
-  const buf = Buffer.allocUnsafe(length);
-  let fd: number | null = null;
-  let raw = '';
-  try {
-    fd = openSync(transcriptPath, 'r');
-    const n = readSync(fd, buf, 0, length, start);
-    raw = buf.subarray(0, n).toString('utf8');
-  } catch {
-    return null;
-  } finally {
-    if (fd !== null) {
-      try {
-        closeSync(fd);
-      } catch {
-        // Ignore close errors.
-      }
-    }
-  }
-
-  const lines = raw.split('\n');
-  if (start > 0 && lines.length > 1) {
-    lines.shift();
-  }
+  // The whole lines within the newest TAIL_BYTES of the transcript, in file order.
+  const lines: string[] = [];
+  let bytes = 0;
+  scanFileLinesBackward(transcriptPath, (line) => {
+    bytes += Buffer.byteLength(line) + 1;
+    if (bytes >= TAIL_BYTES) return true;
+    lines.push(line);
+    return false;
+  });
+  lines.reverse();
 
   const inFlightTools = new Map<string, RunningToolSummary>();
   const inFlightAgents = new Map<string, RunningAgentSummary>();

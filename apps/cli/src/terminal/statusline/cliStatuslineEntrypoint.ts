@@ -22,9 +22,16 @@ import { readClaudeTranscriptActivity } from './claudeActivity';
 
 type ClaudeTranscriptActivity = ReturnType<typeof readClaudeTranscriptActivity>;
 import { refreshClaudeQuotaCacheFile, resolveClaudeQuotaNonBlocking } from './claudeQuota';
+import { readClaudeTranscriptCacheState } from './claudeTranscriptCache';
 import { runCodexStatuslineMcpStdioServer } from './codexMcpServer';
 import { type GitSummary, isSharedOrNetworkMount, readGitSummary } from './gitInfo';
-import { type AgyStatusPayload, type ClaudeStatusPayload, renderAgyPanel, renderClaudePanel } from './renderPanel';
+import {
+  type AgyStatusPayload,
+  type ClaudeStatusPayload,
+  claudePayloadLacksUsage,
+  renderAgyPanel,
+  renderClaudePanel,
+} from './renderPanel';
 import {
   defaultStatuslineCacheDir,
   resolveDefaultProviderSpendRoots,
@@ -542,6 +549,13 @@ export async function runCliStatuslineEntrypoint(
       spawnBackground: deps?.spawnBackground,
     });
 
+    // Read here rather than in the background refresh so the first frame after a resume or a
+    // compaction already shows the rebuild cost.
+    const transcriptCache =
+      transcriptPath && claudePayloadLacksUsage(payload) && !isSharedOrNetworkMount(transcriptPath)
+        ? readClaudeTranscriptCacheState(transcriptPath)
+        : null;
+
     const output = renderClaudePanel(payload, {
       quota: quota
         ? {
@@ -565,6 +579,7 @@ export async function runCliStatuslineEntrypoint(
       accountLabel: resolveConnectedClaudeAccountLabel(process.env),
       columns: readTerminalColumns(),
       now,
+      transcriptCache,
     });
     if (output) {
       writeStdout(`${output}\n`);

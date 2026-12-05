@@ -1,4 +1,5 @@
 import type { PanelActivitySummary } from './claudeActivity';
+import type { ClaudeCacheTtl, ClaudeTranscriptCacheState } from './claudeTranscriptCache';
 import type { GitSummary } from './gitInfo';
 import { estimateTokenCost, formatUsd } from './pricing';
 
@@ -294,28 +295,63 @@ export type ClaudePanelQuotaInput = Readonly<{
   scoped?: ReadonlyArray<Readonly<{ name: string; utilization: number; resets_at?: string | null }>>;
 }>;
 
+const CACHE_TTL_MS: Readonly<Record<ClaudeCacheTtl, number>> = { '1h': 3_600_000, '5m': 300_000 };
+
+function claudeModelId(input: ClaudeStatusPayload): string {
+  return typeof input.model === 'string' ? input.model : input.model?.id ?? '';
+}
+
+function claudePromptTokens(input: ClaudeStatusPayload): number {
+  const cw = input.context_window;
+  return (
+    (cw?.current_usage?.input_tokens ?? 0)
+    + (cw?.current_usage?.cache_creation_input_tokens ?? 0)
+    + (cw?.current_usage?.cache_read_input_tokens ?? 0)
+    || (cw?.total_input_tokens ?? 0)
+  );
+}
+
+/**
+ * True when Claude Code sent no usage for this frame: after a resume, and after a compaction until
+ * the next request. The panel then takes the context size and rebuild cost from the transcript.
+ */
+export function claudePayloadLacksUsage(input: ClaudeStatusPayload): boolean {
+  const recache = input.prompt_cache?.recache_tokens_if_cold;
+  return claudePromptTokens(input) <= 0 && !(typeof recache === 'number' && recache > 0);
+}
+
+function renderRebuildCost(modelId: string, tokens: number | null | undefined, ttl: ClaudeCacheTtl | null, approx: boolean): string {
+  if (!modelId || !ttl || typeof tokens !== 'number' || tokens <= 0) return '';
+  const cost = estimateTokenCost(modelId, ttl === '1h' ? { cacheWrite1hTokens: tokens } : { cacheWrite5mTokens: tokens });
+  return `  ${paint('label', 'rebuild')} ${paint('cost', `${approx ? '≈' : ''}${formatUsd(cost.baseUsd)}`)}`;
+}
+
+function renderCacheTimer(expiresAtMs: number | null, ttl: ClaudeCacheTtl, warm: boolean, nowMs: number): string {
+  const label = paint('label', 'cache');
+  const leftMs = expiresAtMs !== null ? expiresAtMs - nowMs : 0;
+  if (expiresAtMs === null || leftMs <= 0 || !warm) {
+    return `${label} ${paint('dim', expiresAtMs === null ? 'cold' : 'expired')}`;
+  }
+  const urgent = leftMs < CACHE_TTL_MS[ttl] / 5;
+  return `${label} ${paint(urgent ? 'warn' : 'value', formatDurationSpan(leftMs))}`;
+}
+
 function renderClaudeCacheSegment(input: ClaudeStatusPayload, nowMs: number): string {
   const cache = input.prompt_cache;
   if (!cache || cache.caching_observed === false) return '';
-  const label = paint('label', 'cache');
-  const modelId = typeof input.model === 'string' ? input.model : input.model?.id ?? '';
-  let rebuild = '';
-  if (typeof cache.recache_tokens_if_cold === 'number' && cache.recache_tokens_if_cold > 0 && modelId) {
-    const is1h = cache.ttl === '1h';
-    const cost = estimateTokenCost(modelId, {
-      cacheWrite5mTokens: is1h ? 0 : cache.recache_tokens_if_cold,
-      cacheWrite1hTokens: is1h ? cache.recache_tokens_if_cold : 0,
-    });
-    rebuild = `  ${paint('label', 'rebuild')} ${paint('cost', formatUsd(cost.baseUsd))}`;
-  }
+  const ttl: ClaudeCacheTtl = cache.ttl === '1h' ? '1h' : '5m';
   const expiresAtMs = typeof cache.expires_at === 'number' ? cache.expires_at * 1000 : null;
-  const leftMs = expiresAtMs !== null ? expiresAtMs - nowMs : 0;
-  if (expiresAtMs === null || leftMs <= 0 || cache.warm === false) {
-    return `${label} ${paint('dim', expiresAtMs === null ? 'cold' : 'expired')}${rebuild}`;
-  }
-  const ttlMs = cache.ttl === '1h' ? 3_600_000 : 300_000;
-  const urgent = leftMs < ttlMs / 5;
-  return `${label} ${paint(urgent ? 'warn' : 'value', formatDurationSpan(leftMs))}${rebuild}`;
+  return renderCacheTimer(expiresAtMs, ttl, cache.warm !== false, nowMs)
+    + renderRebuildCost(claudeModelId(input), cache.recache_tokens_if_cold, ttl, false);
+}
+
+function renderTranscriptCacheSegment(input: ClaudeStatusPayload, state: ClaudeTranscriptCacheState, nowMs: number): string {
+  const payloadTtl = input.prompt_cache?.ttl;
+  const ttl = payloadTtl === '1h' || payloadTtl === '5m' ? payloadTtl : state.ttl;
+  const rebuild = renderRebuildCost(claudeModelId(input), state.rebuildTokens, ttl, true);
+  if (state.compacted) return `${paint('dim', 'compacted')}${rebuild}`;
+  if (!ttl) return '';
+  return renderCacheTimer(state.lastRequestAtMs + CACHE_TTL_MS[ttl], ttl, true, nowMs) + rebuild;
 }
 
 export function renderClaudePanel(
@@ -328,9 +364,12 @@ export function renderClaudePanel(
     accountLabel?: string | null;
     columns?: number;
     now?: Date;
+    /** Used only when the payload carries no usage (see claudePayloadLacksUsage). */
+    transcriptCache?: ClaudeTranscriptCacheState | null;
   }>,
 ): string {
   const nowMs = (options.now ?? new Date()).getTime();
+  const transcriptCache = claudePayloadLacksUsage(input) ? options.transcriptCache ?? null : null;
   const maxCols = Math.max(40, (options.columns ?? 100) - 4);
   const sessionUsd = typeof input.cost?.total_cost_usd === 'number' ? input.cost.total_cost_usd : options.spend.sessionUsd;
   const spendView: SpendView = { ...options.spend, sessionUsd };
@@ -338,18 +377,18 @@ export function renderClaudePanel(
 
   const buildRows = (compact: boolean) => {
     const cw = input.context_window;
-    const ctxPct = typeof cw?.used_percentage === 'number' ? cw.used_percentage : null;
-    const usedPromptTokens =
-      (cw?.current_usage?.input_tokens ?? 0)
-      + (cw?.current_usage?.cache_creation_input_tokens ?? 0)
-      + (cw?.current_usage?.cache_read_input_tokens ?? 0)
-      || (cw?.total_input_tokens ?? 0);
+    // Claude Code's percentage of a payload without usage is 0 or null; the bar then shows n/a.
+    const ctxPct = !transcriptCache && typeof cw?.used_percentage === 'number' ? cw.used_percentage : null;
+    const usedPromptTokens = transcriptCache ? transcriptCache.promptTokens : claudePromptTokens(input);
     const winSize = cw?.context_window_size ?? 0;
     const cacheRead = cw?.current_usage?.cache_read_input_tokens ?? 0;
-    const promptCacheSeg = renderClaudeCacheSegment(input, nowMs);
+    const promptCacheSeg = transcriptCache
+      ? renderTranscriptCacheSegment(input, transcriptCache, nowMs)
+      : renderClaudeCacheSegment(input, nowMs);
     const ctxExtras: string[] = [];
     if (winSize > 0 && usedPromptTokens > 0) {
-      ctxExtras.push(`${paint('value', formatTokensCompact(usedPromptTokens))}${paint('dim', `/${formatTokensCompact(winSize)}`)}`);
+      const approx = transcriptCache?.compacted ? '≈' : '';
+      ctxExtras.push(`${paint('value', `${approx}${formatTokensCompact(usedPromptTokens)}`)}${paint('dim', `/${formatTokensCompact(winSize)}`)}`);
     }
     if (promptCacheSeg) {
       ctxExtras.push(promptCacheSeg);

@@ -17,6 +17,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { expandHomeDirPath } from '@piggercode/cli-common/expandHomeDirPath';
 
+import { readClaudeUsageTokens } from './claudeTranscriptCache';
 import { estimateTokenCost, PRICING_SCHEMA_VERSION, resolveModelFamily } from './pricing';
 
 export type StatuslineProviderKind = 'claude' | 'codex' | 'agy';
@@ -399,24 +400,21 @@ function ingestClaudeLine(
   const tsMs = typeof parsed.timestamp === 'string' ? Date.parse(parsed.timestamp) : Number.NaN;
   const message = parsed.message as Record<string, unknown> | undefined;
   const id = typeof message?.id === 'string' ? message.id : '';
-  const usage = message?.usage as Record<string, unknown> | undefined;
+  const usage = readClaudeUsageTokens(message?.usage);
   if (!id || !usage || !Number.isFinite(tsMs)) return;
 
   const model = typeof message?.model === 'string' ? message.model : state.lastModel ?? 'claude-sonnet-5-5';
   state.lastModel = model;
-  const cacheCreation = (usage.cache_creation as Record<string, unknown> | undefined) ?? {};
-  const ccTotal = typeof usage.cache_creation_input_tokens === 'number' ? usage.cache_creation_input_tokens : 0;
-  let cc5 = typeof cacheCreation.ephemeral_5m_input_tokens === 'number' ? cacheCreation.ephemeral_5m_input_tokens : 0;
-  const cc1h = typeof cacheCreation.ephemeral_1h_input_tokens === 'number' ? cacheCreation.ephemeral_1h_input_tokens : 0;
-  if (ccTotal > 0 && cc5 + cc1h === 0) cc5 = ccTotal;
+  // A write without the TTL split is priced as 5m.
+  const unsplit = usage.cacheWrite > 0 && usage.cacheWrite5m + usage.cacheWrite1h === 0;
 
   const cost = estimateTokenCost(model, {
-    inputTokens: typeof usage.input_tokens === 'number' ? usage.input_tokens : 0,
-    outputTokens: typeof usage.output_tokens === 'number' ? usage.output_tokens : 0,
-    cacheWrite5mTokens: cc5,
-    cacheWrite1hTokens: cc1h,
-    cacheReadTokens: typeof usage.cache_read_input_tokens === 'number' ? usage.cache_read_input_tokens : 0,
-    fastMode: usage.speed === 'fast',
+    inputTokens: usage.input,
+    outputTokens: usage.output,
+    cacheWrite5mTokens: unsplit ? usage.cacheWrite : usage.cacheWrite5m,
+    cacheWrite1hTokens: usage.cacheWrite1h,
+    cacheReadTokens: usage.cacheRead,
+    fastMode: usage.fast,
   });
 
   ingestor.upsert({
