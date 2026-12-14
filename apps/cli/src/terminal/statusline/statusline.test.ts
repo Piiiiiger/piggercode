@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -194,6 +194,42 @@ describe('transcriptSpend', () => {
     expect(agySpend.monthUsd).toBeCloseTo(expectedAgy, 5);
     expect(agySpend.sessionUsdByConversation['conv-1']).toBeCloseTo(expectedAgy, 5);
     expect(agySpend.complete).toBe(true);
+  });
+
+  it('counts each transcript once when two roots reach the same directory through a link', () => {
+    const root = makeTempDir('pc-spend-link-');
+    const now = new Date('2026-11-29T10:00:00Z');
+    const sharedRoot = join(root, 'claude', 'projects');
+    const projectDir = join(sharedRoot, 'proj-a');
+    mkdirSync(projectDir, { recursive: true });
+    writeFileSync(
+      join(projectDir, 's1.jsonl'),
+      JSON.stringify({
+        timestamp: '2026-11-29T09:00:00Z',
+        message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 10_000, output_tokens: 2_000 } },
+      }) + '\n',
+    );
+    // A connected-account home shares the ambient transcripts by linking its projects directory to them.
+    const accountHome = join(root, 'account-home');
+    mkdirSync(accountHome, { recursive: true });
+    const linkedRoot = join(accountHome, 'projects');
+    symlinkSync(sharedRoot, linkedRoot, process.platform === 'win32' ? 'junction' : 'dir');
+
+    const single = scanProviderSpend({ provider: 'claude', roots: [sharedRoot], cacheDir: join(root, 'cache-single'), now });
+    const both = scanProviderSpend({
+      provider: 'claude',
+      roots: [linkedRoot, sharedRoot],
+      cacheDir: join(root, 'cache-both'),
+      now,
+    });
+
+    // 10k * $4/M + 2k * $20/M = 0.04 + 0.04 = 0.08
+    expect(single.allUsd).toBeCloseTo(0.08, 4);
+    expect(both.allUsd).toBeCloseTo(single.allUsd, 6);
+    expect(both.monthUsd).toBeCloseTo(single.monthUsd, 6);
+    expect(both.sevenDayUsd).toBeCloseTo(single.sevenDayUsd, 6);
+    expect(both.fiveHourUsd).toBeCloseTo(single.fiveHourUsd, 6);
+    expect(both.sessionUsdByConversation).toEqual(single.sessionUsdByConversation);
   });
 
   it('compacts older historical turns by month while preserving all-time/session totals and supporting bounded-budget incremental scans', () => {

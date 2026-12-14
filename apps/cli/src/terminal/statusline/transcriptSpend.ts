@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -83,6 +84,27 @@ export function defaultStatuslineCacheDir(home: string = homedir()): string {
 function shortRootsKey(provider: StatuslineProviderKind, roots: readonly string[]): string {
   const hash = createHash('sha256').update(roots.join('\0')).digest('hex').slice(0, 12);
   return `spend-${provider}-${hash}.json`;
+}
+
+/**
+ * Roots that reach one directory are read once: a connected-account home shares the ambient transcripts by linking its
+ * `projects` (Claude) or `sessions` (Codex) directory to them, so the active and the ambient root are the same files.
+ */
+function canonicalSpendRoots(roots: readonly string[]): string[] {
+  const canonical: string[] = [];
+  const seen = new Set<string>();
+  for (const root of roots) {
+    let resolved = root;
+    try {
+      resolved = realpathSync.native(root);
+    } catch {
+      // A root that does not exist stays as given; collectTranscriptFiles skips it.
+    }
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    canonical.push(resolved);
+  }
+  return canonical;
 }
 
 function monthKeyLocal(tsMs: number): string {
@@ -528,27 +550,12 @@ export function resolveDefaultProviderSpendRoots(
   transcriptPath?: string | null,
 ): string[] {
   const roots = new Set<string>();
-  const rawPiggerHome = env.PIGGERCODE_HOME_DIR?.trim();
-  const piggerHome = (rawPiggerHome ? expandHomeDirPath(rawPiggerHome, env) : '') || join(home, '.piggercode');
 
   if (provider === 'claude') {
     const rawClaudeDir = env.CLAUDE_CONFIG_DIR?.trim();
     const activeClaudeDir = (rawClaudeDir ? expandHomeDirPath(rawClaudeDir, env) : '') || join(home, '.claude');
     roots.add(join(activeClaudeDir, 'projects'));
     roots.add(join(home, '.claude', 'projects'));
-    const csHomes = join(piggerHome, 'connected-services', 'homes');
-    if (existsSync(csHomes)) {
-      try {
-        for (const entry of readdirSync(csHomes, { withFileTypes: true })) {
-          if (entry.isDirectory()) {
-            const candidate = join(csHomes, entry.name, 'claude', 'projects');
-            if (existsSync(candidate)) roots.add(candidate);
-          }
-        }
-      } catch {
-        // Ignore unreadable connected-service homes.
-      }
-    }
   } else if (provider === 'codex') {
     const rawCodexHome = env.CODEX_HOME?.trim();
     const activeCodexHome = (rawCodexHome ? expandHomeDirPath(rawCodexHome, env) : '') || join(home, '.codex');
@@ -591,7 +598,9 @@ export function scanProviderSpend(params: Readonly<{
   const sevenDayMinCutoff = Math.floor((params.sevenDayWindowStartMs ?? (nowMs - SEVEN_DAYS_MS)) / 60_000);
   const recentMinCutoff = Math.floor((nowMs - RECENT_RETENTION_MS) / 60_000);
 
-  const roots = params.roots ?? resolveDefaultProviderSpendRoots(params.provider, process.env, homedir(), params.transcriptPath);
+  const roots = canonicalSpendRoots(
+    params.roots ?? resolveDefaultProviderSpendRoots(params.provider, process.env, homedir(), params.transcriptPath),
+  );
   const cacheDir = params.cacheDir ?? defaultStatuslineCacheDir();
   const cacheFile = join(cacheDir, shortRootsKey(params.provider, roots));
   const loaded = readCacheJson(cacheFile);
