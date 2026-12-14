@@ -565,4 +565,88 @@ describe('auditModelRouting (U1b)', () => {
       });
     }
   });
+
+  it('high tier: the auditor that answers audits alone; a same-provider stand-in runs only when neither can', async () => {
+    let activeLeases = 0;
+    const modelsFor = (agentId: string): readonly AgentModelDescriptor[] =>
+      agentId === 'agy' ? AGY_MODELS : agentId === 'claude' ? CLAUDE_MODELS : [];
+    const leaseAdapter: AuditAccountLeaseAdapter = {
+      listCandidates: async (agentId) => [
+        { accountId: `${agentId}-main`, lowestRemainingPercent: 60, availableModels: modelsFor(agentId) },
+      ],
+      acquireLease: async ({ agentId, preferredAccountId }) => {
+        activeLeases += 1;
+        return {
+          accountId: preferredAccountId ?? `${agentId}-main`,
+          lowestRemainingPercent: 60,
+          availableModels: modelsFor(agentId),
+          release: async () => {
+            activeLeases -= 1;
+          },
+        };
+      },
+    };
+
+    let outOfQuota = new Set<string>();
+    const calls: Array<{ agentId: string; prompt: string }> = [];
+    const executor = createAuditRoundExecutor({
+      getSettings: () => DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      getPrimaryModelInfo: () => ({ modelId: 'claude-opus-5-5', reasoningEffort: null }),
+      leaseAdapter,
+      sleep: async () => undefined,
+      runPrompt: async ({ agentId, prompt }) => {
+        calls.push({ agentId, prompt });
+        if (outOfQuota.has(agentId)) {
+          throw new Error('RESOURCE_EXHAUSTED: You have hit your usage_limit');
+        }
+        return '{"verdict":"no_material_issues","summary":"ok","points":[]}';
+      },
+    });
+    const runRound = (discussionId: string) =>
+      executor({
+        sessionId: 'sess-high-alone',
+        discussionId,
+        primaryAgentId: 'claude',
+        tier: 'high',
+        round: 1,
+        buildPrompt: ({ sameProviderAdversarial }) => `same=${sameProviderAdversarial}`,
+        signal: new AbortController().signal,
+      });
+
+    // Codex out: Gemini (agy) audits alone and Claude is never asked to stand in.
+    outOfQuota = new Set(['codex']);
+    const geminiAlone = await runRound('disc-high-alone-1');
+    expect(calls.map((c) => c.agentId).sort()).toEqual(['agy', 'codex']);
+    expect(geminiAlone.map((r) => r.outcome)).toEqual(['unavailable', 'succeeded']);
+    const codexOut = geminiAlone[0];
+    expect(codexOut?.outcome === 'unavailable' ? codexOut.reason : null).toMatch(/^codex /);
+    const lone = geminiAlone[1];
+    expect(lone?.outcome === 'succeeded' ? lone.participant.effectiveAgentId : null).toBe('agy');
+    expect(lone?.outcome === 'succeeded' ? lone.participant.slotId : null).toBe('auditor-2');
+    expect(lone?.outcome === 'succeeded' ? lone.participant.sameProviderAdversarial : null).toBe(false);
+    expect(activeLeases).toBe(0);
+
+    // Gemini out: Codex audits alone.
+    outOfQuota = new Set(['agy']);
+    calls.length = 0;
+    const codexAlone = await runRound('disc-high-alone-2');
+    expect(calls.map((c) => c.agentId).sort()).toEqual(['agy', 'codex']);
+    expect(codexAlone.map((r) => r.outcome)).toEqual(['succeeded', 'unavailable']);
+    const loneCodex = codexAlone[0];
+    expect(loneCodex?.outcome === 'succeeded' ? loneCodex.participant.effectiveAgentId : null).toBe('codex');
+    expect(activeLeases).toBe(0);
+
+    // Both out: one isolated same-provider Claude model stands in, and both reasons stay in the results.
+    outOfQuota = new Set(['codex', 'agy']);
+    calls.length = 0;
+    const lastResort = await runRound('disc-high-alone-3');
+    expect(lastResort.map((r) => r.outcome)).toEqual(['unavailable', 'unavailable', 'succeeded']);
+    const standIn = lastResort[2];
+    expect(standIn?.outcome === 'succeeded' ? standIn.participant.effectiveAgentId : null).toBe('claude');
+    expect(standIn?.outcome === 'succeeded' ? standIn.participant.slotId : null).toBe('auditor-1');
+    expect(standIn?.outcome === 'succeeded' ? standIn.participant.sameProviderAdversarial : null).toBe(true);
+    expect(calls.filter((c) => c.agentId === 'claude')).toHaveLength(1);
+    expect(calls[calls.length - 1]?.prompt).toBe('same=true');
+    expect(activeLeases).toBe(0);
+  });
 });

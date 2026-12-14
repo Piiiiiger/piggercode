@@ -754,28 +754,16 @@ export function createAuditRoundExecutor(deps: Readonly<{
       }),
     ]);
 
-    if (slotA.outcome === 'succeeded' && slotB.outcome === 'succeeded') {
+    // One auditor answered: it audits this round alone. No same-provider model stands in for the other
+    // one; its reason goes into the round's failure notes, and the next round tries it again.
+    if (slotA.outcome === 'succeeded' || slotB.outcome === 'succeeded') {
       return [slotA, slotB];
     }
 
-    const primaryAlreadySucceeded =
-      (slotA.outcome === 'succeeded' && slotA.participant.effectiveAgentId === params.primaryAgentId)
-      || (slotB.outcome === 'succeeded' && slotB.participant.effectiveAgentId === params.primaryAgentId);
-
-    if (primaryAlreadySucceeded) {
-      const outputs: AuditRoundSlotExecutionResult[] = [];
-      if (slotA.outcome === 'succeeded') outputs.push(slotA);
-      if (slotB.outcome === 'succeeded') outputs.push(slotB);
-      if (outputs.length === 0) outputs.push(slotA);
-      return outputs;
-    }
-
-    const failedSlotId = slotA.outcome !== 'succeeded' ? 'auditor-1' : 'auditor-2';
-    const failedRequestedId = slotA.outcome !== 'succeeded' ? target1 : target2;
-
+    // Neither auditor could run: one isolated same-provider model is the last resort.
     const sameFallback = await trySingleProviderAttempt({
-      slotId: failedSlotId,
-      requestedAgentId: failedRequestedId,
+      slotId: 'auditor-1',
+      requestedAgentId: target1,
       candidateAgentId: params.primaryAgentId,
       sameProviderAdversarial: true,
       crossFallbackUsed: true,
@@ -789,10 +777,7 @@ export function createAuditRoundExecutor(deps: Readonly<{
       signal: params.signal,
     });
 
-    const outputs: AuditRoundSlotExecutionResult[] = [];
-    if (slotA.outcome === 'succeeded') outputs.push(slotA);
-    if (slotB.outcome === 'succeeded') outputs.push(slotB);
-    outputs.push(sameFallback);
-    return outputs;
+    // The two unavailable results stay in the list so the round's failure notes say why the stand-in ran.
+    return [slotA, slotB, sameFallback];
   };
 }
