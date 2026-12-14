@@ -67,6 +67,7 @@ const ALLOW_SAME_STRING_VALUES = new Set<string>([
     'Codex',
     'Codex ACP',
     'Claude Code',
+    'Gemini',
     'Tmux',
     'Telegram',
     'Windows',
