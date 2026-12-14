@@ -6,6 +6,7 @@ import {
 
 import { createConnectedServiceMaterializationIdentity } from '@/daemon/connectedServices/materialize/createConnectedServiceMaterializationIdentity';
 import { shouldResolveConnectedServiceAuthForSpawn } from '@/daemon/connectedServices/shouldResolveConnectedServiceAuthForSpawn';
+import { isTerminalSwitchAgentId } from '@/daemon/connectedServices/terminalSwitch/terminalConnectedAccountBroker';
 
 export type ConnectedServiceChildLaunchPatch = Readonly<{
   connectedServices?: ConnectedServiceBindingsV1;
@@ -39,8 +40,13 @@ function readNonEmptyConnectedServices(value: unknown): ConnectedServiceBindings
  * A child row and the spawn attaching its runner have to carry the same fresh
  * identity. Forks and replay-seeded source-context creation are distinct
  * ingress paths, but neither owns that identity decision.
+ *
+ * A Codex or Claude child always runs on a PiggerCode account: when it
+ * inherits none, the daemon's terminal account broker binds one as it starts,
+ * so it gets a fresh identity either way.
  */
 export function createConnectedServiceChildLaunchContext<TSpawn extends object, TMetadata extends object>(params: Readonly<{
+  agentId: string;
   spawn: TSpawn;
   metadata: TMetadata;
   nowMs?: () => number;
@@ -49,21 +55,23 @@ export function createConnectedServiceChildLaunchContext<TSpawn extends object, 
   const inheritedConnectedServices =
     readNonEmptyConnectedServices((params.spawn as Readonly<{ connectedServices?: unknown }>).connectedServices)
     ?? readNonEmptyConnectedServices((params.metadata as Readonly<{ connectedServices?: unknown }>).connectedServices);
-  if (!inheritedConnectedServices) {
-    return {
-      hasConnectedServices: false,
-      materializationIdentity: null,
-      spawn: {},
-      metadata: {},
-    };
-  }
-  if (!shouldResolveConnectedServiceAuthForSpawn({ connectedServices: inheritedConnectedServices })) {
-    return {
-      hasConnectedServices: true,
-      materializationIdentity: null,
-      spawn: {},
-      metadata: {},
-    };
+  if (!isTerminalSwitchAgentId(params.agentId)) {
+    if (!inheritedConnectedServices) {
+      return {
+        hasConnectedServices: false,
+        materializationIdentity: null,
+        spawn: {},
+        metadata: {},
+      };
+    }
+    if (!shouldResolveConnectedServiceAuthForSpawn({ connectedServices: inheritedConnectedServices })) {
+      return {
+        hasConnectedServices: true,
+        materializationIdentity: null,
+        spawn: {},
+        metadata: {},
+      };
+    }
   }
 
   const materializationIdentity = createConnectedServiceMaterializationIdentity({
@@ -84,11 +92,13 @@ export function createConnectedServiceChildLaunchContext<TSpawn extends object, 
 }
 
 export function createConnectedServiceForkLaunchContext(params: Readonly<{
+  agentId: string;
   inherited: ConnectedServiceForkInheritedOverrides;
   nowMs?: () => number;
   randomBytes?: (length: number) => Uint8Array;
 }>): ConnectedServiceForkLaunchContext {
   return createConnectedServiceChildLaunchContext({
+    agentId: params.agentId,
     spawn: params.inherited.spawn,
     metadata: params.inherited.metadata,
     ...(params.nowMs ? { nowMs: params.nowMs } : {}),

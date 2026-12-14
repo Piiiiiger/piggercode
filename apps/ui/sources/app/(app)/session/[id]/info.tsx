@@ -531,6 +531,13 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
             const termAssign = readTerminalAccountAssignment(session.metadata);
             const termSelection = readActiveTerminalConnectedSelection(session.metadata, agentId);
             if (!termAssign && !termSelection) return null;
+            if (termSelection?.kind === 'native' && session.active) {
+                // An older session still running on the server's own CLI login, shown as it is until it stops.
+                return {
+                    title: t('sessionInfo.sessionAccount'),
+                    detail: t('sessionInfo.accountNative'),
+                };
+            }
             if (termSelection?.kind === 'profile') {
                 const label = resolveTerminalConnectedProfileLabel({
                     connectedServicesV2: accountProfile?.connectedServicesV2,
@@ -556,19 +563,14 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
                     }),
                 };
             }
-            if (termAssign?.mode === 'auto') {
-                return {
-                    title: t('sessionInfo.sessionAccount'),
-                    detail: t('sessionInfo.accountAuto'),
-                };
-            }
+            // Sessions no longer run on the server's own CLI login: the next start uses automatic selection.
             return {
                 title: t('sessionInfo.sessionAccount'),
-                detail: t('sessionInfo.accountNative'),
+                detail: t('sessionInfo.accountAuto'),
             };
         }
         return null;
-    }, [accountProfile?.connectedServicesV2, agentId, agyAccountId, agyAssignment, agyMachineId, cachedAgyAccounts, connectedServicesProfileLabelByKey, session.metadata]);
+    }, [accountProfile?.connectedServicesV2, agentId, agyAccountId, agyAssignment, agyMachineId, cachedAgyAccounts, connectedServicesProfileLabelByKey, session.active, session.metadata]);
     const canMutateSessionAccount = !session.accessLevel
         || session.accessLevel === 'edit'
         || session.accessLevel === 'admin';

@@ -18,7 +18,8 @@ const codexInventory = {
 describe('connectedServicesLaunchAuth', () => {
   it('parses the canonical shorthand without leaking CLI syntax downstream', () => {
     expect(parseConnectedServicesLaunchAuth('default')).toEqual({ kind: 'default' });
-    expect(parseConnectedServicesLaunchAuth('native')).toEqual({ kind: 'native' });
+    // The machine's own CLI login is no longer a launch choice.
+    expect(() => parseConnectedServicesLaunchAuth('native')).toThrow('is no longer used');
     expect(parseConnectedServicesLaunchAuth('cs:team')).toEqual({
       kind: 'connected',
       id: 'team',
@@ -52,20 +53,6 @@ describe('connectedServicesLaunchAuth', () => {
           selection: 'group',
           groupId: 'team',
         },
-      },
-    });
-  });
-
-  it('represents explicit native selection for every supported service', () => {
-    expect(resolveConnectedServicesLaunchAuth({
-      intent: parseConnectedServicesLaunchAuth('native'),
-      supportedServiceIds: ['openai-codex', 'openai'],
-      inventory: null,
-    })).toEqual({
-      v: 1,
-      bindingsByServiceId: {
-        'openai-codex': { source: 'native' },
-        openai: { source: 'native' },
       },
     });
   });
@@ -115,7 +102,7 @@ describe('connectedServicesLaunchAuth', () => {
 
     listInventory.mockClear();
     await resolveConnectedServicesLaunchAuthWithInventory({
-      intent: parseConnectedServicesLaunchAuth('native'),
+      intent: parseConnectedServicesLaunchAuth('default'),
       supportedServiceIds: ['openai-codex'],
       listInventory,
     });
@@ -140,7 +127,7 @@ describe('connectedServicesLaunchAuth', () => {
     })).resolves.toEqual(bindings);
   });
 
-  it('lets explicit native auth override a configured connected default', async () => {
+  it('refuses the machine login as an explicit choice, even over a configured connected default', async () => {
     await expect(resolveCliConnectedServicesLaunchBindings({
       authRaw: 'native',
       authJsonRaw: undefined,
@@ -159,12 +146,7 @@ describe('connectedServicesLaunchAuth', () => {
         },
       },
       listInventory: vi.fn(),
-    })).resolves.toEqual({
-      v: 1,
-      bindingsByServiceId: {
-        'openai-codex': { source: 'native' },
-      },
-    });
+    })).rejects.toThrow('is no longer used');
   });
 
   it('fails visibly instead of falling back to native when the configured default is invalid', async () => {

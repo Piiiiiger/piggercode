@@ -16,6 +16,7 @@ import {
   ConnectedServiceBindingsV1Schema,
   SessionTerminalMetadataSchema,
 } from '@piggercode/protocol';
+import { requireDirectLaunchAccount } from '@/daemon/connectedServices/terminalSwitch/ensureConnectedLaunchBindings';
 import { canUseInkSelector, runSessionActionSelector } from '@/ui/ink/runSessionActionSelector';
 import { buildCliSessionRowModel } from '@/cli/output/session/buildCliSessionRowModel';
 import { buildContinueSelectionModel } from '@/cli/commands/resumeInteractiveSelection';
@@ -111,6 +112,8 @@ export async function handleResumeCommand(
     canUseInkSelectorFn?: () => boolean;
     selectContinuableSessionIdFn?: typeof selectContinuableSessionId;
     attachDeps?: Parameters<typeof handleAttachCommand>[1];
+    /** Materializes the session's PiggerCode account in this process (credentials come from the relay). */
+    resolveDirectConnectedServiceEnvironmentFn?: typeof resolveDirectConnectedServiceEnvironment;
   }>,
 ): Promise<void> {
   const hasHelpFlag = argv.some((arg) => {
@@ -281,9 +284,14 @@ export async function handleResumeCommand(
 
   try {
     chdirFn(directory);
-    const connectedServices = readConnectedServicesFromSessionMetadata(sessionMetadata);
+    // Resumed here, in this terminal's process, a Codex or Claude session needs a PiggerCode account it can use
+    // without the daemon; one that ran on the machine's own CLI login is resumed from the app instead.
+    const connectedServices = requireDirectLaunchAccount(
+      agentId,
+      readConnectedServicesFromSessionMetadata(sessionMetadata),
+    );
     connectedServiceEnv = connectedServices
-      ? await resolveDirectConnectedServiceEnvironment({
+      ? await (deps?.resolveDirectConnectedServiceEnvironmentFn ?? resolveDirectConnectedServiceEnvironment)({
           agentId,
           credentials,
           accountSettings,

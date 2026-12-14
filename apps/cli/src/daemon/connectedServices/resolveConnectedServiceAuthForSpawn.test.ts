@@ -2897,7 +2897,7 @@ describe('resolveConnectedServiceAuthForSpawn', () => {
     }));
   });
 
-  it('fetches, decrypts, and materializes auth for a spawn', async () => {
+  it("fetches, decrypts, and materializes auth for a spawn, from the launching agent's own services only", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), 'happier-connected-services-test-'));
     const activeServerDir = await mkdtemp(join(tmpdir(), 'happier-connected-services-server-test-'));
 
@@ -2935,9 +2935,11 @@ describe('resolveConnectedServiceAuthForSpawn', () => {
       randomBytes: (length) => randomBytes(length),
     });
 
+    const credentialReads: string[] = [];
     const api = {
       getConnectedServiceCredentialSealed: async (params: { serviceId: string; profileId: string }) => {
         const { serviceId, profileId } = params;
+        credentialReads.push(`${serviceId}:${profileId}`);
         if (serviceId !== 'openai-codex' || profileId !== 'work') return null;
         return {
           sealed: { format: 'account_scoped_v1', ciphertext },
@@ -2955,6 +2957,9 @@ describe('resolveConnectedServiceAuthForSpawn', () => {
         v: 1,
         bindingsByServiceId: {
           'openai-codex': { source: 'connected', profileId: 'work' },
+          // Another provider's account, e.g. from a hand-written `--auth-json` or an action request: Codex cannot
+          // use it, so it is neither checked, read nor written into this launch (its credential is gone here).
+          'claude-subscription': { source: 'connected', profileId: 'removed-elsewhere' },
         },
       },
       materializationKey: 'session-1',
@@ -2965,6 +2970,10 @@ describe('resolveConnectedServiceAuthForSpawn', () => {
     });
 
     expect(connectedServiceAuth).not.toBeNull();
+    expect(credentialReads).toEqual(['openai-codex:work']);
+    expect(connectedServiceAuth!.connectedServicesBindings.bindingsByServiceId).toEqual({
+      'openai-codex': expect.objectContaining({ source: 'connected', profileId: 'work' }),
+    });
     expect(connectedServiceAuth!.env.CODEX_HOME).toBe(
       join(resolveConnectedServiceSelectionHomeDir({
         activeServerDir, serviceId: 'openai-codex', agentId: 'codex', fallbackProfileId: 'work',

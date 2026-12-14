@@ -31,6 +31,7 @@ describe('createConnectedServiceForkLaunchContext', () => {
     const randomBytes = vi.fn((length: number) => new Uint8Array(length).fill(0xab));
 
     const result = createConnectedServiceForkLaunchContext({
+      agentId: 'codex',
       inherited: {
         spawn: {
           connectedServices: CONNECTED_SERVICES,
@@ -60,10 +61,11 @@ describe('createConnectedServiceForkLaunchContext', () => {
     expect(result.materializationIdentity).not.toEqual(parentIdentity);
   });
 
-  it('does not mint a materialization identity when the fork does not inherit connected services', () => {
+  it('does not mint a materialization identity for an agent without PiggerCode accounts that inherits none', () => {
     const randomBytes = vi.fn((length: number) => new Uint8Array(length).fill(0xab));
 
     const result = createConnectedServiceForkLaunchContext({
+      agentId: 'agy',
       inherited: {
         spawn: {},
         metadata: {},
@@ -81,10 +83,11 @@ describe('createConnectedServiceForkLaunchContext', () => {
     });
   });
 
-  it('does not mint an identity for native bindings the daemon will not materialize', () => {
+  it('does not mint an identity for native bindings of an agent without PiggerCode accounts', () => {
     const randomBytes = vi.fn((length: number) => new Uint8Array(length).fill(0xab));
 
     const result = createConnectedServiceForkLaunchContext({
+      agentId: 'agy',
       inherited: {
         spawn: { connectedServices: NATIVE_SERVICES },
         metadata: { connectedServices: NATIVE_SERVICES },
@@ -100,5 +103,24 @@ describe('createConnectedServiceForkLaunchContext', () => {
       metadata: {},
     });
     expect(randomBytes).not.toHaveBeenCalled();
+  });
+
+  it('mints one fresh identity for a Codex or Claude child that inherits no account, which the daemon binds as it starts', () => {
+    const cases: ReadonlyArray<Readonly<{ agentId: string; inherited: Parameters<typeof createConnectedServiceForkLaunchContext>[0]['inherited'] }>> = [
+      { agentId: 'codex', inherited: { spawn: {}, metadata: {} } },
+      { agentId: 'claude', inherited: { spawn: { connectedServices: NATIVE_SERVICES }, metadata: { connectedServices: NATIVE_SERVICES } } },
+    ];
+    for (const { agentId, inherited } of cases) {
+      const result = createConnectedServiceForkLaunchContext({
+        agentId,
+        inherited,
+        nowMs: () => 888,
+        randomBytes: (length: number) => new Uint8Array(length).fill(0xcd),
+      });
+      const expectedIdentity = { v: 1, id: 'csm_cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', createdAtMs: 888 };
+      expect(result.materializationIdentity).toEqual(expectedIdentity);
+      expect(result.spawn.connectedServiceMaterializationIdentityV1).toEqual(expectedIdentity);
+      expect(result.metadata.connectedServiceMaterializationIdentityV1).toEqual(expectedIdentity);
+    }
   });
 });

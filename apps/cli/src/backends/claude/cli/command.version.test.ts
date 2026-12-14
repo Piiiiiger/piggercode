@@ -19,8 +19,21 @@ import { handleClaudeCliCommand } from './command';
 
 afterEach(() => {
   vi.restoreAllMocks();
+  delete process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON;
   execFileSyncSpy.mockClear();
 });
+
+/**
+ * The terminal already runs on a Claude account its PiggerCode parent chose (the bindings are in its environment), so
+ * a direct launch does not choose one. Tests about other parts of a direct launch start this way: with no account, a
+ * direct Claude launch does not start (it never runs on the machine's own CLI login).
+ */
+function runsOnInheritedClaudeAccount(): void {
+  process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON = JSON.stringify({
+    v: 1,
+    bindingsByServiceId: { 'claude-subscription': { source: 'connected', selection: 'profile', profileId: 'work' } },
+  });
+}
 
 describe('handleClaudeCliCommand --version', () => {
   it('passes explicit Claude version requests through without auth or session startup', async () => {
@@ -59,6 +72,7 @@ describe('handleClaudeCliCommand --version', () => {
   });
 
   it('fast-starts local terminal invocations without blocking on auth/setup', async () => {
+    runsOnInheritedClaudeAccount();
     const credentials = { token: 'x' } as any;
 
     const authSpy = vi.spyOn(authModule, 'authAndSetupMachineIfNeeded').mockResolvedValue({ credentials } as any);
@@ -96,6 +110,7 @@ describe('handleClaudeCliCommand --version', () => {
   });
 
   it('binds existing credentials through the token-aware machine id helper', async () => {
+    runsOnInheritedClaudeAccount();
     const credentials = { token: 'x' } as any;
 
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -121,6 +136,7 @@ describe('handleClaudeCliCommand --version', () => {
   });
 
   it('uses fast account settings bootstrap even when forcing refresh', async () => {
+    runsOnInheritedClaudeAccount();
     const credentials = { token: 'x' } as any;
 
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -257,6 +273,7 @@ describe('handleClaudeCliCommand --version', () => {
   });
 
   it('forces a fresh blocking account settings bootstrap for terminal remote Claude starts', async () => {
+    runsOnInheritedClaudeAccount();
     const credentials = { token: 'x' } as any;
 
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -288,6 +305,7 @@ describe('handleClaudeCliCommand --version', () => {
   });
 
   it('accepts the internal unified starting-mode marker as a local wrapper start', async () => {
+    runsOnInheritedClaudeAccount();
     const credentials = { token: 'x' } as any;
 
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -331,6 +349,7 @@ describe('handleClaudeCliCommand --version', () => {
   });
 
   it('promotes tmux wrapper remote starts to local unified starts when settings enable Claude unified terminal', async () => {
+    runsOnInheritedClaudeAccount();
     const credentials = { token: 'x' } as any;
 
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -368,6 +387,7 @@ describe('handleClaudeCliCommand --version', () => {
   });
 
   it('starts Claude with the cached fast account settings snapshot without waiting for refresh', async () => {
+    runsOnInheritedClaudeAccount();
     const credentials = { token: 'x' } as any;
     const cachedSettings = { schemaVersion: 6, marker: 'cached-settings' } as any;
 

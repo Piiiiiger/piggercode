@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveConnectedServicesAuthLabel } from './resolveConnectedServicesAuthLabel';
 
 describe('resolveConnectedServicesAuthLabel', () => {
-    it('uses the native label when every supported service is using local auth', () => {
+    it('uses the automatic label when no supported service names an account', () => {
         expect(resolveConnectedServicesAuthLabel({
             supportedServiceIds: ['anthropic'],
             bindingsByServiceId: { anthropic: { source: 'native' } },
@@ -11,10 +11,10 @@ describe('resolveConnectedServicesAuthLabel', () => {
                 anthropic: [{ profileId: 'work', status: 'connected', label: 'Work' }],
             },
             resolveServiceTitle: (serviceId) => `service:${serviceId}`,
-            nativeLabel: 'Native',
+            automaticLabel: 'Automatic',
             formatConnectedCountLabel: (count) => `${count} connected`,
         })).toEqual({
-            label: 'Native',
+            label: 'Automatic',
             connectedCount: 0,
             serviceStatesById: {
                 anthropic: {
@@ -34,7 +34,7 @@ describe('resolveConnectedServicesAuthLabel', () => {
                 anthropic: [{ profileId: 'work', status: 'connected', label: 'Work', providerEmail: 'work@example.com' }],
             },
             resolveServiceTitle: (serviceId) => serviceId === 'anthropic' ? 'Anthropic' : serviceId,
-            nativeLabel: 'Native',
+            automaticLabel: 'Automatic',
             formatConnectedCountLabel: (count) => `${count} connected`,
         })).toEqual({
             label: 'Anthropic: Work',
@@ -64,7 +64,7 @@ describe('resolveConnectedServicesAuthLabel', () => {
                 openai: [{ profileId: 'personal', status: 'connected', label: 'Personal' }],
             },
             resolveServiceTitle: (serviceId) => serviceId,
-            nativeLabel: 'Native',
+            automaticLabel: 'Automatic',
             formatConnectedCountLabel: (count) => `${count} connected`,
         })).toEqual({
             label: '2 connected',
@@ -98,7 +98,7 @@ describe('resolveConnectedServicesAuthLabel', () => {
             },
             defaultProfileIdByServiceId: { anthropic: 'work' },
             resolveServiceTitle: (serviceId) => serviceId,
-            nativeLabel: 'Native',
+            automaticLabel: 'Automatic',
             formatConnectedCountLabel: (count) => `${count} connected`,
         });
 
@@ -144,7 +144,7 @@ describe('resolveConnectedServicesAuthLabel', () => {
                 }],
             },
             resolveServiceTitle: () => 'Codex',
-            nativeLabel: 'Native',
+            automaticLabel: 'Automatic',
             formatConnectedCountLabel: (count) => `${count} connected`,
         });
 
@@ -191,7 +191,7 @@ describe('resolveConnectedServicesAuthLabel', () => {
                 }],
             },
             resolveServiceTitle: () => 'Codex',
-            nativeLabel: 'Native',
+            automaticLabel: 'Automatic',
             formatConnectedCountLabel: (count) => `${count} connected`,
         });
 
@@ -225,7 +225,7 @@ describe('resolveConnectedServicesAuthLabel', () => {
             },
             accountGroupsEnabled: true,
             resolveServiceTitle: () => 'Codex',
-            nativeLabel: 'Native',
+            automaticLabel: 'Automatic',
             formatConnectedCountLabel: (count) => `${count} connected`,
         });
 
@@ -247,7 +247,7 @@ describe('resolveConnectedServicesAuthLabel', () => {
             },
             profileOptionsByServiceId: {},
             resolveServiceTitle: (serviceId) => serviceId,
-            nativeLabel: 'Native',
+            automaticLabel: 'Automatic',
             formatConnectedCountLabel: (count) => `${count} connected`,
         });
 

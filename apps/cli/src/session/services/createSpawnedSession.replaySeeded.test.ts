@@ -420,7 +420,7 @@ describe('createSpawnedSession — Replay-seeded creation', () => {
     expect(parsed.success).toBe(true);
   });
 
-  it('writes no materialization identity when the spawn carries no connected binding', async () => {
+  it('gives a Claude child that names no account its own materialization identity, for the account the daemon binds', async () => {
     getOrCreateSessionByTag.mockResolvedValue({ session: rawSession(CANONICAL_METADATA) });
     spawnDaemonSession.mockResolvedValue({ success: true, sessionId: 'sess_child' });
 
@@ -429,7 +429,9 @@ describe('createSpawnedSession — Replay-seeded creation', () => {
     }));
 
     const creation = getOrCreateSessionByTag.mock.calls[0]![0] as { metadata: Record<string, unknown> };
-    expect(creation.metadata.connectedServiceMaterializationIdentityV1).toBeUndefined();
+    expect(creation.metadata.connectedServiceMaterializationIdentityV1).toEqual(
+      expect.objectContaining({ v: 1, id: expect.any(String) }),
+    );
   });
 
   it('launches through an injected in-daemon transport instead of the control client', async () => {

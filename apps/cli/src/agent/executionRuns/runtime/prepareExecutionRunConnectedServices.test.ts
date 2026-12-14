@@ -211,22 +211,121 @@ describe('prepareExecutionRunConnectedServices', () => {
     });
   });
 
-  it('QA2-F03: logs one info line when no selection resolves and proceeds native (no bridge call)', async () => {
-    loggerInfoMock.mockClear();
-    const materialize = vi.fn(async (input: unknown) => materialized(input, {}));
+  it("uses only the run agent's own services: another provider's account in the request is ignored, as the daemon ignores it", async () => {
+    const own = { source: 'connected' as const, selection: 'profile' as const, profileId: 'work' };
+    const ownOnly = { v: 1 as const, bindingsByServiceId: { 'openai-codex': own } };
+    // The daemon materializes, and proves, only the agent's own services (resolveConnectedServiceAuthForSpawn).
+    const materialize = vi.fn(async (input: unknown) => materialized({
+      materializationKey: (input as { materializationKey: string }).materializationKey,
+      connectedServicesBindingsRaw: ownOnly,
+    }));
+    const resolvePerServiceDefaults = vi.fn(async (_input: unknown) => ({
+      v: 1 as const,
+      bindingsByServiceId: { anthropic: { source: 'connected' as const, selection: 'profile' as const, profileId: 'key-9' } },
+    }));
+
     const prepared = await prepareExecutionRunConnectedServices({
       backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+      connectedServices: {
+        v: 1,
+        bindingsByServiceId: {
+          'openai-codex': own,
+          'claude-subscription': { source: 'connected', selection: 'profile', profileId: 'claude-work' },
+        },
+      },
+      connectedServicesDefaultServiceIds: ['anthropic'],
       credentials: CREDENTIALS,
       cwd: '/tmp/workspace',
       sessionId: 'session-1',
       materializeViaDaemon: materialize,
       releaseViaDaemon: vi.fn(async (_input: unknown) => true),
+      resolvePerServiceDefaults,
+    });
+
+    expect(prepared?.selection).toEqual(ownOnly);
+    expect(materialize.mock.calls.at(0)?.[0]).toMatchObject({ connectedServicesBindingsRaw: ownOnly });
+    expect(resolvePerServiceDefaults).not.toHaveBeenCalled();
+  });
+
+  it('asks the daemon to choose the account when no selection resolves, then materializes it', async () => {
+    loggerInfoMock.mockClear();
+    const chosen = {
+      v: 1 as const,
+      bindingsByServiceId: {
+        'openai-codex': { source: 'connected' as const, selection: 'profile' as const, profileId: 'auto-a' },
+      },
+    };
+    const requestLaunch = vi.fn(async (_request: unknown) => ({ ok: true, bindings: chosen }));
+    const materialize = vi.fn(async (input: unknown) => materialized(input));
+    const prepared = await prepareExecutionRunConnectedServices({
+      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+      credentials: CREDENTIALS,
+      cwd: '/tmp/workspace',
+      sessionId: 'session-1',
+      requestLaunchViaDaemon: requestLaunch,
+      materializeViaDaemon: materialize,
+      releaseViaDaemon: vi.fn(async (_input: unknown) => true),
       resolveSessionSpawnDefaults: vi.fn(async (_input: unknown) => null),
     });
-    expect(prepared).toBeNull();
+    expect(requestLaunch).toHaveBeenCalledWith({ agentId: 'codex', launchKey: prepared?.materializationKey });
+    expect(materialize.mock.calls[0]?.[0]).toMatchObject({ connectedServicesBindingsRaw: chosen });
+    expect(prepared?.selection).toEqual(chosen);
+    expect(loggerInfoMock.mock.calls.some(([message]) => String(message).includes('proceeding native'))).toBe(false);
+  });
+
+  it('fails closed, naming why, when the daemon has no account for the run', async () => {
+    const materialize = vi.fn(async (input: unknown) => materialized(input));
+    const resolveSessionSpawnDefaults = vi.fn(async (_input: unknown) => null);
+    const attempt = prepareExecutionRunConnectedServices({
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      credentials: null,
+      cwd: '/tmp/workspace',
+      sessionId: 'session-1',
+      requestLaunchViaDaemon: vi.fn(async (_request: unknown) => ({
+        ok: false,
+        errorCode: 'no_usable_account',
+        errorMessage: 'No PiggerCode subscription account can run this session right now.',
+      })),
+      materializeViaDaemon: materialize,
+      releaseViaDaemon: vi.fn(async (_input: unknown) => true),
+      resolveSessionSpawnDefaults,
+    });
+    await expect(attempt).rejects.toBeInstanceOf(ExecutionRunConnectedServicesUnavailableError);
+    await expect(attempt).rejects.toThrow('No PiggerCode subscription account can run this session right now.');
+    expect(resolveSessionSpawnDefaults).not.toHaveBeenCalled();
     expect(materialize).not.toHaveBeenCalled();
-    const nativeLog = loggerInfoMock.mock.calls.find(([message]) => String(message).includes('proceeding native'));
-    expect(nativeLog).toBeDefined();
+  });
+
+  it('keeps an API-key account the run names, and runs an agent without PiggerCode accounts as it is', async () => {
+    const requestLaunch = vi.fn(async (_request: unknown) => ({ ok: false, errorCode: 'unused', errorMessage: 'unused' }));
+    const apiKey = {
+      v: 1 as const,
+      bindingsByServiceId: { openai: { source: 'connected' as const, selection: 'profile' as const, profileId: 'key-1' } },
+    };
+    const prepared = await prepareExecutionRunConnectedServices({
+      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+      connectedServices: apiKey,
+      credentials: null,
+      cwd: '/tmp/workspace',
+      sessionId: 'session-1',
+      requestLaunchViaDaemon: requestLaunch,
+      materializeViaDaemon: vi.fn(async (input: unknown) => materialized(input, { OPENAI_API_KEY: 'materialized-key' })),
+      releaseViaDaemon: vi.fn(async (_input: unknown) => true),
+    });
+    expect(prepared?.selection).toEqual(apiKey);
+
+    loggerInfoMock.mockClear();
+    expect(await prepareExecutionRunConnectedServices({
+      backendTarget: { kind: 'builtInAgent', agentId: 'agy' },
+      credentials: null,
+      cwd: '/tmp/workspace',
+      sessionId: 'session-1',
+      requestLaunchViaDaemon: requestLaunch,
+      materializeViaDaemon: vi.fn(async (input: unknown) => materialized(input)),
+      releaseViaDaemon: vi.fn(async (_input: unknown) => true),
+    })).toBeNull();
+    expect(loggerInfoMock.mock.calls.some(([message]) => String(message).includes('proceeding native'))).toBe(true);
+    expect(requestLaunch).not.toHaveBeenCalled();
   });
 
   it('QA2-F03: logs one info line on successful materialization (env key NAMES only, never values)', async () => {
@@ -247,23 +346,6 @@ describe('prepareExecutionRunConnectedServices', () => {
     expect(materializedLog).toBeDefined();
     expect(JSON.stringify(materializedLog)).toContain('CODEX_HOME');
     expect(JSON.stringify(materializedLog)).not.toContain('/run/root/codex/codex-home');
-  });
-
-  it('proceeds native (logged) when credentials are unavailable for default resolution', async () => {
-    loggerInfoMock.mockClear();
-    const resolveSessionSpawnDefaults = vi.fn(async (_input: unknown) => null);
-    const prepared = await prepareExecutionRunConnectedServices({
-      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-      credentials: null,
-      cwd: '/tmp/workspace',
-      sessionId: 'session-1',
-      materializeViaDaemon: vi.fn(async (input: unknown) => materialized(input, {})),
-      releaseViaDaemon: vi.fn(async (_input: unknown) => true),
-      resolveSessionSpawnDefaults,
-    });
-    expect(prepared).toBeNull();
-    expect(resolveSessionSpawnDefaults).not.toHaveBeenCalled();
-    expect(loggerInfoMock.mock.calls.some(([message]) => String(message).includes('proceeding native'))).toBe(true);
   });
 
   it('fails CLOSED with a typed error (and a warn log) when a selection exists but the bridge fails', async () => {
@@ -604,7 +686,7 @@ describe('prepareExecutionRunConnectedServices', () => {
       connectedServices: {
         v: 1,
         bindingsByServiceId: {
-          anthropic: { source: 'connected', selection: 'profile', profileId: 'work' },
+          openai: { source: 'connected', selection: 'profile', profileId: 'work' },
         },
       },
       connectedServicesDefaultServiceIds: ['openai-codex'],
@@ -622,7 +704,7 @@ describe('prepareExecutionRunConnectedServices', () => {
     const mergedSelection = {
       v: 1,
       bindingsByServiceId: {
-        anthropic: { source: 'connected', selection: 'profile', profileId: 'work' },
+        openai: { source: 'connected', selection: 'profile', profileId: 'work' },
         'openai-codex': { source: 'connected', selection: 'profile', profileId: 'team' },
       },
     };

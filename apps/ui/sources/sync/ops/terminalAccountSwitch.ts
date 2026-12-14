@@ -7,7 +7,6 @@ import {
 } from '@piggercode/protocol';
 
 import {
-    resolvePrimaryServiceIdForTerminalAgent,
     TERMINAL_ACCOUNT_ASSIGN_METHOD,
     TERMINAL_ACCOUNT_SWITCH_CONFIRM_METHOD,
 } from '@/sync/domains/connectedServices/terminalAccountSwitch';
@@ -57,14 +56,8 @@ export async function assignTerminalSessionAccount(input: Readonly<{
                     ? record.connectedServicesUpdatedAt
                     : 0;
                 const nextUpdatedAt = Math.max(Date.now(), prevUpdatedAt + 1);
-                const primaryServiceId = resolvePrimaryServiceIdForTerminalAgent(input.agentId);
                 let nextBindings: ConnectedServiceBindingsV1 | undefined;
-                if (input.assignment.mode === 'native') {
-                    nextBindings = {
-                        v: 1,
-                        bindingsByServiceId: { [primaryServiceId]: { source: 'native' } },
-                    };
-                } else if (input.assignment.mode === 'profile') {
+                if (input.assignment.mode === 'profile') {
                     nextBindings = {
                         v: 1,
                         bindingsByServiceId: {

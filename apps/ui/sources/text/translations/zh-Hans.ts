@@ -2260,7 +2260,7 @@ export const zhHans: TranslationStructure = {
     authChip: {
       label: "认证",
       labelWithCount: ({ count }: { count: number }) => `认证：${count}`,
-      nativeLabel: "CLI 认证",
+      automaticLabel: "自动分配",
       connectedCountLabel: ({ count }: { count: number }) => `${count} 个已连接`,
     },
     authSwitch: {
@@ -3064,8 +3064,8 @@ export const zhHans: TranslationStructure = {
       removeGroupTitle: "移除",
     },
     authModal: {
-      nativeAuthTitle: "后端原生认证",
-      nativeAuthSubtitle: "使用本地 CLI 登录 / API 密钥",
+      automaticAuthTitle: "自动分配",
+      automaticAuthSubtitle: "由 PiggerCode 在你添加的账号里选择",
       groupReadySubtitle: "使用当前成员，并可在需要时回退",
       groupExhaustedSubtitle: "所有已启用成员都在等待额度恢复",
       groupNeedsMembersSubtitle: "使用此池前请添加或启用成员",
@@ -6376,7 +6376,6 @@ export const zhHans: TranslationStructure = {
     accountAuto: "自动分配",
     accountAutoSubtitle: "优先按优先级选号，用尽自动切换，高优恢复后自动切回",
     accountNative: "本机登录",
-    accountNativeSubtitle: "使用这台机器上 CLI 自己的本地登录",
     accountManage: "管理账号…",
     accountSavedForReopen: "已保存，重新打开会话时生效",
     accountSwitchFailed: "切换账号失败，请重试。",
@@ -9758,7 +9757,7 @@ settingsSession: {
       allExhausted: "所有账号都用完了。",
       failedTarget: ({ to, from }: { to: string; from: string }) => `换到 ${to} 没成功，已回到 ${from}。`,
       failedSource: "终端启动失败，见终端输出。",
-      failedNoUsableAccount: "没有可用的绑定账号了，请在账号与用量中添加/重连账号，或切到本机登录。",
+      failedNoUsableAccount: "没有可用的账号了，请在「账号与用量」中添加或重新连接账号。",
       sudoUnavailable: "这个登录下 sudo 不可用。",
     },
     settings: {

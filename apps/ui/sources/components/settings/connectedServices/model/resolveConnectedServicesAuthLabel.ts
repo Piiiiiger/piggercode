@@ -52,7 +52,7 @@ export type ResolveConnectedServicesAuthLabelParams = Readonly<{
     accountGroupsEnabled?: boolean;
     defaultProfileIdByServiceId?: Readonly<Record<string, string | undefined>>;
     resolveServiceTitle: (serviceId: string) => string;
-    nativeLabel: string;
+    automaticLabel: string;
     formatConnectedCountLabel: (count: number) => string;
     bindingPresentation?: 'effective' | 'requested';
 }>;
@@ -266,7 +266,7 @@ export function resolveConnectedServicesAuthLabel(
 
     if (connectedLabels.length === 0) {
         return {
-            label: params.nativeLabel,
+            label: params.automaticLabel,
             connectedCount: 0,
             serviceStatesById,
             warningCodes,

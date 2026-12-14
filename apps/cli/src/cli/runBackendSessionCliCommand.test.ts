@@ -25,6 +25,7 @@ import { logger } from '@/ui/logger';
 import * as nativeTerminalModule from '@/terminal/nativeTerminal/runNativeTerminal';
 import { AIBackendProfileSchema } from '@piggercode/protocol';
 import type { Credentials } from '@/persistence';
+import { PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY } from '@/agent/runtime/sessionConnectedServicesBindingsEnv';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -33,7 +34,20 @@ afterEach(() => {
   delete process.env.PIGGERCODE_CODEX_BACKEND_MODE;
   delete process.env.PIGGERCODE_EXPERIMENTAL_CODEX_ACP;
   delete process.env.CONNECTED_SERVICE_TEST_TOKEN;
+  delete process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY];
 });
+
+/**
+ * The terminal already runs on a Codex account its PiggerCode parent chose (the bindings are in its environment), so
+ * a direct launch does not choose one. Tests about other parts of a direct launch start this way: with no account, a
+ * direct Codex or Claude launch does not start (it never runs on the machine's own CLI login).
+ */
+function runsOnInheritedCodexAccount(): void {
+  process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY] = JSON.stringify({
+    v: 1,
+    bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' } },
+  });
+}
 
 describe('runBackendSessionCliCommand', () => {
   function makeJwtWithSub(sub: string): string {
@@ -84,6 +98,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('fast-paths terminal starts by avoiding auth/setup and using fast account settings bootstrap', async () => {
+    runsOnInheritedCodexAccount();
     const credentials = { token: 'x' } as any;
 
     const authSpy = vi.spyOn(authModule, 'authAndSetupMachineIfNeeded').mockResolvedValue({ credentials } as any);
@@ -183,6 +198,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('uses the cached fast account settings snapshot without waiting for refresh', async () => {
+    runsOnInheritedCodexAccount();
     const credentials = { token: 'x' } as any;
 
 	    vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -286,6 +302,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('forces refresh without blocking Codex terminal starts on fast account settings', async () => {
+    runsOnInheritedCodexAccount();
     const credentials = { token: 'x' } as any;
 
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -323,6 +340,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('binds machine id selection to decoded token sub when credentials already exist', async () => {
+    runsOnInheritedCodexAccount();
     const credentials = { token: makeJwtWithSub('acct-b') } as any;
 
     const authSpy = vi.spyOn(authModule, 'authAndSetupMachineIfNeeded').mockResolvedValue({ credentials } as any);
@@ -350,6 +368,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('passes provider spawn extras from account settings into the backend run', async () => {
+    runsOnInheritedCodexAccount();
     const credentials = { token: 'x' } as any;
 
     delete process.env.PIGGERCODE_CODEX_BACKEND_MODE;
@@ -382,6 +401,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('falls back to the legacy Codex ACP flag only when no canonical backend mode is present', async () => {
+    runsOnInheritedCodexAccount();
     const credentials = { token: 'x' } as any;
 
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -454,6 +474,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('lets an explicit Codex ACP env override win over account settings for direct CLI runs', async () => {
+    runsOnInheritedCodexAccount();
     const previous = process.env.PIGGERCODE_EXPERIMENTAL_CODEX_ACP;
     process.env.PIGGERCODE_EXPERIMENTAL_CODEX_ACP = '0';
 
@@ -490,6 +511,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('does not let provider spawn extras override core session start fields', async () => {
+    runsOnInheritedCodexAccount();
     const credentials = { token: 'x' } as any;
 
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);
@@ -530,6 +552,7 @@ describe('runBackendSessionCliCommand', () => {
   });
 
   it('applies --profile env overlay and exposes profile id via PIGGERCODE_SESSION_PROFILE_ID', async () => {
+    runsOnInheritedCodexAccount();
     const priorProfileId = process.env.PIGGERCODE_SESSION_PROFILE_ID;
     const priorFoo = process.env.FOO;
 
@@ -732,6 +755,46 @@ describe('runBackendSessionCliCommand', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  it('refuses a direct Codex launch that names no PiggerCode account instead of running on the machine login', async () => {
+    vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue({ token: 'x' } as any);
+    vi.spyOn(persistenceModule, 'readSettings').mockResolvedValue({ machineId: 'machine-1' } as any);
+    vi.spyOn(accountSettingsModule, 'bootstrapAccountSettingsContext').mockResolvedValue({
+      source: 'none',
+      settings: {} as any,
+      settingsVersion: 0,
+      loadedAtMs: Date.now(),
+      whenRefreshed: null,
+    } as any);
+    vi.spyOn(logger, 'fatal').mockImplementation(() => {});
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation(((code?: string | number | null) => {
+      throw new Error(`process.exit(${code ?? ''})`);
+    }) as typeof process.exit);
+    const run = vi.fn(async () => {});
+    const runNativeTerminal = vi.spyOn(nativeTerminalModule, 'runNativeTerminal').mockResolvedValue(undefined);
+    // A Claude account inherited from a surrounding Claude session is not one Codex can use.
+    process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY] = JSON.stringify({
+      v: 1,
+      bindingsByServiceId: { 'claude-subscription': { source: 'connected', selection: 'profile', profileId: 'a' } },
+    });
+
+    for (const launch of [
+      { args: ['codex'], loadRun: async () => run },
+      { args: ['codex', '--native-terminal'], loadRun: async () => run, loadNativeTerminal: async () => ({ flavor: 'codex', name: 'Codex', logPrefix: '[codex-terminal]', planLaunch: vi.fn() }) },
+    ]) {
+      consoleErrorSpy.mockClear();
+      await expect(runBackendSessionCliCommand({
+        context: { args: launch.args, terminalRuntime: null } as any,
+        loadRun: launch.loadRun,
+        ...(launch.loadNativeTerminal ? { loadNativeTerminal: launch.loadNativeTerminal } : {}),
+        agentIdForAccountSettings: 'codex' as any,
+      } as any)).rejects.toThrow('process.exit(1)');
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('run only on PiggerCode accounts'));
+    }
+    expect(run).not.toHaveBeenCalled();
+    expect(runNativeTerminal).not.toHaveBeenCalled();
+  });
+
   it('runs every session of a provider without chat sessions as a terminal, without --native-terminal', async () => {
     const credentials = { token: 'x' } as any;
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(credentials);

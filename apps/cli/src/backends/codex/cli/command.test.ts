@@ -9,7 +9,20 @@ import * as persistenceModule from '@/persistence';
 
 afterEach(() => {
   vi.restoreAllMocks();
+  delete process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON;
 });
+
+/**
+ * The terminal already runs on a Codex account its PiggerCode parent chose (the bindings are in its environment), so
+ * a direct launch does not choose one. Tests about other parts of a direct launch start this way: with no account, a
+ * direct Codex launch does not start (it never runs on the machine's own CLI login).
+ */
+function runsOnInheritedCodexAccount(): void {
+  process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON = JSON.stringify({
+    v: 1,
+    bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' } },
+  });
+}
 
 describe('handleCodexCliCommand', () => {
   const prevAccountSettingsMode = process.env.PIGGERCODE_ACCOUNT_SETTINGS_MODE;
@@ -43,6 +56,7 @@ describe('handleCodexCliCommand', () => {
   });
 
   it('passes valid starting mode and resume/session flags to runCodex', async () => {
+    runsOnInheritedCodexAccount();
     process.env.PIGGERCODE_ACCOUNT_SETTINGS_MODE = 'never';
     const credentials: Credentials = { token: 't', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) } };
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(null);
@@ -64,6 +78,7 @@ describe('handleCodexCliCommand', () => {
   });
 
   it('ignores missing values for existing-session/resume flags', async () => {
+    runsOnInheritedCodexAccount();
     process.env.PIGGERCODE_ACCOUNT_SETTINGS_MODE = 'never';
     const credentials: Credentials = { token: 't', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) } };
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(null);
@@ -83,6 +98,7 @@ describe('handleCodexCliCommand', () => {
   });
 
   it('forwards explicit working directory aliases to runCodex', async () => {
+    runsOnInheritedCodexAccount();
     process.env.PIGGERCODE_ACCOUNT_SETTINGS_MODE = 'never';
     const credentials: Credentials = { token: 't', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) } };
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(null);
@@ -101,6 +117,7 @@ describe('handleCodexCliCommand', () => {
   });
 
   it('preserves Codex-native args while consuming PiggerCode session flags', async () => {
+    runsOnInheritedCodexAccount();
     process.env.PIGGERCODE_ACCOUNT_SETTINGS_MODE = 'never';
     const credentials: Credentials = { token: 't', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) } };
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(null);
@@ -120,6 +137,7 @@ describe('handleCodexCliCommand', () => {
   });
 
   it('passes lowercase -v through as a Codex-native argument', async () => {
+    runsOnInheritedCodexAccount();
     process.env.PIGGERCODE_ACCOUNT_SETTINGS_MODE = 'never';
     const credentials: Credentials = { token: 't', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) } };
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue(null);

@@ -10,7 +10,6 @@ const EXAMPLES = [
   { label: 'piggercode --refresh-settings', description: 'Force-refresh account settings before starting' },
   { label: 'piggercode --launch-profile <id-or-name>', description: 'Start with a launch profile from your settings' },
   { label: 'piggercode --auth cs:<id>', description: 'Start with an exact Connected Services profile or pool' },
-  { label: 'piggercode --auth native', description: 'Start with native provider authentication' },
   { label: 'piggercode --auto', description: 'Automatically approve reads and edits', detail: 'Alias for --permission-mode auto; other tools may still require approval. Use --yolo for full access.' },
   { label: 'piggercode --yolo', description: 'Start with bypassing permissions', detail: 'piggercode sugar for --dangerously-skip-permissions' },
   { label: 'piggercode --chrome', description: 'Enable Chrome browser access for this session' },

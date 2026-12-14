@@ -18,6 +18,7 @@ import { logger } from '@/ui/logger';
 import { registerMachineRpcHandlers } from './rpcHandlers';
 import { registerMachineMemoryRpcHandlers } from './rpcHandlers.memory';
 import type { Credentials } from '@/persistence';
+import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
 
 const { readCredentialsMock, psListMock } = vi.hoisted(() => ({
   readCredentialsMock: vi.fn<() => Promise<Credentials | null>>(async () => null),
@@ -524,6 +525,58 @@ describe('registerMachineRpcHandlers', () => {
     expect(spawnSession).toHaveBeenCalledWith(expect.objectContaining({
       accountSettingsVersionHint: 295,
     }));
+  });
+
+  it('forwards the account the person chose for the session, dropping a malformed choice', async () => {
+    const registered = new Map<string, (params: any) => Promise<any>>();
+    const rpcHandlerManager = {
+      registerHandler: (method: string, handler: (params: any) => Promise<any>) => {
+        registered.set(method, handler);
+      },
+    } as any;
+    const spawnSession = vi.fn(async (_options: SpawnSessionOptions) => ({ type: 'success', sessionId: 's1' } as const));
+    registerMachineRpcHandlers({
+      rpcHandlerManager,
+      handlers: {
+        spawnSession,
+        stopSession: async () => true,
+        requestShutdown: () => {},
+      },
+    });
+    const handler = registered.get(RPC_METHODS.SPAWN_HAPPY_SESSION)!;
+
+    const fixed = { v: 1, mode: 'profile', serviceId: 'claude-subscription', profileId: 'p-b', assignedAtMs: 10 };
+    const agyAutomatic = { v: 1, mode: 'auto', assignedAtMs: 11 };
+    await handler({
+      directory: '/tmp',
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      terminalAccountAssignmentV1: fixed,
+      agyAccountAssignmentV1: agyAutomatic,
+    });
+    expect(spawnSession).toHaveBeenLastCalledWith(expect.objectContaining({
+      terminalAccountAssignmentV1: fixed,
+      agyAccountAssignmentV1: agyAutomatic,
+    }));
+
+    // An older app's local-login choice is automatic selection now.
+    await handler({
+      directory: '/tmp',
+      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+      terminalAccountAssignmentV1: { v: 1, mode: 'native', assignedAtMs: 12 },
+    });
+    expect(spawnSession.mock.calls.at(-1)?.[0]).toMatchObject({
+      terminalAccountAssignmentV1: { v: 1, mode: 'auto', assignedAtMs: 12 },
+    });
+
+    await handler({
+      directory: '/tmp',
+      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+      terminalAccountAssignmentV1: { v: 1, mode: 'profile', assignedAtMs: 13 },
+      agyAccountAssignmentV1: { v: 1, mode: 'account', assignedAtMs: 14 },
+    });
+    const malformed = spawnSession.mock.calls.at(-1)?.[0] ?? {};
+    expect(malformed).not.toHaveProperty('terminalAccountAssignmentV1');
+    expect(malformed).not.toHaveProperty('agyAccountAssignmentV1');
   });
 
   it('expands ~/ in session directories before forwarding spawn requests to the daemon', async () => {
@@ -2875,9 +2928,9 @@ describe('registerMachineRpcHandlers', () => {
       backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
       existingSessionId: 'sess_child',
     }));
-    expect((spawnSession as any).mock.calls[0]?.[0]).not.toHaveProperty(
-      'connectedServiceMaterializationIdentityV1',
-    );
+    // A Claude child runs on the PiggerCode account the daemon binds as it starts, so it gets its own identity.
+    const childIdentity = (spawnSession as any).mock.calls[0]?.[0]?.connectedServiceMaterializationIdentityV1;
+    expect(childIdentity).toEqual(expect.objectContaining({ v: 1, id: expect.any(String) }));
     expect(getSpy).toHaveBeenCalled();
     expect(getSpy).toHaveBeenCalledTimes(4);
     expect(updateSessionMetadataWithRetryMock).toHaveBeenCalledTimes(0);
@@ -2886,7 +2939,7 @@ describe('registerMachineRpcHandlers', () => {
     const createdMeta = JSON.parse(String(posted.metadata)) as any;
     expect(createdMeta.forkV1).toMatchObject({ v: 1, parentSessionId: 'sess_parent', parentCutoffSeqInclusive: 20 });
     expect(createdMeta.replaySeedV1).toMatchObject({ v: 1, sourceSessionId: 'sess_parent', sourceCutoffSeqInclusive: 20 });
-    expect(createdMeta.connectedServiceMaterializationIdentityV1).toBeUndefined();
+    expect(createdMeta.connectedServiceMaterializationIdentityV1).toEqual(childIdentity);
     expect(String(createdMeta.replaySeedV1.seedText ?? '')).toContain('User: first-unique');
   });
 

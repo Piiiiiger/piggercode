@@ -39,6 +39,12 @@ function createRpcSocketBoundary() {
   };
 }
 
+// The daemon is a separate process: it chooses and materializes the PiggerCode account a Codex or Claude run uses.
+vi.mock('@/daemon/controlClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/daemon/controlClient')>()),
+  ...(await import('@/daemon/connectedServices/runsBridge/fakeDaemonRunAccounts.testkit')).fakeDaemonRunAccounts(),
+}));
+
 vi.mock('@/persistence', () => ({
   readCredentials: vi.fn(),
 }));
@@ -77,6 +83,8 @@ beforeEach(async () => {
   const { fetchEncryptedTranscriptMessages } = await import('@/session/replay/fetchEncryptedTranscriptMessages');
   const { runReplaySummaryForDialog } = await import('@/session/replay/summary/runReplaySummaryForDialog');
   vi.mocked(readCredentials).mockReset();
+  // No stored credentials (`readCredentials` is async: it resolves null).
+  vi.mocked(readCredentials).mockResolvedValue(null);
   vi.mocked(fetchSessionById).mockReset();
   vi.mocked(fetchEncryptedTranscriptMessages).mockReset();
   vi.mocked(runReplaySummaryForDialog).mockReset();

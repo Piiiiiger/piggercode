@@ -221,7 +221,7 @@ describe('SessionHeaderAccountMenu', () => {
         expect(endedScreen.findByTestId('session-ended-account-menu-trigger')).not.toBeNull();
     });
 
-    it('persists stopped codex session assignment and supports profile, native, and auto choices', async () => {
+    it('persists stopped codex session assignment and offers only PiggerCode accounts: a fixed one or automatic', async () => {
         mockState.profile = {
             connectedServicesV2: [
                 {
@@ -258,19 +258,46 @@ describe('SessionHeaderAccountMenu', () => {
         expect(dropdown.props.items.map((i: any) => i.id)).toEqual([
             'terminal:auto',
             'terminal:profile:openai-codex:work',
-            'terminal:native',
             'terminal:manage:codex',
         ]);
 
         await act(async () => {
-            dropdown.props.onSelect('terminal:native');
+            dropdown.props.onSelect('terminal:auto');
         });
         expect(assignTerminalSpy).toHaveBeenCalledWith(expect.objectContaining({
             sessionId: 's-codex',
             active: false,
             agentId: 'codex',
-            assignment: expect.objectContaining({ v: 1, mode: 'native' }),
+            assignment: expect.objectContaining({ v: 1, mode: 'auto' }),
         }));
+    });
+
+    it('shows a session without accounts as not connected, and an older one still running on the machine login as it is', async () => {
+        const base = createSessionFixture({ id: 's-no-accounts', active: false });
+        mockState.session = {
+            ...base,
+            active: false,
+            metadata: { ...base.metadata!, flavor: 'claude', machineId: 'm1' },
+        };
+        const stopped = await renderHook(() => useSessionAccountMenuModel({ sessionId: 's-no-accounts' }));
+        expect(stopped.getCurrent().pillLabel).toBe('connectedServices.authModal.notConnectedTitle');
+        expect(stopped.getCurrent().items.map((item) => item.id)).toEqual(['terminal:manage:claude']);
+
+        mockState.session = {
+            ...base,
+            id: 's-machine-login',
+            active: true,
+            metadata: {
+                ...base.metadata!,
+                flavor: 'claude',
+                machineId: 'm1',
+                nativeTerminal: true,
+                connectedServices: { v: 1, bindingsByServiceId: { 'claude-subscription': { source: 'native' } } },
+            },
+        };
+        const running = await renderHook(() => useSessionAccountMenuModel({ sessionId: 's-machine-login' }));
+        expect(running.getCurrent().pillLabel).toBe('sessionInfo.accountNative');
+        expect(running.getCurrent().items.map((item) => item.id)).not.toContain('terminal:native');
     });
 
     it('renders SessionInfoAccountItem as an interactive dropdown when mutable and read-only Item when view-only', async () => {
@@ -415,7 +442,6 @@ describe('SessionHeaderAccountMenu', () => {
             'terminal:auto',
             'terminal:profile:openai-codex:second',
             'terminal:profile:openai-codex:first',
-            'terminal:native',
             'terminal:manage:codex',
         ]);
         expect(codexHook.getCurrent().items.find((item) => item.id === 'terminal:profile:openai-codex:second')?.subtitle)

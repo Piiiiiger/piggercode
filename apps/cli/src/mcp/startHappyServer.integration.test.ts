@@ -14,6 +14,12 @@ import { registerExecutionRunHandlers } from '@/rpc/handlers/executionRuns';
 import { PIGGERCODE_MCP_ACTION_SPECS_RESOURCE_URI } from '@/mcp/resources/registerHappierMcpResources';
 import { startHappyServer, type HappyMcpSessionClient } from '@/mcp/startHappyServer';
 
+// The daemon is a separate process: it chooses and materializes the PiggerCode account a Codex or Claude run uses.
+vi.mock('@/daemon/controlClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/daemon/controlClient')>()),
+  ...(await import('@/daemon/connectedServices/runsBridge/fakeDaemonRunAccounts.testkit')).fakeDaemonRunAccounts(),
+}));
+
 const env = process.env;
 
 function createStaticBackend(responseText: string): AgentBackend {

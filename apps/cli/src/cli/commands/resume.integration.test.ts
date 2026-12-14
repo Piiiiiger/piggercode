@@ -45,6 +45,11 @@ describe('piggercode resume command (integration)', () => {
           path: '/tmp/happier-resume-integration',
           flavor: 'claude',
           claudeSessionId: 'claude_vendor_session_1',
+          // Resumed in this terminal's process, a Claude session runs on a PiggerCode account it can use there.
+          connectedServices: {
+            v: 1,
+            bindingsByServiceId: { anthropic: { source: 'connected', selection: 'profile', profileId: 'key-1' } },
+          },
         },
         dek,
       ),
@@ -165,6 +170,7 @@ describe('piggercode resume command (integration)', () => {
       chdirFn: (nextDir) => {
         observedChdir = nextDir;
       },
+      resolveDirectConnectedServiceEnvironmentFn: async () => null,
     });
 
     expect(requestCount).toBe(1);

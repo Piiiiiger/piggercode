@@ -24,6 +24,7 @@ import {
   type ConnectedServiceBindingSelection,
   type ConnectedServicesBindingsV1,
 } from './parseConnectedServicesBindings';
+import { agentConnectedServiceIds } from './agentConnectedServiceIds';
 import { resolveConnectedServiceCredentialsWithRevisions } from '@/cloud/connectedServices/resolveConnectedServiceCredentials';
 import {
   materializeConnectedServicesForSpawn,
@@ -1303,7 +1304,11 @@ export async function resolveConnectedServiceAuthForSpawn(params: Readonly<{
   releaseNativeCredentialLaunchHolds: () => void;
 }> | null> {
   params.signal?.throwIfAborted();
-  const selections = parseConnectedServiceBindingSelections(params.connectedServicesBindingsRaw);
+  // A launch uses only its agent's own services. A binding for another provider's service (a hand-written
+  // `--auth-json`, an action request) is ignored: it is not checked, read, written or recorded for this launch.
+  const agentServiceIds = agentConnectedServiceIds(params.agentId);
+  const selections = parseConnectedServiceBindingSelections(params.connectedServicesBindingsRaw)
+    .filter((selection) => agentServiceIds.has(selection.serviceId));
   if (selections.length === 0) return null;
   for (const selection of selections) {
     // Before any credential is read: subscription logins launch only on the managing machine.
@@ -1446,6 +1451,11 @@ export async function resolveConnectedServiceAuthForSpawn(params: Readonly<{
             throw new Error('connected_service_existing_state_materialization_unavailable');
           }
           launchHolds.release();
+          // A launch with a connected account that yields no account environment would start on the machine's own
+          // CLI login instead: refuse it.
+          if (params.materializationPurpose !== 'probe') {
+            throw new Error('connected_service_materialization_unavailable');
+          }
           return null;
         }
         return {

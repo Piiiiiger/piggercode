@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  ConnectedServiceBindingsV1Schema,
   ConnectedServiceIdSchema,
   ConnectedServiceProfileIdSchema,
 } from '../connect/connectedServiceBindings.js';
@@ -9,8 +10,13 @@ export const TerminalAccountSwitchReasonSchema = z.enum(['exhausted', 'low', 're
 export type TerminalAccountSwitchReason = z.infer<typeof TerminalAccountSwitchReasonSchema>;
 
 /**
- * User-chosen account assignment for a native-terminal Codex or Claude conversation (`terminalAccountAssignmentV1`
- * on session metadata). Concrete `metadata.connectedServices` holds the active materialized profile or `{ source: 'native' }`.
+ * User-chosen account assignment for a Codex or Claude conversation (`terminalAccountAssignmentV1` on session
+ * metadata): automatic selection among the account's PiggerCode logins, or one of them. Concrete
+ * `metadata.connectedServices` holds the active materialized profile.
+ *
+ * Sessions never run on the server's own CLI login (the owner's decision, 2026-12-14). Apps before that offered it
+ * as `mode: 'native'`, and stored sessions and new-session drafts may still hold it: it is read as automatic
+ * selection, keeping its time, so every reader (spawn, runner, daemon, app) sees the same thing.
  */
 export const TerminalAccountAssignmentV1Schema = z.discriminatedUnion('mode', [
   z.object({
@@ -30,8 +36,12 @@ export const TerminalAccountAssignmentV1Schema = z.discriminatedUnion('mode', [
     profileId: ConnectedServiceProfileIdSchema,
     assignedAtMs: z.number().int().nonnegative(),
   }),
-]);
-export type TerminalAccountAssignmentV1 = z.infer<typeof TerminalAccountAssignmentV1Schema>;
+]).transform((assignment) => (
+  assignment.mode === 'native'
+    ? { v: 1 as const, mode: 'auto' as const, assignedAtMs: assignment.assignedAtMs }
+    : assignment
+));
+export type TerminalAccountAssignmentV1 = z.output<typeof TerminalAccountAssignmentV1Schema>;
 
 export const TerminalRuntimeAccountSelectionV1Schema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('native') }),
@@ -62,7 +72,7 @@ export const TerminalAccountSwitchStateV1Schema = z.object({
 });
 export type TerminalAccountSwitchStateV1 = z.infer<typeof TerminalAccountSwitchStateV1Schema>;
 
-/** Session RPC (app to runner): assign an account (`profile` / `native`) or return to automatic selection (`auto`). */
+/** Session RPC (app to runner): assign an account (`profile`) or return to automatic selection (`auto`). */
 export const TERMINAL_ACCOUNT_ASSIGN_RPC_METHOD = 'terminal.accountSwitch.assign';
 
 export const TerminalAccountAssignRequestV1Schema = z.object({
@@ -176,3 +186,23 @@ export const TerminalAccountSessionResponseV1Schema = z.discriminatedUnion('ok',
   }),
 ]);
 export type TerminalAccountSessionResponseV1 = z.infer<typeof TerminalAccountSessionResponseV1Schema>;
+
+/**
+ * A Codex or Claude launch the daemon does not start itself (an execution run, or the agent typed in a terminal)
+ * asks the daemon which PiggerCode account it runs on, when nothing chose one: the daemon's terminal account
+ * broker decides, as for the sessions it starts.
+ */
+export const TerminalAccountLaunchRequestV1Schema = z.object({
+  agentId: z.enum(['codex', 'claude']),
+  /** One per launch; the daemon counts the launch against the chosen account for a while. */
+  launchKey: z.string().trim().min(1),
+  assignment: TerminalAccountAssignmentV1Schema.optional(),
+});
+export type TerminalAccountLaunchRequestV1 = z.infer<typeof TerminalAccountLaunchRequestV1Schema>;
+
+export const TerminalAccountLaunchResponseV1Schema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), bindings: ConnectedServiceBindingsV1Schema }),
+  /** No account can run it now; `errorMessage` says why, for the person starting it. */
+  z.object({ ok: z.literal(false), errorCode: z.string().trim().min(1), errorMessage: z.string().trim().min(1) }),
+]);
+export type TerminalAccountLaunchResponseV1 = z.infer<typeof TerminalAccountLaunchResponseV1Schema>;

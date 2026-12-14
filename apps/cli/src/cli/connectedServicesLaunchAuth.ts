@@ -6,7 +6,6 @@ import {
 
 export type ConnectedServicesLaunchAuthIntent =
   | Readonly<{ kind: 'default' }>
-  | Readonly<{ kind: 'native' }>
   | Readonly<{
       kind: 'connected';
       serviceId: string | null;
@@ -16,7 +15,7 @@ export type ConnectedServicesLaunchAuthIntent =
 
 function invalidLaunchAuth(message: string): never {
   throw new Error(
-    `${message} Expected default, native, cs:<id>, cs:group:<id>, cs:profile:<id>, `
+    `${message} Expected default, cs:<id>, cs:group:<id>, cs:profile:<id>, `
     + 'cs:<serviceId>:group:<id>, or cs:<serviceId>:profile:<id>.',
   );
 }
@@ -30,7 +29,12 @@ function readNonBlank(value: string | undefined, message: string): string {
 export function parseConnectedServicesLaunchAuth(raw: string): ConnectedServicesLaunchAuthIntent {
   const normalized = raw.trim();
   if (normalized === 'default') return { kind: 'default' };
-  if (normalized === 'native') return { kind: 'native' };
+  if (normalized === 'native') {
+    // Codex and Claude no longer run on the machine's own CLI login (the owner's decision, 2026-12-14).
+    return invalidLaunchAuth(
+      'The machine\'s own CLI login ("native") is no longer used: sessions run on PiggerCode accounts.',
+    );
+  }
   if (!normalized.startsWith('cs:')) {
     return invalidLaunchAuth(`Invalid connected-services auth selector "${normalized}".`);
   }
@@ -149,13 +153,6 @@ export function resolveConnectedServicesLaunchAuth(params: Readonly<{
   if (params.supportedServiceIds.length === 0) {
     throw new Error('connected_service_auth_unsupported');
   }
-  if (params.intent.kind === 'native') {
-    return ConnectedServiceBindingsV1Schema.parse({
-      v: 1,
-      bindingsByServiceId: nativeBindings(params.supportedServiceIds),
-    });
-  }
-
   const connectedIntent = params.intent;
   const supported = new Set(params.supportedServiceIds);
   const matches = readInventoryCandidates(params.inventory).filter((candidate) => (

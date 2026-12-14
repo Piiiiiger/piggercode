@@ -35,6 +35,10 @@ import {
   resolveDirectConnectedServiceEnvironment,
 } from '@/cli/connectedServices/resolveDirectConnectedServiceEnvironment';
 import { resolveDirectCliConnectedServiceBindings } from '@/cli/connectedServices/resolveDirectCliConnectedServiceBindings';
+import {
+  inheritsDirectLaunchAccount,
+  requireDirectLaunchAccount,
+} from '@/daemon/connectedServices/terminalSwitch/ensureConnectedLaunchBindings';
 import { PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY } from '@/agent/runtime/sessionConnectedServicesBindingsEnv';
 import { fail } from '@piggercode/cli-common/output';
 
@@ -138,7 +142,7 @@ ${chalk.bold('PiggerCode session options:')}
   --permission-mode <mode>       Set PiggerCode permission intent (read_only, default, auto, yolo)
   --agent-mode <mode-id>          Select a provider session mode
   --launch-profile <id-or-name>  Apply a saved launch profile
-  --auth <default|native|cs:id>   Choose session authentication
+  --auth <default|cs:id>          Choose session authentication
   --refresh-settings            Refresh account settings before starting
   --resume <session-id>          Resume a provider session
 
@@ -198,6 +202,9 @@ ${chalk.bold.cyan(`${agentId} CLI Options (from \`${providerHelpCommand}\`):`)}
       if (nativeTerminal && !params.loadNativeTerminal) {
         throw new Error(`${agentId ?? 'This agent'} has no terminal sessions.`);
       }
+      // The daemon starts a Codex terminal session on a PiggerCode account; typed here, it would run on the
+      // machine's own CLI login.
+      if (nativeTerminal && startedBy !== 'daemon' && agentId) requireDirectLaunchAccount(agentId, null);
       if (!nativeTerminal && !params.loadRun) {
         throw new Error(`${agentId ?? 'This agent'} has no chat sessions.`);
       }
@@ -312,7 +319,10 @@ ${chalk.bold.cyan(`${agentId} CLI Options (from \`${providerHelpCommand}\`):`)}
           startedBy !== 'daemon'
           && agentIdForProfiles !== undefined
           && accountSettingsContext !== null
-          && !process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY];
+          && !inheritsDirectLaunchAccount(
+            agentIdForProfiles,
+            process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY],
+          );
         if (shouldResolveDirectConnectedServices) {
           if (!accountSettingsContext) {
             throw new Error('connected_service_auth_unsupported');

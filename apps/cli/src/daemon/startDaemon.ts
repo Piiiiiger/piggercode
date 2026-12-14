@@ -446,7 +446,9 @@ import { resolveConnectedServiceQuotasDaemonOptions } from './connectedServices/
 import { resolveConnectedServicesQuotasDaemonEnabled } from './connectedServices/quotas/resolveConnectedServicesQuotasDaemonEnabled';
 import { createAgyAccountBroker } from '@/backends/agy/accounts/agyAccountBroker';
 import {
+  agentWhoseLaunchAccountBrokerChooses,
   buildConcreteConnectedServiceBindingsForSelection,
+  describeTerminalLaunchRefusal,
   createTerminalConnectedAccountBroker,
 } from './connectedServices/terminalSwitch/terminalConnectedAccountBroker';
 import { stripInheritedConnectedServiceEnvironment } from './connectedServices/connectedServiceChildEnvironment';
@@ -1929,7 +1931,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             }),
           }));
         },
-        canLaunchService: async (serviceId) => (await connectedServiceManagement.decideLaunch(serviceId)).allowed,
+        decideLaunch: (serviceId) => connectedServiceManagement.decideLaunch(serviceId),
         readQuotaSnapshot: (serviceId, profileId) =>
           connectedServiceRuntimeQuotaSnapshots.getSnapshotEntry({ serviceId, profileId })?.snapshot ?? null,
         readAccountUsageSnapshot: (serviceId, profileId) =>
@@ -1950,16 +1952,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
           await connectedServiceQuotasCoordinator.tickOnce().catch(() => undefined);
         },
         prepareTargetSwitch: async (prepInput) => {
-          if (prepInput.target.kind === 'native') {
-            return {
-              ok: true,
-              preparedEnv: {},
-              releaseHold: null,
-              cleanupOnFailure: null,
-              cleanupOnExit: null,
-              materializationIdentity: null,
-            };
-          }
+          // Sessions never move onto the machine's own CLI login (the broker never picks it).
+          if (prepInput.target.kind === 'native') return { ok: false, errorCode: 'machine_login_not_used' };
           const tracked =
             pidToTrackedSession.get(prepInput.runnerPid)
             ?? Array.from(pidToTrackedSession.values()).find((t) => t.happySessionId === prepInput.sessionId)
@@ -3879,26 +3873,30 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   (typeof sessionId === 'string' ? sessionId.trim() : '') ||
                   undefined;
 
-                if (
-                  normalizedOptions.nativeTerminal === true
-                  && (catalogAgentId === 'codex' || catalogAgentId === 'claude')
-                ) {
-                  const explicitParsed = ConnectedServiceBindingsV1Schema.safeParse(normalizedOptions.connectedServices);
+                const explicitParsed = ConnectedServiceBindingsV1Schema.safeParse(normalizedOptions.connectedServices);
+                const explicitBindings = explicitParsed.success ? explicitParsed.data : null;
+                let brokerBoundLaunchAccount = false;
+                const brokerLaunchAgentId = agentWhoseLaunchAccountBrokerChooses({
+                  agentId: catalogAgentId,
+                  nativeTerminal: normalizedOptions.nativeTerminal === true,
+                  explicitBindings,
+                });
+                if (brokerLaunchAgentId) {
                   const launchChoice = await terminalConnectedAccountBroker.chooseLaunchSelection({
-                    agentId: catalogAgentId,
+                    agentId: brokerLaunchAgentId,
                     sessionKey: connectedServiceAuthSessionId ?? fallbackMaterializationKey,
                     assignment: normalizedOptions.terminalAccountAssignmentV1 ?? null,
-                    explicitBindings: explicitParsed.success ? explicitParsed.data : null,
+                    explicitBindings,
                   });
-                  if (launchChoice.kind === 'none') {
+                  const launchRefusal = describeTerminalLaunchRefusal(launchChoice);
+                  if (launchRefusal) {
                     return {
                       type: 'error',
                       errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-                      errorMessage:
-                        'No usable connected account can run this session. Reconnect an account under Accounts & usage or select Local CLI login.',
+                      errorMessage: launchRefusal,
                     };
                   }
-                  if (launchChoice.kind === 'native' || launchChoice.kind === 'profile') {
+                  if (launchChoice.kind === 'profile') {
                     const prevUpdatedAt =
                       typeof normalizedOptions.connectedServicesUpdatedAt === 'number'
                       && Number.isFinite(normalizedOptions.connectedServicesUpdatedAt)
@@ -3909,6 +3907,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       connectedServices: launchChoice.bindings,
                       connectedServicesUpdatedAt: Math.max(Date.now(), prevUpdatedAt + 1),
                     };
+                    brokerBoundLaunchAccount = true;
                   }
                 }
 
@@ -3926,7 +3925,11 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       const normalizedConnectedServiceBindings = readConnectedServiceBindingsOrEmpty(
                         normalizedOptions.connectedServices,
                       );
-                      const canRepairMissingIdentity = (Boolean(effectiveResume) || normalizedOptions.nativeTerminal === true) && Object.values(
+                      // An account the broker bound for this launch (an existing session that ran on the machine's own
+                      // CLI login before) is recorded on the session with a fresh identity, as a terminal session's is.
+                      const canRepairMissingIdentity = (
+                        Boolean(effectiveResume) || normalizedOptions.nativeTerminal === true || brokerBoundLaunchAccount
+                      ) && Object.values(
                         normalizedConnectedServiceBindings.bindingsByServiceId,
                       ).some((binding) => binding.source === 'connected');
                       if (!canRepairMissingIdentity) {
@@ -7884,6 +7887,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       handleAgyLaunchAccount: agyAccountBroker.chooseLaunchAccount,
       handleAgyAccountSession: agyAccountBroker.handleSession,
       handleTerminalAccountSession: terminalConnectedAccountBroker.handleSession,
+      handleTerminalAccountLaunch: terminalConnectedAccountBroker.handleLaunch,
       handleConnectedServiceQuotaRecoveryCreditConsume: async (input) => {
         if (!connectedServiceQuotasCoordinator) {
           return {

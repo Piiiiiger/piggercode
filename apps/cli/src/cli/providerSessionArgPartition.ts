@@ -159,7 +159,7 @@ export function partitionProviderSessionArgs(options: ProviderSessionArgPartitio
       if (connectedServicesAuthRaw !== undefined) {
         fail('Choose only one of --auth or --connected-services.');
       }
-      connectedServicesAuthRaw = readRequiredValue(args, i, `${arg} (expected: default|native|cs:<id>)`);
+      connectedServicesAuthRaw = readRequiredValue(args, i, `${arg} (expected: default|cs:<id>)`);
       i += 1;
       continue;
     }

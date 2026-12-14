@@ -1,3 +1,6 @@
+import { readCredentials } from '@/persistence';
+
+import { prepareExecutionRunConnectedServices } from '../runtime/prepareExecutionRunConnectedServices';
 import { runEphemeralExecutionRunTextPrompt, type EphemeralExecutionRunTextPromptBackendFactory } from '../runtime/runEphemeralExecutionRunTextPrompt';
 import { createExecutionRunTextPromptBackendForTarget } from './createExecutionRunTextPromptBackendForTarget';
 
@@ -27,43 +30,65 @@ export async function runEphemeralExecutionRunTextPromptWithRunnerConfig(params:
   if (!backendTarget) return '';
   const modelId = normalizeNonEmptyString(params.runner?.modelId) ?? undefined;
   const permissionMode = normalizeNonEmptyString(params.runner?.permissionMode) ?? 'no_tools';
-  const resolved = params.createBackend
-    ? {
-        backendId: backendTarget.agentId,
-        backend: params.createBackend({
-          cwd: params.cwd,
-          runId: `${params.intent}_${Date.now()}`,
+  const credentials = (await readCredentials().catch(() => null)) ?? null;
+  // Like any execution run, a Codex or Claude task runs on a PiggerCode account (the account's default for the
+  // agent, else the one the daemon chooses), never on the machine's own CLI login; with no account it fails.
+  const connectedServices = await prepareExecutionRunConnectedServices({
+    backendTarget,
+    credentials,
+    cwd: params.cwd,
+    sessionId: params.sessionId,
+  });
+  const connectedServicesEnv = connectedServices?.env ?? null;
+  const connectedServicesCleanup = connectedServices?.cleanup ?? null;
+  try {
+    const resolved = params.createBackend
+      ? {
           backendId: backendTarget.agentId,
+          backend: params.createBackend({
+            cwd: params.cwd,
+            runId: `${params.intent}_${Date.now()}`,
+            backendId: backendTarget.agentId,
+            backendTarget,
+            modelId,
+            permissionMode,
+            ...(connectedServicesEnv ? { connectedServicesEnv } : {}),
+            ...(connectedServicesCleanup ? { connectedServicesCleanup } : {}),
+            start: {
+              sessionId: params.sessionId,
+              intent: params.intent,
+              retentionPolicy: 'ephemeral' as const,
+            },
+          }),
+        }
+      : await createExecutionRunTextPromptBackendForTarget({
+          cwd: params.cwd,
+          sessionId: params.sessionId,
           backendTarget,
           modelId,
           permissionMode,
-          start: {
-            sessionId: params.sessionId,
-            intent: params.intent,
-            retentionPolicy: 'ephemeral' as const,
-          },
-        }),
-      }
-    : await createExecutionRunTextPromptBackendForTarget({
-        cwd: params.cwd,
-        sessionId: params.sessionId,
-        backendTarget,
-        modelId,
-        permissionMode,
-        intent: params.intent,
-      });
+          intent: params.intent,
+          credentials,
+          connectedServicesEnv,
+          connectedServicesCleanup,
+        });
 
-  return await runEphemeralExecutionRunTextPrompt({
-    cwd: params.cwd,
-    sessionId: params.sessionId,
-    backendId: resolved.backendId,
-    backendTarget,
-    modelId,
-    permissionMode,
-    intent: params.intent,
-    prompt: params.prompt,
-    createBackend: () => resolved.backend,
-    configureSession: resolved.configureSession,
-    timeoutMs: params.timeoutMs,
-  });
+    return await runEphemeralExecutionRunTextPrompt({
+      cwd: params.cwd,
+      sessionId: params.sessionId,
+      backendId: resolved.backendId,
+      backendTarget,
+      modelId,
+      permissionMode,
+      intent: params.intent,
+      prompt: params.prompt,
+      createBackend: () => resolved.backend,
+      configureSession: resolved.configureSession,
+      timeoutMs: params.timeoutMs,
+    });
+  } finally {
+    // The run's backend releases the account when it is disposed; one that never got that far is released here
+    // (releasing twice is a no-op).
+    await connectedServicesCleanup?.();
+  }
 }

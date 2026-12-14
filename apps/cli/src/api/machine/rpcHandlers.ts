@@ -18,6 +18,7 @@ import { RpcError } from '@piggercode/protocol/rpcErrors';
 import {
   AcpConfigOptionOverridesV1Schema,
   AgentRuntimeDescriptorV1Schema,
+  AgyAccountAssignmentV1Schema,
   BackendTargetRefSchema,
   ConnectedServiceBindingsV1Schema,
   PendingFirstInputV1Schema,
@@ -37,6 +38,7 @@ import {
   SessionMcpSelectionV1Schema,
   SessionRunnerStatusGetRequestV1Schema,
   SessionSpawnSourceContextV1Schema,
+  TerminalAccountAssignmentV1Schema,
   getActionSpec,
   type ConnectedServiceBindingsV1,
   type SessionForkRpcResult,
@@ -727,6 +729,8 @@ export function registerMachineRpcHandlers(params: Readonly<{
       resume,
       connectedServices,
       connectedServicesUpdatedAt,
+      terminalAccountAssignmentV1,
+      agyAccountAssignmentV1,
       transcriptStorage,
       attachMetadataIdentityPolicy,
       permissionMode,
@@ -792,6 +796,18 @@ export function registerMachineRpcHandlers(params: Readonly<{
     const normalizedExecutionAuthorization = (() => {
       if (executionAuthorization === undefined) return undefined;
       const parsed = SpawnSessionExecutionAuthorizationSchema.safeParse(executionAuthorization);
+      return parsed.success ? parsed.data : undefined;
+    })();
+    // The account the person chose for the session (fixed, or automatic); without it the session would treat a
+    // fixed account as automatic and could move off it.
+    const normalizedTerminalAccountAssignment = (() => {
+      if (terminalAccountAssignmentV1 === undefined || terminalAccountAssignmentV1 === null) return undefined;
+      const parsed = TerminalAccountAssignmentV1Schema.safeParse(terminalAccountAssignmentV1);
+      return parsed.success ? parsed.data : undefined;
+    })();
+    const normalizedAgyAccountAssignment = (() => {
+      if (agyAccountAssignmentV1 === undefined || agyAccountAssignmentV1 === null) return undefined;
+      const parsed = AgyAccountAssignmentV1Schema.safeParse(agyAccountAssignmentV1);
       return parsed.success ? parsed.data : undefined;
     })();
     const normalizedInitialGoal = (() => {
@@ -917,6 +933,8 @@ export function registerMachineRpcHandlers(params: Readonly<{
       resume: normalizedResume,
       connectedServices,
       connectedServicesUpdatedAt,
+      ...(normalizedTerminalAccountAssignment ? { terminalAccountAssignmentV1: normalizedTerminalAccountAssignment } : {}),
+      ...(normalizedAgyAccountAssignment ? { agyAccountAssignmentV1: normalizedAgyAccountAssignment } : {}),
       transcriptStorage: normalizedTranscriptStorage,
       attachMetadataIdentityPolicy: normalizedAttachMetadataIdentityPolicy,
       permissionMode: normalizedPermissionMode,
@@ -1593,6 +1611,7 @@ export function registerMachineRpcHandlers(params: Readonly<{
 
     const inheritedForkOverrides = resolveForkInheritedOverridesFromMetadata(parentMetadata, agentRaw);
     const connectedServiceForkLaunchContext = createConnectedServiceForkLaunchContext({
+      agentId: agentRaw,
       inherited: inheritedForkOverrides,
     });
     const inheritedForkSpawnOverrides = {

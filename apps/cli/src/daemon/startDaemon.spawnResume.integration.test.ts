@@ -27,6 +27,7 @@ import {
   parseSessionConnectedServicesBindingsJson,
 } from '@/agent/runtime/sessionConnectedServicesBindingsEnv';
 import { waitForSessionWebhook } from './spawn/waitForSessionWebhook';
+import { ConnectedServiceManagementDeniedError } from './connectedServices/management/connectedServiceManagement';
 import { readPendingFirstInputFromEnv } from './spawn/pendingFirstInput';
 import type { ConnectedServicesMaterializationDiagnostic } from './connectedServices/materialize/providerMaterializerTypes';
 import { ConnectedServiceAuthGroupQuotaProbeIncompleteError } from './connectedServices/accountGroups/switching/ConnectedServiceAuthGroupSwitchCoordinator';
@@ -190,6 +191,27 @@ const resolveConnectedServiceAuthForSpawnMock = vi.hoisted(() => vi.fn(async ():
   cleanupOnFailure: null,
   cleanupOnExit: null,
 })));
+// The relay's list of the account's PiggerCode logins (a network boundary): one API-key account for Codex and one
+// for Claude, the accounts `withPersonsAccountChoice` names.
+const listPersonsApiKeyAccounts = vi.hoisted(() => async (params: { serviceId: string }): Promise<{
+  serviceId: string;
+  profiles: Array<{ profileId: string; status: 'connected' | 'needs_reauth'; kind?: 'oauth' | 'token' | null }>;
+}> => ({
+  serviceId: params.serviceId,
+  profiles: params.serviceId === 'openai' || params.serviceId === 'anthropic'
+    ? [{ profileId: 'key-1', status: 'connected', kind: 'token' }]
+    : [],
+}));
+const listConnectedServiceProfilesMock = vi.hoisted(() => vi.fn(listPersonsApiKeyAccounts));
+// A Codex session as every Codex session is: on one of the person's PiggerCode accounts (the API-key account the relay
+// lists), with the materialization identity recorded at its first launch.
+const CODEX_SESSION_ON_ACCOUNT = {
+  connectedServices: {
+    v: 1,
+    bindingsByServiceId: { openai: { source: 'connected', selection: 'profile', profileId: 'key-1' } },
+  },
+  connectedServiceMaterializationIdentityV1: { v: 1, id: 'csm_fixture_codex_session', createdAtMs: 1 },
+} as const;
 const updateSessionMetadataWithRetryMock = vi.hoisted(() => vi.fn(async (params: {
   rawSession: { metadataVersion?: number };
   updater: (metadata: Record<string, unknown>) => Record<string, unknown>;
@@ -270,6 +292,7 @@ const harness = vi.hoisted(() => {
   let resolveShutdown: ((value: { source: ShutdownSource; errorMessage?: string }) => void) | null = null;
   let requestShutdownRef: ((source: ShutdownSource, errorMessage?: string) => void) | null = null;
   let spawnSessionRef: ((options: any, hooks?: any) => Promise<any>) | null = null;
+  let spawnSessionAsSentRef: ((options: any, hooks?: any) => Promise<any>) | null = null;
   let stopSessionRef: ((sessionId: string) => Promise<import('./sessions/stopSessionContract').StopSessionResult>) | null = null;
   let prepareStopSessionRef: ((child: any) => Promise<void> | void) | null = null;
   let beforeShutdownRef: (() => Promise<void>) | null = null;
@@ -288,6 +311,21 @@ const harness = vi.hoisted(() => {
     pendingVersion: number;
     source: 'changes' | 'live';
   }) => Promise<void> | void) | null = null;
+
+  // Codex and Claude launch only on a PiggerCode account (never the machine's own CLI login). A launch request here
+  // that names none stands for one whose account the person chose in the app: the API-key account the relay lists.
+  // Tests about the account choice send their request as it is (`waitForSpawnSessionRegistration({ asSent: true })`).
+  const withPersonsAccountChoice = (options: any): any => {
+    const agentId = options?.backendTarget?.kind === 'builtInAgent' ? options.backendTarget.agentId : null;
+    const serviceId = agentId === 'codex' ? 'openai' : agentId === 'claude' ? 'anthropic' : null;
+    if (!serviceId || options.connectedServices !== undefined || options.terminalAccountAssignmentV1 !== undefined) {
+      return options;
+    }
+    return {
+      ...options,
+      terminalAccountAssignmentV1: { v: 1, mode: 'profile', serviceId, profileId: 'key-1', assignedAtMs: 1 },
+    };
+  };
 
   const createDaemonShutdownController = vi.fn(() => {
     const resolvesWhenShutdownRequested = new Promise<{ source: ShutdownSource; errorMessage?: string }>((resolve) => {
@@ -334,9 +372,11 @@ const harness = vi.hoisted(() => {
     createDaemonShutdownController,
     requestShutdown: (source: ShutdownSource) => requestShutdownRef?.(source),
     setSpawnSession: (fn: (options: any, hooks?: any) => Promise<any>) => {
-      spawnSessionRef = fn;
+      spawnSessionAsSentRef = fn;
+      spawnSessionRef = (options, hooks) => fn(withPersonsAccountChoice(options), hooks);
     },
     getSpawnSession: () => spawnSessionRef,
+    getSpawnSessionAsSent: () => spawnSessionAsSentRef,
     setResolveSpawnSessionByNonce: (fn: (spawnNonce: string) => Promise<unknown> | unknown) => {
       resolveSpawnSessionByNonceRef = fn;
     },
@@ -377,6 +417,7 @@ const harness = vi.hoisted(() => {
     }) => await pendingSessionActivationHintListenerRef?.(hint),
     resetControlRefs: () => {
       spawnSessionRef = null;
+      spawnSessionAsSentRef = null;
       stopSessionRef = null;
       prepareStopSessionRef = null;
       beforeShutdownRef = null;
@@ -389,11 +430,13 @@ const harness = vi.hoisted(() => {
   };
 });
 
-async function waitForSpawnSessionRegistration() {
-  let spawnSession = harness.getSpawnSession();
+/** The daemon's spawn handler; `asSent` sends each request exactly as given, without the person's account choice. */
+async function waitForSpawnSessionRegistration(options: Readonly<{ asSent?: boolean }> = {}) {
+  const read = () => (options.asSent ? harness.getSpawnSessionAsSent() : harness.getSpawnSession());
+  let spawnSession = read();
   for (let attempt = 0; attempt < 500 && !spawnSession; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5));
-    spawnSession = harness.getSpawnSession();
+    spawnSession = read();
   }
   if (!spawnSession) {
     throw new Error('Expected spawnSession to be registered');
@@ -405,6 +448,7 @@ vi.mock('@/api/api', () => ({
   ApiClient: {
     create: vi.fn(async () => ({
       machineSyncClient: () => harness.apiMachine,
+      listConnectedServiceProfiles: listConnectedServiceProfilesMock,
     })),
   },
   isMachineContentPublicKeyMismatchError: vi.fn(() => false),
@@ -691,6 +735,15 @@ vi.mock('@/persistence', async (importOriginal) => ({
 
 vi.mock('@/session/metadata/updateSessionMetadataWithRetry', () => ({
   updateSessionMetadataWithRetry: updateSessionMetadataWithRetryMock,
+}));
+
+// The relay's account profile (a network boundary), read when a session on an account reports ready: no account
+// groups and no credential revisions to apply here.
+vi.mock('@/api/accountProfile', () => ({
+  fetchAccountProfile: async () => ({
+    connectedServicesV2: [],
+    connectedServiceCredentialRevisionsV1: [],
+  }),
 }));
 
 vi.mock('./connectedServices/resolveConnectedServiceAuthForSpawn', async (importOriginal) => {
@@ -1229,6 +1282,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         flavor: 'codex',
         codexSessionId: 'vendor-plain-1',
         path: '/tmp',
+        ...CODEX_SESSION_ON_ACCOUNT,
       }),
       dataEncryptionKey: null,
       pendingCount: 1,
@@ -1326,6 +1380,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         flavor: 'codex',
         codexSessionId: 'vendor-reconnect-1',
         path: '/tmp',
+        ...CODEX_SESSION_ON_ACCOUNT,
       }),
       dataEncryptionKey: null,
       machineId: 'machine-1',
@@ -2352,14 +2407,15 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         throw new Error('Expected daemon session spawn to capture the launched child environment');
       }
 
-      expect(launchedEnv?.CLAUDE_CONFIG_DIR).toBe('/tmp/claude-config');
+      // The Claude child runs on its PiggerCode account: its config dir is the account's, never the machine's own.
+      expect(launchedEnv?.CLAUDE_CONFIG_DIR).toBe('/tmp/claude-connected');
 
       const trackedSessions = trackedSessionCapture.current;
       if (!trackedSessions) {
         throw new Error('Expected tracked session map from webhook wiring');
       }
 
-      expect(trackedSessions.get(12345)?.spawnOptions?.environmentVariables?.CLAUDE_CONFIG_DIR).toBe('/tmp/claude-config');
+      expect(trackedSessions.get(12345)?.spawnOptions?.environmentVariables?.CLAUDE_CONFIG_DIR).toBe('/tmp/claude-connected');
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -5373,6 +5429,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
           backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
           existingSessionId: 'sess-pre-resolved-1',
           existingSessionAttachPayload: { v: 2, encryptionMode: 'plain' } as any,
+          ...CODEX_SESSION_ON_ACCOUNT,
         }),
       ).resolves.toEqual({
         type: 'success',
@@ -7045,14 +7102,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       run = startDaemon();
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      let spawnSession = harness.getSpawnSession();
-      for (let attempt = 0; attempt < 10 && !spawnSession; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        spawnSession = harness.getSpawnSession();
-      }
-      if (!spawnSession) {
-        throw new Error('Expected spawnSession to be registered');
-      }
+      const spawnSession = await waitForSpawnSessionRegistration({ asSent: true });
 
       const result = await spawnSession({
         directory: '/tmp',
@@ -7087,6 +7137,204 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         harness.requestShutdown('happier-cli');
         await run?.catch(() => {});
       }
+      if (refreshEnvOriginal === undefined) {
+        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+      } else {
+        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
+      }
+      await restoreDaemonExitBoundary(exitSpy);
+    }
+  });
+
+  it('refuses a Codex launch naming no account on a machine that cannot use a subscription account now, starting nothing on the machine login', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
+    const materializationsBefore = resolveConnectedServiceAuthForSpawnMock.mock.calls.length;
+
+    let run: Promise<unknown> | null = null;
+    let shutdownRequested = false;
+    try {
+      const { startDaemon } = await import('./startDaemon');
+      run = startDaemon();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const spawnSession = await waitForSpawnSessionRegistration({ asSent: true });
+
+      // A request naming neither an account nor an assignment, as a resume, a pending activation or an automation
+      // sends it, on a machine whose account refresh is off: it uses no subscription account now, so the broker refuses.
+      const result = await spawnSession({
+        directory: '/tmp',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        token: 'token-from-spawn-options',
+      });
+
+      expect(result).toMatchObject({
+        type: 'error',
+        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
+        errorMessage: new ConnectedServiceManagementDeniedError({
+          serviceId: 'openai-codex',
+          reason: 'refresh_owner_unavailable',
+          managingMachineId: null,
+        }).message,
+      });
+      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(resolveConnectedServiceAuthForSpawnMock.mock.calls.length).toBe(materializationsBefore);
+
+      shutdownRequested = true;
+      harness.requestShutdown('happier-cli');
+      await run;
+    } finally {
+      if (!shutdownRequested) {
+        harness.requestShutdown('happier-cli');
+        await run?.catch(() => {});
+      }
+      if (refreshEnvOriginal === undefined) {
+        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+      } else {
+        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
+      }
+      await restoreDaemonExitBoundary(exitSpy);
+    }
+  });
+
+  it('records the account it chose, with a fresh identity, on an existing session that ran on the machine login', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
+    const fetchSessionDefault = vi.mocked(fetchSessionByIdCompat).getMockImplementation();
+    // No account and no provider conversation yet: the session ran on the machine's own CLI login.
+    vi.mocked(fetchSessionByIdCompat).mockImplementation(async () => createSessionRecordFixture({
+      id: 'sess_machine_login',
+      encryptionMode: 'plain',
+      metadata: JSON.stringify({ flavor: 'codex', path: '/tmp' }),
+      dataEncryptionKey: null,
+    }));
+    vi.mocked(waitForSessionWebhook).mockImplementationOnce((params) => completeReportedSession(params, 'sess_machine_login'));
+
+    let run: Promise<unknown> | null = null;
+    let shutdownRequested = false;
+    try {
+      const { startDaemon } = await import('./startDaemon');
+      run = startDaemon();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const spawnSession = await waitForSpawnSessionRegistration({ asSent: true });
+
+      const result = await spawnSession({
+        directory: '/tmp',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        existingSessionId: 'sess_machine_login',
+        token: 'token-from-spawn-options',
+        terminalAccountAssignmentV1: { v: 1, mode: 'profile', serviceId: 'openai', profileId: 'key-1', assignedAtMs: 1 },
+      });
+
+      expect(result).toEqual({ type: 'success', sessionId: 'sess_machine_login', runnerAcceptance: 'newly_accepted' });
+      const chosenAccount = {
+        v: 1,
+        bindingsByServiceId: { openai: { source: 'connected', selection: 'profile', profileId: 'key-1' } },
+      };
+      const authInput = (resolveConnectedServiceAuthForSpawnMock.mock.calls as unknown as ReadonlyArray<readonly [{
+        sessionId?: string;
+        connectedServicesBindingsRaw?: unknown;
+        connectedServiceMaterializationIdentityV1?: { id?: string };
+      }]>).map(([input]) => input).find((input) => input.sessionId === 'sess_machine_login');
+      expect(authInput?.connectedServicesBindingsRaw).toEqual(chosenAccount);
+      const identityId = authInput?.connectedServiceMaterializationIdentityV1?.id;
+      expect(identityId).toEqual(expect.any(String));
+      const persisted = updateSessionMetadataWithRetryMock.mock.calls
+        .map(([params]) => params as { sessionId?: string; updater: (metadata: Record<string, unknown>) => Record<string, unknown> })
+        .filter((params) => params.sessionId === 'sess_machine_login')
+        .map((params) => params.updater({}));
+      expect(persisted).toContainEqual(expect.objectContaining({
+        connectedServices: chosenAccount,
+        connectedServiceMaterializationIdentityV1: expect.objectContaining({ id: identityId }),
+      }));
+      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+
+      shutdownRequested = true;
+      harness.requestShutdown('happier-cli');
+      await run;
+    } finally {
+      if (!shutdownRequested) {
+        harness.requestShutdown('happier-cli');
+        await run?.catch(() => {});
+      }
+      vi.mocked(fetchSessionByIdCompat).mockImplementation(fetchSessionDefault!);
+      if (refreshEnvOriginal === undefined) {
+        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+      } else {
+        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
+      }
+      await restoreDaemonExitBoundary(exitSpy);
+    }
+  });
+
+  it('starts nothing, and removes what it materialized, when the account it chose cannot be recorded on the session', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
+    const fetchSessionDefault = vi.mocked(fetchSessionByIdCompat).getMockImplementation();
+    const persistDefault = updateSessionMetadataWithRetryMock.getMockImplementation();
+    const materializeDefault = resolveConnectedServiceAuthForSpawnMock.getMockImplementation();
+    // An existing session that ran on the machine's own CLI login: no account, no identity, no provider conversation.
+    vi.mocked(fetchSessionByIdCompat).mockImplementation(async () => createSessionRecordFixture({
+      id: 'sess_machine_login_unrecorded',
+      encryptionMode: 'plain',
+      metadata: JSON.stringify({ flavor: 'codex', path: '/tmp' }),
+      dataEncryptionKey: null,
+    }));
+    // The relay refuses the write that records the chosen account and its identity on the session.
+    updateSessionMetadataWithRetryMock.mockImplementation(async (params) => {
+      if ((params as { sessionId?: string }).sessionId === 'sess_machine_login_unrecorded') {
+        throw new Error('relay unavailable');
+      }
+      return await persistDefault!(params);
+    });
+    const removeMaterializedAccount = vi.fn();
+    resolveConnectedServiceAuthForSpawnMock.mockImplementation(async () => ({
+      env: { CODEX_HOME: '/tmp/codex-connected' },
+      cleanupOnFailure: removeMaterializedAccount,
+      cleanupOnExit: null,
+    }));
+
+    let run: Promise<unknown> | null = null;
+    let shutdownRequested = false;
+    try {
+      const { startDaemon } = await import('./startDaemon');
+      run = startDaemon();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const spawnSession = await waitForSpawnSessionRegistration({ asSent: true });
+
+      const result = await spawnSession({
+        directory: '/tmp',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        existingSessionId: 'sess_machine_login_unrecorded',
+        token: 'token-from-spawn-options',
+        terminalAccountAssignmentV1: { v: 1, mode: 'profile', serviceId: 'openai', profileId: 'key-1', assignedAtMs: 1 },
+      });
+
+      expect(result).toMatchObject({
+        type: 'error',
+        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
+        errorMessage: 'connected_service_materialization_identity_missing',
+      });
+      if (!isConnectedServiceUxDiagnosticSpawnErrorDetail(result.errorDetail)) {
+        throw new Error('expected connected-service diagnostic spawn detail');
+      }
+      expect(result.errorDetail.uxDiagnostic?.diagnostics?.reason).toBe('identity_repair_persist_failed');
+      expect(removeMaterializedAccount).toHaveBeenCalled();
+      expect(spawnHappyCLI).not.toHaveBeenCalled();
+
+      shutdownRequested = true;
+      harness.requestShutdown('happier-cli');
+      await run;
+    } finally {
+      if (!shutdownRequested) {
+        harness.requestShutdown('happier-cli');
+        await run?.catch(() => {});
+      }
+      vi.mocked(fetchSessionByIdCompat).mockImplementation(fetchSessionDefault!);
+      updateSessionMetadataWithRetryMock.mockImplementation(persistDefault!);
+      resolveConnectedServiceAuthForSpawnMock.mockImplementation(materializeDefault!);
       if (refreshEnvOriginal === undefined) {
         delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
       } else {

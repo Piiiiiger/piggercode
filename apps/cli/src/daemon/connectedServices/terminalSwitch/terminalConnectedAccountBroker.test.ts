@@ -1,7 +1,12 @@
-import type { ConnectedServiceId, ConnectedServiceQuotaSnapshotV1 } from '@piggercode/protocol';
+import {
+  TerminalAccountAssignmentV1Schema,
+  type ConnectedServiceId,
+  type ConnectedServiceQuotaSnapshotV1,
+} from '@piggercode/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  agentWhoseLaunchAccountBrokerChooses,
   createTerminalConnectedAccountBroker,
   type TerminalConnectedProfileSummary,
 } from './terminalConnectedAccountBroker';
@@ -37,8 +42,40 @@ function quota(
   } as unknown as ConnectedServiceQuotaSnapshotV1;
 }
 
+describe('agentWhoseLaunchAccountBrokerChooses', () => {
+  const profile = (serviceId: string, profileId: string) => ({
+    v: 1 as const,
+    bindingsByServiceId: { [serviceId]: { source: 'connected' as const, selection: 'profile' as const, profileId } },
+  });
+
+  it('chooses for every Codex or Claude launch except one that names an account of the agent, terminal sessions always', () => {
+    const decide = (agentId: string, nativeTerminal: boolean, explicitBindings: Parameters<typeof agentWhoseLaunchAccountBrokerChooses>[0]['explicitBindings']) =>
+      agentWhoseLaunchAccountBrokerChooses({ agentId, nativeTerminal, explicitBindings });
+
+    // A launch naming one of the agent's accounts (subscription or API key) keeps it.
+    expect(decide('codex', false, profile('openai-codex', 'work'))).toBeNull();
+    expect(decide('codex', false, profile('openai', 'key-1'))).toBeNull();
+    expect(decide('claude', false, {
+      v: 1,
+      bindingsByServiceId: { 'claude-subscription': { source: 'connected', selection: 'group', groupId: 'team' } },
+    })).toBeNull();
+
+    // Naming no account, the machine login, or only another provider's account: the broker chooses one.
+    expect(decide('codex', false, null)).toBe('codex');
+    expect(decide('codex', false, { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'native' } } })).toBe('codex');
+    expect(decide('claude', false, profile('openai-codex', 'work'))).toBe('claude');
+
+    // A terminal session goes through the broker even when it names an account: the broker goes on watching it.
+    expect(decide('codex', true, profile('openai-codex', 'work'))).toBe('codex');
+
+    // Agents without PiggerCode accounts launch as they are.
+    expect(decide('agy', false, null)).toBeNull();
+    expect(decide('agy', true, null)).toBeNull();
+  });
+});
+
 describe('createTerminalConnectedAccountBroker', () => {
-  it('chooses launch selection across auto, assigned profile, <5% fallback, and native mode', async () => {
+  it('chooses launch selection across auto, assigned profile, <5% fallback, and never the machine login', async () => {
     let profiles: TerminalConnectedProfileSummary[] = [
       { profileId: 'p-a', status: 'connected', priority: 0, createdAtMs: 1 },
       { profileId: 'p-b', status: 'connected', priority: 0, createdAtMs: 2 },
@@ -87,15 +124,19 @@ describe('createTerminalConnectedAccountBroker', () => {
       assignment: { v: 1, mode: 'profile', serviceId: 'openai-codex', profileId: 'p-b', assignedAtMs: 30 },
     })).toMatchObject({ kind: 'profile', serviceId: 'openai-codex', profileId: 'p-a' });
 
-    // Explicit native mode returns concrete native binding.
+    // A local-login assignment from an older app or a stored session is automatic assignment now.
     expect(await broker.chooseLaunchSelection({
       agentId: 'codex',
       sessionKey: 's4',
-      assignment: { v: 1, mode: 'native', assignedAtMs: 40 },
-    })).toEqual({
-      kind: 'native',
-      bindings: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'native' } } },
-    });
+      assignment: TerminalAccountAssignmentV1Schema.parse({ v: 1, mode: 'native', assignedAtMs: 40 }),
+    })).toMatchObject({ kind: 'profile', serviceId: 'openai-codex', profileId: 'p-a' });
+
+    // Bindings that name no account (older defaults, a session that last ran on the machine login) pick one too.
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'codex',
+      sessionKey: 's4b',
+      explicitBindings: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'native' }, openai: { source: 'native' } } },
+    })).toMatchObject({ kind: 'profile', serviceId: 'openai-codex', profileId: 'p-a' });
 
     // When profiles exist but all require reauth, auto mode fails closed rather than silently billing native login.
     profiles = [{ profileId: 'p-a', status: 'needs_reauth', createdAtMs: 1 }];
@@ -103,6 +144,18 @@ describe('createTerminalConnectedAccountBroker', () => {
       agentId: 'codex',
       sessionKey: 's5',
       assignment: { v: 1, mode: 'auto', assignedAtMs: 50 },
+    })).toEqual({ kind: 'none', reason: 'no_usable_account' });
+
+    // With no account added at all, the launch fails instead of running on the machine's own CLI login.
+    profiles = [];
+    expect(await broker.chooseLaunchSelection({ agentId: 'codex', sessionKey: 's6' })).toEqual({
+      kind: 'none',
+      reason: 'no_usable_account',
+    });
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'codex',
+      sessionKey: 's7',
+      assignment: { v: 1, mode: 'auto', assignedAtMs: 60 },
     })).toEqual({ kind: 'none', reason: 'no_usable_account' });
   });
 
@@ -287,7 +340,139 @@ describe('createTerminalConnectedAccountBroker', () => {
     });
   });
 
-  it('falls back to native on secondary machines where canLaunchService is false, and fails over on limitHit even if snapshot was not refreshed', async () => {
+  it('moves a session off the machine login only onto accounts, never rolling a failed start back to it or to the account that just failed', async () => {
+    const profiles: TerminalConnectedProfileSummary[] = [
+      { profileId: 'p-a', status: 'connected', priority: 0, createdAtMs: 1 },
+      { profileId: 'p-b', status: 'connected', priority: 0, createdAtMs: 2 },
+    ];
+    const quotas = new Map<string, ConnectedServiceQuotaSnapshotV1>([
+      ['claude-subscription:p-a', quota('claude-subscription', 'p-a', 20, NOW + 1 * H)],
+      ['claude-subscription:p-b', quota('claude-subscription', 'p-b', 30, NOW + 3 * H)],
+    ]);
+    const broker = createTerminalConnectedAccountBroker({
+      listProfiles: async () => profiles,
+      readQuotaSnapshot: (s, p) => quotas.get(`${s}:${p}`) ?? null,
+      probeProfileQuotas: async () => {},
+      prepareTargetSwitch: async () => ({
+        ok: true,
+        preparedEnv: {},
+        releaseHold: null,
+        cleanupOnFailure: null,
+        cleanupOnExit: null,
+        materializationIdentity: null,
+      }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      quotaFreshnessMs: 300_000,
+      now: () => NOW,
+    });
+    // A session started on the machine's own CLI login before this change; its person picks automatic selection.
+    const moveOffMachineLogin = async (sessionId: string, assignedAtMs: number) => {
+      const response = await broker.handleSession({
+        kind: 'signals',
+        sessionId,
+        runnerPid: 3030,
+        agentId: 'claude',
+        childEpoch: 1,
+        currentSelection: { kind: 'native' },
+        conversationId: `conv-${sessionId}`,
+        transcriptExists: true,
+        limitHit: false,
+        assignment: { v: 1, mode: 'auto', assignedAtMs },
+        handledAssignedAtMs: 0,
+      });
+      if (!response.ok || response.decision?.action !== 'switch' || !response.decision.request) {
+        throw new Error(`expected a switch, got ${JSON.stringify(response)}`);
+      }
+      return response.decision.request;
+    };
+
+    const first = await moveOffMachineLogin('old-1', 100);
+    expect(first.toSelection).toEqual({ kind: 'profile', serviceId: 'claude-subscription', profileId: 'p-a' });
+    // `p-a` fails to start: the session recovers onto `p-b`, not back onto the machine login.
+    expect(await broker.handleSession({
+      kind: 'result',
+      sessionId: 'old-1',
+      runnerPid: 3030,
+      requestId: first.requestId,
+      outcome: 'target_failed',
+    })).toMatchObject({
+      ok: true,
+      recoverySelection: { kind: 'profile', serviceId: 'claude-subscription', profileId: 'p-b' },
+      sourceRemoved: true,
+    });
+
+    // Another such session moves to `p-b` (`p-a` is cooling down after its failed start); when `p-b` fails too,
+    // nothing is left to recover onto: neither the machine login nor an account that just failed to start.
+    const second = await moveOffMachineLogin('old-2', 200);
+    expect(second.toSelection).toEqual({ kind: 'profile', serviceId: 'claude-subscription', profileId: 'p-b' });
+    expect(await broker.handleSession({
+      kind: 'result',
+      sessionId: 'old-2',
+      runnerPid: 3030,
+      requestId: second.requestId,
+      outcome: 'target_failed',
+    })).toMatchObject({ ok: true, recoverySelection: null, sourceRemoved: true });
+  });
+
+  it("chooses among the agent's own services only: another provider's account leaves the choice automatic, an API-key account is kept", async () => {
+    const profilesByService: Partial<Record<ConnectedServiceId, TerminalConnectedProfileSummary[]>> = {
+      'openai-codex': [{ profileId: 'p-a', status: 'connected', priority: 0, createdAtMs: 1 }],
+      openai: [{ profileId: 'key-1', status: 'connected', createdAtMs: 2 }],
+      anthropic: [{ profileId: 'key-x', status: 'connected', createdAtMs: 3 }],
+    };
+    const broker = createTerminalConnectedAccountBroker({
+      listProfiles: async (serviceId) => profilesByService[serviceId] ?? [],
+      readQuotaSnapshot: (s, p) => (s === 'openai-codex' && p === 'p-a' ? quota('openai-codex', 'p-a', 20) : null),
+      probeProfileQuotas: async () => {},
+      prepareTargetSwitch: async () => ({ ok: false, errorCode: 'unused' }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      quotaFreshnessMs: 300_000,
+      now: () => NOW,
+    });
+    const automatic = { kind: 'profile', serviceId: 'openai-codex', profileId: 'p-a' };
+
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'codex',
+      sessionKey: 'x-1',
+      assignment: { v: 1, mode: 'profile', serviceId: 'anthropic', profileId: 'key-x', assignedAtMs: 1 },
+    })).toMatchObject(automatic);
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'codex',
+      sessionKey: 'x-2',
+      explicitBindings: {
+        v: 1,
+        bindingsByServiceId: { anthropic: { source: 'connected', selection: 'profile', profileId: 'key-x' } },
+      },
+    })).toMatchObject(automatic);
+    // Another provider's pool is not this agent's pool either.
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'codex',
+      sessionKey: 'x-3',
+      explicitBindings: {
+        v: 1,
+        bindingsByServiceId: { anthropic: { source: 'connected', selection: 'group', groupId: 'pool-x' } },
+      },
+    })).toMatchObject(automatic);
+
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'codex',
+      sessionKey: 'x-4',
+      assignment: { v: 1, mode: 'profile', serviceId: 'openai', profileId: 'key-1', assignedAtMs: 2 },
+    })).toEqual({
+      kind: 'profile',
+      serviceId: 'openai',
+      profileId: 'key-1',
+      bindings: { v: 1, bindingsByServiceId: { openai: { source: 'connected', selection: 'profile', profileId: 'key-1' } } },
+    });
+
+    // The launch route answers the same choice as bindings.
+    expect(await broker.handleLaunch({ agentId: 'codex', launchKey: 'run-1' })).toEqual({
+      ok: true,
+      bindings: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'p-a' } } },
+    });
+  });
+
+  it('refuses launches on machines that may not launch subscription logins, and fails over on limitHit even if snapshot was not refreshed', async () => {
     const profiles: TerminalConnectedProfileSummary[] = [
       { profileId: 'p-a', status: 'connected', priority: 0, createdAtMs: 1 },
       { profileId: 'p-b', status: 'connected', priority: 0, createdAtMs: 2 },
@@ -298,9 +483,10 @@ describe('createTerminalConnectedAccountBroker', () => {
     ]);
 
     let launchAllowed = false;
+    const denial = { allowed: false, reason: 'not_managing_machine', managingMachineId: 'machine-vm' } as const;
     const broker = createTerminalConnectedAccountBroker({
       listProfiles: async () => profiles,
-      canLaunchService: async () => launchAllowed,
+      decideLaunch: async () => (launchAllowed ? { allowed: true } : denial),
       readQuotaSnapshot: (s, p) => quotas.get(`${s}:${p}`) ?? null,
       probeProfileQuotas: async () => {
         // Simulate quota probe failing to overwrite the pre-hit 80%-remaining snapshot.
@@ -318,17 +504,26 @@ describe('createTerminalConnectedAccountBroker', () => {
       now: () => NOW,
     });
 
-    // Secondary machine (`canLaunchService === false`): auto / default falls back to native instead of failing spawn!
-    expect(await broker.chooseLaunchSelection({ agentId: 'codex', sessionKey: 'sec-1' })).toMatchObject({
-      kind: 'native',
+    // A machine that may not launch subscription logins refuses with the management reason, never the machine's
+    // own CLI login, whether the launch is automatic or names an account; the daemon's own launches and those it
+    // answers through `POST /terminal-account/launch` alike.
+    expect(await broker.chooseLaunchSelection({ agentId: 'codex', sessionKey: 'sec-1' })).toEqual({
+      kind: 'management_denied',
+      serviceId: 'openai-codex',
+      decision: denial,
     });
     expect(
       await broker.chooseLaunchSelection({
         agentId: 'codex',
         sessionKey: 'sec-2',
-        assignment: { v: 1, mode: 'auto', assignedAtMs: 10 },
+        assignment: { v: 1, mode: 'profile', serviceId: 'openai-codex', profileId: 'p-b', assignedAtMs: 10 },
       }),
-    ).toMatchObject({ kind: 'native' });
+    ).toEqual({ kind: 'management_denied', serviceId: 'openai-codex', decision: denial });
+    expect(await broker.handleLaunch({ agentId: 'codex', launchKey: 'run-1' })).toEqual({
+      ok: false,
+      errorCode: 'not_managing_machine',
+      errorMessage: expect.any(String),
+    });
 
     // Managing machine (`canLaunchService === true`): screen `limitHit` fails over `p-a -> p-b` even when `p-a`'s pre-hit snapshot still showed 80% remaining!
     launchAllowed = true;

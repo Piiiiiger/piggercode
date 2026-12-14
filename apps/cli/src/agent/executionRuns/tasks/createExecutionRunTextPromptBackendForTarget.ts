@@ -40,6 +40,9 @@ export async function createExecutionRunTextPromptBackendForTarget(params: Reado
   intent: string;
   credentials?: Credentials | null;
   accountSettingsContext?: AccountSettingsContext | null;
+  /** The PiggerCode account the run uses (`prepareExecutionRunConnectedServices`); its backend releases it. */
+  connectedServicesEnv?: Readonly<Record<string, string>> | null;
+  connectedServicesCleanup?: (() => Promise<void>) | null;
 }>): Promise<ExecutionRunTextPromptTargetBackend> {
   const accountSettingsContext = await resolveExecutionRunTextPromptAccountSettingsContext({
     backendTarget: params.backendTarget,
@@ -58,6 +61,8 @@ export async function createExecutionRunTextPromptBackendForTarget(params: Reado
       modelId: params.modelId,
       permissionMode: params.permissionMode,
       accountSettings: accountSettingsContext?.settings ?? null,
+      ...(params.connectedServicesEnv ? { connectedServicesEnv: params.connectedServicesEnv } : {}),
+      ...(params.connectedServicesCleanup ? { connectedServicesCleanup: params.connectedServicesCleanup } : {}),
       start: {
         intent: params.intent,
         retentionPolicy: 'ephemeral',

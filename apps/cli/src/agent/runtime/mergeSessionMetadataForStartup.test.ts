@@ -74,6 +74,32 @@ describe('mergeSessionMetadataForStartup', () => {
         expect(merged.hostPid).toBe(2);
     });
 
+    it('records the account the runner starts on when attaching to a session that names none', () => {
+        // A fork or replay child, or a session that ran on the machine's own CLI login: the daemon chose the account
+        // and handed it to the runner, which records it on the session as it attaches.
+        const account = {
+            v: 1 as const,
+            bindingsByServiceId: {
+                'openai-codex': { source: 'connected' as const, selection: 'profile' as const, profileId: 'team' },
+            },
+        };
+        const identity = { v: 1 as const, id: 'csm_child', createdAtMs: 1 };
+        const merged = mergeSessionMetadataForStartup({
+            current: { path: '/workspace/real', connectedServiceMaterializationIdentityV1: identity } as any,
+            next: {
+                path: '/workspace/real',
+                connectedServices: account,
+                connectedServicesUpdatedAt: 5,
+                connectedServiceMaterializationIdentityV1: identity,
+            } as any,
+            nowMs: 10,
+            mode: 'attach',
+        });
+
+        expect(merged.connectedServices).toEqual(account);
+        expect(merged.connectedServiceMaterializationIdentityV1).toEqual(identity);
+    });
+
     it('uses runtime machine identity fields when attaching with runtime identity replacement', () => {
         const nowMs = 1;
         const merged = mergeSessionMetadataForStartup({

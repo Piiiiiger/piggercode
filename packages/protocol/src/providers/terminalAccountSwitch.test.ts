@@ -10,17 +10,32 @@ import {
 } from './terminalAccountSwitch.js';
 
 describe('terminalAccountSwitch protocol schemas', () => {
-  it('validates auto, native, and profile assignments', () => {
+  it('validates auto and profile assignments, and reads a stored local-login assignment as automatic', () => {
     expect(TerminalAccountAssignmentV1Schema.parse({ v: 1, mode: 'auto', assignedAtMs: 0 })).toEqual({
       v: 1,
       mode: 'auto',
       assignedAtMs: 0,
     });
+    // Sessions no longer run on the server's own CLI login: what older apps wrote, and what stored
+    // sessions and drafts still hold, is read as automatic assignment, keeping its time.
     expect(TerminalAccountAssignmentV1Schema.parse({ v: 1, mode: 'native', assignedAtMs: 10 })).toEqual({
       v: 1,
-      mode: 'native',
+      mode: 'auto',
       assignedAtMs: 10,
     });
+    expect(TerminalAccountSessionRequestV1Schema.parse({
+      kind: 'signals',
+      sessionId: 'session-1',
+      runnerPid: 42,
+      agentId: 'claude',
+      childEpoch: 1,
+      currentSelection: { kind: 'profile', serviceId: 'claude-subscription', profileId: 'a' },
+      conversationId: null,
+      transcriptExists: false,
+      limitHit: false,
+      assignment: { v: 1, mode: 'native', assignedAtMs: 11 },
+    })).toMatchObject({ assignment: { v: 1, mode: 'auto', assignedAtMs: 11 } });
+    expect(TerminalAccountAssignmentV1Schema.safeParse({ v: 1, mode: 'native' }).success).toBe(false);
     expect(
       TerminalAccountAssignmentV1Schema.parse({
         v: 1,

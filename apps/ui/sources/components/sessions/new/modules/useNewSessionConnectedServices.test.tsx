@@ -160,8 +160,8 @@ describe('useNewSessionConnectedServices', () => {
         );
         expect(chip?.collapsedAction).toBeUndefined();
         expect(chip?.collapsedContentPopover).toEqual(expect.objectContaining({
-            title: 'connectedServices.authChip.nativeLabel',
-            label: 'connectedServices.authChip.nativeLabel',
+            title: 'connectedServices.authChip.automaticLabel',
+            label: 'connectedServices.authChip.automaticLabel',
             scrollEnabled: false,
             renderContent: expect.any(Function),
         }));
@@ -381,7 +381,7 @@ describe('useNewSessionConnectedServices', () => {
         await hook.unmount();
     });
 
-    it('falls back to native auth when persisted per-agent default auth settings are malformed', async () => {
+    it('falls back to automatic selection when persisted per-agent default auth settings are malformed', async () => {
         const { useNewSessionConnectedServices } = await import('./useNewSessionConnectedServices');
         const malformedDefaultAuthSettings = { v: 1 };
         Object.defineProperty(malformedDefaultAuthSettings, 'bindingsByAgentId', {
@@ -414,7 +414,7 @@ describe('useNewSessionConnectedServices', () => {
 
         expect(hook.getCurrent().connectedServicesBindingsPayload).toBeNull();
         expect(requireCollapsedContentPopover(hook.getCurrent().connectedServicesAuthChip).label)
-            .toBe('connectedServices.authChip.nativeLabel');
+            .toBe('connectedServices.authChip.automaticLabel');
 
         await hook.unmount();
     });
@@ -587,7 +587,7 @@ describe('useNewSessionConnectedServices', () => {
         await hook.unmount();
     });
 
-    it('degrades a stale default group binding to native with a warning in the popover path', async () => {
+    it('degrades a stale default group binding to automatic selection with a warning in the popover path', async () => {
         const { useNewSessionConnectedServices } = await import('./useNewSessionConnectedServices');
 
         profileState.current = {
@@ -649,7 +649,7 @@ describe('useNewSessionConnectedServices', () => {
             },
         });
         expect(requireCollapsedContentPopover(hook.getCurrent().connectedServicesAuthChip).label)
-            .toBe('connectedServices.authChip.nativeLabel');
+            .toBe('connectedServices.authChip.automaticLabel');
 
         const popoverRenderer = requireCollapsedContentPopover(
             hook.getCurrent().connectedServicesAuthChip,

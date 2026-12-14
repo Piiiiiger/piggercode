@@ -168,14 +168,14 @@ describe('ConnectedServicesDefaultAuthRow', () => {
         // Compact: the (long) selected value moves to the subtitle; the right detail
         // is suppressed so it doesn't crowd the title.
         expect(trigger.detail).toBeUndefined();
-        expect(trigger.subtitle).toBe('connectedServices.authChip.nativeLabel');
+        expect(trigger.subtitle).toBe('connectedServices.authChip.automaticLabel');
     });
 
     it('on a wide layout keeps the selected value in the right detail, not the subtitle', async () => {
         narrowLayoutRef.value = false;
         const tree = await renderClaudeNativeRow();
         const trigger = findDefaultAuthTrigger(tree, 'claude');
-        expect(trigger.detail).toBe('connectedServices.authChip.nativeLabel');
+        expect(trigger.detail).toBe('connectedServices.authChip.automaticLabel');
         expect(trigger.subtitle).toBe('connectedServices.defaultAuth.rowDetail');
     });
 

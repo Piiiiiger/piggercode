@@ -201,7 +201,7 @@ export function ConnectedServicesDefaultAuthRow(props: ConnectedServicesDefaultA
         accountGroupsEnabled: props.accountGroupsEnabled,
         defaultProfileIdByServiceId: props.settings.connectedServicesDefaultProfileByServiceId,
         resolveServiceTitle: (serviceId) => resolveConnectedServiceDisplayName(serviceId as ConnectedServiceId, t),
-        nativeLabel: t('connectedServices.authChip.nativeLabel'),
+        automaticLabel: t('connectedServices.authChip.automaticLabel'),
         formatConnectedCountLabel: (count) => t('connectedServices.authChip.connectedCountLabel', { count }),
     });
     const warningCode = authLabelModel.warningCodes[0];

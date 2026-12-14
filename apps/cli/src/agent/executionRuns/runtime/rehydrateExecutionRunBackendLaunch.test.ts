@@ -11,6 +11,7 @@ import { resolveExecutionRunResumeBackendOptions } from '@/agent/executionRuns/r
 import { materializeConnectedServicesForSpawn } from '@/daemon/connectedServices/materialize/materializeConnectedServicesForSpawn';
 import { createExecutionRunConnectedServicesBridge } from '@/daemon/connectedServices/runsBridge/materializeConnectedServicesForRun';
 import { ExecutionRunConnectedServiceMaterializeRequestSchema } from '@/daemon/connectedServices/runsBridge/contract';
+import { FAKE_DAEMON_RUN_ACCOUNT_PROFILE_ID, fakeDaemonRunAccounts } from '@/daemon/connectedServices/runsBridge/fakeDaemonRunAccounts.testkit';
 import { resolveConnectedServiceMaterializedRootDir } from '@/daemon/connectedServices/materialize/resolveConnectedServiceMaterializedRootDir';
 
 const CONNECTED_SELECTION: ConnectedServiceBindingsV1 = {
@@ -162,15 +163,32 @@ describe('resolveExecutionRunResumeBackendOptions', () => {
     ).rejects.toBeInstanceOf(ExecutionRunConnectedServicesUnavailableError);
   });
 
-  it('does not materialize CS when the launch record had no connected selection', async () => {
-    const prepareConnectedServices = vi.fn(async () => null);
+  it('resumes a Codex run that recorded no account (started on the machine login) on the account the daemon chooses', async () => {
+    const daemon = fakeDaemonRunAccounts();
     const options = await resolveExecutionRunResumeBackendOptions({
+      // A run started on the machine's own CLI login, before runs needed a PiggerCode account: it recorded none.
       run: baseRun({ modelId: 'gpt-5.5' }),
       resolveAccountSettings: async () => null,
-      prepareConnectedServices,
+      prepareConnectedServices: (params) => prepareExecutionRunConnectedServices({
+        ...params,
+        credentials: null,
+        cwd: '/tmp/workspace',
+        requestLaunchViaDaemon: daemon.requestDaemonTerminalAccountLaunch,
+        materializeViaDaemon: daemon.materializeDaemonConnectedServicesForExecutionRun,
+        releaseViaDaemon: daemon.releaseDaemonConnectedServicesForExecutionRun,
+      }),
     });
-    expect(prepareConnectedServices).not.toHaveBeenCalled();
-    expect(options.modelId).toBe('gpt-5.5');
-    expect(options.connectedServicesEnv).toBeUndefined();
+    try {
+      expect(options.modelId).toBe('gpt-5.5');
+      expect(options.connectedServicesEnv?.CODEX_HOME).toEqual(expect.any(String));
+      expect(options.connectedServicesRegistration?.connectedServicesBindings).toEqual({
+        v: 1,
+        bindingsByServiceId: {
+          'openai-codex': { source: 'connected', selection: 'profile', profileId: FAKE_DAEMON_RUN_ACCOUNT_PROFILE_ID },
+        },
+      });
+    } finally {
+      await options.connectedServicesCleanup?.();
+    }
   });
 });

@@ -18,7 +18,9 @@ import {
  * Fail-closed: when the launch record persisted a connected selection but it cannot be
  * re-materialized (no rehydrator injected, bridge failure, or empty env), this throws a typed error
  * so the resume aborts. A resumable run bound to a connected account must NEVER silently recreate on
- * ambient/native auth.
+ * ambient/native auth. A Codex or Claude run that recorded no account (one started on the machine's own
+ * CLI login before runs needed a PiggerCode account) resumes on the account that owner gets from the
+ * daemon, as a run start does, or does not resume.
  */
 
 export type ExecutionRunResumeBackendOptions = Readonly<{
@@ -67,10 +69,13 @@ export async function resolveExecutionRunResumeBackendOptions(args: Readonly<{
   if (launch?.sessionConfigOptionOverrides) options.sessionConfigOptionOverrides = launch.sessionConfigOptionOverrides;
 
   const selection = launch?.connectedServicesSelection ?? null;
-  if (selectionHasConnectedBinding(selection)) {
-    if (!args.prepareConnectedServices) {
-      throw new ExecutionRunConnectedServicesUnavailableError({ agentId });
-    }
+  const recordedConnectedAccount = selectionHasConnectedBinding(selection);
+  if (recordedConnectedAccount && !args.prepareConnectedServices) {
+    throw new ExecutionRunConnectedServicesUnavailableError({ agentId });
+  }
+  // Every resume goes through the start's connected-services owner, which decides what the run runs on: the account
+  // it recorded or, for a Codex or Claude run that recorded none, the account the daemon chooses.
+  if (args.prepareConnectedServices) {
     const prepared = await args.prepareConnectedServices({
       backendTarget: args.run.backendTarget,
       // The persisted selection is authoritative on resume: pass it as an explicit selection so the
@@ -81,14 +86,15 @@ export async function resolveExecutionRunResumeBackendOptions(args: Readonly<{
         ? { previousMaterializedRoot: launch.connectedServicesRegistration.materializedRoot }
         : {}),
     });
-    if (!prepared) {
+    if (prepared) {
+      options.connectedServicesEnv = prepared.env;
+      options.connectedServicesCleanup = prepared.cleanup;
+      options.connectedServicesRegistration = prepared.registration;
+    } else if (recordedConnectedAccount) {
       // A connected account was selected at launch but the bridge produced nothing on resume —
       // fail closed rather than recreate on the wrong (inherited) account.
       throw new ExecutionRunConnectedServicesUnavailableError({ agentId });
     }
-    options.connectedServicesEnv = prepared.env;
-    options.connectedServicesCleanup = prepared.cleanup;
-    options.connectedServicesRegistration = prepared.registration;
   }
 
   return options;

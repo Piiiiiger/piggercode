@@ -68,6 +68,8 @@ import {
   type AgyAccountSessionResponseV1,
   type AgyLaunchAccountRequestV1,
   type AgyLaunchAccountResponseV1,
+  type TerminalAccountLaunchRequestV1,
+  type TerminalAccountLaunchResponseV1,
   type TerminalAccountSessionRequestV1,
   type TerminalAccountSessionResponseV1,
 } from '@piggercode/protocol';
@@ -668,6 +670,15 @@ export async function sendDaemonAgyAccountSession(
 }
 
 const TERMINAL_ACCOUNT_SESSION_TIMEOUT_MS = 3 * DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
+/** A launch may wait for one read of the accounts' usage, as the daemon's own launches do. */
+const TERMINAL_ACCOUNT_LAUNCH_TIMEOUT_MS = 2 * DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
+
+export async function requestDaemonTerminalAccountLaunch(
+  request: TerminalAccountLaunchRequestV1,
+): Promise<TerminalAccountLaunchResponseV1 | { error: string }> {
+  return await daemonPost('/terminal-account/launch', request, { timeoutMs: TERMINAL_ACCOUNT_LAUNCH_TIMEOUT_MS });
+}
+
 
 export async function sendDaemonTerminalAccountSession(
   request: TerminalAccountSessionRequestV1,

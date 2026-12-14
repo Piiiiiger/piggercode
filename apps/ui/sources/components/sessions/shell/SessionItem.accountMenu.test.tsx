@@ -284,7 +284,6 @@ describe('SessionItem conversation account menu', () => {
         expect(accountItem.submenu.items.map((entry: any) => entry.id)).toEqual([
             'terminal:auto',
             'terminal:profile:openai-codex:work',
-            'terminal:native',
             'terminal:manage:codex',
         ]);
 

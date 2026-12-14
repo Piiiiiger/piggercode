@@ -159,7 +159,7 @@ export function useNewSessionConnectedServices(params: Readonly<{
     accountGroupsEnabled: accountGroupsFeatureEnabled,
     defaultProfileIdByServiceId: settings.connectedServicesDefaultProfileByServiceId,
     resolveServiceTitle: (serviceId) => resolveConnectedServiceDisplayName(serviceId as ConnectedServiceId, t),
-    nativeLabel: t('connectedServices.authChip.nativeLabel'),
+    automaticLabel: t('connectedServices.authChip.automaticLabel'),
     formatConnectedCountLabel: (count) => t('connectedServices.authChip.connectedCountLabel', { count }),
   }), [
     accountGroupsFeatureEnabled,

@@ -35,6 +35,10 @@ import {
   resolveDirectConnectedServiceEnvironment,
 } from '@/cli/connectedServices/resolveDirectConnectedServiceEnvironment';
 import { resolveDirectCliConnectedServiceBindings } from '@/cli/connectedServices/resolveDirectCliConnectedServiceBindings';
+import {
+  inheritsDirectLaunchAccount,
+  requireDirectLaunchAccount,
+} from '@/daemon/connectedServices/terminalSwitch/ensureConnectedLaunchBindings';
 import { PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY } from '@/agent/runtime/sessionConnectedServicesBindingsEnv';
 import { claimSessionRunnerOwnership, withSessionRunnerOwnership } from '@/daemon/sessionRunnerLock';
 
@@ -301,6 +305,8 @@ ${chalk.bold.cyan(`Claude Code Options (from \`${providerHelpCommand}\`):`)}
     // A 「终端」 session: native Claude Code with nothing PiggerCode adds (no account-settings
     // defaults, profiles, prompt, MCP server or hooks).
     try {
+      // The daemon starts it on a PiggerCode account; typed here, it would run on the machine's own CLI login.
+      if (startedBy !== 'daemon') requireDirectLaunchAccount('claude', null);
       await withSessionRunnerOwnership(async () => {
         if (options.existingSessionId) await claimSessionRunnerOwnership(options.existingSessionId);
         await runNativeTerminal({
@@ -364,7 +370,7 @@ ${chalk.bold.cyan(`Claude Code Options (from \`${providerHelpCommand}\`):`)}
     options.accountSettings = effectiveSnapshot.settings;
     if (
       startedBy !== 'daemon'
-      && !process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY]
+      && !inheritsDirectLaunchAccount('claude', process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY])
     ) {
       const connectedServices = await resolveDirectCliConnectedServiceBindings({
         agentId: 'claude',

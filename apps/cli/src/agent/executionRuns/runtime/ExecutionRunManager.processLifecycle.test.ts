@@ -20,6 +20,12 @@ import { ExecutionRunManager } from './ExecutionRunManager';
 
 const sockets = vi.hoisted(() => ({ session: null as ApiSessionSocketStub | null, user: null as ApiSessionSocketStub | null }));
 
+// The daemon is a separate process: it chooses and materializes the PiggerCode account a Codex or Claude run uses.
+vi.mock('@/daemon/controlClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/daemon/controlClient')>()),
+  ...(await import('@/daemon/connectedServices/runsBridge/fakeDaemonRunAccounts.testkit')).fakeDaemonRunAccounts(),
+}));
+
 vi.mock('@/api/session/sockets', () => ({
   createUserScopedSocket: () => {
     if (!sockets.user) throw new Error('Missing user transport');

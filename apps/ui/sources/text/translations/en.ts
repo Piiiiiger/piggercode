@@ -2118,7 +2118,7 @@ export const en = {
         authChip: {
             label: 'Auth',
             labelWithCount: ({ count }: { count: number }) => `Auth: ${count}`,
-            nativeLabel: 'CLI Auth',
+            automaticLabel: 'Auto assign',
             connectedCountLabel: ({ count }: { count: number }) => `${count} connected`,
         },
         authSwitch: {
@@ -2915,8 +2915,8 @@ export const en = {
             removeGroupTitle: 'Remove',
         },
         authModal: {
-            nativeAuthTitle: 'Backend native auth',
-            nativeAuthSubtitle: 'Use your local CLI login / API keys',
+            automaticAuthTitle: 'Auto assign',
+            automaticAuthSubtitle: 'PiggerCode picks one of your added accounts',
             groupReadySubtitle: 'Use the active member, with fallback available',
             groupExhaustedSubtitle: 'All enabled members are waiting for quota',
             groupNeedsMembersSubtitle: 'Add or enable a member before using this pool',
@@ -6229,7 +6229,6 @@ export const en = {
         accountAuto: 'Auto assign',
         accountAutoSubtitle: 'Pick by priority first, switch when exhausted, and return automatically when recovered',
         accountNative: 'Local CLI login',
-        accountNativeSubtitle: 'Use the account signed into the CLI on this machine',
         accountManage: 'Manage accounts…',
         accountSavedForReopen: 'Saved — will take effect when reopened',
         accountSwitchFailed: 'Could not switch account. Try again.',
@@ -9584,7 +9583,7 @@ settingsSession: {
             allExhausted: 'Every account is used up.',
             failedTarget: ({ to, from }: { to: string; from: string }) => `Switching to ${to} did not work, back on ${from}.`,
             failedSource: 'The CLI did not start, see the terminal.',
-            failedNoUsableAccount: 'No usable account is left for this session. Add or reconnect an account, or switch to Local CLI login.',
+            failedNoUsableAccount: 'No usable account is left for this session. Add or reconnect an account under Accounts & usage.',
             sudoUnavailable: 'sudo is not available on this login.',
         },
         settings: {

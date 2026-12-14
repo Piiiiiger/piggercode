@@ -3,6 +3,7 @@ import type { AccountSettings, ConnectedServiceBindingsV1 } from '@piggercode/pr
 
 import { resolveCliConnectedServicesLaunchBindings } from '@/cli/connectedServicesLaunchAuth';
 import { normalizeActionExecuteResult } from '@/cli/commands/session/shared/normalizeActionExecuteResult';
+import { requireDirectLaunchAccount } from '@/daemon/connectedServices/terminalSwitch/ensureConnectedLaunchBindings';
 import type { Credentials } from '@/persistence';
 import { createCliActionExecutorFromCredentials } from '@/session/actions/createCliActionExecutorFromCredentials';
 import { resolveSpawnConnectedServicesDefaultDisposition } from '@/session/services/spawnConnectedServicesDefaults';
@@ -10,7 +11,9 @@ import { resolveSpawnConnectedServicesDefaultDisposition } from '@/session/servi
 /**
  * The Remote direct-CLI selection adapter. Direct agent commands share this
  * settings/default/inventory path and hand only canonical bindings to the
- * existing materialization owner.
+ * existing materialization owner. Codex and Claude with no PiggerCode account
+ * chosen (no `--auth`, no account default) do not start here: they never run
+ * on the machine's own CLI login.
  */
 export async function resolveDirectCliConnectedServiceBindings(params: Readonly<{
   agentId: AgentId;
@@ -29,7 +32,7 @@ export async function resolveDirectCliConnectedServiceBindings(params: Readonly<
     return null;
   }
 
-  return await resolveCliConnectedServicesLaunchBindings({
+  const chosen = await resolveCliConnectedServicesLaunchBindings({
     authRaw: params.authRaw,
     authJsonRaw: params.authJsonRaw,
     supportedServiceIds,
@@ -48,4 +51,5 @@ export async function resolveDirectCliConnectedServiceBindings(params: Readonly<
       return result.data ?? null;
     },
   });
+  return requireDirectLaunchAccount(params.agentId, chosen);
 }

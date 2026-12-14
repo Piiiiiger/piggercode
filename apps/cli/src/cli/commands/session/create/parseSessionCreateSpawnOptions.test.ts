@@ -248,11 +248,11 @@ describe('parseSessionCreateSpawnOptions', () => {
 
   it('accepts the readable alias and rejects competing auth inputs', () => {
     expect(parseSessionCreateSpawnOptions([
-      '--connected-services', 'native',
-    ]).connectedServicesAuthIntent).toEqual({ kind: 'native' });
+      '--connected-services', 'cs:profile:work',
+    ]).connectedServicesAuthIntent).toEqual({ kind: 'connected', serviceId: null, selection: 'profile', id: 'work' });
 
     expect(() => parseSessionCreateSpawnOptions([
-      '--auth', 'native',
+      '--auth', 'default',
       '--connected-services-json', '{"v":1,"bindingsByServiceId":{}}',
     ])).toThrow('Choose only one connected-services auth option');
   });

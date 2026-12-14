@@ -315,6 +315,12 @@ const harness = vi.hoisted(() => {
   };
 });
 
+// Every Codex launch runs on a PiggerCode account (never the machine's own CLI login); these name an API-key one.
+const CODEX_API_KEY_ACCOUNT = {
+  v: 1,
+  bindingsByServiceId: { openai: { source: 'connected', selection: 'profile', profileId: 'key-1' } },
+} as const;
+
 vi.mock('@/api/api', () => ({
   ApiClient: {
     create: vi.fn(async () => ({
@@ -3602,6 +3608,7 @@ describe('startDaemon automation wiring (integration)', () => {
         machineId: 'machine-automation',
         directory: '/tmp/project',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        connectedServices: CODEX_API_KEY_ACCOUNT,
         accountSettingsVersionHint: 14,
       });
 
@@ -3653,6 +3660,7 @@ describe('startDaemon automation wiring (integration)', () => {
         machineId: 'machine-automation',
         directory: '/tmp/project',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        connectedServices: CODEX_API_KEY_ACCOUNT,
         accountSettingsVersionHint: 14,
       });
 
@@ -3706,6 +3714,7 @@ describe('startDaemon automation wiring (integration)', () => {
         machineId: 'machine-automation',
         directory: '/tmp/project',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        connectedServices: CODEX_API_KEY_ACCOUNT,
         accountSettingsVersionHint: 1_000_000,
       });
 

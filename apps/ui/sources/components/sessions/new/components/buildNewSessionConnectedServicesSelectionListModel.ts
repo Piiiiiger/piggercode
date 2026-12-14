@@ -42,8 +42,8 @@ export type ConnectedServicesSelectionListTranslationKey =
     | 'connectedServices.authModal.groupSwitchingSubtitle'
     | 'connectedServices.authModal.groupErrorSubtitle'
     | 'connectedServices.authModal.groupUnknownSubtitle'
-    | 'connectedServices.authModal.nativeAuthTitle'
-    | 'connectedServices.authModal.nativeAuthSubtitle'
+    | 'connectedServices.authModal.automaticAuthTitle'
+    | 'connectedServices.authModal.automaticAuthSubtitle'
     | 'connectedServices.authModal.notConnectedTitle'
     | 'connectedServices.authModal.notConnectedSubtitle'
     | 'connectedServices.title'
@@ -328,12 +328,12 @@ export function buildNewSessionConnectedServicesSelectionListModel(
             binding: nativeBinding,
         });
         if (nativeSelected && firstSelectedOptionId === null) firstSelectedOptionId = nativeOptionId;
-        const nativeLabel = params.translate('connectedServices.authModal.nativeAuthTitle');
+        const automaticLabel = params.translate('connectedServices.authModal.automaticAuthTitle');
         options.push({
             id: nativeOptionId,
-            label: nativeLabel,
-            subtitle: nativeAvailability.subtitle ?? params.translate('connectedServices.authModal.nativeAuthSubtitle'),
-            accessibilityLabel: resolveServiceOptionAccessibilityLabel({ serviceTitle, optionLabel: nativeLabel }),
+            label: automaticLabel,
+            subtitle: nativeAvailability.subtitle ?? params.translate('connectedServices.authModal.automaticAuthSubtitle'),
+            accessibilityLabel: resolveServiceOptionAccessibilityLabel({ serviceTitle, optionLabel: automaticLabel }),
             icon: params.renderSelectionIcon({
                 selected: nativeSelected,
                 variant: nativeAvailability.disabled ? 'warning' : 'default',

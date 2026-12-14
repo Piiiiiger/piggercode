@@ -308,13 +308,10 @@ export function useSessionAccountMenuModel(params: Readonly<{
         if (isTerminalConnectedAgent && resolvedAgentId && itemId.startsWith('terminal:')) {
             let nextAssignment:
                 | { v: 1; mode: 'auto'; assignedAtMs: number }
-                | { v: 1; mode: 'native'; assignedAtMs: number }
                 | { v: 1; mode: 'profile'; serviceId: ConnectedServiceId; profileId: string; assignedAtMs: number };
 
             if (itemId === 'terminal:auto') {
                 nextAssignment = { v: 1, mode: 'auto', assignedAtMs: Date.now() };
-            } else if (itemId === 'terminal:native') {
-                nextAssignment = { v: 1, mode: 'native', assignedAtMs: Date.now() };
             } else if (itemId.startsWith('terminal:profile:')) {
                 const rest = itemId.slice('terminal:profile:'.length);
                 const sep = rest.indexOf(':');
@@ -467,47 +464,44 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 && activeTerminalSelection.serviceId !== primaryServiceId;
             const selectedMode = terminalAssignment
                 ? terminalAssignment.mode
-                : activeTerminalSelection?.kind === 'native'
-                    ? 'native'
-                    : isApiKeyProfileSelection
-                        ? 'profile'
-                        : activeTerminalSelection?.kind === 'profile' || selectableTerminalProfiles.length > 0
-                            ? 'auto'
-                            : 'native';
+                : isApiKeyProfileSelection
+                    ? 'profile'
+                    : 'auto';
+            const hasAccounts = selectableTerminalProfiles.length > 0;
+            // Sessions no longer run on the server's own CLI login: with no account chosen, the next start uses
+            // automatic selection, or cannot start while there is no account.
+            const automaticLabel = hasAccounts
+                ? t('sessionInfo.accountAuto')
+                : t('connectedServices.authModal.notConnectedTitle');
 
-            if (liveSession.active) {
-                if (activeTerminalSelection?.kind === 'profile') {
-                    const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
-                    pillLabel = (terminalAssignment?.mode === 'profile' || isApiKeyProfileSelection)
-                        ? profileLabel
-                        : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
-                } else {
-                    pillLabel = t('sessionInfo.accountNative');
-                }
+            if (liveSession.active && activeTerminalSelection?.kind === 'native') {
+                // An older session still running on the server's own CLI login, shown as it is until it stops.
+                pillLabel = t('sessionInfo.accountNative');
+            } else if (liveSession.active && activeTerminalSelection?.kind === 'profile') {
+                const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
+                pillLabel = (terminalAssignment?.mode === 'profile' || isApiKeyProfileSelection)
+                    ? profileLabel
+                    : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
             } else if (terminalAssignment?.mode === 'profile') {
                 pillLabel = labelForTerminalProfile(terminalAssignment.serviceId, terminalAssignment.profileId);
-            } else if (terminalAssignment?.mode === 'native') {
-                pillLabel = t('sessionInfo.accountNative');
             } else if (terminalAssignment?.mode === 'auto') {
-                pillLabel = t('sessionInfo.accountAuto');
+                pillLabel = automaticLabel;
             } else if (activeTerminalSelection?.kind === 'profile') {
                 const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
                 pillLabel = isApiKeyProfileSelection
                     ? profileLabel
                     : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
-            } else if (selectableTerminalProfiles.length > 0 && !activeTerminalSelection) {
-                pillLabel = t('sessionInfo.accountAuto');
             } else {
-                pillLabel = t('sessionInfo.accountNative');
+                pillLabel = automaticLabel;
             }
 
             selectedId = terminalAssignment?.mode === 'profile'
                 ? `terminal:profile:${terminalAssignment.serviceId}:${terminalAssignment.profileId}`
-                : selectedMode === 'native'
-                    ? 'terminal:native'
-                    : 'terminal:auto';
+                : hasAccounts
+                    ? 'terminal:auto'
+                    : '';
 
-            if (selectableTerminalProfiles.length > 0) {
+            if (hasAccounts) {
                 items.push({
                     id: 'terminal:auto',
                     testID: 'session-header-account-item:auto',
@@ -559,20 +553,6 @@ export function useSessionAccountMenuModel(params: Readonly<{
                     ),
                 });
             }
-
-            items.push({
-                id: 'terminal:native',
-                testID: 'session-header-account-item:native',
-                title: t('sessionInfo.accountNative'),
-                subtitle: t('sessionInfo.accountNativeSubtitle'),
-                icon: (
-                    <Icon
-                        name={selectedMode === 'native' ? 'check-circle' : 'circle'}
-                        size={ICON_SIZE.sm}
-                        color={theme.colors.accent.blue}
-                    />
-                ),
-            });
 
             items.push({
                 id: `terminal:manage:${agent}`,

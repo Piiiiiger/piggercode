@@ -1374,11 +1374,40 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   ranking (within equal priority: `> 5%` adequacy -> `5h` earliest reset -> highest remaining `%`), `< 5%` no-downgrade
   guard, auto-return to recovered `> 5%` higher-priority profiles (`reason: 'priority'`), anti-ping-pong
   `handledAssignedAtMs` stickiness on fixed assignments, and deleted-credential failover across connected profiles
-  (`openai-codex` / `claude-subscription`) and local CLI login (`native`), while `terminal.accountSwitch.assign` and
+  (`openai-codex` / `claude-subscription`), while `terminal.accountSwitch.assign` and
   `terminal.accountSwitch.confirm` drive manual switching and D9 background-subprocess confirmation. Both forward switches and `target_start_failed`
   rollbacks execute a symmetric 2-phase `prepare_switch` -> `commit_switch` handshake so the daemon's
   `sessionRegistry`, `runtimeTargetBindings`, and `connectedServiceMaterializationIdentityV1` always match
-  the active pane child.
+  the active pane child. A rollback never targets a profile cooling down after a failed start (the target that
+  just failed included); with none left the session fails as `no_usable_account`.
+- **No machine CLI login for Codex and Claude** (owner's decision, 2026-12-14; `isTerminalSwitchAgentId`). Every
+  Codex and Claude launch runs on one of the account's PiggerCode logins (a subscription profile or pool, or an
+  API-key profile), never on the CLI's own login in `~/.claude` / `~/.codex`, or it does not start and says why.
+  The daemon's spawn path asks the broker for every terminal session and for every other launch whose bindings
+  name no connected account of the agent's own services (`agentWhoseLaunchAccountBrokerChooses`); a launch naming
+  one keeps exactly that account. An existing session that ran on the machine login before and has no materialization
+  identity gets a fresh one, recorded on it with the broker's account, at that launch; a session that has an identity
+  but names no account gets the broker's account recorded by its runner as it attaches (the daemon hands it over in the
+  child's environment; `mergeSessionMetadataForStartup`). A launch uses only its agent's own services
+  (`agentConnectedServiceIds`): the broker, `resolveConnectedServiceAuthForSpawn` (before reading credentials or
+  recording bindings) and an execution run's selection (explicit or per-service default,
+  `prepareExecutionRunConnectedServices`) ignore a binding for another provider's service. `chooseLaunchSelection`
+  answers a profile, `none` (no usable account, or the list could not be read) or `management_denied` (the
+  `decideLaunch` refusal, decided once per launch), and the spawn fails with that reason. Execution runs (auditors, delegated runs, and the one-shot memory-hint and replay-summary
+  prompts of `runEphemeralExecutionRunTextPromptWithRunnerConfig`) with no connected selection ask the same broker
+  through `POST /terminal-account/launch` (`ensureConnectedLaunchBindings`) and fail closed when it refuses; an
+  auditor that gets no account is reported unavailable. A resumed run goes through the same owner
+  (`resolveExecutionRunResumeBackendOptions`): it gets the account it recorded or, if it recorded none (it started on
+  the machine login before), the broker's choice, or it does not resume. A session typed in a terminal (a process other than the
+  daemon, which may not use subscription logins) needs an API-key account named with `--auth` and otherwise
+  refuses with where to start it (`requireDirectLaunchAccount`; `--auth native` is refused), unless it runs inside
+  a PiggerCode session whose inherited bindings name an account of the same agent (`inheritsDirectLaunchAccount`):
+  `piggercode codex` typed in a Claude session's terminal inherits a Claude account Codex cannot use, and refuses.
+  `piggercode resume` of a session that names no account refuses the same way before dispatching. A
+  child session (fork, replay-seeded source context) of Codex or Claude always gets a fresh materialization
+  identity, since the broker binds an account as it starts. `TerminalAccountAssignmentV1` reads the
+  `mode: 'native'` older apps wrote as `auto`. The broker never switches, fails over or rolls back to the
+  machine login; a session still running on it from before keeps running and is shown as such until it stops.
 - **Native token ownership (Codex).** A Codex CLI with an account home refreshes its login itself.
   While such a client runs (any live runtime target, including one reattached after a daemon
   restart), or a launch holds the login (`holdNativeCredentialLaunch`, from before the preflight until

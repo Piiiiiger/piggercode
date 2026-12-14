@@ -337,6 +337,7 @@ async function createReplaySeededSpawnedSession(args: Readonly<{
   // not an input the daemon can consume while it resolves this new attachment.
   const connectedServiceChildLaunch = params.connectedServiceChildLaunch
     ?? createConnectedServiceChildLaunchContext({
+      agentId: replaySeededCreation.agentId,
       spawn: args.spawnRequestInput,
       metadata: replaySeededCreation.metadata,
     });

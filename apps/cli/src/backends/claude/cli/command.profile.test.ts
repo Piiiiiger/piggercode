@@ -12,7 +12,20 @@ import { logger } from '@/ui/logger';
 
 afterEach(() => {
   vi.restoreAllMocks();
+  delete process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON;
 });
+
+/**
+ * The terminal already runs on a Claude account its PiggerCode parent chose (the bindings are in its environment), so
+ * a direct launch does not choose one. Tests about other parts of a direct launch start this way: with no account, a
+ * direct Claude launch does not start (it never runs on the machine's own CLI login).
+ */
+function runsOnInheritedClaudeAccount(): void {
+  process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON = JSON.stringify({
+    v: 1,
+    bindingsByServiceId: { 'claude-subscription': { source: 'connected', selection: 'profile', profileId: 'work' } },
+  });
+}
 
 describe('handleClaudeCliCommand --profile', () => {
   it('materializes the configured Connected Services default before starting Claude', async () => {
@@ -121,7 +134,48 @@ describe('handleClaudeCliCommand --profile', () => {
     }
   });
 
+  it('refuses a direct Claude launch that names no PiggerCode account instead of running on the machine login', async () => {
+    // Typed inside a Codex session's terminal: the inherited account is Codex's, which Claude cannot use.
+    process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON = JSON.stringify({
+      v: 1,
+      bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' } },
+    });
+    vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue({
+      token: 'x',
+      encryption: { type: 'legacy', secret: new Uint8Array(32) },
+    } as any);
+    vi.spyOn(persistenceModule, 'readSettings').mockResolvedValue({ chromeMode: false, machineId: 'machine-1' } as any);
+    vi.spyOn(authModule, 'ensureMachineIdForCredentials').mockResolvedValue({ machineId: 'machine-1' } as any);
+    vi.spyOn(ensureDaemonModule, 'shouldAutoStartDaemonAfterAuth').mockReturnValue(false);
+    vi.spyOn(providerSettingsModule, 'resolveProviderOutgoingMessageMetaExtras').mockReturnValue({});
+    vi.spyOn(accountSettingsModule, 'bootstrapAccountSettingsContext').mockResolvedValue({
+      source: 'cache',
+      settings: {},
+      settingsVersion: 1,
+      loadedAtMs: Date.now(),
+      whenRefreshed: null,
+    } as any);
+    const runSpy = vi.spyOn(runClaudeModule, 'runClaude').mockResolvedValue(undefined);
+    vi.spyOn(logger, 'fatal').mockImplementation(() => {});
+    const stderrSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit:1');
+    }) as typeof process.exit);
+
+    for (const args of [['claude'], ['claude', '--native-terminal']]) {
+      stderrSpy.mockClear();
+      await expect(handleClaudeCliCommand({
+        args,
+        rawArgv: ['happier', ...args],
+        terminalRuntime: null,
+      } as any)).rejects.toThrow('exit:1');
+      expect(stderrSpy.mock.calls.flat().join('\n')).toContain('run only on PiggerCode accounts');
+    }
+    expect(runSpy).not.toHaveBeenCalled();
+  });
+
   it('applies profile env overlay and does not pass --profile through to Claude', async () => {
+    runsOnInheritedClaudeAccount();
     const prevToken = process.env.TEST_PROFILE_TOKEN;
     const prevProfileId = process.env.PIGGERCODE_SESSION_PROFILE_ID;
 
@@ -180,6 +234,7 @@ describe('handleClaudeCliCommand --profile', () => {
   });
 
   it('treats --permission-mode=<value> as an explicit override so profile seeds do not replace it', async () => {
+    runsOnInheritedClaudeAccount();
     vi.spyOn(persistenceModule, 'readCredentials').mockResolvedValue({
       token: 'x',
       encryption: { type: 'legacy', secret: new Uint8Array(32) },

@@ -42,7 +42,7 @@ export const SESSION_CREATE_USAGE = [
   '  [--reasoning-effort <value>] [--ultracode]',
   '  [--config-overrides-json <json>] [--launch-profile <profile-id>]',
   '  [--env <KEY=VALUE>]',
-  '  [--auth <default|native|cs:<id>>|--connected-services <selector>|--auth-json <json>]',
+  '  [--auth <default|cs:<id>>|--connected-services <selector>|--auth-json <json>]',
   '  [--mcp-selection-json <json>] [--transcript-storage <persisted|direct>]',
   '  [--terminal-json <json>] [--codex-backend-mode <mcp|acp|appServer>]',
   '  [--runtime-descriptor-json <json>|--agent-runtime-descriptor-json <json>]',

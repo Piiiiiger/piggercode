@@ -98,19 +98,16 @@ export function createAuditProductionRoundExecutor(params: Readonly<{
         };
       }
 
+      // Codex and Claude auditors run on a PiggerCode account, never the machine's own CLI login: when none can
+      // run this one, the lease fails and the auditor is reported unavailable with the reason.
       const prepared = await prepareExecutionRunConnectedServices({
         backendTarget: { kind: 'builtInAgent', agentId },
         credentials: params.credentials,
         cwd: params.cwd,
         sessionId,
-      }).catch(() => null);
-
+      });
       if (!prepared) {
-        return {
-          accountId: 'native',
-          lowestRemainingPercent: null,
-          release: async () => undefined,
-        };
+        throw new Error(`No PiggerCode account can run the ${agentId} auditor.`);
       }
 
       const bindingEntries = Object.values(prepared.selection.bindingsByServiceId);

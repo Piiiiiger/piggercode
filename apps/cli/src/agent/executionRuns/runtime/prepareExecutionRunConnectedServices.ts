@@ -8,6 +8,7 @@ import {
   materializeDaemonConnectedServicesForExecutionRun,
   releaseDaemonConnectedServicesForExecutionRun,
 } from '@/daemon/controlClient';
+import { agentConnectedServiceIds } from '@/daemon/connectedServices/agentConnectedServiceIds';
 import {
   ExecutionRunConnectedServiceMaterializationProofV1Schema,
   ExecutionRunConnectedServiceMaterializedEnvSchema,
@@ -15,6 +16,9 @@ import {
 import type { ExecutionRunConnectedServiceMaterializationProofV1 } from '@/daemon/connectedServices/runsBridge/contract';
 import { ExecutionRunConnectedServiceRegistrationV1Schema } from '@/daemon/connectedServices/runsBridge/contract';
 import type { ExecutionRunConnectedServiceRegistrationV1 } from '@/daemon/connectedServices/runsBridge/contract';
+import {
+  ensureConnectedLaunchBindings,
+} from '@/daemon/connectedServices/terminalSwitch/ensureConnectedLaunchBindings';
 import type { Credentials } from '@/persistence';
 import { resolveSessionAgentSpawnConnectedServicesDefaults } from '@/session/services/spawn/normalizeSessionAgentSpawnActionRequest';
 import { resolveSpawnConnectedServicesDefaults } from '@/session/services/spawnConnectedServicesDefaults';
@@ -36,12 +40,18 @@ import {
  * consulted: it is a second, potentially stale settings surface whose empty/partial state silently
  * killed defaulting on a live run (G5 failure). One defaulting owner, one settings path.
  *
- * Observability (QA2-F03): every run start emits exactly one info-level decision line — materialized
- * (env key NAMES + key/source), proceeding native, or failing closed. Never token/secret values.
+ * Codex and Claude never run on the machine's own CLI login (the owner's decision, 2026-12-14): with no
+ * connected selection (none given, no account default, or an explicit opt-out), the daemon's terminal
+ * account broker chooses the account, as for the sessions the daemon starts.
  *
- * Fail-closed: when a selection EXISTS but the bridge cannot deliver it, this throws a typed error —
- * the run must never silently start on the runner's inherited (wrong) account. When no selection
- * exists at all, it returns null and the run keeps default behavior (logged).
+ * Observability (QA2-F03): every run start emits exactly one info-level decision line — materialized
+ * (env key NAMES + key/source), proceeding native (agents without connected services), or failing
+ * closed. Never token/secret values.
+ *
+ * Fail-closed: when a selection EXISTS but the bridge cannot deliver it, or no account can run a Codex
+ * or Claude run, this throws a typed error — the run must never silently start on the runner's
+ * inherited (wrong) account. Other agents with no selection return null and keep default behavior
+ * (logged).
  */
 
 export class ExecutionRunConnectedServicesUnavailableError extends Error {
@@ -49,8 +59,9 @@ export class ExecutionRunConnectedServicesUnavailableError extends Error {
   readonly agentId: string;
   readonly cause?: unknown;
 
-  constructor(params: Readonly<{ agentId: string; cause?: unknown }>) {
-    super(`Connected services are selected for this run but could not be materialized (${params.agentId})`);
+  constructor(params: Readonly<{ agentId: string; cause?: unknown; message?: string }>) {
+    super(params.message
+      ?? `Connected services are selected for this run but could not be materialized (${params.agentId})`);
     this.name = 'ExecutionRunConnectedServicesUnavailableError';
     this.agentId = params.agentId;
     this.cause = params.cause;
@@ -113,7 +124,8 @@ const defaultResolvePerServiceConnectedServicesDefaults: ResolvePerServiceConnec
 
 type ResolvedRunSelection = Readonly<{
   bindings: ConnectedServiceBindingsV1;
-  source: 'explicit' | 'session_default';
+  /** `automatic`: the daemon's terminal account broker chose it (Codex and Claude with no selection). */
+  source: 'explicit' | 'session_default' | 'automatic';
 }> | null;
 
 function hasConnectedBinding(bindings: ConnectedServiceBindingsV1): boolean {
@@ -163,9 +175,13 @@ async function resolveRunSelection(params: Readonly<{
   resolvePerServiceDefaults: ResolvePerServiceConnectedServicesDefaults;
 }>): Promise<ResolvedRunSelection> {
   const agentId = params.backendTarget.agentId;
+  // A run uses only its agent's own services, as the daemon that materializes it does: another provider's binding,
+  // named explicitly or as a default, is ignored (never read, materialized or recorded for the run).
+  const agentServiceIds = agentConnectedServiceIds(agentId);
 
-  // Canonical null is an explicit whole-run native-auth selection. Decide it before the absent
-  // selection/account-default path so an explicit opt-out can never inherit account defaults.
+  // Canonical null is an explicit whole-run opt-out of a selection. Decide it before the absent
+  // selection/account-default path so an explicit opt-out can never inherit account defaults (Codex and
+  // Claude then run on the account the daemon's broker chooses; see the caller).
   if (params.explicitBindings === null) return null;
 
   // Parse explicit per-service pins first (authoritative; explicit always wins over a bare default).
@@ -174,7 +190,9 @@ async function resolveRunSelection(params: Readonly<{
   if (params.explicitBindings !== undefined) {
     const parsed = ConnectedServiceBindingsV1Schema.safeParse(params.explicitBindings);
     if (parsed.success) {
-      explicitBindingsByServiceId = { ...parsed.data.bindingsByServiceId };
+      explicitBindingsByServiceId = Object.fromEntries(
+        Object.entries(parsed.data.bindingsByServiceId).filter(([serviceId]) => agentServiceIds.has(serviceId)),
+      );
       hadValidExplicit = true;
     } else {
       // Malformed explicit selection: never guess an account from garbage — fall through to the
@@ -189,7 +207,8 @@ async function resolveRunSelection(params: Readonly<{
   // it UNDER the explicit pins (explicit wins; grammar rejects same-service duplicates pre-resolution).
   // A named default with no stored connected default fails CLOSED — never silently native/ambient.
   const defaultServiceIdsToResolve = params.defaultServiceIds.filter(
-    (serviceId) => !Object.prototype.hasOwnProperty.call(explicitBindingsByServiceId, serviceId),
+    (serviceId) => agentServiceIds.has(serviceId)
+      && !Object.prototype.hasOwnProperty.call(explicitBindingsByServiceId, serviceId),
   );
   if (defaultServiceIdsToResolve.length > 0) {
     if (!params.credentials) {
@@ -215,7 +234,7 @@ async function resolveRunSelection(params: Readonly<{
 
   if (hadValidExplicit) {
     const bindings = ConnectedServiceBindingsV1Schema.parse({ v: 1, bindingsByServiceId: explicitBindingsByServiceId });
-    // A valid explicit selection is authoritative — including "all native" (the caller opted out).
+    // A valid explicit selection is authoritative — "all native" is an opt-out (see the null case above).
     return hasConnectedBinding(bindings) ? { bindings, source: 'explicit' } : null;
   }
 
@@ -246,6 +265,7 @@ export async function prepareExecutionRunConnectedServices(params: Readonly<{
   previousMaterializedRoot?: string;
   /** Boundary injection points; default to the canonical control client + session defaulting owner. */
   materializeViaDaemon?: MaterializeViaDaemon;
+  requestLaunchViaDaemon?: Parameters<typeof ensureConnectedLaunchBindings>[0]['requestLaunch'];
   releaseViaDaemon?: ReleaseViaDaemon;
   resolveSessionSpawnDefaults?: ResolveSessionSpawnDefaults;
   resolvePerServiceDefaults?: ResolvePerServiceConnectedServicesDefaults;
@@ -254,7 +274,7 @@ export async function prepareExecutionRunConnectedServices(params: Readonly<{
   const backendTarget = params.backendTarget;
   const agentId = backendTarget.agentId;
 
-  const selection = await resolveRunSelection({
+  const resolvedSelection = await resolveRunSelection({
     backendTarget,
     explicitBindings: params.connectedServices,
     defaultServiceIds: (params.connectedServicesDefaultServiceIds ?? []) as readonly ConnectedServiceId[],
@@ -264,6 +284,35 @@ export async function prepareExecutionRunConnectedServices(params: Readonly<{
     resolvePerServiceDefaults: params.resolvePerServiceDefaults
       ?? defaultResolvePerServiceConnectedServicesDefaults,
   });
+
+  // Run-scoped materialization key. The manager allocates the public runId later; the key only needs
+  // to be run-unique and stable between materialize and release, so it carries its own id.
+  const materializationKey = `execution_run:${randomUUID()}`;
+
+  let launchBindings: ConnectedServiceBindingsV1 | null;
+  try {
+    launchBindings = await ensureConnectedLaunchBindings({
+      agentId,
+      bindings: resolvedSelection?.bindings ?? null,
+      launchKey: materializationKey,
+      ...(params.requestLaunchViaDaemon ? { requestLaunch: params.requestLaunchViaDaemon } : {}),
+    });
+  } catch (error) {
+    logger.warn('[EXECUTION RUN] connected services: no account can run it; failing run start closed', {
+      agentId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw new ExecutionRunConnectedServicesUnavailableError({
+      agentId,
+      cause: error,
+      ...(error instanceof Error ? { message: error.message } : {}),
+    });
+  }
+  const selection: ResolvedRunSelection = launchBindings === null
+    ? null
+    : resolvedSelection && launchBindings === resolvedSelection.bindings
+      ? resolvedSelection
+      : { bindings: launchBindings, source: 'automatic' };
   if (!selection) {
     // QA2-F03: the one decision line for the native path — a run silently starting on the
     // runner-inherited account must always be diagnosable from the log.
@@ -279,10 +328,6 @@ export async function prepareExecutionRunConnectedServices(params: Readonly<{
   const release = params.releaseViaDaemon
     ?? (async (body: Readonly<{ runId: string; pid: number; materializationKey: string }>) =>
       await releaseDaemonConnectedServicesForExecutionRun(body));
-
-  // Run-scoped materialization key. The manager allocates the public runId later; the key only needs
-  // to be run-unique and stable between materialize and release, so it carries its own id.
-  const materializationKey = `execution_run:${randomUUID()}`;
 
   let cleanupPromise: Promise<void> | null = null;
   const cleanup = (): Promise<void> => {

@@ -58,7 +58,7 @@ describe('buildNewSessionConnectedServicesSelectionListModel', () => {
         expect(setBindingForService).toHaveBeenCalledWith('anthropic', { source: 'connected', selection: 'profile', profileId: 'work' });
     });
 
-    it('keeps local CLI auth as the fallback row for each supported service', () => {
+    it('keeps automatic selection as the fallback row for each supported service', () => {
         const setBindingForService = vi.fn();
         const model = buildModel({
             bindingsByServiceId: { anthropic: { source: 'connected', selection: 'profile', profileId: 'work' } },
@@ -69,8 +69,8 @@ describe('buildNewSessionConnectedServicesSelectionListModel', () => {
         nativeOption?.onSelect?.();
 
         expect(nativeOption).toEqual(expect.objectContaining({
-            label: 'connectedServices.authModal.nativeAuthTitle',
-            subtitle: 'connectedServices.authModal.nativeAuthSubtitle',
+            label: 'connectedServices.authModal.automaticAuthTitle',
+            subtitle: 'connectedServices.authModal.automaticAuthSubtitle',
         }));
         expect(setBindingForService).toHaveBeenCalledWith('anthropic', { source: 'native' });
     });
@@ -447,8 +447,8 @@ describe('buildNewSessionConnectedServicesSelectionListModel', () => {
             .map((option) => option as unknown as { accessibilityLabel?: string });
 
         expect(nativeRows.map((option) => option.accessibilityLabel)).toEqual([
-            'service:anthropic · connectedServices.authModal.nativeAuthTitle',
-            'service:openai-codex · connectedServices.authModal.nativeAuthTitle',
+            'service:anthropic · connectedServices.authModal.automaticAuthTitle',
+            'service:openai-codex · connectedServices.authModal.automaticAuthTitle',
         ]);
         expect(connectRows.map((option) => option.accessibilityLabel)).toEqual([
             'service:anthropic · connectedServices.authModal.notConnectedTitle',

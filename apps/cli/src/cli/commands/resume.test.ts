@@ -4,7 +4,7 @@ import tweetnacl from 'tweetnacl';
 import { createServer, type Server } from 'node:http';
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -98,6 +98,17 @@ async function expectPathRemoved(path: string): Promise<void> {
   });
   expect(await pathExists(path)).toBe(false);
 }
+
+// Resumed in a terminal's own process, a Codex or Claude session needs a PiggerCode account that process can use
+// (an API-key account); subscription logins are used only through the daemon.
+const API_KEY_CODEX_ACCOUNT = {
+  v: 1 as const,
+  bindingsByServiceId: { openai: { source: 'connected' as const, selection: 'profile' as const, profileId: 'key-1' } },
+};
+const API_KEY_CLAUDE_ACCOUNT = {
+  v: 1 as const,
+  bindingsByServiceId: { anthropic: { source: 'connected' as const, selection: 'profile' as const, profileId: 'key-1' } },
+};
 
 describe('piggercode resume', () => {
   const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
@@ -383,6 +394,7 @@ describe('piggercode resume', () => {
               host: 'test',
               flavor: 'codex',
               codexSessionId: vendorResumeId,
+              connectedServices: API_KEY_CODEX_ACCOUNT,
             }),
           ),
           active: false,
@@ -400,13 +412,16 @@ describe('piggercode resume', () => {
         expect(attach).toEqual({ encryptionMode: 'e2ee', encryptionVariant: 'dataKey', encryptionKey: sessionEncryptionKey });
       });
 
+      const materialize = vi.fn(async () => null);
       await handleResumeCommand(['sid_1'], {
         readCredentialsFn: async () => credentials,
         fetchSessionByIdFn: async () => rawSession,
         readAccountSettingsFn: async () => accountSettingsParse({ schemaVersion: 6, codexBackendMode: 'acp' }),
         resolveAgentHandlerFn: async () => agentHandler,
         chdirFn: (next: string) => process.chdir(next),
+        resolveDirectConnectedServiceEnvironmentFn: materialize,
       });
+      expect(materialize).toHaveBeenCalledWith(expect.objectContaining({ connectedServices: API_KEY_CODEX_ACCOUNT }));
 
       expect(agentHandler).toHaveBeenCalledTimes(1);
       expect(dispatched[0]?.args[0]).toBe('codex');
@@ -433,6 +448,45 @@ describe('piggercode resume', () => {
       await rm(home, { recursive: true, force: true });
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it('refuses to resume, without dispatching, a session that ran on the machine\'s own CLI login', async () => {
+    await withTempDir('happier-resume-machine-login-', async (home) => {
+      const env = createEnvKeyScope(['PIGGERCODE_HOME_DIR', 'PIGGERCODE_SESSION_ATTACH_FILE']);
+      env.patch({ PIGGERCODE_HOME_DIR: home, PIGGERCODE_SESSION_ATTACH_FILE: undefined });
+      reloadConfiguration();
+      const agentHandler: CommandHandler = vi.fn(async () => {});
+      const materialize = vi.fn(async () => null);
+      try {
+        await expect(handleResumeCommand(['sid_machine_login'], {
+          readCredentialsFn: async () => ({ token: 'token-1', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(11) } }),
+          fetchSessionByIdFn: async () => createSessionRecordFixture({
+            id: 'sid_machine_login',
+            encryptionMode: 'plain',
+            dataEncryptionKey: null,
+            metadata: JSON.stringify({
+              path: home,
+              host: 'test',
+              flavor: 'codex',
+              codexSessionId: 'codex_vendor_machine_login',
+              connectedServices: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'native' } } },
+            }),
+            active: false,
+            activeAt: 0,
+          }),
+          readAccountSettingsFn: async () => accountSettingsParse({ schemaVersion: 6, codexBackendMode: 'appServer' }),
+          resolveAgentHandlerFn: async () => agentHandler,
+          chdirFn: () => {},
+          resolveDirectConnectedServiceEnvironmentFn: materialize,
+        })).rejects.toThrow('run only on PiggerCode accounts');
+        expect(agentHandler).not.toHaveBeenCalled();
+        expect(materialize).not.toHaveBeenCalled();
+        expect(await readdir(join(home, 'tmp', 'session-attach')).catch(() => [])).toEqual([]);
+      } finally {
+        env.restore();
+        reloadConfiguration();
+      }
+    });
   });
 
   it('supports plaintext sessions by creating an attach payload without a data encryption key', async () => {
@@ -462,6 +516,7 @@ describe('piggercode resume', () => {
             host: 'test',
             flavor: 'claude',
             claudeSessionId: vendorResumeId,
+            connectedServices: API_KEY_CLAUDE_ACCOUNT,
           }),
           active: false,
           activeAt: 0,
@@ -483,6 +538,7 @@ describe('piggercode resume', () => {
         readAccountSettingsFn: async () => accountSettingsParse({ schemaVersion: 6, codexBackendMode: 'acp' }),
         resolveAgentHandlerFn: async () => agentHandler,
         chdirFn: (next: string) => process.chdir(next),
+        resolveDirectConnectedServiceEnvironmentFn: async () => null,
       });
 
       expect(agentHandler).toHaveBeenCalledTimes(1);
@@ -511,7 +567,8 @@ describe('piggercode resume', () => {
     }
   });
 
-  it('materializes connected-service auth from persisted Codex metadata before direct terminal resume dispatch', async () => {
+  // A terminal process may use only API-key accounts (subscription logins are the daemon's), so the session names one.
+  it('materializes the API-key account from persisted Codex metadata before direct terminal resume dispatch', async () => {
     const home = await mkdtemp(join(tmpdir(), 'happier-resume-connected-home-'));
     const directory = await mkdtemp(join(tmpdir(), 'happier-resume-connected-dir-'));
     const prevHome = process.env.PIGGERCODE_HOME_DIR;
@@ -520,11 +577,13 @@ describe('piggercode resume', () => {
     const prevWebappUrl = process.env.PIGGERCODE_WEBAPP_URL;
     const prevCodexHome = process.env.CODEX_HOME;
     const prevCodexSqliteHome = process.env.CODEX_SQLITE_HOME;
+    const prevOpenAiApiKey = process.env.OPENAI_API_KEY;
     const prevBindingsEnv = process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON;
     const prevIdentityEnv = process.env.PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_V1_JSON;
     const prevSelectionsEnv = process.env.PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_JSON;
     const prevMaterializedKeysEnv = process.env.PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_JSON;
     const prevTargetRootEnv = process.env.PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT;
+    const prevCodexPath = process.env.PIGGERCODE_CODEX_PATH;
     const prevCwd = process.cwd();
 
     const now = Date.now();
@@ -537,19 +596,10 @@ describe('piggercode resume', () => {
     }
     const credentialRecord = buildConnectedServiceCredentialRecord({
       now,
-      serviceId: 'openai-codex',
+      serviceId: 'openai',
       profileId: 'work',
-      kind: 'oauth',
-      expiresAt: now + 3_600_000,
-      oauth: {
-        accessToken: 'connected-access',
-        refreshToken: 'connected-refresh',
-        idToken: 'connected-id-token',
-        scope: null,
-        tokenType: 'Bearer',
-        providerAccountId: 'connected-account',
-        providerEmail: 'codex@example.test',
-      },
+      kind: 'token',
+      token: { token: 'sk-connected-key', providerAccountId: null, providerEmail: null },
     });
     const credentialCiphertext = sealAccountScopedBlobCiphertext({
       kind: 'connected_service_credential',
@@ -565,29 +615,24 @@ describe('piggercode resume', () => {
           res.end(JSON.stringify({ mode: 'e2ee', updatedAt: now }));
           return;
         }
-        if (req.method === 'GET' && url.pathname === '/v2/connect/openai-codex/profiles') {
+        if (req.method === 'GET' && url.pathname === '/v2/connect/openai/profiles') {
           res.end(JSON.stringify({
-            serviceId: 'openai-codex',
+            serviceId: 'openai',
             profiles: [{
               profileId: 'work',
               status: 'connected',
-              kind: 'oauth',
-              providerEmail: 'codex@example.test',
-              providerAccountId: 'connected-account',
-              expiresAt: now + 3_600_000,
+              kind: 'token',
+              providerEmail: null,
+              providerAccountId: null,
+              expiresAt: null,
             }],
           }));
           return;
         }
-        if (req.method === 'GET' && url.pathname === '/v2/connect/openai-codex/profiles/work/credential') {
+        if (req.method === 'GET' && url.pathname === '/v2/connect/openai/profiles/work/credential') {
           res.end(JSON.stringify({
             sealed: { format: 'account_scoped_v1', ciphertext: credentialCiphertext },
-            metadata: {
-              kind: 'oauth',
-              providerEmail: 'codex@example.test',
-              providerAccountId: 'connected-account',
-              expiresAt: now + 3_600_000,
-            },
+            metadata: { kind: 'token', providerEmail: null, providerAccountId: null, expiresAt: null },
           }));
           return;
         }
@@ -607,12 +652,16 @@ describe('piggercode resume', () => {
       process.env.PIGGERCODE_HOME_DIR = home;
       process.env.PIGGERCODE_SERVER_URL = serverUrl;
       process.env.PIGGERCODE_WEBAPP_URL = serverUrl;
+      // The Codex CLI is an installed program (a system boundary): a stand-in executable answers for it.
+      const codexPath = join(home, process.platform === 'win32' ? 'codex.cmd' : 'codex');
+      await writeFile(codexPath, process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\n', { encoding: 'utf8', mode: 0o755 });
+      process.env.PIGGERCODE_CODEX_PATH = codexPath;
       reloadConfiguration();
 
       const connectedServices = {
         v: 1 as const,
         bindingsByServiceId: {
-          'openai-codex': {
+          openai: {
             source: 'connected' as const,
             selection: 'profile' as const,
             profileId: 'work',
@@ -645,25 +694,14 @@ describe('piggercode resume', () => {
       };
 
       const agentHandler: CommandHandler = vi.fn(async () => {
-        const codexHome = process.env.CODEX_HOME;
-        expect(codexHome).toBeTypeOf('string');
-        expect(process.env.CODEX_SQLITE_HOME).toBe(codexHome);
+        expect(process.env.OPENAI_API_KEY).toBe('sk-connected-key');
+        expect(process.env.CODEX_HOME).toBe(prevCodexHome);
         expect(JSON.parse(process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON ?? 'null')).toEqual(connectedServices);
         expect(JSON.parse(process.env.PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_V1_JSON ?? 'null')).toEqual(materializationIdentity);
         expect(JSON.parse(process.env.PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_JSON ?? '[]')).toEqual([
-          {
-            kind: 'profile',
-            serviceId: 'openai-codex',
-            profileId: 'work',
-            credentialRevision: null,
-          },
+          expect.objectContaining({ kind: 'profile', serviceId: 'openai', profileId: 'work' }),
         ]);
-        expect(JSON.parse(process.env.PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_JSON ?? '[]')).toEqual([
-          'CODEX_HOME',
-          'CODEX_SQLITE_HOME',
-        ]);
-        const auth = JSON.parse(await readFile(join(codexHome!, 'auth.json'), 'utf8')) as Record<string, unknown>;
-        expect(auth.access_token).toBe('connected-access');
+        expect(JSON.parse(process.env.PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_JSON ?? '[]')).toContain('OPENAI_API_KEY');
       });
 
       await handleResumeCommand(['sid_connected_1'], {
@@ -678,7 +716,7 @@ describe('piggercode resume', () => {
               codex: {
                 v: 1,
                 bindingsByServiceId: {
-                  'openai-codex': {
+                  openai: {
                     source: 'connected',
                     selection: 'profile',
                     profileId: 'different-current-default',
@@ -699,6 +737,7 @@ describe('piggercode resume', () => {
       });
 
       expect(agentHandler).toHaveBeenCalledTimes(1);
+      expect(process.env.OPENAI_API_KEY).toBe(prevOpenAiApiKey);
       expect(process.env.CODEX_HOME).toBe(prevCodexHome);
       expect(process.env.CODEX_SQLITE_HOME).toBe(prevCodexSqliteHome);
       expect(process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON).toBe(prevBindingsEnv);
@@ -724,6 +763,10 @@ describe('piggercode resume', () => {
       else process.env.CODEX_HOME = prevCodexHome;
       if (prevCodexSqliteHome === undefined) delete process.env.CODEX_SQLITE_HOME;
       else process.env.CODEX_SQLITE_HOME = prevCodexSqliteHome;
+      if (prevCodexPath === undefined) delete process.env.PIGGERCODE_CODEX_PATH;
+      else process.env.PIGGERCODE_CODEX_PATH = prevCodexPath;
+      if (prevOpenAiApiKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevOpenAiApiKey;
       if (prevBindingsEnv === undefined) delete process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON;
       else process.env.PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON = prevBindingsEnv;
       if (prevIdentityEnv === undefined) delete process.env.PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_V1_JSON;
@@ -761,19 +804,10 @@ describe('piggercode resume', () => {
     }
     const credentialRecord = buildConnectedServiceCredentialRecord({
       now,
-      serviceId: 'openai-codex',
+      serviceId: 'openai',
       profileId: 'work',
-      kind: 'oauth',
-      expiresAt: now + 3_600_000,
-      oauth: {
-        accessToken: 'cleanup-access',
-        refreshToken: 'cleanup-refresh',
-        idToken: 'cleanup-id-token',
-        scope: null,
-        tokenType: 'Bearer',
-        providerAccountId: 'cleanup-account',
-        providerEmail: 'cleanup@example.test',
-      },
+      kind: 'token',
+      token: { token: 'sk-cleanup-key', providerAccountId: null, providerEmail: null },
     });
     const credentialCiphertext = sealAccountScopedBlobCiphertext({
       kind: 'connected_service_credential',
@@ -789,29 +823,24 @@ describe('piggercode resume', () => {
           res.end(JSON.stringify({ mode: 'e2ee', updatedAt: now }));
           return;
         }
-        if (req.method === 'GET' && url.pathname === '/v2/connect/openai-codex/profiles') {
+        if (req.method === 'GET' && url.pathname === '/v2/connect/openai/profiles') {
           res.end(JSON.stringify({
-            serviceId: 'openai-codex',
+            serviceId: 'openai',
             profiles: [{
               profileId: 'work',
               status: 'connected',
-              kind: 'oauth',
-              providerEmail: 'cleanup@example.test',
-              providerAccountId: 'cleanup-account',
-              expiresAt: now + 3_600_000,
+              kind: 'token',
+              providerEmail: null,
+              providerAccountId: null,
+              expiresAt: null,
             }],
           }));
           return;
         }
-        if (req.method === 'GET' && url.pathname === '/v2/connect/openai-codex/profiles/work/credential') {
+        if (req.method === 'GET' && url.pathname === '/v2/connect/openai/profiles/work/credential') {
           res.end(JSON.stringify({
             sealed: { format: 'account_scoped_v1', ciphertext: credentialCiphertext },
-            metadata: {
-              kind: 'oauth',
-              providerEmail: 'cleanup@example.test',
-              providerAccountId: 'cleanup-account',
-              expiresAt: now + 3_600_000,
-            },
+            metadata: { kind: 'token', providerEmail: null, providerAccountId: null, expiresAt: null },
           }));
           return;
         }
@@ -830,7 +859,7 @@ describe('piggercode resume', () => {
     const connectedServices = {
       v: 1 as const,
       bindingsByServiceId: {
-        'openai-codex': {
+        openai: {
           source: 'connected' as const,
           selection: 'profile' as const,
           profileId: 'work',

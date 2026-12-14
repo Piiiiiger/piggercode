@@ -163,7 +163,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             );
             if (exists) return storedTerminalAssign;
         }
-        if (storedTerminalAssign?.mode === 'native' || storedTerminalAssign?.mode === 'auto') {
+        if (storedTerminalAssign?.mode === 'auto') {
             return storedTerminalAssign;
         }
         return null;
@@ -171,10 +171,6 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
 
     const terminalConnectedServicesPayload = React.useMemo<ConnectedServiceBindingsV1 | null>(() => {
         if (!isTerminalConnectedAgent || !effectiveTerminalAssignment) return null;
-        const primary = resolvePrimaryServiceIdForTerminalAgent(normalizedAgentId as 'codex' | 'claude');
-        if (effectiveTerminalAssignment.mode === 'native') {
-            return { v: 1, bindingsByServiceId: { [primary]: { source: 'native' } } };
-        }
         if (effectiveTerminalAssignment.mode === 'profile') {
             return {
                 v: 1,
@@ -188,7 +184,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             };
         }
         return null;
-    }, [effectiveTerminalAssignment, isTerminalConnectedAgent, normalizedAgentId]);
+    }, [effectiveTerminalAssignment, isTerminalConnectedAgent]);
 
     const renderCheckIcon = React.useCallback((selected: boolean) => (
         normalizeNodeForView(
@@ -205,7 +201,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
     ), [theme.colors.text.tertiary]);
 
     const resolvedTerminalDisplay = React.useMemo((): Readonly<{
-        mode: 'auto' | 'native' | 'profile';
+        mode: 'auto' | 'profile';
         selectedProfile: { serviceId: ConnectedServiceId; option: ConnectedServicesProfileOption } | null;
     }> => {
         if (effectiveTerminalAssignment) {
@@ -228,17 +224,9 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                     if (match) return { mode: 'profile', selectedProfile: match };
                 }
             }
-            const relevantEntries = terminalServices
-                .map((serviceId) => defaultByService[serviceId])
-                .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
-            if (relevantEntries.length > 0 && relevantEntries.every((entry) => entry.source === 'native')) {
-                return { mode: 'native', selectedProfile: null };
-            }
         }
-        return {
-            mode: selectableTerminalProfiles.length > 0 ? 'auto' : 'native',
-            selectedProfile: null,
-        };
+        // Sessions never run on the server's own CLI login: with no account chosen, PiggerCode chooses one.
+        return { mode: 'auto', selectedProfile: null };
     }, [effectiveTerminalAssignment, params.defaultBindingsPayload, selectableTerminalProfiles, terminalServices]);
 
     const formatAgyAccountTitle = React.useCallback((account: Readonly<{
@@ -289,11 +277,11 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
 
         if (isTerminalConnectedAgent) {
             const { mode, selectedProfile } = resolvedTerminalDisplay;
-            const label = mode === 'native'
-                ? t('sessionInfo.accountNative')
-                : selectedProfile
-                    ? formatConnectedProfileOptionLabel(selectedProfile.option)
-                    : t('sessionInfo.accountAuto');
+            const label = selectedProfile
+                ? formatConnectedProfileOptionLabel(selectedProfile.option)
+                : selectableTerminalProfiles.length > 0
+                    ? t('sessionInfo.accountAuto')
+                    : t('connectedServices.authModal.notConnectedTitle');
             const stabilityKey = JSON.stringify({
                 agent: normalizedAgentId,
                 mode,
@@ -313,7 +301,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             });
             return {
                 label,
-                authSource: mode === 'native' ? ('native' as const) : ('connected' as const),
+                authSource: 'connected' as const,
                 count: selectableTerminalProfiles.length,
                 stabilityKey,
             };
@@ -448,19 +436,6 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                         },
                     });
                 }
-                options.push({
-                    id: 'terminal-account:native',
-                    label: t('sessionInfo.accountNative'),
-                    subtitle: t('sessionInfo.accountNativeSubtitle'),
-                    icon: renderCheckIcon(mode === 'native'),
-                    onSelect: () => {
-                        params.setAgentOptionStateForCurrentAgent(NEW_SESSION_TERMINAL_ASSIGNMENT_OPTION_KEY, {
-                            v: 1,
-                            mode: 'native',
-                            assignedAtMs: Date.now(),
-                        } satisfies TerminalAccountAssignmentV1);
-                    },
-                });
                 const primaryServiceId = resolvePrimaryServiceIdForTerminalAgent(normalizedAgentId as 'codex' | 'claude');
                 options.push({
                     id: 'terminal-account:manage',
