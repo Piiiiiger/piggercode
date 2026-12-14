@@ -12,7 +12,8 @@ import { requestAgyAccountUsageRead } from '@/hooks/server/connectedServices/use
 import { runAgyAccountLoginStep } from '@/sync/ops/agyAccountLogin';
 import { t } from '@/text';
 import { fireAndForget } from '@/utils/system/fireAndForget';
-import { openExternalUrl } from '@/utils/url/openExternalUrl';
+
+import { ConnectedServiceSignInLink } from '../oauth/ConnectedServiceSignInLink';
 
 type Phase =
   | Readonly<{ kind: 'starting' }>
@@ -43,8 +44,9 @@ function failureText(errorCode: string): string {
 
 /**
  * Adds a Google login to agy on a machine, the way agy signs in on a computer without a browser: the machine
- * starts the official agy in a new login folder, this screen opens Google's page here, and the code Google shows
- * goes back to that agy. The token stays in agy's folder on the machine.
+ * starts the official agy in a new login folder, this screen shows Google's sign-in link for the person to open
+ * in a browser of their choice, and the code Google shows goes back to that agy. The token stays in agy's folder
+ * on the machine.
  */
 export const AgyAccountLoginView = React.memo(function AgyAccountLoginView() {
   const { theme } = useUnistyles();
@@ -55,18 +57,12 @@ export const AgyAccountLoginView = React.memo(function AgyAccountLoginView() {
   const [attemptNumber, setAttemptNumber] = React.useState(0);
   const [phase, setPhase] = React.useState<Phase>({ kind: 'starting' });
   const [code, setCode] = React.useState('');
-  const [browserNotOpened, setBrowserNotOpened] = React.useState(false);
   /**
    * The machine's attempt, cancelled when this screen goes away or starts over. Only a sign-in clears it: after
    * any other answer a cancel costs nothing, and it ends an attempt the machine may still hold.
    */
   const openLogin = React.useRef<string | null>(null);
   const submitting = React.useRef(false);
-
-  const openBrowser = React.useCallback((url: string) => {
-    setBrowserNotOpened(false);
-    fireAndForget(openExternalUrl(url).then((opened) => setBrowserNotOpened(!opened)), { tag: 'AgyAccountLoginView.openBrowser' });
-  }, []);
 
   React.useEffect(() => {
     if (!machineId) return undefined;
@@ -87,12 +83,11 @@ export const AgyAccountLoginView = React.memo(function AgyAccountLoginView() {
       }
       openLogin.current = step.loginId;
       setPhase({ kind: 'awaiting_code', loginId: step.loginId, url: step.url });
-      openBrowser(step.url);
     })(), { tag: 'AgyAccountLoginView.start' });
     return () => {
       active = false;
     };
-  }, [attemptNumber, machineId, openBrowser]);
+  }, [attemptNumber, machineId]);
 
   React.useEffect(() => () => {
     const loginId = openLogin.current;
@@ -156,9 +151,7 @@ export const AgyAccountLoginView = React.memo(function AgyAccountLoginView() {
     : phase.kind === 'verifying'
       ? t('connectedServices.agyLogin.verifying')
       : phase.kind === 'awaiting_code'
-        ? (phase.retry
-          ? t('connectedServices.agyLogin.errors.codeUnreadable')
-          : browserNotOpened ? t('connectedServices.oauthLoopback.browserNotOpened') : t('connectedServices.agyLogin.awaitingCode'))
+        ? (phase.retry ? t('connectedServices.agyLogin.errors.codeUnreadable') : t('connectedServices.agyLogin.awaitingCode'))
         : failureText(phase.errorCode);
 
   return (
@@ -179,13 +172,7 @@ export const AgyAccountLoginView = React.memo(function AgyAccountLoginView() {
           </View>
           {phase.kind === 'awaiting_code' || phase.kind === 'verifying' ? (
             <>
-              <RoundButton
-                testID="connectedServices.agyLogin.reopenButton"
-                size="normal"
-                display="inverted"
-                title={t('connectedServices.oauthLoopback.reopen')}
-                onPress={() => openBrowser(phase.url)}
-              />
+              <ConnectedServiceSignInLink url={phase.url} testID="connectedServices.agyLogin.signInLink" />
               <TextInput
                 testID="connectedServices.agyLogin.codeInput"
                 value={code}

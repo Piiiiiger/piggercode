@@ -137,7 +137,7 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
   }, [openServiceDetail, router, serviceRows, services, startsBrowserSignIn]);
 
   // Signing an account in again: the same sign-in under its own name, as its page's reconnect does; on the desktop
-  // straight into the browser.
+  // straight to the browser sign-in, whose link the person opens themselves.
   const reauthAccount = React.useCallback((serviceId: ConnectedServiceId, profileId: string) => {
     const row = serviceRows.find((candidate) => candidate.serviceId === serviceId);
     router.push({

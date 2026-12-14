@@ -15,6 +15,8 @@ const shared = vi.hoisted(() => ({
   routerPushSpy: vi.fn(),
   routerBackSpy: vi.fn(),
   openExternalUrlSpy: vi.fn(async (_url: string) => true),
+  // The system clipboard: what the screen copied.
+  clipboardSetSpy: vi.fn(async (_text: string) => true),
   storeCredentialSpy: vi.fn(async (_credentials: unknown, _params: unknown) => {}),
   exchangeSpy: vi.fn(),
   // The desktop's native task runner (hsetup): started, listened to and cancelled by the screen.
@@ -76,6 +78,10 @@ vi.mock('@/components/systemTasks/systemTasksRuntime', () => ({
 
 vi.mock('@/utils/url/openExternalUrl', () => ({
   openExternalUrl: shared.openExternalUrlSpy,
+}));
+
+vi.mock('expo-clipboard', () => ({
+  setStringAsync: shared.clipboardSetSpy,
 }));
 
 vi.mock('@/sync/sync', () => ({
@@ -160,6 +166,7 @@ describe('ConnectedServiceOauthView on the desktop', () => {
     shared.routerPushSpy.mockClear();
     shared.routerBackSpy.mockClear();
     shared.openExternalUrlSpy.mockClear();
+    shared.clipboardSetSpy.mockClear();
     shared.storeCredentialSpy.mockClear();
     shared.exchangeSpy.mockReset();
     shared.exchangeSpy.mockImplementation(sealedExchange);
@@ -168,19 +175,28 @@ describe('ConnectedServiceOauthView on the desktop', () => {
     shared.runner.listeners = [];
   });
 
-  it('opens the system browser with a local redirect and adds the account once the browser comes back', async () => {
-    await openSignIn({ serviceId: 'claude-subscription', profileId: 'a', method: 'browser' });
+  it('shows the sign-in link with a local redirect without opening a browser, copies it, and adds the account once the browser comes back', async () => {
+    const tree = await openSignIn({ serviceId: 'claude-subscription', profileId: 'a', method: 'browser' });
     expect(shared.runner.start).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'connectedServices.oauthCallback.v1',
       params: expect.objectContaining({ port: 0, path: '/callback' }),
     }));
 
     await deliver('event', listening(53682));
-    expect(shared.openExternalUrlSpy).toHaveBeenCalledTimes(1);
-    const opened = new URL(shared.openExternalUrlSpy.mock.calls[0]![0]);
-    expect(opened.searchParams.get('redirect_uri')).toBe('http://localhost:53682/callback');
-    expect(opened.searchParams.get('state')).toBe('state-1');
-    expect(opened.searchParams.get('code_challenge')).toBe('challenge-1');
+    // The person opens the link in a browser of their choice: the screen never opens one itself.
+    expect(shared.openExternalUrlSpy).not.toHaveBeenCalled();
+    const shown = String(byTestId(tree, 'connectedServices.oauthLoopback.signInLink.url')?.props.children);
+    const link = new URL(shown);
+    expect(link.searchParams.get('redirect_uri')).toBe('http://localhost:53682/callback');
+    expect(link.searchParams.get('state')).toBe('state-1');
+    expect(link.searchParams.get('code_challenge')).toBe('challenge-1');
+
+    await act(async () => {
+      await pressTestInstanceAsync(byTestId(tree, 'connectedServices.oauthLoopback.signInLink.copyButton')!);
+    });
+    await flush();
+    expect(shared.clipboardSetSpy).toHaveBeenCalledWith(shown);
+    expect(shared.openExternalUrlSpy).not.toHaveBeenCalled();
 
     await deliver('result', cameBack('http://localhost:53682/callback?code=code-1&state=state-1'));
     expect(shared.exchangeSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({

@@ -15,6 +15,8 @@ const shared = vi.hoisted(() => ({
   params: { machineId: 'vm', machineName: 'build box' } as Record<string, string>,
   routerBackSpy: vi.fn(),
   openExternalUrlSpy: vi.fn(async (_url: string) => true),
+  // The system clipboard: what the screen copied.
+  clipboardSetSpy: vi.fn(async (_text: string) => true),
   // The machine: what its daemon answers to each step of the sign-in.
   machineRpcSpy: vi.fn(async (_input: StepCall): Promise<unknown> => ({ ok: false, errorCode: 'unset' })),
 }));
@@ -33,6 +35,10 @@ installConnectedServicesCommonModuleMocks({
 
 vi.mock('@/utils/url/openExternalUrl', () => ({
   openExternalUrl: shared.openExternalUrlSpy,
+}));
+
+vi.mock('expo-clipboard', () => ({
+  setStringAsync: shared.clipboardSetSpy,
 }));
 
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', async (importOriginal) => ({
@@ -71,10 +77,11 @@ describe('AgyAccountLoginView', () => {
   beforeEach(() => {
     shared.machineRpcSpy.mockReset();
     shared.openExternalUrlSpy.mockClear();
+    shared.clipboardSetSpy.mockClear();
     shared.routerBackSpy.mockClear();
   });
 
-  it('starts agy on the machine, opens Google sign-in here, and signs in with the pasted code', async () => {
+  it('starts agy on the machine, shows the Google sign-in link without opening a browser, and signs in with the pasted code', async () => {
     machineAnswers({
       start: { ok: true, action: 'start', loginId: 'l1', accountId: 'a', url: SIGN_IN_URL },
       submit: { ok: true, action: 'submit', accountId: 'a' },
@@ -85,7 +92,15 @@ describe('AgyAccountLoginView', () => {
       method: RPC_METHODS.DAEMON_AGY_ACCOUNT_LOGIN,
       payload: { action: 'start' },
     }));
-    expect(shared.openExternalUrlSpy).toHaveBeenCalledWith(SIGN_IN_URL);
+    // The person opens the link in a browser of their choice: the screen never opens one itself.
+    expect(shared.openExternalUrlSpy).not.toHaveBeenCalled();
+    expect(byTestId(tree, 'connectedServices.agyLogin.signInLink.url')?.props.children).toBe(SIGN_IN_URL);
+    await act(async () => {
+      await pressTestInstanceAsync(byTestId(tree, 'connectedServices.agyLogin.signInLink.copyButton')!);
+    });
+    await flush();
+    expect(shared.clipboardSetSpy).toHaveBeenCalledWith(SIGN_IN_URL);
+    expect(shared.openExternalUrlSpy).not.toHaveBeenCalled();
 
     await act(async () => {
       changeTextTestInstance(byTestId(tree, 'connectedServices.agyLogin.codeInput')!, ' 4/0Abc ');

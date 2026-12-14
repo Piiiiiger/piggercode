@@ -20,9 +20,9 @@ import { getConnectedServiceOauthAdapter } from '@/sync/domains/connectedService
 import { t } from '@/text';
 import { generateOauthState, generatePkceCodes } from '@/utils/auth/oauthCore';
 import { fireAndForget } from '@/utils/system/fireAndForget';
-import { openExternalUrl } from '@/utils/url/openExternalUrl';
 
 import { completeConnectedServiceOauthCallback, type ConnectedServiceOauthAttempt } from './completeConnectedServiceOauthCallback';
+import { ConnectedServiceSignInLink } from './ConnectedServiceSignInLink';
 import { resolveConnectedServiceOauthErrorMessage } from './resolveConnectedServiceOauthErrorMessage';
 import { resolveConnectedServiceOauthPasteCopy } from './resolveConnectedServiceOauthPasteCopy';
 
@@ -63,9 +63,9 @@ function failureOf(result: Extract<SystemTaskResult, { ok: false }>): Phase {
 }
 
 /**
- * Sign in through the system browser, as the provider's own CLI does on this computer: the desktop listens on
- * a local port, opens the provider's page, and finishes once the browser comes back. Pasting the address bar
- * stays available for a browser that did not come back.
+ * Sign in through a browser, as the provider's own CLI does on this computer: the desktop listens on a local port
+ * and shows the provider's sign-in link, which the person opens themselves, and finishes once a browser on this
+ * computer comes back. Pasting the address bar stays available for a browser that did not come back.
  */
 export const ConnectedServiceOauthLoopbackView = React.memo(function ConnectedServiceOauthLoopbackView(props: Readonly<{
   serviceId: ConnectedServiceId;
@@ -88,7 +88,6 @@ export const ConnectedServiceOauthLoopbackView = React.memo(function ConnectedSe
   const [pasted, setPasted] = React.useState('');
   /** Why the last paste could not be used: the attempt goes on waiting for the browser. */
   const [pasteError, setPasteError] = React.useState<string | null>(null);
-  const [browserNotOpened, setBrowserNotOpened] = React.useState(false);
   const finishing = React.useRef(false);
   /** Whether this attempt's task still listens; a paste can finish an attempt whose task has ended. */
   const listening = React.useRef(false);
@@ -101,13 +100,6 @@ export const ConnectedServiceOauthLoopbackView = React.memo(function ConnectedSe
     const cancelled = getSystemTasksRunner().cancel(taskId).catch(() => undefined);
     lastCancel.current = Promise.all([lastCancel.current, cancelled]).then(() => undefined);
     fireAndForget(cancelled, { tag });
-  }, []);
-
-  const openBrowser = React.useCallback((url: string) => {
-    setBrowserNotOpened(false);
-    fireAndForget(openExternalUrl(url).then((opened) => setBrowserNotOpened(!opened)), {
-      tag: 'ConnectedServiceOauthLoopbackView.openBrowser',
-    });
   }, []);
 
   const finish = React.useCallback(async (current: Attempt, callbackUrl: string, from: 'browser' | 'paste') => {
@@ -210,7 +202,6 @@ export const ConnectedServiceOauthLoopbackView = React.memo(function ConnectedSe
           listening.current = true;
           setAttempt(current);
           setPhase({ kind: 'waiting' });
-          openBrowser(authorizationUrl);
         }, (result) => {
           if (!active) return;
           listening.current = false;
@@ -243,12 +234,9 @@ export const ConnectedServiceOauthLoopbackView = React.memo(function ConnectedSe
       unsubscribe?.();
       if (taskId) cancelTask(taskId, 'ConnectedServiceOauthLoopbackView.cancelOnLeave');
     };
-  }, [adapter, attemptNumber, cancelTask, openBrowser]);
+  }, [adapter, attemptNumber, cancelTask]);
 
   const retry = React.useCallback(() => setAttemptNumber((value) => value + 1), []);
-  const reopen = React.useCallback(() => {
-    if (attempt) openBrowser(attempt.authorizationUrl);
-  }, [attempt, openBrowser]);
   const submitPasted = React.useCallback(() => {
     const url = pasted.trim();
     if (attempt && url) void finish(attempt, url, 'paste');
@@ -258,10 +246,7 @@ export const ConnectedServiceOauthLoopbackView = React.memo(function ConnectedSe
   const status = (() => {
     switch (phase.kind) {
       case 'starting': return t('connectedServices.oauthLoopback.starting');
-      case 'waiting':
-        return browserNotOpened
-          ? t('connectedServices.oauthLoopback.browserNotOpened')
-          : t('connectedServices.oauthLoopback.waiting', { service: props.serviceLabel });
+      case 'waiting': return t('connectedServices.oauthLoopback.waiting', { service: props.serviceLabel });
       case 'finishing': return t('connectedServices.oauthLoopback.finishing');
       case 'failed':
         if (phase.reason === 'port_in_use') {
@@ -286,14 +271,8 @@ export const ConnectedServiceOauthLoopbackView = React.memo(function ConnectedSe
               {status}
             </Text>
           </View>
-          {phase.kind === 'waiting' ? (
-            <RoundButton
-              testID="connectedServices.oauthLoopback.reopenButton"
-              size="normal"
-              display="inverted"
-              title={t('connectedServices.oauthLoopback.reopen')}
-              onPress={reopen}
-            />
+          {phase.kind === 'waiting' && attempt ? (
+            <ConnectedServiceSignInLink url={attempt.authorizationUrl} testID="connectedServices.oauthLoopback.signInLink" />
           ) : null}
           {phase.kind === 'failed' ? (
             <View style={styles.actions}>
