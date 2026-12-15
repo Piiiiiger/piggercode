@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 
+import { expandAgyModelEffortVariants } from '@/backends/agy/models/agyModelEffort';
 import { requireCatalogEntry } from '@/backends/catalog';
 import {
   probeAgentModelsBestEffort,
@@ -119,6 +120,19 @@ exit 1`,
           name: 'GPT-OSS 120B (Medium)',
           description: 'gpt-oss-120b-medium',
         },
+      ]);
+
+      // Audits run agy by the ids it listed: the grouped cards expand back to them.
+      expect(expandAgyModelEffortVariants(res.availableModels).map((m) => m.id)).toEqual([
+        'default',
+        'gemini-4-neon-low',
+        'gemini-4-neon-medium',
+        'gemini-4-neon-high',
+        'gemini-4-neon-xhigh',
+        'gemini-pro-orchestrator',
+        'gemini-3.8-flash-low',
+        'gemini-3.8-flash-high',
+        'gpt-oss-120b-medium',
       ]);
     } finally {
       await fixture.cleanup();

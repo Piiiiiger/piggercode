@@ -2853,11 +2853,20 @@ above the replaceable provider child process in `runNativeTerminalSession.ts`:
   `prepareExecutionRunConnectedServices` with `permissionMode: 'read-only'` (using `getAgentModelConfig(agentId).staticModels` as cold model fallback when dynamic discovery is absent, and ignoring the `'default'` sentinel in `agy` execution runs). When `isSharedFolderReadOnlyExecutionRun` detects a `fuse.sshfs` workspace on a read-only/plan run, `createExecutionRunBackend` prepends `resolveReadOnlyExecutionRunSharedFoldersPrompt` to the first prompt, disables `Bash,Grep,Glob` via `--disallowedTools` on Claude, materializes a fail-closed `.agents/hooks.json` `PreToolUse` guard in `agy`'s `isolatedCwd` (`backends/agy/executionRuns/executionRunBackendFactory.ts`: agy's grouped `{ matcher, hooks: [{ type: 'command', command }] }` shape, reading `toolCall.name` and answering a top-level `decision`, so `read_file`/`list_dir` are allowed while `run_command`/`grep_search`/`find_by_name` and anything unparseable are denied before execution; agy also blocks a tool when the hook exits non-zero). agy ignores a `hooks.json` shape it does not recognise and reports no loaded hooks, so before any agy process has the shared folder in its workspace (a new session or a resumed one), a startup probe (an agy process started without `--add-dir`, with the run's model, isolated cwd and `hooks.json`) reads a local probe file while the guard records its decisions in a log beside it: the run goes on only if the guard approved that call, otherwise it fails as unavailable; a run disposed before its probe starts no agy process. With agy 1.5.23 a `deny` from this guard also stops a call that a project's own `.agents/hooks.json` in the added folder allows (agy merges the hooks of every workspace folder). `codex` local-scan avoidance stays prompt-governed (`GIT_OPTIONAL_LOCKS=0` on remote Codex SSH git reads). Each round replays
   the full current ledger and latest primary delta, tearing down subprocess trees
   and releasing connected-service leases in `finally` so `awaiting_primary`
-  holds zero child processes or account locks. A high-tier round with two auditor slots runs both cross-provider
-  auditors in parallel; when only one of them answers, it audits that round alone (the other slot's reason goes into the
-  round's `failureNotes`, and the next round tries it again). An isolated same-provider adversarial model stands in only
-  when no cross-provider auditor could run: after both high-tier slots, or at the end of a single slot's cascade. That
-  fallback checks the actual leased account's remaining quota before spawning and skips
+  holds zero child processes or account locks. Auditors are routed by model vendor (`resolveAuditModelVendor` in
+  `auditModelRouting.ts`): the primary's vendor comes from its agent and launch model (an agy session started on a
+  `claude-*` model is Anthropic; without a model it counts as Gemini, as `resolveAgyModelGroup` assumes), and each
+  vendor's own agent (Claude, Codex, agy) audits only as the last resort. A slot set to the primary vendor's agent
+  waits like an Auto slot. agy, which also runs Claude and GPT-OSS models, audits for another vendor only on a concrete
+  model id from `agy models` (expanded back from the picker cards, Gemini first) that is not the primary's vendor —
+  never on its unchecked default; with no such model it is unavailable. For a Gemini primary it is a third other-vendor
+  auditor on such a model, tried before any Gemini stand-in. Its logins are judged by the limits of the model the audit
+  would run (`resolveAgyRelevantMeterIds`).
+  A high-tier round with two auditor slots runs both other vendors' auditors in parallel; when only one of them
+  answers, it audits that round alone (the other slot's reason goes into the round's `failureNotes`, and the next round
+  tries it again). An isolated adversarial model of the primary's own vendor stands in only when no other vendor's
+  auditor could run: after both high-tier slots, or at the end of a single slot's cascade (whose skipped auditors'
+  reasons also land in `failureNotes`). That fallback checks the actual leased account's remaining quota before spawning and skips
   any candidate account whose known remaining quota is `< 15%` (`outcome: 'unavailable'`) without blocking for user confirmation.
 
 ## Implementation references

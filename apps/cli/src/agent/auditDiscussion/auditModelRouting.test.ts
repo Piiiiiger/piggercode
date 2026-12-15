@@ -209,13 +209,14 @@ describe('auditModelRouting (U1b)', () => {
     expect(codexCalls).toBe(1); // usage_limit does not retry
     expect(agyCalls).toBe(1);
     expect(activeLeases).toBe(0);
-    expect(cascadeRes[0]?.outcome).toBe('succeeded');
-    if (cascadeRes[0]?.outcome === 'succeeded') {
-      expect(cascadeRes[0].participant.effectiveAgentId).toBe('agy');
-      expect(cascadeRes[0].participant.sameProviderAdversarial).toBe(true);
-      expect(cascadeRes[0].participant.badges).toContain('same_provider_adversarial');
+    const cascadeResLast = cascadeRes.at(-1);
+    expect(cascadeResLast?.outcome).toBe('succeeded');
+    if (cascadeResLast?.outcome === 'succeeded') {
+      expect(cascadeResLast.participant.effectiveAgentId).toBe('agy');
+      expect(cascadeResLast.participant.sameProviderAdversarial).toBe(true);
+      expect(cascadeResLast.participant.badges).toContain('same_provider_adversarial');
       // Picked distinct model from primary's gemini-4-carbon-low!
-      expect(cascadeRes[0].participant.effectiveModelId).toBe('gemini-4-carbon-high');
+      expect(cascadeResLast.participant.effectiveModelId).toBe('gemini-4-carbon-high');
     }
     expect(capturedCalls[capturedCalls.length - 1]?.prompt).toBe('CHARTER:SAME_PROVIDER_ADVERSARIAL');
   });
@@ -285,7 +286,8 @@ describe('auditModelRouting (U1b)', () => {
       buildPrompt: () => 'p',
       signal: new AbortController().signal,
     });
-    expect(healthyRes[0]?.outcome).toBe('succeeded');
+    const healthyResLast = healthyRes.at(-1);
+    expect(healthyResLast?.outcome).toBe('succeeded');
     expect(runCalls).toEqual(['claude-healthy']);
     expect(activeLeases).toBe(0);
 
@@ -301,9 +303,10 @@ describe('auditModelRouting (U1b)', () => {
       buildPrompt: () => 'p',
       signal: new AbortController().signal,
     });
-    expect(guardA[0]?.outcome).toBe('unavailable');
-    if (guardA[0]?.outcome === 'unavailable') {
-      expect(guardA[0].reason).toMatch(/15%|reserve/i);
+    const guardALast = guardA.at(-1);
+    expect(guardALast?.outcome).toBe('unavailable');
+    if (guardALast?.outcome === 'unavailable') {
+      expect(guardALast.reason).toMatch(/15%|reserve/i);
     }
     expect(runCalls).toEqual([]);
     expect(activeLeases).toBe(0);
@@ -319,14 +322,15 @@ describe('auditModelRouting (U1b)', () => {
       buildPrompt: () => 'p',
       signal: new AbortController().signal,
     });
-    expect(unknownRes[0]?.outcome).toBe('succeeded');
-    if (unknownRes[0]?.outcome === 'succeeded') {
-      expect(unknownRes[0].participant.badges).toContain('quota_unknown');
+    const unknownResLast = unknownRes.at(-1);
+    expect(unknownResLast?.outcome).toBe('succeeded');
+    if (unknownResLast?.outcome === 'succeeded') {
+      expect(unknownResLast.participant.badges).toContain('quota_unknown');
     }
     expect(activeLeases).toBe(0);
   });
 
-  it('routes explicit slotsByTier selections (explicit provider+model+effort, high 1-slot off, and explicit same-provider custom model)', async () => {
+  it('routes explicit slotsByTier selections (explicit provider+model+effort, high 1-slot off, and a slot naming the primary vendor waits for the others)', async () => {
     const calls: Array<{ slotId: string; agentId: string; modelId?: string; effort?: string | null; prompt: string }> = [];
     const customSettings: AuditDiscussionSettingsV1 = {
       ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
@@ -386,7 +390,7 @@ describe('auditModelRouting (U1b)', () => {
       },
     });
 
-    // 1. Primary is codex, standard slot1 explicitly chose codex gpt-5.4 (high) -> honors custom codex + marks sameProviderAdversarial!
+    // 1. Primary is codex and standard slot1 names codex: another vendor (Claude) audits first.
     const stdRes = await executor({
       sessionId: 'sess-slot',
       discussionId: 'disc-slot-1',
@@ -399,13 +403,11 @@ describe('auditModelRouting (U1b)', () => {
     expect(stdRes).toHaveLength(1);
     expect(stdRes[0]?.outcome).toBe('succeeded');
     if (stdRes[0]?.outcome === 'succeeded') {
-      expect(stdRes[0].participant.effectiveAgentId).toBe('codex');
-      expect(stdRes[0].participant.effectiveModelId).toBe('gpt-5.4');
-      expect(stdRes[0].participant.effectiveReasoningEffort).toBe('high');
-      expect(stdRes[0].participant.sameProviderAdversarial).toBe(true);
-      expect(stdRes[0].participant.badges).toContain('same_provider_adversarial');
+      expect(stdRes[0].participant.effectiveAgentId).toBe('claude');
+      expect(stdRes[0].participant.sameProviderAdversarial).toBe(false);
     }
-    expect(calls[0]?.prompt).toBe('same=true');
+    expect(calls.map((c) => c.agentId)).toEqual(['claude']);
+    expect(calls[0]?.prompt).toBe('same=false');
 
     // 2. High tier with slot2 = 'off' runs ONLY auditor-1 (claude-opus-4-6)
     calls.length = 0;
@@ -557,7 +559,8 @@ describe('auditModelRouting (U1b)', () => {
         buildPrompt: () => 'p',
         signal: new AbortController().signal,
       });
-      expect(agyFallbackRes[0]?.outcome).toBe('succeeded');
+      const agyFallbackResLast = agyFallbackRes.at(-1);
+      expect(agyFallbackResLast?.outcome).toBe('succeeded');
       expect(runCalls[0]).toEqual({
         agentId: 'agy',
         modelId: undefined,
@@ -648,5 +651,235 @@ describe('auditModelRouting (U1b)', () => {
     expect(calls.filter((c) => c.agentId === 'claude')).toHaveLength(1);
     expect(calls[calls.length - 1]?.prompt).toBe('same=true');
     expect(activeLeases).toBe(0);
+  });
+  it('audits with another vendor first: agy never runs the primary vendor\'s models, and an own-vendor auditor runs last', async () => {
+    const AGY_MIXED: readonly AgentModelDescriptor[] = [
+      { id: 'claude-opus-5-5-medium', name: 'Claude Opus 5.5 (Medium)' },
+      { id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)' },
+      { id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)' },
+      { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+    ];
+    let agyModels: readonly AgentModelDescriptor[] = AGY_MIXED;
+    let outOfQuota = new Set<string>();
+    let primaryModelId: string | null = 'claude-opus-5-5';
+    let settings: AuditDiscussionSettingsV1 = DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1;
+    const calls: Array<{ agentId: string; modelId?: string; prompt: string }> = [];
+    const executor = createAuditRoundExecutor({
+      getSettings: () => settings,
+      getPrimaryModelInfo: () => ({ modelId: primaryModelId, reasoningEffort: null }),
+      leaseAdapter: {
+        listCandidates: async (agentId) => [{ accountId: `${agentId}-1`, lowestRemainingPercent: 80 }],
+        acquireLease: async ({ agentId }) => ({
+          accountId: `${agentId}-1`,
+          lowestRemainingPercent: 80,
+          ...(agentId === 'agy' ? { availableModels: agyModels } : agentId === 'claude' ? { availableModels: CLAUDE_MODELS } : {}),
+          release: async () => undefined,
+        }),
+      },
+      sleep: async () => undefined,
+      runPrompt: async ({ agentId, modelId, prompt }) => {
+        calls.push({ agentId, modelId, prompt });
+        if (outOfQuota.has(agentId)) throw new Error('usage_limit: exhausted');
+        return '{"verdict":"no_material_issues","summary":"ok","points":[]}';
+      },
+    });
+    const run = (primaryAgentId: 'claude' | 'codex' | 'agy', tier: 'standard' | 'high' = 'standard') =>
+      executor({
+        sessionId: 'sess-vendor',
+        discussionId: `disc-vendor-${calls.length}`,
+        primaryAgentId,
+        tier,
+        round: 1,
+        buildPrompt: ({ sameProviderAdversarial }) => `same=${sameProviderAdversarial}`,
+        signal: new AbortController().signal,
+      });
+    const winner = (res: Awaited<ReturnType<typeof run>>) => {
+      const hit = res.find((r) => r.outcome === 'succeeded');
+      return hit?.outcome === 'succeeded' ? hit.participant : null;
+    };
+
+    // 1. Claude primary, Codex out: Gemini audits on a Gemini model, never on agy's Claude models.
+    outOfQuota = new Set(['codex']);
+    const viaGemini = winner(await run('claude'));
+    expect(viaGemini?.effectiveAgentId).toBe('agy');
+    expect(viaGemini?.effectiveModelId).toBe('gemini-4-neon-medium');
+    expect(viaGemini?.sameProviderAdversarial).toBe(false);
+    expect(calls.some((c) => c.agentId === 'agy' && /^claude/.test(c.modelId ?? ''))).toBe(false);
+
+    // 2. agy cannot list its models: it is not run on an unknown default model; the own vendor runs last.
+    agyModels = [];
+    calls.length = 0;
+    const noList = await run('claude');
+    expect(calls.map((c) => c.agentId)).toEqual(['codex', 'claude']);
+    expect(winner(noList)?.sameProviderAdversarial).toBe(true);
+    expect(noList.some((r) => r.outcome === 'unavailable' && /agy/.test(r.reason))).toBe(true);
+    agyModels = AGY_MIXED;
+
+    // 3. agy primary started on a Claude model: Codex and Gemini audit before any Claude auditor.
+    primaryModelId = 'claude-opus-5-5';
+    outOfQuota = new Set();
+    calls.length = 0;
+    const agyOnClaude = winner(await run('agy'));
+    expect(agyOnClaude?.effectiveAgentId).toBe('codex');
+    expect(agyOnClaude?.sameProviderAdversarial).toBe(false);
+    outOfQuota = new Set(['codex']);
+    calls.length = 0;
+    const agyOnClaudeGemini = winner(await run('agy'));
+    expect(calls.map((c) => c.agentId)).toEqual(['codex', 'agy']);
+    expect(agyOnClaudeGemini?.effectiveModelId).toBe('gemini-4-neon-medium');
+    const agyOnClaudeHigh = await run('agy', 'high');
+    expect(agyOnClaudeHigh.every((r) => r.outcome !== 'succeeded' || r.participant.effectiveAgentId !== 'claude')).toBe(true);
+
+    // 4. A slot set to the primary's own vendor still lets the other vendors audit first.
+    primaryModelId = 'claude-opus-5-5';
+    outOfQuota = new Set();
+    settings = {
+      ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      slotsByTier: {
+        standard: { slot1: { targetMode: 'provider', agentId: 'claude', modelMode: 'auto' } },
+        high: {
+          slot1: { targetMode: 'provider', agentId: 'claude', modelMode: 'auto' },
+          slot2: { targetMode: 'provider', agentId: 'agy', modelMode: 'auto' },
+        },
+      },
+    };
+    calls.length = 0;
+    const ownSlot = winner(await run('claude'));
+    expect(ownSlot?.effectiveAgentId).toBe('codex');
+    expect(calls.map((c) => c.agentId)).toEqual(['codex']);
+    calls.length = 0;
+    const ownSlotHigh = await run('claude', 'high');
+    expect(calls.map((c) => c.agentId).sort()).toEqual(['agy', 'codex']);
+    expect(ownSlotHigh.map((r) => r.outcome)).toEqual(['succeeded', 'succeeded']);
+
+    // 5. Both high-tier slots naming Codex still send both other vendors.
+    settings = {
+      ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      slotsByTier: {
+        ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.slotsByTier,
+        high: {
+          slot1: { targetMode: 'provider', agentId: 'codex', modelMode: 'auto' },
+          slot2: { targetMode: 'provider', agentId: 'codex', modelMode: 'auto' },
+        },
+      },
+    };
+    calls.length = 0;
+    await run('claude', 'high');
+    expect(calls.map((c) => c.agentId).sort()).toEqual(['agy', 'codex']);
+  });
+
+  it('judges an agy login by the limits of the model it would run, and lets agy audit a Gemini primary on another vendor\'s model', async () => {
+    const listed: readonly AgentModelDescriptor[] = [
+      { id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)' },
+      { id: 'gemini-pro-orchestrator-argon', name: 'Orchestrator (Argon)' },
+      { id: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
+    ];
+    const percentFor = (modelId: string | null): number =>
+      modelId?.includes('argon') ? 0 : modelId?.startsWith('gpt') ? 40 : 70;
+    let settings: AuditDiscussionSettingsV1 = DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1;
+    const calls: Array<{ agentId: string; modelId?: string }> = [];
+    const executor = createAuditRoundExecutor({
+      getSettings: () => settings,
+      getPrimaryModelInfo: () => ({ modelId: 'claude-opus-5-5', reasoningEffort: null }),
+      leaseAdapter: {
+        listCandidates: async (agentId) => [{ accountId: `${agentId}-1`, lowestRemainingPercent: agentId === 'agy' ? 70 : null }],
+        acquireLease: async ({ agentId }) => ({
+          accountId: `${agentId}-1`,
+          lowestRemainingPercent: agentId === 'agy' ? 0 : null,
+          ...(agentId === 'agy' ? { availableModels: listed, remainingPercentForModel: percentFor } : {}),
+          release: async () => undefined,
+        }),
+      },
+      sleep: async () => undefined,
+      runPrompt: async ({ agentId, modelId }) => {
+        calls.push({ agentId, modelId });
+        if (agentId === 'codex') throw new Error('usage_limit: exhausted');
+        return '{"verdict":"no_material_issues","summary":"ok","points":[]}';
+      },
+    });
+    const run = (primaryAgentId: 'claude' | 'agy') =>
+      executor({
+        sessionId: 'sess-agy-quota',
+        discussionId: `disc-agy-quota-${calls.length}`,
+        primaryAgentId,
+        tier: 'standard',
+        round: 1,
+        buildPrompt: () => 'p',
+        signal: new AbortController().signal,
+      });
+
+    // The login's lowest limit (a spent one) is not the Gemini model's: agy audits on Gemini.
+    await run('claude');
+    expect(calls).toEqual([{ agentId: 'codex' }, { agentId: 'agy', modelId: 'gemini-4-neon-medium' }]);
+
+    // A preset on the Argon model, whose own limit is spent: agy is skipped, the reason kept.
+    settings = {
+      ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1,
+      slotsByTier: {
+        ...DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1.slotsByTier,
+        standard: {
+          slot1: { targetMode: 'provider', agentId: 'agy', modelMode: 'custom', modelId: 'gemini-pro-orchestrator-argon' },
+        },
+      },
+    };
+    calls.length = 0;
+    const argonSpent = await run('claude');
+    expect(calls.some((c) => c.modelId === 'gemini-pro-orchestrator-argon')).toBe(false);
+    expect(argonSpent.some((r) => r.outcome === 'unavailable' && /agy/.test(r.reason) && /0%|quota/.test(r.reason))).toBe(true);
+
+    // A Gemini primary: after Claude and Codex, agy audits on a model of another vendor before any Gemini one.
+    settings = DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1;
+    calls.length = 0;
+    const failing = new Set(['claude', 'codex']);
+    const geminiExecutor = createAuditRoundExecutor({
+      getSettings: () => settings,
+      getPrimaryModelInfo: () => ({ modelId: 'gemini-4-neon-high', reasoningEffort: null }),
+      leaseAdapter: {
+        listCandidates: async (agentId) => [{ accountId: `${agentId}-1`, lowestRemainingPercent: 70 }],
+        acquireLease: async ({ agentId }) => ({
+          accountId: `${agentId}-1`,
+          lowestRemainingPercent: 70,
+          ...(agentId === 'agy' ? { availableModels: listed, remainingPercentForModel: percentFor } : {}),
+          release: async () => undefined,
+        }),
+      },
+      sleep: async () => undefined,
+      runPrompt: async ({ agentId, modelId }) => {
+        calls.push({ agentId, modelId });
+        if (failing.has(agentId)) throw new Error('usage_limit: exhausted');
+        return '{"verdict":"no_material_issues","summary":"ok","points":[]}';
+      },
+    });
+    const geminiRes = await geminiExecutor({
+      sessionId: 'sess-agy-quota',
+      discussionId: 'disc-agy-gemini',
+      primaryAgentId: 'agy',
+      tier: 'standard',
+      round: 1,
+      buildPrompt: ({ sameProviderAdversarial }) => `same=${sameProviderAdversarial}`,
+      signal: new AbortController().signal,
+    });
+    expect(calls.map((c) => c.agentId)).toEqual(['claude', 'codex', 'agy']);
+    expect(calls[2]?.modelId).toBe('gpt-oss-120b-medium');
+    const geminiLast = geminiRes.at(-1);
+    expect(geminiLast?.outcome === 'succeeded' ? geminiLast.participant.sameProviderAdversarial : null).toBe(false);
+  });
+
+  it('runs a saved agy model card id as its listed variant for the tier', () => {
+    const listed: readonly AgentModelDescriptor[] = [
+      { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' },
+      { id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)' },
+      { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+    ];
+    for (const [tier, expected] of [['standard', 'gemini-4-neon-medium'], ['high', 'gemini-4-neon-high']] as const) {
+      const resolved = resolveAuditPresetForAccount({
+        agentId: 'agy',
+        tier,
+        preset: { mode: 'custom', modelId: 'gemini-4-neon' },
+        availableModels: listed,
+      });
+      expect(resolved.modelId).toBe(expected);
+      expect(resolved.badges).toEqual([]);
+    }
   });
 });

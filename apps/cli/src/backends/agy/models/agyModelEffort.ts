@@ -176,3 +176,20 @@ export function groupAgyProbedModels(models: ReadonlyArray<RawCliProbedModel>): 
 
   return result;
 }
+
+/**
+ * The model ids agy runs, from the picker cards `groupAgyProbedModels` made: a card with a Thinking option becomes one
+ * id per effort (`gemini-4-neon` → `gemini-4-neon-low`, `-medium`, …), in agy's listed order; other cards stay as they are.
+ */
+export function expandAgyModelEffortVariants<T extends Readonly<{
+  id: string;
+  name: string;
+  modelOptions?: ReadonlyArray<Readonly<{ id: string; options?: ReadonlyArray<Readonly<{ value: unknown; name: string }>> }>>;
+}>>(models: ReadonlyArray<T>): Array<Readonly<{ id: string; name: string }>> {
+  return models.flatMap((model) => {
+    const efforts = (model.modelOptions?.find((o) => o.id === 'reasoning_effort')?.options ?? [])
+      .filter((effort): effort is Readonly<{ value: string; name: string }> => typeof effort.value === 'string');
+    if (efforts.length === 0) return [{ id: model.id, name: model.name }];
+    return efforts.map((effort) => ({ id: `${model.id}-${effort.value}`, name: `${model.name} (${effort.name})` }));
+  });
+}

@@ -15,6 +15,8 @@ import {
   type AuditSlotConfigV1,
 } from '@piggercode/protocol';
 
+import { hasAgyEffortSuffix } from '@/backends/agy/models/agyModelEffort';
+
 import type { AuditRoundExecutor, AuditRoundSlotExecutionResult } from './AuditDiscussionService';
 
 export class AgyReasoningEffortOverrideError extends Error {
@@ -44,6 +46,8 @@ export type AuditAcquiredAccountLease = Readonly<{
   accountId: string;
   lowestRemainingPercent: number | null;
   availableModels?: readonly AgentModelDescriptor[];
+  /** The remaining quota for one model, for a login whose models have separate limits (agy); else `lowestRemainingPercent`. */
+  remainingPercentForModel?: (modelId: string | null) => number | null;
   env?: Readonly<Record<string, string>>;
   release: () => Promise<void>;
 }>;
@@ -77,6 +81,66 @@ export type AuditRunPromptExecutionParams = Readonly<{
   prompt: string;
   signal: AbortSignal;
 }>;
+
+/** The company behind a model. Auditors of another vendor than the primary's run first; its own vendor runs last. */
+export type AuditModelVendor = 'anthropic' | 'openai' | 'google';
+
+/** The agent that runs each vendor's own models; it is the last resort when no other vendor can audit. */
+const AUDIT_VENDOR_HOME_AGENT: Readonly<Record<AuditModelVendor, AuditAgentId>> = {
+  anthropic: 'claude',
+  openai: 'codex',
+  google: 'agy',
+};
+
+/**
+ * The vendor of a model run by an audit agent. agy runs Gemini and third-party models (Claude, GPT-OSS); started
+ * without a model it runs its default, a Gemini model (the assumption `resolveAgyModelGroup` makes too). Null for an
+ * agy model id this cannot place.
+ */
+export function resolveAuditModelVendor(agentId: AuditAgentId, modelId: string | null | undefined): AuditModelVendor | null {
+  if (agentId === 'claude') return 'anthropic';
+  if (agentId === 'codex') return 'openai';
+  const id = modelId?.trim().toLowerCase() ?? '';
+  if (!id || id === getAgentModelConfig('agy').defaultMode) return 'google';
+  if (id.startsWith('claude')) return 'anthropic';
+  if (id.startsWith('gpt')) return 'openai';
+  if (id.startsWith('gemini')) return 'google';
+  return null;
+}
+
+/**
+ * The models agy may audit with for a primary of `excludedVendor`: concrete ids of another, known vendor, Gemini
+ * first. agy's own default is left out: its vendor cannot be checked.
+ */
+function listAgyModelsOutsideVendor(
+  models: readonly AgentModelDescriptor[],
+  excludedVendor: AuditModelVendor,
+): AgentModelDescriptor[] {
+  const allowed = models.filter((m) => {
+    if (m.id.trim() === getAgentModelConfig('agy').defaultMode) return false;
+    const vendor = resolveAuditModelVendor('agy', m.id);
+    return vendor !== null && vendor !== excludedVendor;
+  });
+  return [
+    ...allowed.filter((m) => resolveAuditModelVendor('agy', m.id) === 'google'),
+    ...allowed.filter((m) => resolveAuditModelVendor('agy', m.id) !== 'google'),
+  ];
+}
+
+/**
+ * A saved agy model may be a picker card id without its effort (e.g. `gemini-4-neon`); agy runs the listed variant
+ * (`gemini-4-neon-high`). Picks the tier's effort when listed, else the card's first variant.
+ */
+function resolveAgyListedVariant(
+  modelId: string,
+  tier: AuditImportanceTier,
+  availableModels: readonly AgentModelDescriptor[],
+): string {
+  if (hasAgyEffortSuffix(modelId) || availableModels.some((m) => m.id === modelId)) return modelId;
+  const variants = availableModels.filter((m) => m.id.startsWith(`${modelId}-`) && hasAgyEffortSuffix(m.id));
+  const tierEffort = tier === 'high' ? 'high' : 'medium';
+  return (variants.find((m) => m.id === `${modelId}-${tierEffort}`) ?? variants[0])?.id ?? modelId;
+}
 
 function readReasoningEffortValue(overrides: AcpConfigOptionOverridesV1 | undefined): string | null {
   const raw = overrides?.overrides?.reasoning_effort?.value;
@@ -124,7 +188,7 @@ function pickPreferredAutoModelId(params: Readonly<{
     const preferredPatterns =
       tier === 'high'
         ? [/-high$/i, /carbon-high/i, /pro/i]
-        : [/-low$/i, /-medium$/i, /flash/i];
+        : [/-medium$/i, /-low$/i, /flash/i];
     for (const pattern of preferredPatterns) {
       const hit = availableModels.find((m) => pattern.test(m.id));
       if (hit) return hit.id;
@@ -212,7 +276,10 @@ export function resolveAuditPresetForAccount(params: Readonly<{
     });
   }
 
-  const requestedModelId = preset.modelId.trim();
+  const requestedModelId =
+    agentId === 'agy'
+      ? resolveAgyListedVariant(preset.modelId.trim(), tier, availableModels)
+      : preset.modelId.trim();
 
   if (availableModels.length > 0) {
     const matchedModel = availableModels.find((m) => m.id === requestedModelId);
@@ -380,6 +447,7 @@ export function createAuditRoundExecutor(deps: Readonly<{
     discussionId: string;
     settings: AuditDiscussionSettingsV1;
     primaryModelInfo: AuditPrimaryModelInfo;
+    primaryVendor: AuditModelVendor;
     buildPrompt: (ctx: Readonly<{ sameProviderAdversarial: boolean }>) => string;
     signal: AbortSignal;
   }>): Promise<AuditRoundSlotExecutionResult> => {
@@ -420,41 +488,63 @@ export function createAuditRoundExecutor(deps: Readonly<{
       }
 
       try {
-        // Per-round single-leased-account <15% reserve guard check BEFORE spawning any subprocess (R5 / I4)
         const extraBadges: AuditBadgeCode[] = [];
         if (params.crossFallbackUsed && !params.sameProviderAdversarial) {
           extraBadges.push('cross_provider_fallback');
         }
-
-        if (params.sameProviderAdversarial) {
-          if (lease.lowestRemainingPercent === null) {
-            extraBadges.push('quota_unknown');
-          } else if (lease.lowestRemainingPercent < AUDIT_RESERVE_FLOOR_PERCENT) {
-            lastFailureReason = `${params.candidateAgentId} (${lease.accountId}) skipped: remaining quota ${Math.round(lease.lowestRemainingPercent)}% is below ${AUDIT_RESERVE_FLOOR_PERCENT}% reserve floor`;
-            continue;
-          }
-        }
-
         if (params.sameProviderAdversarial) {
           extraBadges.push('same_provider_adversarial');
         }
         const effectivePreset =
           params.explicitPreset ?? params.settings.presetsByTier[params.tier][params.candidateAgentId];
+        const leaseModels = lease.availableModels ?? candidateAccount.availableModels;
+        // agy also runs other vendors' models: as another vendor's auditor it runs only a listed model that is not
+        // the primary's vendor, never its unchecked default.
+        const vendorChecked = params.candidateAgentId === 'agy' && !params.sameProviderAdversarial;
+        const auditableModels = vendorChecked
+          ? listAgyModelsOutsideVendor(leaseModels ?? [], params.primaryVendor)
+          : leaseModels;
+        if (vendorChecked && auditableModels?.length === 0) {
+          lastFailureReason = `agy (${lease.accountId}) lists no model outside ${params.primaryVendor}, the primary's vendor`;
+          continue;
+        }
         const selection =
           params.sameProviderAdversarial && effectivePreset.mode !== 'custom'
             ? resolveSameProviderAdversarialConfig({
                 agentId: params.candidateAgentId,
                 tier: params.tier,
                 primaryModelInfo: params.primaryModelInfo,
-                availableModels: lease.availableModels ?? candidateAccount.availableModels,
+                availableModels: leaseModels,
                 requestedEffort: readReasoningEffortValue(effectivePreset.sessionConfigOptionOverrides),
               })
             : resolveAuditPresetForAccount({
                 agentId: params.candidateAgentId,
                 tier: params.tier,
                 preset: effectivePreset,
-                availableModels: lease.availableModels ?? candidateAccount.availableModels,
+                availableModels: auditableModels,
               });
+        if (vendorChecked && !auditableModels?.some((m) => m.id === selection.modelId)) {
+          lastFailureReason = `agy (${lease.accountId}): model "${selection.modelId ?? 'default'}" is not a listed model outside ${params.primaryVendor}`;
+          continue;
+        }
+
+        // Quota guard BEFORE spawning any subprocess (R5 / I4), on the limits of the model this run would use: a
+        // spent limit skips the login; the own-vendor stand-in also keeps the <15% reserve.
+        const remainingPercent = lease.remainingPercentForModel
+          ? lease.remainingPercentForModel(selection.modelId ?? null)
+          : lease.lowestRemainingPercent;
+        if (remainingPercent !== null && remainingPercent <= 0) {
+          lastFailureReason = `${params.candidateAgentId} (${lease.accountId}) skipped: no quota left for ${selection.modelId ?? 'its default model'} (0%)`;
+          continue;
+        }
+        if (params.sameProviderAdversarial) {
+          if (remainingPercent === null) {
+            extraBadges.push('quota_unknown');
+          } else if (remainingPercent < AUDIT_RESERVE_FLOOR_PERCENT) {
+            lastFailureReason = `${params.candidateAgentId} (${lease.accountId}) skipped: remaining quota ${Math.round(remainingPercent)}% is below ${AUDIT_RESERVE_FLOOR_PERCENT}% reserve floor`;
+            continue;
+          }
+        }
 
         const badges = Array.from(new Set<AuditBadgeCode>([...selection.badges, ...extraBadges]));
         const prompt = params.buildPrompt({ sameProviderAdversarial: params.sameProviderAdversarial });
@@ -540,129 +630,63 @@ export function createAuditRoundExecutor(deps: Readonly<{
     slotId: string;
     slotConfig: AuditSlotConfigV1;
     crossProviders: readonly AuditAgentId[];
-    primaryAgentId: AuditAgentId;
+    ownAgentId: AuditAgentId;
     tier: AuditImportanceTier;
     round: number;
     sessionId: string;
     discussionId: string;
     settings: AuditDiscussionSettingsV1;
     primaryModelInfo: AuditPrimaryModelInfo;
+    primaryVendor: AuditModelVendor;
     buildPrompt: (ctx: Readonly<{ sameProviderAdversarial: boolean }>) => string;
     signal: AbortSignal;
-  }>): Promise<AuditRoundSlotExecutionResult> => {
-    if (params.slotConfig.targetMode === 'provider' && params.slotConfig.agentId) {
-      const chosen = params.slotConfig.agentId;
-      const isSame = chosen === params.primaryAgentId;
-      const primaryAttempt = await trySingleProviderAttempt({
-        slotId: params.slotId,
-        requestedAgentId: chosen,
-        candidateAgentId: chosen,
-        explicitPreset: slotToExplicitPreset(params.slotConfig),
-        sameProviderAdversarial: isSame,
-        crossFallbackUsed: false,
-        tier: params.tier,
-        round: params.round,
-        sessionId: params.sessionId,
-        discussionId: params.discussionId,
-        settings: params.settings,
-        primaryModelInfo: params.primaryModelInfo,
-        buildPrompt: params.buildPrompt,
-        signal: params.signal,
+  }>): Promise<AuditRoundSlotExecutionResult[]> => {
+    // A slot set to another vendor's agent runs it first. A slot set to the primary's own vendor waits like an Auto
+    // slot: the other vendors audit first.
+    const chosen =
+      params.slotConfig.targetMode === 'provider' && params.slotConfig.agentId && params.slotConfig.agentId !== params.ownAgentId
+        ? params.slotConfig.agentId
+        : null;
+    const order = chosen
+      ? [chosen, ...params.crossProviders.filter((id) => id !== chosen)]
+      : [...params.crossProviders];
+    const requestedAgentId = order[0]!;
+    const common = {
+      slotId: params.slotId,
+      requestedAgentId,
+      tier: params.tier,
+      round: params.round,
+      sessionId: params.sessionId,
+      discussionId: params.discussionId,
+      settings: params.settings,
+      primaryModelInfo: params.primaryModelInfo,
+      primaryVendor: params.primaryVendor,
+      buildPrompt: params.buildPrompt,
+      signal: params.signal,
+    };
+
+    // Every skipped auditor's result is kept: the round's failure notes say why the next one ran.
+    const skipped: AuditRoundSlotExecutionResult[] = [];
+    for (const [index, candidateAgentId] of order.entries()) {
+      const res = await trySingleProviderAttempt({
+        ...common,
+        candidateAgentId,
+        ...(index === 0 && chosen ? { explicitPreset: slotToExplicitPreset(params.slotConfig) } : {}),
+        sameProviderAdversarial: false,
+        crossFallbackUsed: index > 0,
       });
-      if (primaryAttempt.outcome !== 'unavailable') return primaryAttempt;
-
-      for (const fallbackCross of params.crossProviders) {
-        if (fallbackCross === chosen) continue;
-        const crossRes = await trySingleProviderAttempt({
-          slotId: params.slotId,
-          requestedAgentId: chosen,
-          candidateAgentId: fallbackCross,
-          sameProviderAdversarial: false,
-          crossFallbackUsed: true,
-          tier: params.tier,
-          round: params.round,
-          sessionId: params.sessionId,
-          discussionId: params.discussionId,
-          settings: params.settings,
-          primaryModelInfo: params.primaryModelInfo,
-          buildPrompt: params.buildPrompt,
-          signal: params.signal,
-        });
-        if (crossRes.outcome !== 'unavailable') return crossRes;
-      }
-
-      if (!isSame) {
-        return trySingleProviderAttempt({
-          slotId: params.slotId,
-          requestedAgentId: chosen,
-          candidateAgentId: params.primaryAgentId,
-          sameProviderAdversarial: true,
-          crossFallbackUsed: true,
-          tier: params.tier,
-          round: params.round,
-          sessionId: params.sessionId,
-          discussionId: params.discussionId,
-          settings: params.settings,
-          primaryModelInfo: params.primaryModelInfo,
-          buildPrompt: params.buildPrompt,
-          signal: params.signal,
-        });
-      }
-      return primaryAttempt;
+      if (res.outcome !== 'unavailable') return [...skipped, res];
+      skipped.push(res);
     }
 
-    const firstCross = params.crossProviders[0]!;
-    const secondCross = params.crossProviders[1]!;
-
-    const res1 = await trySingleProviderAttempt({
-      slotId: params.slotId,
-      requestedAgentId: firstCross,
-      candidateAgentId: firstCross,
-      sameProviderAdversarial: false,
-      crossFallbackUsed: false,
-      tier: params.tier,
-      round: params.round,
-      sessionId: params.sessionId,
-      discussionId: params.discussionId,
-      settings: params.settings,
-      primaryModelInfo: params.primaryModelInfo,
-      buildPrompt: params.buildPrompt,
-      signal: params.signal,
-    });
-    if (res1.outcome !== 'unavailable') return res1;
-
-    const res2 = await trySingleProviderAttempt({
-      slotId: params.slotId,
-      requestedAgentId: firstCross,
-      candidateAgentId: secondCross,
-      sameProviderAdversarial: false,
-      crossFallbackUsed: true,
-      tier: params.tier,
-      round: params.round,
-      sessionId: params.sessionId,
-      discussionId: params.discussionId,
-      settings: params.settings,
-      primaryModelInfo: params.primaryModelInfo,
-      buildPrompt: params.buildPrompt,
-      signal: params.signal,
-    });
-    if (res2.outcome !== 'unavailable') return res2;
-
-    return trySingleProviderAttempt({
-      slotId: params.slotId,
-      requestedAgentId: firstCross,
-      candidateAgentId: params.primaryAgentId,
+    // No other vendor could audit: the primary's own vendor is the last resort.
+    const own = await trySingleProviderAttempt({
+      ...common,
+      candidateAgentId: params.ownAgentId,
       sameProviderAdversarial: true,
       crossFallbackUsed: true,
-      tier: params.tier,
-      round: params.round,
-      sessionId: params.sessionId,
-      discussionId: params.discussionId,
-      settings: params.settings,
-      primaryModelInfo: params.primaryModelInfo,
-      buildPrompt: params.buildPrompt,
-      signal: params.signal,
     });
+    return [...skipped, own];
   };
 
   return async (params) => {
@@ -671,113 +695,111 @@ export function createAuditRoundExecutor(deps: Readonly<{
       Promise.resolve(deps.getPrimaryModelInfo()),
     ]);
     const settings = coerceAuditDiscussionSettingsV1(rawSettings);
-    const crossProviders = AUDIT_AGENT_IDS.filter((id) => id !== params.primaryAgentId);
-
-    if (params.tier === 'standard') {
-      const single = await runSingleSlotWithCascade({
-        slotId: 'auditor-1',
-        slotConfig: settings.slotsByTier.standard.slot1,
-        crossProviders,
-        primaryAgentId: params.primaryAgentId,
-        tier: params.tier,
-        round: params.round,
-        sessionId: params.sessionId,
-        discussionId: params.discussionId,
-        settings,
-        primaryModelInfo,
-        buildPrompt: params.buildPrompt,
-        signal: params.signal,
-      });
-      return [single];
-    }
-
-    const highSlot1 = settings.slotsByTier.high.slot1;
-    const highSlot2 = settings.slotsByTier.high.slot2;
-
-    if (highSlot2.targetMode === 'off') {
-      const singleHigh = await runSingleSlotWithCascade({
-        slotId: 'auditor-1',
-        slotConfig: highSlot1,
-        crossProviders,
-        primaryAgentId: params.primaryAgentId,
-        tier: params.tier,
-        round: params.round,
-        sessionId: params.sessionId,
-        discussionId: params.discussionId,
-        settings,
-        primaryModelInfo,
-        buildPrompt: params.buildPrompt,
-        signal: params.signal,
-      });
-      return [singleHigh];
-    }
-
-    const explicit1 = highSlot1.targetMode === 'provider' && highSlot1.agentId ? highSlot1.agentId : null;
-    const explicit2 = highSlot2.targetMode === 'provider' && highSlot2.agentId ? highSlot2.agentId : null;
-    const target1 =
-      explicit1 ?? crossProviders.find((id) => id !== explicit2) ?? crossProviders[0]!;
-    const target2 =
-      explicit2 ?? crossProviders.find((id) => id !== target1) ?? crossProviders[1] ?? crossProviders[0]!;
-
-    const [slotA, slotB] = await Promise.all([
-      trySingleProviderAttempt({
-        slotId: 'auditor-1',
-        requestedAgentId: target1,
-        candidateAgentId: target1,
-        explicitPreset: slotToExplicitPreset(highSlot1),
-        sameProviderAdversarial: target1 === params.primaryAgentId,
-        crossFallbackUsed: false,
-        tier: params.tier,
-        round: params.round,
-        sessionId: params.sessionId,
-        discussionId: params.discussionId,
-        settings,
-        primaryModelInfo,
-        buildPrompt: params.buildPrompt,
-        signal: params.signal,
-      }),
-      trySingleProviderAttempt({
-        slotId: 'auditor-2',
-        requestedAgentId: target2,
-        candidateAgentId: target2,
-        explicitPreset: slotToExplicitPreset(highSlot2),
-        sameProviderAdversarial: target2 === params.primaryAgentId,
-        crossFallbackUsed: false,
-        tier: params.tier,
-        round: params.round,
-        sessionId: params.sessionId,
-        discussionId: params.discussionId,
-        settings,
-        primaryModelInfo,
-        buildPrompt: params.buildPrompt,
-        signal: params.signal,
-      }),
-    ]);
-
-    // One auditor answered: it audits this round alone. No same-provider model stands in for the other
-    // one; its reason goes into the round's failure notes, and the next round tries it again.
-    if (slotA.outcome === 'succeeded' || slotB.outcome === 'succeeded') {
-      return [slotA, slotB];
-    }
-
-    // Neither auditor could run: one isolated same-provider model is the last resort.
-    const sameFallback = await trySingleProviderAttempt({
-      slotId: 'auditor-1',
-      requestedAgentId: target1,
-      candidateAgentId: params.primaryAgentId,
-      sameProviderAdversarial: true,
-      crossFallbackUsed: true,
+    // An agy primary on an unknown model id counts as Gemini, agy's own vendor.
+    const primaryVendor = resolveAuditModelVendor(params.primaryAgentId, primaryModelInfo.modelId) ?? 'google';
+    const ownAgentId = AUDIT_VENDOR_HOME_AGENT[primaryVendor];
+    // agy also runs other vendors' models, so for a Gemini primary it is a third other-vendor auditor, on one of those.
+    const crossProviders = [
+      ...AUDIT_AGENT_IDS.filter((id) => id !== ownAgentId),
+      ...(ownAgentId === 'agy' ? (['agy'] as const) : []),
+    ];
+    const common = {
       tier: params.tier,
       round: params.round,
       sessionId: params.sessionId,
       discussionId: params.discussionId,
       settings,
       primaryModelInfo,
+      primaryVendor,
       buildPrompt: params.buildPrompt,
       signal: params.signal,
+    };
+
+    if (params.tier === 'standard') {
+      return runSingleSlotWithCascade({
+        ...common,
+        slotId: 'auditor-1',
+        slotConfig: settings.slotsByTier.standard.slot1,
+        crossProviders,
+        ownAgentId,
+      });
+    }
+
+    const highSlot1 = settings.slotsByTier.high.slot1;
+    const highSlot2 = settings.slotsByTier.high.slot2;
+
+    if (highSlot2.targetMode === 'off') {
+      return runSingleSlotWithCascade({
+        ...common,
+        slotId: 'auditor-1',
+        slotConfig: highSlot1,
+        crossProviders,
+        ownAgentId,
+      });
+    }
+
+    // The two high-tier auditors are the two other vendors' agents. A slot keeps its own agent and preset when it
+    // names another vendor that the other slot has not already taken.
+    const explicitAgent = (slot: AuditSlotConfigV1): AuditAgentId | null =>
+      slot.targetMode === 'provider' && slot.agentId && slot.agentId !== ownAgentId ? slot.agentId : null;
+    const explicit1 = explicitAgent(highSlot1);
+    const explicit2Raw = explicitAgent(highSlot2);
+    const explicit2 = explicit2Raw !== explicit1 ? explicit2Raw : null;
+    const target1 = explicit1 ?? crossProviders.find((id) => id !== explicit2)!;
+    const target2 = explicit2 ?? crossProviders.find((id) => id !== target1)!;
+
+    const [slotA, slotB] = await Promise.all([
+      trySingleProviderAttempt({
+        ...common,
+        slotId: 'auditor-1',
+        requestedAgentId: target1,
+        candidateAgentId: target1,
+        explicitPreset: explicit1 ? slotToExplicitPreset(highSlot1) : null,
+        sameProviderAdversarial: false,
+        crossFallbackUsed: false,
+      }),
+      trySingleProviderAttempt({
+        ...common,
+        slotId: 'auditor-2',
+        requestedAgentId: target2,
+        candidateAgentId: target2,
+        explicitPreset: explicit2 ? slotToExplicitPreset(highSlot2) : null,
+        sameProviderAdversarial: false,
+        crossFallbackUsed: false,
+      }),
+    ]);
+
+    // One auditor answered: it audits this round alone. No own-vendor model stands in for the other one; its
+    // reason goes into the round's failure notes, and the next round tries it again.
+    if (slotA.outcome === 'succeeded' || slotB.outcome === 'succeeded') {
+      return [slotA, slotB];
+    }
+
+    // Neither answered: a third other-vendor auditor (agy on another vendor's model, for a Gemini primary) goes next.
+    const spare = crossProviders.find((id) => id !== target1 && id !== target2);
+    const spareRes = spare
+      ? await trySingleProviderAttempt({
+          ...common,
+          slotId: 'auditor-1',
+          requestedAgentId: target1,
+          candidateAgentId: spare,
+          sameProviderAdversarial: false,
+          crossFallbackUsed: true,
+        })
+      : null;
+    if (spareRes?.outcome === 'succeeded') return [slotA, slotB, spareRes];
+
+    // No other vendor could audit: one isolated model of the primary's own vendor is the last resort.
+    const sameFallback = await trySingleProviderAttempt({
+      ...common,
+      slotId: 'auditor-1',
+      requestedAgentId: target1,
+      candidateAgentId: ownAgentId,
+      sameProviderAdversarial: true,
+      crossFallbackUsed: true,
     });
 
-    // The two unavailable results stay in the list so the round's failure notes say why the stand-in ran.
-    return [slotA, slotB, sameFallback];
+    // The unavailable results stay in the list so the round's failure notes say why the stand-in ran.
+    return [slotA, slotB, ...(spareRes ? [spareRes] : []), sameFallback];
   };
 }
