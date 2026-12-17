@@ -34,6 +34,11 @@ export function isTmuxWindowIndexConflict(stderr: string | undefined): boolean {
   return /index\s+\d+\s+in\s+use/i.test(stderr ?? '');
 }
 
+/** tmux's client refuses an oversized command before sending it, so the server never saw it. */
+export function isTmuxCommandTooLong(stderr: string | undefined): boolean {
+  return /^command too long$/im.test(stderr ?? '');
+}
+
 export function normalizeExitCode(code: number | null): number {
   // Node passes `code === null` when the process was terminated by a signal.
   // Preserve failure semantics rather than treating it as success.

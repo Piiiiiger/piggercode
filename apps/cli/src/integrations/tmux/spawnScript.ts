@@ -9,11 +9,20 @@ import {
 
 import { readPositiveIntegerEnv } from './env';
 
-const DEFAULT_INLINE_SPAWN_MAX_CHARS = 24_000;
+/**
+ * The most bytes of command arguments sent to tmux directly; a longer command goes through a script file.
+ * tmux's client refuses a command over one 16,384-byte protocol message ("command too long"). The rest of that
+ * message is left for its header and for what `executeTmuxCommand` and index retries add after the measurement.
+ */
+const TMUX_INLINE_SPAWN_MAX_BYTES = 16_000;
 const INLINE_SPAWN_MAX_CHARS_ENV = 'PIGGERCODE_CLI_TMUX_INLINE_SPAWN_MAX_CHARS';
 
-export function resolveTmuxInlineSpawnMaxChars(): number {
-  return readPositiveIntegerEnv(INLINE_SPAWN_MAX_CHARS_ENV, DEFAULT_INLINE_SPAWN_MAX_CHARS);
+/** The environment variable can only lower the limit: tmux would refuse anything above it. */
+export function resolveTmuxInlineSpawnMaxBytes(): number {
+  return Math.min(
+    readPositiveIntegerEnv(INLINE_SPAWN_MAX_CHARS_ENV, TMUX_INLINE_SPAWN_MAX_BYTES),
+    TMUX_INLINE_SPAWN_MAX_BYTES,
+  );
 }
 
 export function measureTmuxCommandArgsLength(args: readonly string[]): number {

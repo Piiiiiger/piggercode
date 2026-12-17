@@ -76,6 +76,7 @@ function writeDumpScript(dir: string): string {
             '  env: {',
             '    FOO: process.env.FOO,',
             '    BAR: process.env.BAR,',
+            '    FIRST_MESSAGE: process.env.FIRST_MESSAGE,',
             '    TMUX: process.env.TMUX,',
             '    TMUX_PANE: process.env.TMUX_PANE,',
             '    TMUX_TMPDIR: process.env.TMUX_TMPDIR,',
@@ -95,6 +96,7 @@ function writeDumpScript(dir: string): string {
 type DumpScriptPayload = {
     argv: string[];
     env: {
+        FIRST_MESSAGE?: string;
         FOO?: string;
         BAR?: string;
         TMUX?: string;
@@ -641,6 +643,32 @@ describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt
 
             expect(payload.env?.FOO).toBe(env.FOO);
             expect(payload.env?.BAR).toBe(env.BAR);
+        } finally {
+            killIsolatedTmuxServer(socketPath);
+            removeIsolatedTmuxTempDir(dir);
+        }
+    });
+
+    it.each([5_000, 5_250, 5_300, 5_350, 5_400, 5_450, 5_500, 6_500, 8_500])('spawnInTmux starts with a first message of %i Chinese characters', async (characters) => {
+        // tmux refuses a command over one 16,384-byte client message; the steps cross that size closely.
+        const dir = mkShortTempDir('hp-tmux-long-');
+        const socketPath = join(dir, 'tmux.sock');
+        const utils = new TmuxUtilities('happy', undefined, socketPath);
+        const firstMessage = '\u4e2d'.repeat(characters);
+
+        try {
+            const scriptPath = writeDumpScript(dir);
+            const outFile = join(dir, 'out.json');
+            const result = await utils.spawnInTmux(
+                [process.execPath, scriptPath, outFile, '1000', 'long-message'],
+                { sessionName: `happy-it-${process.pid}`, windowName: 'long', cwd: dir },
+                { FIRST_MESSAGE: firstMessage },
+            );
+
+            expect(result.error).toBeUndefined();
+            expect(result.success).toBe(true);
+            await waitForFile(outFile, 5_000);
+            expect(readDumpPayload(outFile).env.FIRST_MESSAGE === firstMessage).toBe(true);
         } finally {
             killIsolatedTmuxServer(socketPath);
             removeIsolatedTmuxTempDir(dir);

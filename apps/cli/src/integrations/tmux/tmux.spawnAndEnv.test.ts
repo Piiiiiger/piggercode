@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTmuxSession, TmuxUtilities, type TmuxCommandResult } from './index';
@@ -359,6 +360,49 @@ describe('TmuxUtilities.spawnInTmux', () => {
         } finally {
             rmSync(scriptPath.replace(/\/spawn\.sh$/, ''), { force: true, recursive: true });
         }
+    });
+
+    it.each([
+        { name: 'by default', configuredLimit: undefined },
+        { name: 'when the configured limit is above what tmux accepts', configuredLimit: '24000' },
+    ])('never sends tmux a command larger than one client message $name', async ({ configuredLimit }) => {
+        if (configuredLimit !== undefined) process.env.PIGGERCODE_CLI_TMUX_INLINE_SPAWN_MAX_CHARS = configuredLimit;
+        const tmux = new FakeTmuxUtilities();
+        // 18,000 UTF-8 bytes in 6,000 characters: over tmux's 16,384-byte message, under the old 24,000 limit.
+        const firstMessage = '\u4e2d'.repeat(6_000);
+
+        const result = await tmux.spawnInTmux(
+            ['claude'],
+            { sessionName: 'my-session', windowName: 'my-window', cwd: '/tmp' },
+            { FIRST_MESSAGE: firstMessage },
+        );
+
+        expect(result.success).toBe(true);
+        const sent = tmux.calls.find((call) => call.cmd[0] === 'new-window')?.cmd ?? [];
+        const scriptPath = /'([^']*happier-tmux-spawn-[^']*\/spawn\.sh)'/.exec(sent.at(-1) ?? '')?.[1];
+        try {
+            expect(Buffer.byteLength(sent.join('\0'), 'utf8')).toBeLessThan(16_384);
+            expect(scriptPath).toBeDefined();
+            expect(readFileSync(scriptPath!, 'utf8')).toContain(firstMessage);
+        } finally {
+            if (scriptPath) rmSync(dirname(scriptPath), { force: true, recursive: true });
+        }
+    });
+
+    it('reports a command tmux refused as too long as not started', async () => {
+        class TooLongTmuxUtilities extends FakeTmuxUtilities {
+            override async executeTmuxCommand(cmd: string[], session?: string): Promise<TmuxCommandResult | null> {
+                if (cmd[0] !== 'new-window') return super.executeTmuxCommand(cmd, session);
+                this.calls.push({ cmd, session });
+                return { returncode: 1, stdout: '', stderr: 'command too long\n', command: cmd };
+            }
+        }
+        const tmux = new TooLongTmuxUtilities();
+
+        const result = await tmux.spawnInTmux(['echo', 'hello'], { sessionName: 'my-session', windowName: 'my-window' }, {});
+
+        expect(result).toMatchObject({ success: false, launchDisposition: 'not_started', cleanupIncomplete: false });
+        expect(tmux.calls.filter((call) => call.cmd[0] === 'new-window')).toHaveLength(1);
     });
 
     it('treats empty sessionName as current/most-recent session', async () => {

@@ -7,6 +7,7 @@ import type { TerminalHostLaunchFailure } from '@/integrations/terminalHost/_typ
 
 import {
   buildPosixShellCommand,
+  isTmuxCommandTooLong,
   isTmuxWindowIndexConflict,
   normalizeExitCode,
   prepareTmuxClientProcess,
@@ -33,7 +34,7 @@ import {
   buildTmuxSpawnScriptCommand,
   measureTmuxCommandArgsLength,
   removeTmuxSpawnScript,
-  resolveTmuxInlineSpawnMaxChars,
+  resolveTmuxInlineSpawnMaxBytes,
   writeTmuxSpawnScript,
 } from './spawnScript';
 import { parseTmuxCursorPosition, type TmuxCursorPosition } from './cursorPosition';
@@ -678,7 +679,7 @@ export class TmuxUtilities {
       // Add the command to run in the window (runs immediately when window is created)
       const inlineCreateWindowArgs = [...baseCreateWindowArgs, ...windowEnvArgs, fullCommand];
       const inlineArgsLength = measureTmuxCommandArgsLength(inlineCreateWindowArgs);
-      const inlineArgsLimit = resolveTmuxInlineSpawnMaxChars();
+      const inlineArgsLimit = resolveTmuxInlineSpawnMaxBytes();
       let createWindowArgs = inlineCreateWindowArgs;
       if (inlineArgsLength > inlineArgsLimit) {
         logger.debug(`[TMUX] Externalizing oversized spawn command (${inlineArgsLength} bytes > ${inlineArgsLimit} bytes)`);
@@ -742,7 +743,8 @@ export class TmuxUtilities {
         const explicitWindowConflict = !requireNewSession && createResult?.timedOut !== true && isTmuxWindowIndexConflict(stderr);
         const explicitSessionConflict = requireNewSession && createResult?.timedOut !== true
           && /(?:duplicate session|session .+ already exists)/i.test(stderr ?? '');
-        if (explicitWindowConflict || explicitSessionConflict) launchDisposition = 'not_started';
+        const refusedByClient = createResult?.timedOut !== true && isTmuxCommandTooLong(stderr);
+        if (explicitWindowConflict || explicitSessionConflict || refusedByClient) launchDisposition = 'not_started';
         const shouldRetry = attempt < maxAttempts && explicitWindowConflict;
         if (!shouldRetry) break;
 
