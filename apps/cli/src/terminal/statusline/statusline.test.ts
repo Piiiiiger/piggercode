@@ -77,6 +77,23 @@ describe('pricing', () => {
       expect(fast.totalUsd).toBeCloseTo(5.08, 5);
     }
   });
+
+  it('prices Opus 5.6 and Sonnet 5.6 (and Sonnet 5.5 cache reads) at their published rates', () => {
+    const usage = {
+      inputTokens: 100_000,
+      outputTokens: 10_000,
+      cacheWrite5mTokens: 50_000,
+      cacheWrite1hTokens: 50_000,
+      cacheReadTokens: 1_000_000,
+    };
+    // 0.1*4 + 0.01*20 + 0.05*5 + 0.05*8 + 1*0.2 = 0.4 + 0.2 + 0.25 + 0.4 + 0.2 = 1.45
+    expect(estimateTokenCost('claude-opus-5-6', usage).totalUsd).toBeCloseTo(1.45, 5);
+    expect(estimateTokenCost('claude-opus-5-6', { ...usage, fastMode: true }).totalUsd).toBeCloseTo(2.9, 5);
+    // 0.1*2 + 0.01*10 + 0.05*2.5 + 0.05*4 + 1*0.1 = 0.2 + 0.1 + 0.125 + 0.2 + 0.1 = 0.725
+    for (const model of ['claude-sonnet-5-6', 'claude-sonnet-5-5']) {
+      expect(estimateTokenCost(model, usage).totalUsd).toBeCloseTo(0.725, 5);
+    }
+  });
 });
 
 describe('gitInfo', () => {

@@ -444,7 +444,14 @@ describe('auditModelRouting (U1b)', () => {
         }),
       },
     });
-    expect(unprobedClaudeAuto.modelId).toBe('claude-sonnet-5-5');
+    expect(unprobedClaudeAuto.modelId).toBe('claude-sonnet-5-6');
+    // The newest Opus reads a high-tier audit even when the older one is still listed first.
+    expect(resolveAuditPresetForAccount({
+      agentId: 'claude',
+      tier: 'high',
+      preset: { mode: 'auto' },
+      availableModels: [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-opus-5-6', name: 'Opus 5.6' }],
+    }).modelId).toBe('claude-opus-5-6');
     expect(unprobedClaudeAuto.reasoningEffort).toBe('xhigh');
     expect(
       unprobedClaudeAuto.sessionConfigOptionOverrides?.overrides.reasoning_effort?.value,
@@ -541,7 +548,7 @@ describe('auditModelRouting (U1b)', () => {
     expect(autoEffortRes[0]?.outcome).toBe('succeeded');
     expect(runCalls[0]).toEqual({
       agentId: 'claude',
-      modelId: 'claude-sonnet-5-5',
+      modelId: 'claude-sonnet-5-6',
       effort: 'xhigh',
     });
 

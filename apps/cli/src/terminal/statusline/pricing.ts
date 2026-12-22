@@ -41,10 +41,12 @@ const MODEL_PRICING_TABLE: Readonly<Record<string, ModelPricingRate>> = {
   'claude-mythos-5-1': { inputPerMillion: 10, outputPerMillion: 50, cacheWrite5mPerMillion: 12.5, cacheWrite1hPerMillion: 20, cacheReadPerMillion: 0.25 },
   'claude-fable-5': { inputPerMillion: 10, outputPerMillion: 50, cacheWrite5mPerMillion: 12.5, cacheWrite1hPerMillion: 20, cacheReadPerMillion: 1 },
   'claude-mythos-5': { inputPerMillion: 10, outputPerMillion: 50, cacheWrite5mPerMillion: 12.5, cacheWrite1hPerMillion: 20, cacheReadPerMillion: 1 },
+  'claude-opus-5-6': { inputPerMillion: 4, outputPerMillion: 20, cacheWrite5mPerMillion: 5, cacheWrite1hPerMillion: 8, cacheReadPerMillion: 0.2, fastMultiplier: 2 },
   'claude-opus-5-5': { inputPerMillion: 4, outputPerMillion: 20, cacheWrite5mPerMillion: 5, cacheWrite1hPerMillion: 8, cacheReadPerMillion: 0.2, fastMultiplier: 2 },
   'claude-opus-5': { inputPerMillion: 5, outputPerMillion: 25, cacheWrite5mPerMillion: 6.25, cacheWrite1hPerMillion: 10, cacheReadPerMillion: 0.5, fastMultiplier: 2 },
   'claude-opus-4': { inputPerMillion: 5, outputPerMillion: 25, cacheWrite5mPerMillion: 6.25, cacheWrite1hPerMillion: 10, cacheReadPerMillion: 0.5 },
-  'claude-sonnet-5-5': { inputPerMillion: 2, outputPerMillion: 10, cacheWrite5mPerMillion: 2.5, cacheWrite1hPerMillion: 4, cacheReadPerMillion: 0.2 },
+  'claude-sonnet-5-6': { inputPerMillion: 2, outputPerMillion: 10, cacheWrite5mPerMillion: 2.5, cacheWrite1hPerMillion: 4, cacheReadPerMillion: 0.1 },
+  'claude-sonnet-5-5': { inputPerMillion: 2, outputPerMillion: 10, cacheWrite5mPerMillion: 2.5, cacheWrite1hPerMillion: 4, cacheReadPerMillion: 0.1 },
   'claude-sonnet-5': { inputPerMillion: 2, outputPerMillion: 10, cacheWrite5mPerMillion: 2.5, cacheWrite1hPerMillion: 4, cacheReadPerMillion: 0.2 },
   'claude-sonnet-4': { inputPerMillion: 3, outputPerMillion: 15, cacheWrite5mPerMillion: 3.75, cacheWrite1hPerMillion: 6, cacheReadPerMillion: 0.3 },
   'claude-haiku-5-5': {
@@ -85,7 +87,7 @@ const DEFAULT_RATE: ModelPricingRate = {
   cacheReadPerMillion: 0.25,
 };
 
-export const PRICING_SCHEMA_VERSION = 2;
+export const PRICING_SCHEMA_VERSION = 3;
 
 export function normalizePricingModelSlug(rawModel: string): string {
   return rawModel
@@ -122,8 +124,8 @@ function findMatchingPricingRate(rawModel: string): ModelPricingRate {
   if (bestKey) return MODEL_PRICING_TABLE[bestKey]!;
 
   if (slug.includes('fable') || slug.includes('mythos')) return MODEL_PRICING_TABLE['claude-fable-5-2']!;
-  if (slug.includes('opus')) return MODEL_PRICING_TABLE['claude-opus-5-5']!;
-  if (slug.includes('sonnet')) return MODEL_PRICING_TABLE['claude-sonnet-5-5']!;
+  if (slug.includes('opus')) return MODEL_PRICING_TABLE['claude-opus-5-6']!;
+  if (slug.includes('sonnet')) return MODEL_PRICING_TABLE['claude-sonnet-5-6']!;
   if (slug.includes('haiku')) return MODEL_PRICING_TABLE['claude-haiku-5-5']!;
   if (slug.includes('flash') || slug.includes('argon') || slug.includes('lite')) return MODEL_PRICING_TABLE['gemini-4-argon']!;
   if (slug.includes('gemini') || slug.includes('carbon')) return MODEL_PRICING_TABLE['gemini-4-carbon']!;

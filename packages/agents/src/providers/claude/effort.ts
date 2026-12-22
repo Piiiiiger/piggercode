@@ -5,6 +5,8 @@ export type ClaudeEffortLevel = (typeof CLAUDE_EFFORT_LEVELS)[number];
 const CLAUDE_EFFORT_LEVELS_BY_MODEL_ID: ReadonlyMap<string, readonly ClaudeEffortLevel[]> = new Map([
   ['claude-fable-5-2', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-fable-5-1', ['low', 'medium', 'high', 'xhigh', 'max']],
+  ['claude-opus-5-6', ['low', 'medium', 'high', 'xhigh', 'max']],
+  ['claude-sonnet-5-6', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-opus-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-sonnet-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
   ['claude-haiku-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
@@ -22,13 +24,14 @@ const CLAUDE_EFFORT_LEVELS_BY_MODEL_ID: ReadonlyMap<string, readonly ClaudeEffor
  * Normalize a model id for catalog LOOKUP only.
  *
  * Strips a trailing bracket suffix (e.g. the `[1m]` extended-context variant of
- * `claude-fable-5[1m]`) so variant ids resolve the same effort facts as the bare id.
+ * `claude-fable-5[1m]`) and a snapshot date (`claude-sonnet-5-6-20261221`) so variant ids
+ * resolve the same effort facts as the bare id.
  * Never use this for the send path — the suffix is meaningful to Claude Code and must
  * reach the CLI unmutated.
  */
 function normalizeModelId(raw: unknown): string {
   const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  return value.replace(/\[[^\]]*\]$/u, '');
+  return value.replace(/\[[^\]]*\]$/u, '').replace(/-\d{8}$/u, '');
 }
 
 export function resolveClaudeEffortLevelsForModelId(modelIdRaw: unknown): readonly ClaudeEffortLevel[] {
@@ -55,6 +58,8 @@ export function isClaudeUltracodeSupportedModelId(modelIdRaw: unknown): boolean 
 /** The models Claude Code starts at medium (its model config); Opus 4.7 starts at xhigh, every other model at high. */
 const CLAUDE_MEDIUM_DEFAULT_EFFORT_MODEL_IDS: ReadonlySet<string> = new Set([
   'claude-fable-5-2',
+  'claude-opus-5-6',
+  'claude-sonnet-5-6',
   'claude-opus-5-5',
   'claude-sonnet-5-5',
   'claude-haiku-5-5',

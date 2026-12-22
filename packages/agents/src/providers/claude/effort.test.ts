@@ -27,6 +27,20 @@ describe('claude effort support', () => {
     }
   });
 
+  it('uses the documented effort controls for Opus 5.6 and Sonnet 5.6, which default to medium', () => {
+    // Claude Code's model config: Opus 5.5 and later and Sonnet 5.5 and later default to medium.
+    for (const modelId of ['claude-opus-5-6', 'claude-sonnet-5-6']) {
+      expect(resolveClaudeEffortLevelsForModelId(modelId)).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+      expect(resolveClaudeDefaultEffortLevelForModelId(modelId)).toBe('medium');
+      expect(isClaudeUltracodeSupportedModelId(modelId)).toBe(true);
+      // A dated snapshot is the same model.
+      expect(resolveClaudeEffortLevelsForModelId(`${modelId}-20261221`)).toEqual(resolveClaudeEffortLevelsForModelId(modelId));
+      expect(resolveClaudeDefaultEffortLevelForModelId(`${modelId}-20261221`)).toBe('medium');
+    }
+    // A longer name is another model.
+    expect(resolveClaudeEffortLevelsForModelId('claude-opus-5-6-preview')).toEqual([]);
+  });
+
   it('marks Fable 5 as effort+max capable with xhigh support and high default effort', () => {
     expect(isClaudeEffortSupportedModelId('claude-fable-5')).toBe(true);
     expect(isClaudeEffortMaxSupportedModelId('claude-fable-5')).toBe(true);

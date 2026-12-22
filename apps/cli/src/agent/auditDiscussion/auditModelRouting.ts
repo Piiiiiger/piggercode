@@ -175,8 +175,8 @@ function pickPreferredAutoModelId(params: Readonly<{
   if (agentId === 'claude') {
     const preferredPatterns =
       tier === 'high'
-        ? [/opus-5-5/i, /fable-5-1/i, /opus/i, /sonnet-5-5/i, /sonnet/i]
-        : [/sonnet-5-5/i, /sonnet-4-6/i, /sonnet/i, /opus/i];
+        ? [/opus-5-6/i, /opus-5-5/i, /fable-5-1/i, /opus/i, /sonnet-5-6/i, /sonnet-5-5/i, /sonnet/i]
+        : [/sonnet-5-6/i, /sonnet-5-5/i, /sonnet-4-6/i, /sonnet/i, /opus/i];
     for (const pattern of preferredPatterns) {
       const hit = availableModels.find((m) => pattern.test(m.id));
       if (hit) return hit.id;

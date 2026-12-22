@@ -169,7 +169,7 @@ describe('resolveClaudeModelCatalog', () => {
       },
     };
     fetchAnthropicModelsMock.mockResolvedValue(
-      ['claude-sonnet-5-5', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-4-7', 'claude-opus-9']
+      ['claude-sonnet-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-4-7', 'claude-opus-9']
         .map((id) => ({ id, displayName: id, capabilities: allTiers })),
     );
 
@@ -181,6 +181,8 @@ describe('resolveClaudeModelCatalog', () => {
 
     expect(preselected).toEqual({
       'claude-sonnet-5-5': 'medium',
+      'claude-opus-5-6': 'medium',
+      'claude-sonnet-5-6': 'medium',
       'claude-fable-5-2': 'medium',
       'claude-haiku-5-5': 'medium',
       'claude-opus-4-7': 'xhigh',
