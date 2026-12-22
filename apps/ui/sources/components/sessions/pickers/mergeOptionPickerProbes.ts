@@ -1,4 +1,10 @@
 import type { OptionPickerProbeState } from '@/components/sessions/pickers/OptionPickerOverlay';
+import { t } from '@/text';
+
+/** What a picker says about a failed probe: the machine's own reason when it gave one. */
+export function describeOptionPickerProbeFailure(probe: OptionPickerProbeState | null | undefined): string | null {
+    return probe?.error === true ? probe.errorMessage ?? t('errors.unknownError') : null;
+}
 
 /**
  * Merge multiple probe states into a single probe surface.
@@ -29,9 +35,12 @@ export function mergeOptionPickerProbes(
         || candidate.refreshingAccessibilityLabel
     )) ?? null;
 
+    const errorMessage = candidates.find((candidate) => candidate.error === true && candidate.errorMessage)?.errorMessage;
+
     const merged: OptionPickerProbeState = {
         phase,
         ...(candidates.some((candidate) => candidate.error === true) ? { error: true } : {}),
+        ...(errorMessage ? { errorMessage } : {}),
         ...(refreshFns.length > 0
             ? {
                 onRefresh: () => {

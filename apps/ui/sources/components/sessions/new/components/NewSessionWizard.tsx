@@ -26,6 +26,7 @@ import { AdaptiveSelectionSection } from '@/components/ui/selection/AdaptiveSele
 import { layout } from '@/components/ui/layout/layout';
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { describeOptionPickerProbeFailure } from '@/components/sessions/pickers/mergeOptionPickerProbes';
 import { getBuiltInProfile } from '@/sync/domains/profiles/profileUtils';
 import { isProfileCompatibleWithAgent, type AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
 import type { Machine } from '@/sync/domains/state/storageTypes';
@@ -452,6 +453,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
         permissionOptions.length > 6 ? 'compact' : 'expanded',
     );
     const modelOptionsProbePhase = modelOptionsProbe?.phase ?? 'idle';
+    const modelOptionsProbeFailure = describeOptionPickerProbeFailure(modelOptionsProbe);
     const modelOptionsProbeIsBusy = modelOptionsProbePhase === 'loading' || modelOptionsProbePhase === 'refreshing';
     const hasModelOptionsProbeAffordance = modelOptionsProbeIsBusy || typeof modelOptionsProbe?.onRefresh === 'function';
     const shouldRenderModelSection = modelOptions.length > 0 || hasModelOptionsProbeAffordance;
@@ -854,6 +856,11 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                         <Text style={styles.sectionDescription}>
                                             {t('newSession.selectModelDescription')}
                                         </Text>
+                                        {modelOptionsProbeFailure ? (
+                                            <Text testID="new-session-model-probe-error" style={styles.sectionDescription}>
+                                                {modelOptionsProbeFailure}
+                                            </Text>
+                                        ) : null}
                                         <NewSessionModelSelectionContent
                                             presentation={modelPresentation}
                                             modelOptions={modelOptions}

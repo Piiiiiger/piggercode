@@ -181,6 +181,8 @@ const searchParamsState = vi.hoisted(() => ({
 const tempSessionDataState = vi.hoisted(() => ({
     value: null as null | Record<string, unknown>,
 }));
+/** Extra state of the model probe, such as a failure. */
+const preflightModelsProbeState = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const allMachinesState = vi.hoisted(() => ({
     value: [
         { id: 'machine-1', metadata: { displayName: 'Machine One', host: 'one', homeDir: '/home/one' } } as Parameters<typeof createMachineFixture>[0],
@@ -792,7 +794,7 @@ vi.mock('@/components/sessions/new/hooks/useNewSessionWizardProps', () => ({
 }));
 
 vi.mock('@/components/sessions/new/hooks/screenModel/useNewSessionPreflightModelsState', () => ({
-    useNewSessionPreflightModelsState: () => ({ preflightModels: null, modelOptions: [], probe: { phase: 'idle', refresh: vi.fn() } }),
+    useNewSessionPreflightModelsState: () => ({ preflightModels: null, modelOptions: [], probe: { phase: 'idle', refresh: vi.fn(), ...preflightModelsProbeState.value } }),
 }));
 
 vi.mock('@/components/sessions/new/modules/canCreateNewSession', () => ({
@@ -982,6 +984,7 @@ export async function resetDraftPersistenceState(): Promise<void> {
     clearNewSessionDraftMock.mockClear();
     loadNewSessionDraftMock.mockClear();
     computeNewSessionInputMaxHeightMock.mockClear();
+    preflightModelsProbeState.value = {};
     readCachedSnapshotForMachinePathMock.mockReset();
     readCachedSnapshotForMachinePathMock.mockReturnValue(null);
     fetchSnapshotForMachinePathMock.mockReset();
@@ -1368,6 +1371,7 @@ export {
     cliDetectionState,
     clearNewSessionDraftMock,
     computeNewSessionInputMaxHeightMock,
+    preflightModelsProbeState,
     createSessionActionDraftMock,
     featureFlags,
     fetchSnapshotForMachinePathMock,

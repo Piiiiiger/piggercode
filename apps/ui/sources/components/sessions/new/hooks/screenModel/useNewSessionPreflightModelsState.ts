@@ -42,6 +42,7 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
         phase: 'idle' | 'loading' | 'refreshing';
         refreshedAt: number | null;
         error: boolean;
+        errorMessage?: string;
         onRefresh?: () => void;
     }>;
 }> {
@@ -52,6 +53,7 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
     const [refreshNonce, setRefreshNonce] = React.useState(0);
     const [retryNonce, setRetryNonce] = React.useState(0);
     const [probeError, setProbeError] = React.useState(false);
+    const [probeErrorMessage, setProbeErrorMessage] = React.useState<string | undefined>(undefined);
     const lastHandledRefreshNonceRef = React.useRef(0);
     const preflightModelsRef = React.useRef<PreflightModelList | null>(null);
     const lastCacheKeyRef = React.useRef<string | null>(null);
@@ -119,6 +121,7 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
             setPreflightModelsTargetKey(null);
             setProbePhase('idle');
             setProbeError(false);
+            setProbeErrorMessage(undefined);
             setRefreshedAt(null);
             lastCacheKeyRef.current = preflightModelsKey;
             return;
@@ -137,6 +140,7 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
                 setRefreshedAt(entry.staticFallback ? null : entry.updatedAt);
             }
             setProbeError(entry?.kind === 'error' || (entry?.kind === 'success' && entry.errorUpdatedAt !== undefined));
+            setProbeErrorMessage(entry?.errorMessage);
         };
         if (cacheEntry?.kind === 'success') {
             applyEntry(cacheEntry);
@@ -220,8 +224,9 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
         phase: probePhase,
         refreshedAt: hasCurrentIdentity ? refreshedAt : null,
         error: hasCurrentIdentity && probeError,
+        ...(hasCurrentIdentity && probeError && probeErrorMessage ? { errorMessage: probeErrorMessage } : {}),
         ...(dynamicProbeEnabled && preflightModelsKey && params.enabled !== false ? { onRefresh } : {}),
-    }), [hasCurrentIdentity, probePhase, refreshedAt, probeError, dynamicProbeEnabled, preflightModelsKey, params.enabled, onRefresh]);
+    }), [hasCurrentIdentity, probePhase, refreshedAt, probeError, probeErrorMessage, dynamicProbeEnabled, preflightModelsKey, params.enabled, onRefresh]);
 
     return { preflightModels: currentModels, preflightModelsTargetKey: currentModels ? preflightModelsTargetKey : null, modelOptions, probe };
 }

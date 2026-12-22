@@ -14,8 +14,9 @@ export type DynamicModelProbeCacheEntry =
         cacheable?: boolean;
         staticFallback?: boolean;
         errorUpdatedAt?: number;
+        errorMessage?: string;
     }>
-    | Readonly<{ kind: 'error'; updatedAt: number; expiresAt: number }>;
+    | Readonly<{ kind: 'error'; updatedAt: number; expiresAt: number; errorMessage?: string }>;
 
 export const DYNAMIC_MODEL_PROBE_SUCCESS_TTL_MS = 24 * 60 * 60_000;
 export const DYNAMIC_MODEL_PROBE_ERROR_BACKOFF_MS = 60_000;
@@ -73,6 +74,9 @@ const transientSuccessByKey = new Map<string, Readonly<{
     errorUpdatedAt?: number;
 }>>();
 
+/** Why the last probe of a key failed, when the machine said so. */
+const errorMessageByKey = new Map<string, string>();
+
 const persistedCache = createPersistentProbedResourceCache<PreflightModelList>({
     cacheId: 'dynamic-model-probe-cache',
     persistKey: PERSIST_KEY,
@@ -103,6 +107,7 @@ function notifyDynamicModelProbeCache(key: string): void {
 
 export function resetDynamicModelProbeCacheForTests(): void {
     transientSuccessByKey.clear();
+    errorMessageByKey.clear();
     persistedCache.resetForTests();
 }
 
@@ -125,6 +130,13 @@ function readTransientSuccess(key: string, nowMs = Date.now()): DynamicModelProb
 }
 
 export function readDynamicModelProbeCache(key: string): DynamicModelProbeCacheEntry | null {
+    const entry = readProbeEntry(key);
+    const errorMessage = errorMessageByKey.get(key);
+    if (!entry || errorMessage === undefined || (entry.kind === 'success' && entry.errorUpdatedAt === undefined)) return entry;
+    return { ...entry, errorMessage };
+}
+
+function readProbeEntry(key: string): DynamicModelProbeCacheEntry | null {
     const transient = readTransientSuccess(key);
     if (transient) return transient;
     const snap: ProbedResourceSnapshot<PreflightModelList> = persistedCache.getSnapshot(key);
@@ -150,6 +162,7 @@ export function readDynamicModelProbeCache(key: string): DynamicModelProbeCacheE
 
 export function writeDynamicModelProbeCacheSuccess(key: string, value: PreflightModelList, nowMs = Date.now()): void {
     transientSuccessByKey.delete(key);
+    errorMessageByKey.delete(key);
     persistedCache.writeSuccess(key, value, nowMs);
     notifyDynamicModelProbeCache(key);
 }
@@ -160,6 +173,7 @@ export function writeDynamicModelProbeCacheTransientSuccess(
     nowMs = Date.now(),
     staticFallback = false,
 ): void {
+    errorMessageByKey.delete(key);
     transientSuccessByKey.set(key, {
         updatedAt: nowMs,
         expiresAt: nowMs + (staticFallback ? DYNAMIC_MODEL_PROBE_STATIC_FALLBACK_RETRY_MS : DYNAMIC_MODEL_PROBE_SUCCESS_TTL_MS),
@@ -170,7 +184,9 @@ export function writeDynamicModelProbeCacheTransientSuccess(
     notifyDynamicModelProbeCache(key);
 }
 
-export function writeDynamicModelProbeCacheError(key: string, nowMs = Date.now()): void {
+export function writeDynamicModelProbeCacheError(key: string, nowMs = Date.now(), message?: string): void {
+    if (message) errorMessageByKey.set(key, message);
+    else errorMessageByKey.delete(key);
     const transient = transientSuccessByKey.get(key);
     if (transient) transientSuccessByKey.set(key, { ...transient, errorUpdatedAt: nowMs });
     persistedCache.writeError(key, new Error('dynamic-model-probe-failed'), nowMs);

@@ -27,6 +27,7 @@ export async function discoverMachineModels(params: Readonly<{
     if (!params.bypassCache && isDynamicModelProbeCacheFresh(cached)) return cached;
 
     return runDynamicModelProbeDedupe(params.cacheKey, async () => {
+        let failureMessage: string | undefined;
         try {
             const response = await machineCapabilitiesInvoke(params.machineId, {
                 id: `cli.${params.agentType}`,
@@ -37,6 +38,7 @@ export async function discoverMachineModels(params: Readonly<{
                     ...(params.bypassCache ? { bypassCache: true } : {}),
                 },
             }, { ...(params.serverId ? { serverId: params.serverId } : {}) });
+            if (response.supported && !response.response.ok) failureMessage = response.response.error.message.trim();
             if (response.supported && response.response.ok) {
                 const result = response.response.result;
                 const parsed = parsePreflightModelListFromProbeModelsResult(result);
@@ -66,7 +68,7 @@ export async function discoverMachineModels(params: Readonly<{
         } catch {
             // Transport failures are visible through the resource error state, including retained data.
         }
-        writeDynamicModelProbeCacheError(params.cacheKey);
+        writeDynamicModelProbeCacheError(params.cacheKey, Date.now(), failureMessage);
         return readDynamicModelProbeCache(params.cacheKey);
     });
 }

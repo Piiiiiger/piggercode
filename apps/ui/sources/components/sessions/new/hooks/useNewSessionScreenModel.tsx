@@ -1967,8 +1967,9 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     const modelOptionsProbe = React.useMemo(() => ({
         phase: modelOptionsProbeState.phase,
         error: modelOptionsProbeState.error,
+        errorMessage: modelOptionsProbeState.errorMessage,
         onRefresh: modelOptionsProbeState.onRefresh,
-    }), [modelOptionsProbeState.onRefresh, modelOptionsProbeState.phase, modelOptionsProbeState.error]);
+    }), [modelOptionsProbeState.onRefresh, modelOptionsProbeState.phase, modelOptionsProbeState.error, modelOptionsProbeState.errorMessage]);
     const acpConfigOptionsProbe = React.useMemo(() => ({
         phase: acpConfigOptionsProbeState.phase,
         onRefresh: acpConfigOptionsProbeState.onRefresh,

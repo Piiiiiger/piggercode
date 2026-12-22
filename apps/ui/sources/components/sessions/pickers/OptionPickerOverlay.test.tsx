@@ -76,6 +76,31 @@ describe('OptionPickerOverlay', () => {
         expect(screen.findByTestId('model-picker-overlay-column:1')).toBeNull();
     });
 
+    it("says why the probe failed: the machine's reason, or a generic text when it gave none", async () => {
+        const { OptionPickerOverlay } = await import('./OptionPickerOverlay');
+        const element = (probe: React.ComponentProps<typeof OptionPickerOverlay>['probe']) => (
+            <OptionPickerOverlay
+                title="Model"
+                notes={[]}
+                options={[{ value: 'default', label: 'Default', description: 'd' }]}
+                selectedValue="default"
+                emptyText="empty"
+                canEnterCustomValue={false}
+                probe={probe}
+                onSelect={() => {}}
+            />
+        );
+        const screen = await renderScreen(element({ phase: 'idle', error: true, errorMessage: 'No account can run this.' }));
+        expect(screen.getTextContent()).toContain('No account can run this.');
+        expect(screen.getTextContent()).not.toContain('errors.unknownError');
+
+        await screen.update(element({ phase: 'idle', error: true }));
+        expect(screen.getTextContent()).toContain('errors.unknownError');
+
+        await screen.update(element({ phase: 'idle' }));
+        expect(screen.getTextContent()).not.toContain('errors.unknownError');
+    });
+
     it('selects a named option', async () => {
         const onSelect = vi.fn();
         const { OptionPickerOverlay } = await import('./OptionPickerOverlay');

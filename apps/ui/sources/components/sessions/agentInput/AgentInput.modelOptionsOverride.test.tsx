@@ -390,28 +390,29 @@ describe('AgentInput (modelOptionsOverride)', () => {
         lastModelPickerOverlayProps = null;
         const onRefresh = vi.fn();
 
-        const screen = await renderScreen(React.createElement(AgentInput, {
-                    value: 'hello',
-                    placeholder: 'placeholder',
-                    onChangeText: () => {},
-                    onSend: () => {},
-                    autocompleteKinds: [],
-                    autocompleteSuggestions: async () => [],
-                    agentType: 'codex',
-                    permissionMode: 'default',
-                    onPermissionModeChange: () => {},
-                    modelMode: 'default',
-                    onModelModeChange: () => {},
-                    modelOptionsOverride: [
-                        { value: 'default', label: 'Default (override)', description: '' },
-                    ],
-                    modelOptionsOverrideProbe: { phase: 'loading', error: true, onRefresh },
-                } as any));
+        const props = {
+            value: 'hello',
+            placeholder: 'placeholder',
+            onChangeText: () => {},
+            onSend: () => {},
+            autocompleteKinds: [],
+            autocompleteSuggestions: async () => [],
+            agentType: 'codex',
+            permissionMode: 'default',
+            onPermissionModeChange: () => {},
+            modelMode: 'default',
+            onModelModeChange: () => {},
+            modelOptionsOverride: [
+                { value: 'default', label: 'Default (override)', description: '' },
+            ],
+            modelOptionsOverrideProbe: { phase: 'loading', error: true, errorMessage: 'No account can run this.', onRefresh },
+        };
+        const screen = await renderScreen(React.createElement(AgentInput, props as any));
         expect(screen.findByTestId('agent-input-action-menu-button')).toBeNull();
         await screen.pressByTestIdAsync('agent-input-agent-chip');
 
         expect(lastModelPickerOverlayProps?.probe?.phase).toBe('loading');
-        expect(lastModelPickerOverlayProps?.notes).toContain('errors.unknownError');
+        expect(lastModelPickerOverlayProps?.probe).toMatchObject({ error: true, errorMessage: 'No account can run this.' });
         expect(typeof lastModelPickerOverlayProps?.probe?.onRefresh).toBe('function');
         lastModelPickerOverlayProps?.probe?.onRefresh?.();
         expect(onRefresh).toHaveBeenCalledTimes(1);

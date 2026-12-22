@@ -17,6 +17,7 @@ import {
 } from '@/sync/domains/sessionControl/configOptionsControl';
 import { shadowLevelStyle } from '@/shadowElevation';
 import { t } from '@/text';
+import { describeOptionPickerProbeFailure } from './mergeOptionPickerProbes';
 import { readNonBlankSessionControlIdentifier } from '@/sync/domains/sessionControl/opaqueIdentifiers';
 import { Typography } from '@/constants/Typography';
 import { Icon } from '@/components/ui/icons/Icon';
@@ -38,6 +39,8 @@ export type OptionPickerOption = Readonly<{
 export type OptionPickerProbeState = Readonly<{
     phase: 'idle' | 'loading' | 'refreshing';
     error?: boolean;
+    /** The machine's own reason for the failure, shown instead of the generic text. */
+    errorMessage?: string;
     onRefresh?: () => void;
     refreshAccessibilityLabel?: string;
     loadingAccessibilityLabel?: string;
@@ -100,7 +103,8 @@ export function OptionPickerOverlay(props: OptionPickerOverlayProps) {
     const shouldRenderProbeControl = probe ? typeof probe.onRefresh === 'function' || probe.phase !== 'idle' : false;
     const showSearch = props.options.length >= 10;
     const normalizedQuery = query.trim().toLowerCase();
-    const notes = props.notes ?? [];
+    const probeFailure = describeOptionPickerProbeFailure(probe);
+    const notes = probeFailure ? [...(props.notes ?? []), probeFailure] : props.notes ?? [];
     const optionTestIDPrefix = props.optionTestIDPrefix ?? 'model-picker-overlay-option';
     const refreshTestID = props.refreshTestID ?? 'model-picker-overlay-refresh';
     const selectedIndicatorColor = theme.dark ? theme.colors.text.primary : theme.colors.button.primary.background;

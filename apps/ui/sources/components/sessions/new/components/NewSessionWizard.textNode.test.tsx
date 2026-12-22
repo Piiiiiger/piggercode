@@ -785,6 +785,16 @@ describe('NewSessionWizard', () => {
         expect(onRefresh).toHaveBeenCalledTimes(1);
     });
 
+    it("shows the machine's own reason when the model list could not be read", async () => {
+        const screen = await renderWizardForModelRefresh({
+            modelOptionsProbe: { phase: 'idle', error: true, errorMessage: 'No account can run this.', onRefresh: vi.fn() },
+        });
+        expect(screen.getTextContent()).toContain('No account can run this.');
+
+        const recovered = await renderWizardForModelRefresh({ modelOptionsProbe: { phase: 'idle', onRefresh: vi.fn() } });
+        expect(recovered.findByTestId('new-session-model-probe-error')).toBeNull();
+    });
+
     it('keeps the wizard model section visible with a loading indicator while models are loading', async () => {
         const onRefresh = vi.fn();
 

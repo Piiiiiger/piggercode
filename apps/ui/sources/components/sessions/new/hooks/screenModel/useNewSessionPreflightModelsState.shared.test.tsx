@@ -35,3 +35,28 @@ it('synchronizes exact-key consumers after refresh without probing unrelated sub
     await detail.unmount();
     await other.unmount();
 });
+
+it("shows the machine's own reason for a failed probe until a probe succeeds", async () => {
+    cache.resetDynamicModelProbeCacheForTests();
+    machineCapabilitiesInvokeMock.mockReset();
+    machineCapabilitiesInvokeMock.mockResolvedValueOnce({ supported: true, response: {
+        ok: false, error: { code: 'connected-service-preflight-failed', message: 'No account can run this.' },
+    } });
+    machineCapabilitiesInvokeMock.mockResolvedValue({ supported: true, response: { ok: true, result: {
+        availableModels: [{ id: 'after', name: 'After' }], supportsFreeform: false,
+    } } });
+    const hook = await renderHook(() => useNewSessionPreflightModelsState({
+        backendTarget: { kind: 'builtInAgent', agentId: 'claude' }, selectedMachineId: 'reason-machine',
+        capabilityServerId: 'reason-server', cwd: '/repo', enabled: true,
+    }));
+    await flushHookEffects();
+    expect(hook.getCurrent().probe).toMatchObject({ error: true, errorMessage: 'No account can run this.' });
+    // The built-in list stays usable meanwhile.
+    expect(hook.getCurrent().modelOptions.length).toBeGreaterThan(1);
+
+    await act(async () => { hook.getCurrent().probe.onRefresh?.(); });
+    await flushHookEffects();
+    expect(hook.getCurrent().probe.error).toBe(false);
+    expect(hook.getCurrent().probe.errorMessage).toBeUndefined();
+    await hook.unmount();
+});

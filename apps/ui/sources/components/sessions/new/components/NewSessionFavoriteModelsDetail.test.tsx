@@ -80,6 +80,8 @@ const preflightModelsByTargetKey: Record<string, {
     modelOptions: ModelOption[];
     preflightModels: PreflightModelList | null;
     probePhase?: 'idle' | 'loading' | 'refreshing';
+    probeErrorMessage?: string;
+    onRefresh?: () => void;
 }> = {};
 const preflightModelsHookCalls = vi.hoisted(() => ({
     value: [] as Array<{
@@ -101,7 +103,15 @@ vi.mock('@/components/sessions/new/hooks/screenModel/useNewSessionPreflightModel
                 availableModels: [],
                 supportsFreeform: false,
             },
-            probe: { phase: preflightModelsByTargetKey[targetKey]?.probePhase ?? 'idle' },
+            probe: {
+                phase: preflightModelsByTargetKey[targetKey]?.probePhase ?? 'idle',
+                ...(preflightModelsByTargetKey[targetKey]?.probeErrorMessage
+                    ? { error: true, errorMessage: preflightModelsByTargetKey[targetKey]?.probeErrorMessage }
+                    : {}),
+                ...(preflightModelsByTargetKey[targetKey]?.onRefresh
+                    ? { onRefresh: preflightModelsByTargetKey[targetKey]?.onRefresh }
+                    : {}),
+            },
         };
     },
 }));
@@ -242,6 +252,50 @@ describe('NewSessionFavoriteModelsDetail', () => {
             20,
             20,
         ]);
+    });
+
+    it("hands the picker a backend's failure reason and takes it back once the probe succeeds", async () => {
+        const entry = {
+            modelOptions: [{ value: 'claude-opus-4-6', label: 'Opus 4.6', description: 'Claude model.' }],
+            preflightModels: null,
+            // A real probe can always be refreshed, so its phase alone does not show that it recovered.
+            onRefresh: vi.fn(),
+        };
+        preflightModelsByTargetKey['agent:claude'] = { ...entry, probeErrorMessage: 'No account can run this.' };
+        const { NewSessionFavoriteModelsDetail } = await import('./NewSessionFavoriteModelsDetail');
+        const element = (cwd: string) => (
+            <NewSessionFavoriteModelsDetail
+                favoriteModelSelections={[{
+                    backendTargetKey: 'agent:claude',
+                    providerAgentId: 'claude',
+                    builtInAgentId: 'claude',
+                    backendLabel: 'Claude',
+                    modelId: 'claude-opus-4-6',
+                    modelLabel: 'Opus 4.6',
+                }]}
+                resolvedBackendEntries={[createBuiltInEntry('claude', 'Claude')]}
+                selectedBackendTargetKey="agent:claude"
+                selectedModelId="claude-opus-4-6"
+                selectedMachineId="machine-1"
+                capabilityServerId="server-1"
+                cwd={cwd}
+                settings={settings}
+                onSelectFavoriteModel={vi.fn()}
+                onToggleFavoriteModel={vi.fn()}
+                onRemoveFavoriteModelSelection={vi.fn()}
+            />
+        );
+        const screen = await renderScreen(element('/repo'));
+        expect(optionPickerOverlayProps.at(-1)?.probe).toMatchObject({ error: true, errorMessage: 'No account can run this.' });
+
+        preflightModelsByTargetKey['agent:claude'] = { ...entry, probeErrorMessage: 'Another machine manages the accounts.' };
+        await screen.update(element('/repo-2'));
+        expect(optionPickerOverlayProps.at(-1)?.probe).toMatchObject({ error: true, errorMessage: 'Another machine manages the accounts.' });
+
+        preflightModelsByTargetKey['agent:claude'] = entry;
+        await screen.update(element('/repo-3'));
+        expect(optionPickerOverlayProps.at(-1)?.probe).toMatchObject({ phase: 'idle' });
+        expect(optionPickerOverlayProps.at(-1)?.probe?.error).toBeUndefined();
     });
 
     it('updates favorite selectability when availability changes without changing rendered option text', async () => {

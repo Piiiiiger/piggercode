@@ -13,6 +13,13 @@ describe('mergeOptionPickerProbes', () => {
         expect(refreshed).toBe(true);
     });
 
+    it("keeps the failed probe's own reason", () => {
+        expect(mergeOptionPickerProbes([
+            { phase: 'idle', error: false },
+            { phase: 'idle', error: true, errorMessage: 'No account can run this.' },
+        ])).toMatchObject({ error: true, errorMessage: 'No account can run this.' });
+    });
+
     it('keeps terminal failure visible even when no refresh callback is available', () => {
         expect(mergeOptionPickerProbes([{ phase: 'idle', error: true }])?.error).toBe(true);
         expect(mergeOptionPickerProbes([{ phase: 'idle', error: false }])).toBeUndefined();

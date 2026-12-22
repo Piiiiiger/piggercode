@@ -11,6 +11,7 @@ import {
     cliDetectionState,
     clearNewSessionDraftMock,
     computeNewSessionInputMaxHeightMock,
+    preflightModelsProbeState,
     featureFlags,
     flushInteractionQueue,
     loadNewSessionDraftMock,
@@ -408,6 +409,16 @@ describe('useNewSessionScreenModel (draft hydration — core)', () => {
         expect(model?.variant).toBe('simple');
         expect(model?.simpleProps?.sessionPromptInputMaxHeight).toBeUndefined();
         expect(computeNewSessionInputMaxHeightMock).not.toHaveBeenCalled();
+    });
+
+    it("hands the composer the machine's own reason for a failed model probe", async () => {
+        preflightModelsProbeState.value = { error: true, errorMessage: 'No account can run this.' };
+        let model: any = null;
+        await renderNewSessionScreenModel((nextModel) => {
+            model = nextModel;
+        });
+
+        expect(model?.simpleProps?.modelOptionsProbe).toMatchObject({ error: true, errorMessage: 'No account can run this.' });
     });
 
     it('keeps simple-panel hot-path props stable across unchanged rerenders', async () => {
