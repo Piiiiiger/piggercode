@@ -2,6 +2,7 @@ import type { AgentModelDescriptor } from '@piggercode/agents';
 
 import type { PreflightSessionControlsProbeAdapter } from '@/capabilities/probes/preflightSessionControlsProbeAdapterTypes';
 import { resolveClaudeModelCatalogResolution } from '@/backends/claude/models/resolveClaudeModelCatalog';
+import { claudeEnvironmentSelectsAuth } from '@/backends/claude/models/resolveClaudeModelProbeTarget';
 import { probeClaudeCatalogs } from './probeClaudeCatalogs';
 import {
   isClaudeModelOptionSupportedByInstalledRuntime,
@@ -38,17 +39,17 @@ export const claudePreflightModelsProbeAdapter: PreflightSessionControlsProbeAda
     probeConfigOptions: 'not-required',
     probeCatalogs: 'materialized-env',
   },
+  environmentSelectsAuth: claudeEnvironmentSelectsAuth,
   probeCatalogsRaw: probeClaudeCatalogs,
   modelProbeCachePolicy: 'provider-owned',
   failureCacheStrategy: 'cooldown',
-  probeModelsRaw: async ({ cwd, timeoutMs, connectedServices, credentials, accountSettings, profileId, processEnv, bypassCache }) => {
+  probeModelsRaw: async ({ cwd, timeoutMs, connectedServices, credentials, accountSettings, processEnv, bypassCache }) => {
     const resolution = await resolveClaudeModelCatalogResolution({
       timeoutMs,
       bypassCache,
       connectedServices,
       credentials,
       accountSettings,
-      profileId,
       processEnv,
     });
     if (resolution.source === 'static') {

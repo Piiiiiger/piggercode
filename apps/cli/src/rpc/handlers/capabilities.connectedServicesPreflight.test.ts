@@ -28,6 +28,13 @@ const envKeys = [
   'CODEX_HOME',
   'CODEX_SQLITE_HOME',
   'PIGGERCODE_FAKE_PROFILE_MARKER',
+  'CLAUDE_CONFIG_DIR',
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_OAUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'DEEPSEEK_AUTH_TOKEN',
 ] as const;
 
 let envScope = createEnvKeyScope(envKeys);
@@ -35,6 +42,7 @@ let tempDir: string | null = null;
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.doUnmock('@/api/api');
   vi.doUnmock('@/persistence');
   vi.doUnmock('@/settings/accountSettings/bootstrapAccountSettingsContext');
@@ -368,5 +376,234 @@ describe('capabilities.invoke connected-service preflight', () => {
         message: 'Could not prepare the selected connected-service account for this probe.',
       },
     });
+  }, 90_000);
+});
+
+describe('capabilities.invoke with no chosen account (automatic assignment)', () => {
+  const AUTOMATIC_TOKEN = 'automatic-account-token';
+
+  /** A daemon with one PiggerCode account per agent; the relay, the network and the Codex process are the boundaries. */
+  async function startAutomaticDaemon(options: Readonly<{
+    accountStatus?: 'connected' | 'needs_reauth';
+    profiles?: readonly unknown[];
+    managedByAnotherMachine?: boolean;
+  }> = {}) {
+    vi.resetModules();
+    tempDir = mkdtempSync(join(tmpdir(), 'piggercode-capability-automatic-'));
+    process.env.PIGGERCODE_HOME_DIR = tempDir;
+    process.env.PIGGERCODE_CODEX_APP_SERVER_BIN = fileURLToPath(
+      new URL('../../backends/codex/preflight/__fixtures__/fakeCodexAppServer.mjs', import.meta.url),
+    );
+    process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_DELAY_MS = '1';
+    const captureFile = join(tempDir, 'captured-env.json');
+    process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_ENV_CAPTURE_FILE = captureFile;
+    for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN',
+      'ANTHROPIC_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'] as const) delete process.env[key];
+    // The machine's own CLI logins are signed out.
+    process.env.CODEX_HOME = join(tempDir, 'native-codex-home');
+    process.env.CODEX_SQLITE_HOME = process.env.CODEX_HOME;
+    process.env.CLAUDE_CONFIG_DIR = join(tempDir, 'native-claude-home');
+
+    const secret = new Uint8Array(32).fill(7);
+    const recordFor = (serviceId: 'openai-codex' | 'claude-subscription') => buildConnectedServiceCredentialRecord({
+      now: Date.now(),
+      serviceId,
+      profileId: 'work',
+      kind: 'oauth',
+      expiresAt: Date.now() + 24 * 3_600_000,
+      oauth: {
+        accessToken: AUTOMATIC_TOKEN,
+        refreshToken: 'automatic-refresh-token',
+        idToken: null,
+        scope: null,
+        tokenType: 'Bearer',
+        providerAccountId: 'acct_automatic',
+        providerEmail: null,
+        raw: { credentialOrigin: 'fresh_authorization' },
+      },
+    });
+    vi.spyOn(axios, 'get').mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      const credentialService = /^\/v3\/connect\/(openai-codex|claude-subscription)\/profiles\/work\/credential$/u.exec(path)?.[1];
+      const data = path === '/v2/account/settings'
+        ? { content: { t: 'plain', v: { schemaVersion: 6, codexBackendMode: 'appServer', profiles: options.profiles ?? [] } }, version: 1 }
+        : path === '/v1/account/encryption' ? { mode: 'plain', updatedAt: 0 }
+        : path === '/v2/connect/openai-codex/profiles'
+          ? { serviceId: 'openai-codex', profiles: [{ profileId: 'work', status: 'connected' }] }
+        : credentialService
+          ? {
+            content: { t: 'plain', v: recordFor(credentialService as 'openai-codex' | 'claude-subscription') },
+            credentialRevision: 'csr_1123456789ABCDEFGHJKMNPQRS',
+          } : null;
+      if (!data) throw new Error(`Unexpected automatic-account HTTP request: ${path}`);
+      return { status: 200, data };
+    });
+    const mutation = vi.spyOn(axios, 'post').mockRejectedValue(new Error('A probe must not change an account'));
+    const providerRequests: Array<Readonly<{ url: string; authorization: string | null }>> = [];
+    vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+      providerRequests.push({ url: String(url), authorization: new Headers(init?.headers).get('authorization') });
+      return new Response(JSON.stringify({
+        data: [{ type: 'model', id: 'claude-opus-9-9', display_name: 'Claude Opus 9.9', created_at: '2026-12-21T00:00:00Z' }],
+        has_more: false,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+
+    await import('@/api/api');
+    const { configuration, reloadConfiguration } = await import('@/configuration');
+    reloadConfiguration();
+    await writeFile(configuration.privateKeyFile, JSON.stringify({
+      token: 'test-happier-token', secret: Buffer.from(secret).toString('base64'),
+    }));
+    const { ConnectedServiceManagementAuthority, setProcessConnectedServiceManagement } = await import(
+      '@/daemon/connectedServices/management/connectedServiceManagement'
+    );
+    const management = new ConnectedServiceManagementAuthority({
+      machineId: () => 'machine-1',
+      readSettings: () => ({ connectedServicesManagementV1: {
+        v: 1, managingMachineId: options.managedByAnotherMachine ? 'machine-2' : 'machine-1', poolsPaused: false,
+      } }),
+    });
+    management.confirmSettingsRead(management.beginConnection());
+    setProcessConnectedServiceManagement(management);
+    const { createTerminalConnectedAccountBroker, setProcessLaunchAccountPreview } = await import(
+      '@/daemon/connectedServices/terminalSwitch/terminalConnectedAccountBroker'
+    );
+    setProcessLaunchAccountPreview(createTerminalConnectedAccountBroker({
+      listProfiles: async (serviceId) => (serviceId === 'openai-codex' || serviceId === 'claude-subscription'
+        ? [{ profileId: 'work', status: options.accountStatus ?? 'connected', createdAtMs: 1 }]
+        : []),
+      readQuotaSnapshot: () => null,
+      probeProfileQuotas: async () => { throw new Error('A probe must not refresh quotas'); },
+      prepareTargetSwitch: async () => ({ ok: false, errorCode: 'unused' }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      quotaFreshnessMs: 300_000,
+      decideLaunch: (serviceId) => management.decideLaunch(serviceId),
+    }).previewLaunchSelection);
+    const { registerCapabilitiesHandlers } = await import('./capabilities');
+    const { createEncryptedRpcTestClient } = await import('./encryptedRpc.testkit');
+    const { call } = createEncryptedRpcTestClient({
+      scopePrefix: 'machine-test',
+      encryptionKey: new Uint8Array(32).fill(7),
+      logger: () => undefined,
+      registerHandlers: (manager) => registerCapabilitiesHandlers(manager),
+    });
+    // Resolve cold lazy catalog imports before measuring the probe budget.
+    await call(RPC_METHODS.CAPABILITIES_DESCRIBE, {});
+    return {
+      captureFile,
+      mutation,
+      providerRequests,
+      probeModels: (agentId: 'claude' | 'codex', params: Record<string, unknown> = {}) => call(RPC_METHODS.CAPABILITIES_INVOKE, {
+        id: `cli.${agentId}`,
+        method: 'probeModels',
+        params: { cwd: tempDir, timeoutMs: 10_000, ...params },
+      }),
+    };
+  }
+
+  const modelIds = (response: unknown): readonly string[] => (
+    (response as { result?: { availableModels?: ReadonlyArray<{ id: string }> } }).result?.availableModels ?? []
+  ).map((model) => model.id);
+
+  it("lists the Claude models of the account an automatic launch would use, also when only another provider's account is named", async () => {
+    const daemon = await startAutomaticDaemon();
+    for (const connectedServices of [
+      undefined,
+      { v: 1, bindingsByServiceId: { 'claude-subscription': { source: 'native' }, anthropic: { source: 'native' } } },
+      { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' } } },
+    ]) {
+      daemon.providerRequests.length = 0;
+      const response = await daemon.probeModels('claude', { bypassCache: true, ...(connectedServices ? { connectedServices } : {}) });
+      expect(response, JSON.stringify(response)).toMatchObject({ ok: true });
+      expect(modelIds(response)).toContain('claude-opus-9-9');
+      expect(daemon.providerRequests).toEqual([
+        { url: expect.stringMatching(/^https:\/\/api\.anthropic\.com\//u), authorization: `Bearer ${AUTOMATIC_TOKEN}` },
+      ]);
+    }
+    expect(daemon.mutation).not.toHaveBeenCalled();
+  }, 90_000);
+
+  it.each([
+    ['its own gateway and key', { ANTHROPIC_BASE_URL: 'https://gateway.example/anthropic', ANTHROPIC_AUTH_TOKEN: 'gateway-key' }, ['Bearer gateway-key']],
+    ['a gateway without a key', { ANTHROPIC_BASE_URL: 'https://gateway.example/anthropic' }, []],
+    ['an unreadable gateway address', { ANTHROPIC_BASE_URL: 'not a url' }, []],
+  ])('never sends the automatic account to an endpoint the environment names: %s', async (_name, environmentVariables, authorizations) => {
+    const daemon = await startAutomaticDaemon();
+    await daemon.probeModels('claude', { environmentVariables });
+    expect(daemon.providerRequests.map((request) => request.authorization)).toEqual(authorizations);
+  }, 90_000);
+
+  it('decides on the environment the request leaves of a backend profile, and asks exactly that endpoint', async () => {
+    const daemon = await startAutomaticDaemon({
+      profiles: [{
+        id: 'gateway', name: 'Gateway', envVarRequirements: [], compatibilityByTargetKey: { 'agent:claude': true },
+        environmentVariables: [{ name: 'ANTHROPIC_BASE_URL', value: 'https://gateway.example/anthropic' }],
+        defaultEnabled: true, isBuiltIn: false,
+      }],
+    });
+    // The profile alone names a gateway without a key: no account is chosen for it.
+    await daemon.probeModels('claude', { profileId: 'gateway', bypassCache: true });
+    expect(daemon.providerRequests).toEqual([]);
+    // The request takes the gateway away again: the account's token goes to Anthropic, not to the profile's gateway.
+    await daemon.probeModels('claude', {
+      profileId: 'gateway', bypassCache: true, environmentVariables: { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' },
+    });
+    expect(daemon.providerRequests).toEqual([
+      { url: expect.stringMatching(/^https:\/\/api\.anthropic\.com\//u), authorization: `Bearer ${AUTOMATIC_TOKEN}` },
+    ]);
+
+    // A built-in gateway profile brings its own token from the machine's environment.
+    daemon.providerRequests.length = 0;
+    process.env.DEEPSEEK_AUTH_TOKEN = 'deepseek-token';
+    await daemon.probeModels('claude', { profileId: 'deepseek', bypassCache: true });
+    expect(daemon.providerRequests).toEqual([
+      { url: expect.stringMatching(/^https:\/\/api\.deepseek\.com\/anthropic\//u), authorization: 'Bearer deepseek-token' },
+    ]);
+  }, 90_000);
+
+  it.each([
+    ['chosen automatically', undefined],
+    ['named by the request', { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' } } }],
+  ])('gives the management reason when this machine may not use the account %s', async (_name, connectedServices) => {
+    const daemon = await startAutomaticDaemon({ managedByAnotherMachine: true });
+    const { connectedServiceManagementDeniedError } = await import('@/daemon/connectedServices/management/connectedServiceManagement');
+    expect(await daemon.probeModels('codex', connectedServices ? { connectedServices } : {})).toEqual({
+      ok: false,
+      error: {
+        code: 'connected-service-preflight-failed',
+        message: connectedServiceManagementDeniedError('openai-codex', {
+          allowed: false, reason: 'not_managing_machine', managingMachineId: 'machine-2',
+        }).message,
+      },
+    });
+    expect(existsSync(daemon.captureFile)).toBe(false);
+  }, 90_000);
+
+  it('runs a Codex probe on the account an automatic launch would use, and on the key the environment brings instead', async () => {
+    const daemon = await startAutomaticDaemon();
+    const automatic = await daemon.probeModels('codex', {
+      connectedServices: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'native' }, openai: { source: 'native' } } },
+    });
+    expect(automatic, JSON.stringify(automatic)).toMatchObject({ ok: true, result: { source: 'dynamic' } });
+    expect(JSON.parse(readFileSync(daemon.captureFile, 'utf8'))).toMatchObject({ CODEX_AUTH_FILE_PRESENT: true, OPENAI_API_KEY: null });
+
+    const ownKey = await daemon.probeModels('codex', { environmentVariables: { OPENAI_API_KEY: 'own-key' } });
+    expect(ownKey, JSON.stringify(ownKey)).toMatchObject({ ok: true, result: { source: 'dynamic' } });
+    expect(JSON.parse(readFileSync(daemon.captureFile, 'utf8'))).toMatchObject({ CODEX_AUTH_FILE_PRESENT: false, OPENAI_API_KEY: 'own-key' });
+    expect(daemon.mutation).not.toHaveBeenCalled();
+  }, 90_000);
+
+  it.each(['claude', 'codex'] as const)('says why when no account can run a %s launch, without asking the provider', async (agentId) => {
+    const daemon = await startAutomaticDaemon({ accountStatus: 'needs_reauth' });
+    const { describeTerminalLaunchRefusal } = await import('@/daemon/connectedServices/terminalSwitch/terminalConnectedAccountBroker');
+    expect(await daemon.probeModels(agentId)).toEqual({
+      ok: false,
+      error: {
+        code: 'connected-service-preflight-failed',
+        message: describeTerminalLaunchRefusal({ kind: 'none', reason: 'no_usable_account' }),
+      },
+    });
+    expect(daemon.providerRequests).toEqual([]);
+    expect(existsSync(daemon.captureFile)).toBe(false);
   }, 90_000);
 });

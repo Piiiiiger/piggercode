@@ -82,21 +82,4 @@ describe('resolveClaudeModelProbeTarget', () => {
 
     expect(target?.credential).toEqual({ kind: 'api_key', value: 'selected-api-key' });
   });
-
-  it('projects a selected built-in gateway profile without mutating ambient auth', async () => {
-    const target = await resolveClaudeModelProbeTarget({
-      credentials,
-      profileId: 'deepseek',
-      accountSettings: {},
-      processEnv: {
-        DEEPSEEK_AUTH_TOKEN: 'deepseek-token',
-        ANTHROPIC_API_KEY: 'unrelated-key',
-      },
-    });
-
-    expect(target).toMatchObject({
-      baseUrl: 'https://api.deepseek.com/anthropic',
-      credential: { kind: 'bearer', value: 'deepseek-token' },
-    });
-  });
 });

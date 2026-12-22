@@ -450,6 +450,7 @@ import {
   buildConcreteConnectedServiceBindingsForSelection,
   describeTerminalLaunchRefusal,
   createTerminalConnectedAccountBroker,
+  setProcessLaunchAccountPreview,
 } from './connectedServices/terminalSwitch/terminalConnectedAccountBroker';
 import { stripInheritedConnectedServiceEnvironment } from './connectedServices/connectedServiceChildEnvironment';
 import { getProjectPath as getClaudeProjectPath } from '@/backends/claude/utils/path';
@@ -2160,6 +2161,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
           { min: 1_000, max: 60 * 60_000 },
         ),
       });
+      // Capability probes with no chosen account read what the account of an automatic launch offers.
+      setProcessLaunchAccountPreview(terminalConnectedAccountBroker.previewLaunchSelection);
       const connectedServiceContinuationApplicationCorrelation =
         createConnectedServiceContinuationApplicationCorrelation<
           Readonly<{

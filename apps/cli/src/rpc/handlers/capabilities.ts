@@ -57,7 +57,16 @@ import { buildProfileEnvOverlay } from '@/settings/profiles/buildProfileEnvOverl
 import { readProfilesFromAccountSettings } from '@/settings/profiles/readProfilesFromAccountSettings';
 import { resolveProfileForAgent } from '@/settings/profiles/resolveProfileForAgent';
 import type { PreflightSessionControlsProbeMethod as CliProbeMethod } from '@/capabilities/probes/preflightSessionControlsProbeAdapterTypes';
-import { getProcessConnectedServiceManagement } from '@/daemon/connectedServices/management/connectedServiceManagement';
+import {
+    ConnectedServiceManagementDeniedError,
+    getProcessConnectedServiceManagement,
+} from '@/daemon/connectedServices/management/connectedServiceManagement';
+import {
+    bindingsNameConnectedAccount,
+    describeTerminalLaunchRefusal,
+    getProcessLaunchAccountPreview,
+    isTerminalSwitchAgentId,
+} from '@/daemon/connectedServices/terminalSwitch/terminalConnectedAccountBroker';
 
 const DEFAULT_PROBE_MODELS_TIMEOUT_MS = 30_000;
 // Only share an active launch. The composer lifecycle owns its settled catalog snapshot.
@@ -417,14 +426,13 @@ async function prepareAndInvokeCliProbeMethod(
     lifecycle?: Required<CatalogProbeLifecycle>,
     registerCleanup?: RegisterNativeCatalogCleanup,
 ): Promise<CapabilitiesInvokeResponse> {
-    const connectedServices = parseProbeConnectedServices(params);
+    let connectedServices = parseProbeConnectedServices(params);
     const entry = AGENTS[agentId];
     const preflightAdapter = entry?.getPreflightSessionControlsProbeAdapter
         ? await entry.getPreflightSessionControlsProbeAdapter().catch(() => null)
         : null;
     if (lifecycle) remainingCatalogProbeMs(lifecycle);
-    const hasSelectedConnectedAccount = Boolean(connectedServices && Object.values(connectedServices.bindingsByServiceId)
-        .some((binding) => binding.source === 'connected'));
+    let hasSelectedConnectedAccount = bindingsNameConnectedAccount(agentId, connectedServices);
     const connectedServiceAuthStrategy = preflightAdapter?.connectedServiceAuth === 'materialized-env'
         ? 'materialized-env'
         : preflightAdapter?.connectedServiceAuth?.[method];
@@ -437,10 +445,20 @@ async function prepareAndInvokeCliProbeMethod(
             },
         };
     }
-    const requiresMaterializedAuth = connectedServiceAuthStrategy === 'materialized-env' && hasSelectedConnectedAccount;
+    // Codex and Claude never launch on the machine's own CLI login, so a probe that names no account reads the
+    // account an automatic launch would run on.
+    const previewLaunchAccount = !hasSelectedConnectedAccount
+        && connectedServiceAuthStrategy !== undefined
+        && connectedServiceAuthStrategy !== 'not-required'
+        && isTerminalSwitchAgentId(agentId)
+        ? getProcessLaunchAccountPreview()
+        : null;
     const probeContext = await resolveProbeBackendContext(
         { ...params, agentId },
-        { requireCredentials: hasSelectedConnectedAccount && connectedServiceAuthStrategy !== 'not-required' },
+        {
+            requireCredentials: (hasSelectedConnectedAccount && connectedServiceAuthStrategy !== 'not-required')
+                || previewLaunchAccount !== null,
+        },
     );
     if (lifecycle) remainingCatalogProbeMs(lifecycle);
     const timeoutMsRaw = (params ?? {}).timeoutMs;
@@ -482,6 +500,18 @@ async function prepareAndInvokeCliProbeMethod(
             ...Object.keys(selectedEnvOverlay),
         ]))),
     };
+    if (previewLaunchAccount && isTerminalSwitchAgentId(agentId)
+        && preflightAdapter?.environmentSelectsAuth?.(profileProcessEnv) !== true) {
+        const choice = await previewLaunchAccount(agentId);
+        if (lifecycle) remainingCatalogProbeMs(lifecycle);
+        const refusal = describeTerminalLaunchRefusal(choice);
+        if (refusal) return { ok: false, error: { code: 'connected-service-preflight-failed', message: refusal } };
+        if (choice.kind === 'profile') {
+            connectedServices = choice.bindings;
+            hasSelectedConnectedAccount = true;
+        }
+    }
+    const requiresMaterializedAuth = connectedServiceAuthStrategy === 'materialized-env' && hasSelectedConnectedAccount;
     const runProbe = async (probeLifecycle = lifecycle, registerNativeCleanup = registerCleanup): Promise<CapabilitiesInvokeResponse> => {
         let connectedServiceProbeEnvironment: ConnectedServiceProbeEnvironment;
         try {
@@ -496,13 +526,15 @@ async function prepareAndInvokeCliProbeMethod(
                 signal: probeLifecycle?.signal,
                 onCleanup: registerNativeCleanup,
             });
-        } catch {
+        } catch (error) {
             probeLifecycle?.signal.throwIfAborted();
             return {
                 ok: false,
                 error: {
                     code: 'connected-service-preflight-failed',
-                    message: 'Could not prepare the selected connected-service account for this probe.',
+                    message: error instanceof ConnectedServiceManagementDeniedError
+                        ? error.message
+                        : 'Could not prepare the selected connected-service account for this probe.',
                 },
             };
         }

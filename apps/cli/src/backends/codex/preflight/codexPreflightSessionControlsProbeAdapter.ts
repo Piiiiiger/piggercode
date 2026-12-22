@@ -1,7 +1,7 @@
 import type { PreflightSessionControlsProbeAdapter } from '@/capabilities/probes/preflightSessionControlsProbeAdapterTypes';
 import { withCodexAppServerControlClient } from '@/backends/codex/appServer/control/withCodexAppServerControlClient';
 import { readCodexAppServerSessionControls } from '@/backends/codex/appServer/sessionControlsMetadata';
-import { readCodexEnvironmentAuthState } from '@/backends/codex/cli/auth/readCodexEnvironmentAuthState';
+import { readCodexApiKey, readCodexEnvironmentAuthState } from '@/backends/codex/cli/auth/readCodexEnvironmentAuthState';
 import { listCodexAppServerSkills } from '@/backends/codex/appServer/pluginAndSkillCatalog';
 import { resolveCodexSessionBackendMode } from '@piggercode/agents';
 import { probeAcpCatalogs } from '@/capabilities/probes/probeAcpCatalogs';
@@ -34,6 +34,7 @@ async function readControls(params: Readonly<{
 
 export const codexPreflightSessionControlsProbeAdapter: PreflightSessionControlsProbeAdapter = {
     connectedServiceAuth: 'materialized-env',
+    environmentSelectsAuth: (env) => readCodexApiKey(env) !== '',
     failureCacheStrategy: 'retry',
     probeCatalogsRaw: async (params) => {
         const backendMode = resolveCodexSessionBackendMode({ metadata: null, accountSettings: params.accountSettings ?? null });

@@ -10,9 +10,6 @@ import {
 import { readClaudeCodeNativeCredential } from '@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile';
 import { resolveConnectedServiceCredentialsWithRevisions } from '@/cloud/connectedServices/resolveConnectedServiceCredentials';
 import type { Credentials } from '@/persistence';
-import { buildProfileEnvOverlay } from '@/settings/profiles/buildProfileEnvOverlay';
-import { readProfilesFromAccountSettings } from '@/settings/profiles/readProfilesFromAccountSettings';
-import { resolveProfileForAgent } from '@/settings/profiles/resolveProfileForAgent';
 import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
 import { DEFAULT_ANTHROPIC_BASE_URL } from './fetchAnthropicModels';
 
@@ -95,6 +92,11 @@ function normalizeExplicitBaseUrl(env: NodeJS.ProcessEnv | Readonly<Record<strin
   }
 }
 
+/** Whether the environment brings its own credential or names an endpoint other than Anthropic's. */
+export function claudeEnvironmentSelectsAuth(env: NodeJS.ProcessEnv): boolean {
+  return readAuthFromEnv(env) !== null || normalizeExplicitBaseUrl(env) !== null;
+}
+
 function targetCacheIdentity(baseUrl: string | null, credential: ClaudeModelProbeCredential): string {
   return [
     baseUrl ?? 'https://api.anthropic.com',
@@ -165,8 +167,7 @@ async function resolveConnectedCredential(params: Readonly<{
 export type ResolveClaudeModelProbeTargetParams = Readonly<{
   connectedServices?: ConnectedServiceBindingsV1 | null;
   credentials?: Credentials | null;
-  accountSettings?: Readonly<Record<string, unknown>> | null;
-  profileId?: string | null;
+  /** The environment of the launch, with the backend profile already applied. */
   processEnv?: NodeJS.ProcessEnv;
   nowMs?: () => number;
   createCredentialApi?: (credentials: Credentials) => ConnectedServiceReadApi;
@@ -175,36 +176,14 @@ export type ResolveClaudeModelProbeTargetParams = Readonly<{
 /**
  * Resolve the exact endpoint/credential pair used for model discovery.
  *
- * This is deliberately passive: it reads profiles and selected connected credentials but never
+ * This is deliberately passive: it reads selected connected credentials but never
  * mutates process env, materializes auth homes, refreshes OAuth, or switches account groups.
  */
 export async function resolveClaudeModelProbeTarget(
   params: ResolveClaudeModelProbeTargetParams,
 ): Promise<ClaudeModelProbeTarget | null> {
-  const processEnv = params.processEnv ?? process.env;
-  let effectiveEnv: NodeJS.ProcessEnv = { ...processEnv };
-  const profileId = readNonBlankString(params.profileId);
-  if (profileId) {
-    if (!params.credentials || !params.accountSettings) return null;
-    try {
-      const { customProfiles } = readProfilesFromAccountSettings(params.accountSettings);
-      const profile = resolveProfileForAgent({ agentId: 'claude', query: profileId, customProfiles });
-      const overlay = await buildProfileEnvOverlay({
-        agentId: 'claude',
-        profile,
-        accountSettings: params.accountSettings,
-        credentials: params.credentials,
-        processEnv,
-        promptSecretFn: null,
-        startedBy: 'daemon',
-      });
-      effectiveEnv = { ...processEnv, ...overlay.envOverlayExpanded };
-    } catch {
-      return null;
-    }
-  }
-
-  const baseUrl = normalizeExplicitBaseUrl(effectiveEnv);
+  const env = params.processEnv ?? process.env;
+  const baseUrl = normalizeExplicitBaseUrl(env);
   if (baseUrl === 'invalid') return null;
 
   const binding = resolveClaudeProbeBinding(params.connectedServices);
@@ -225,7 +204,7 @@ export async function resolveClaudeModelProbeTarget(
     }
   }
 
-  const envCredential = readAuthFromEnv(effectiveEnv);
+  const envCredential = readAuthFromEnv(env);
   if (envCredential) {
     return { baseUrl, credential: envCredential, cacheIdentity: targetCacheIdentity(baseUrl, envCredential) };
   }
@@ -235,7 +214,7 @@ export async function resolveClaudeModelProbeTarget(
   if (baseUrl !== null) return null;
   try {
     const native = await readClaudeCodeNativeCredential({
-      claudeConfigDir: resolveConfiguredClaudeConfigDir({ env: effectiveEnv }),
+      claudeConfigDir: resolveConfiguredClaudeConfigDir({ env }),
     });
     const accessToken = readNonBlankString(native?.payload.claudeAiOauth.accessToken);
     if (!accessToken) return null;

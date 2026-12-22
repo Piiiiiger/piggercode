@@ -44,6 +44,12 @@ export type PreflightSessionControlsProbeParams = Readonly<{
 export type PreflightSessionControlsProbeAdapter = Readonly<{
   /** Static methods need no auth; provider-owned methods resolve credentials; ACP methods need materialization. */
   connectedServiceAuth?: 'materialized-env' | Readonly<Partial<Record<PreflightSessionControlsProbeMethod, PreflightConnectedServiceAuthStrategy>>>;
+  /**
+   * Whether this environment itself decides which credential or endpoint the provider uses (a backend profile's key,
+   * token or gateway). The daemon then chooses no account for the probe, so a subscription login never reaches an
+   * endpoint the environment names.
+   */
+  environmentSelectsAuth?: (env: NodeJS.ProcessEnv) => boolean;
   modelProbeCachePolicy?: PreflightModelsProbeCachePolicy;
   failureCacheStrategy?: PreflightSessionControlsProbeFailureCacheStrategy;
   probeModelsRaw?: (params: PreflightSessionControlsProbeParams) => Promise<unknown | null>;

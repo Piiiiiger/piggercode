@@ -1408,6 +1408,14 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   identity, since the broker binds an account as it starts. `TerminalAccountAssignmentV1` reads the
   `mode: 'native'` older apps wrote as `auto`. The broker never switches, fails over or rolls back to the
   machine login; a session still running on it from before keeps running and is shown as such until it stops.
+  A capability probe the daemon serves (models, commands and skills; for Codex also modes and options) that names no
+  account of the agent's own services reads the account an automatic launch would run on: `previewLaunchSelection`,
+  the broker's ranking from the quotas already known, which claims nothing and refreshes nothing
+  (`setProcessLaunchAccountPreview`; a session process installs none, since its environment is its account). It asks
+  only for methods whose adapter needs a login (`connectedServiceAuth`), and never when the backend profile or
+  environment brings its own credential or endpoint (`environmentSelectsAuth`), so a subscription token is not sent to
+  a custom gateway. When the broker refuses, the probe fails with the launch's reason, which the app shows above its
+  built-in model list.
 - **Native token ownership (Codex).** A Codex CLI with an account home refreshes its login itself.
   While such a client runs (any live runtime target, including one reattached after a daemon
   restart), or a launch holds the login (`holdNativeCredentialLaunch`, from before the preflight until

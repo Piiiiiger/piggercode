@@ -414,6 +414,48 @@ describe('createTerminalConnectedAccountBroker', () => {
     })).toMatchObject({ ok: true, recoverySelection: null, sourceRemoved: true });
   });
 
+  it('previews the account of an automatic launch without claiming it or reading quotas again', async () => {
+    let quotaReads = 0;
+    let profiles: TerminalConnectedProfileSummary[] = [
+      { profileId: 'p-a', status: 'connected', priority: 0, createdAtMs: 1 },
+      { profileId: 'p-b', status: 'connected', priority: 0, createdAtMs: 2 },
+    ];
+    let allowed = true;
+    const makeBroker = () => createTerminalConnectedAccountBroker({
+      listProfiles: async () => profiles,
+      // Old readings: a launch reads them again first, a preview does not. `p-a` has 7 % left: one claim (5 %) would send the next launch to `p-b`.
+      readQuotaSnapshot: (s, p) => quota(s, p, p === 'p-a' ? 93 : 50, NOW + (p === 'p-a' ? 1 : 4) * H, NOW - H),
+      probeProfileQuotas: async () => { quotaReads += 1; },
+      decideLaunch: async () => (allowed
+        ? { allowed: true }
+        : { allowed: false, reason: 'not_managing_machine', managingMachineId: 'machine-vm' }),
+      prepareTargetSwitch: async () => ({ ok: false, errorCode: 'unused' }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      quotaFreshnessMs: 300_000,
+      now: () => NOW,
+    });
+    const chosenAfter = async (previews: number): Promise<unknown> => {
+      const broker = makeBroker();
+      for (let index = 0; index < previews; index += 1) await broker.previewLaunchSelection('codex');
+      expect(quotaReads).toBe(0);
+      const choice = await broker.chooseLaunchSelection({ agentId: 'codex', sessionKey: 'launch' });
+      quotaReads = 0;
+      return choice;
+    };
+
+    const direct = await chosenAfter(0);
+    expect(direct).toMatchObject({ kind: 'profile', serviceId: 'openai-codex' });
+    expect(await chosenAfter(3)).toEqual(direct);
+    expect(await makeBroker().previewLaunchSelection('codex')).toEqual(direct);
+
+    // It is refused as the launch would be, never answered with the machine's own login.
+    allowed = false;
+    expect(await makeBroker().previewLaunchSelection('codex')).toMatchObject({ kind: 'management_denied', serviceId: 'openai-codex' });
+    allowed = true;
+    profiles = [];
+    expect(await makeBroker().previewLaunchSelection('codex')).toEqual({ kind: 'none', reason: 'no_usable_account' });
+  });
+
   it("chooses among the agent's own services only: another provider's account leaves the choice automatic, an API-key account is kept", async () => {
     const profilesByService: Partial<Record<ConnectedServiceId, TerminalConnectedProfileSummary[]>> = {
       'openai-codex': [{ profileId: 'p-a', status: 'connected', priority: 0, createdAtMs: 1 }],

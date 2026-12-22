@@ -138,7 +138,6 @@ export type ResolveClaudeModelCatalogParams = Readonly<{
   connectedServices?: ConnectedServiceBindingsV1 | null;
   credentials?: Credentials | null;
   accountSettings?: Readonly<Record<string, unknown>> | null;
-  profileId?: string | null;
   processEnv?: NodeJS.ProcessEnv;
   nowMs?: () => number;
 }>;
@@ -168,8 +167,6 @@ export async function resolveClaudeModelCatalogResolution(
   const target = await resolveClaudeModelProbeTarget({
     connectedServices: params.connectedServices,
     credentials: params.credentials,
-    accountSettings: params.accountSettings,
-    profileId: params.profileId,
     processEnv: params.processEnv,
   });
 

@@ -127,7 +127,7 @@ export function describeTerminalLaunchRefusal(choice: TerminalLaunchSelectionCho
 
 /** Whether bindings name a connected account (profile or pool) of one of the agent's own services. */
 export function bindingsNameConnectedAccount(
-  agentId: TerminalSwitchAgentId,
+  agentId: string,
   bindings: ConnectedServiceBindingsV1 | null | undefined,
 ): boolean {
   const supportedServiceIds = agentConnectedServiceIds(agentId);
@@ -200,6 +200,12 @@ export type TerminalConnectedAccountBroker = Readonly<{
     assignment?: TerminalAccountAssignmentV1 | null;
     explicitBindings?: ConnectedServiceBindingsV1 | null;
   }>) => Promise<TerminalLaunchSelectionChoice>;
+  /**
+   * The account an automatic launch would run on now, for reading what it offers (models, commands) before one
+   * starts. It reads the quotas already known and claims nothing, so asking never moves a later launch; the launch
+   * itself chooses again.
+   */
+  previewLaunchSelection: (agentId: TerminalSwitchAgentId) => Promise<TerminalLaunchSelectionChoice>;
   /** The same choice for a launch the daemon does not start itself (`POST /terminal-account/launch`). */
   handleLaunch: (request: TerminalAccountLaunchRequestV1) => Promise<TerminalAccountLaunchResponseV1>;
   handleSession: (request: TerminalAccountSessionRequestV1) => Promise<TerminalAccountSessionResponseV1>;
@@ -208,6 +214,20 @@ export type TerminalConnectedAccountBroker = Readonly<{
   notifyProfileConnected: (serviceId: ConnectedServiceId, profileId: string) => void;
   markProfileCooldown: (serviceId: ConnectedServiceId, profileId: string) => void;
 }>;
+
+type LaunchAccountPreview = TerminalConnectedAccountBroker['previewLaunchSelection'];
+
+let processLaunchAccountPreview: LaunchAccountPreview | null = null;
+
+/** The daemon installs its broker's preview; a session process has none, because it already runs on its account. */
+export function setProcessLaunchAccountPreview(preview: LaunchAccountPreview | null): void {
+  processLaunchAccountPreview = preview;
+}
+
+/** The preview for code that runs in whichever process serves it (capability probes). */
+export function getProcessLaunchAccountPreview(): LaunchAccountPreview | null {
+  return processLaunchAccountPreview;
+}
 
 function selectionKey(selection: TerminalRuntimeAccountSelectionV1): string {
   return selection.kind === 'native' ? 'native' : `profile:${selection.serviceId}:${selection.profileId}`;
@@ -578,7 +598,10 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     return null;
   };
 
-  const chooseLaunchSelection: TerminalConnectedAccountBroker['chooseLaunchSelection'] = async (input) => {
+  const selectLaunchAccount = async (
+    input: Parameters<TerminalConnectedAccountBroker['chooseLaunchSelection']>[0],
+    options: Readonly<{ preview: boolean }>,
+  ): Promise<TerminalLaunchSelectionChoice> => {
     const primaryServiceId = resolvePrimarySubscriptionServiceForTerminalAgent(input.agentId);
     const assignment = normalizeAssignmentForAgent(input.agentId, input.assignment);
     // Only connected choices of this agent's own services count. A service left unbound, or another provider's
@@ -643,7 +666,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       serviceId: primaryServiceId,
       activeProfileId: preferredProfileId,
       exceptSessionKey: input.sessionKey,
-      probeStale: true,
+      probeStale: !options.preview,
       launchAllowed: true,
     });
 
@@ -667,7 +690,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
         serviceId: primaryServiceId,
         profileId: chosenProfileId,
       };
-      claims.set(input.sessionKey, { key: selectionKey(sel), atMs: now() });
+      if (!options.preview) claims.set(input.sessionKey, { key: selectionKey(sel), atMs: now() });
       return {
         kind: 'profile',
         serviceId: primaryServiceId,
@@ -680,6 +703,11 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     // running on the machine's own CLI login.
     return { kind: 'none', reason: 'no_usable_account' };
   };
+
+  const chooseLaunchSelection: TerminalConnectedAccountBroker['chooseLaunchSelection'] = (input) =>
+    selectLaunchAccount(input, { preview: false });
+  const previewLaunchSelection: TerminalConnectedAccountBroker['previewLaunchSelection'] = (agentId) =>
+    selectLaunchAccount({ agentId, sessionKey: 'preview' }, { preview: true });
 
   const getOrCreateSession = (
     sessionId: string,
@@ -1342,6 +1370,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
 
   return {
     chooseLaunchSelection,
+    previewLaunchSelection,
     handleLaunch,
     hasSession: (sessionId) => sessions.has(sessionId),
     notifyProfileDeleted: (serviceId, profileId) => {
