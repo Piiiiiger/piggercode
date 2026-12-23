@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RpcHandlerRegistrar } from '@/api/rpc/types';
 
 const filesystemProbe = vi.hoisted(() => ({
-  realpathSyncCalls: 0,
+  realpathSyncPaths: [] as string[],
   realpathCallsByPath: new Map<string, number>(),
   readFileCallsByPath: new Map<string, number>(),
 }));
@@ -18,7 +18,7 @@ vi.mock('node:fs', async (importOriginal) => {
   return {
     ...actual,
     realpathSync: (...args: Parameters<typeof actual.realpathSync>) => {
-      filesystemProbe.realpathSyncCalls += 1;
+      filesystemProbe.realpathSyncPaths.push(String(args[0]));
       return actual.realpathSync(...args);
     },
   };
@@ -61,7 +61,7 @@ describe('workspace favicon event-loop responsiveness', () => {
   const tempDirs: string[] = [];
 
   afterEach(() => {
-    filesystemProbe.realpathSyncCalls = 0;
+    filesystemProbe.realpathSyncPaths = [];
     filesystemProbe.realpathCallsByPath.clear();
     filesystemProbe.readFileCallsByPath.clear();
     for (const dir of tempDirs.splice(0)) {
@@ -89,10 +89,10 @@ describe('workspace favicon event-loop responsiveness', () => {
     const handler = handlers.get(RPC_METHODS.WORKSPACE_FAVICON_RESOLVE);
     if (!handler) throw new Error('expected workspace favicon handler');
 
-    filesystemProbe.realpathSyncCalls = 0;
+    filesystemProbe.realpathSyncPaths = [];
     await expect(handler({ workspacePath: workspace })).resolves.toEqual({ success: true, found: false });
 
-    expect(filesystemProbe.realpathSyncCalls).toBe(0);
+    expect(filesystemProbe.realpathSyncPaths.filter((path) => path.startsWith(container))).toEqual([]);
     for (const root of unrelatedRoots) {
       expect(filesystemProbe.realpathCallsByPath.get(root)).toBe(1);
     }

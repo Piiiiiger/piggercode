@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
@@ -10,6 +10,7 @@ import type { RpcHandlerManager } from '../rpc/RpcHandlerManager';
 import { registerMachineTerminalRpcHandlers } from './rpcHandlers.terminal';
 import { createTerminalPtySessionManager } from '@/daemon/terminalPty/terminalPtySessionManager';
 import type { PtyProcess, PtyProvider, PtySpawnParams } from '@/integrations/pty/ptyProvider';
+import { addAwaySharedFolder } from '@/testkit/fs/awaySharedFolder';
 
 class FakePty implements PtyProcess {
   private static nextPid = 7100;
@@ -33,6 +34,10 @@ class FakePtyProvider implements PtyProvider {
 }
 
 describe('registerMachineTerminalRpcHandlers', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('gives each app install its own attach of a session, and redraws a tmux-hosted one in place', async () => {
     const suiteDir = await mkdtemp(join(tmpdir(), 'happier-terminal-attach-viewer-'));
     const provider = new FakePtyProvider();
@@ -557,10 +562,12 @@ describe('registerMachineTerminalRpcHandlers', () => {
     expect(await realpath(provider.spawned[0]?.options.cwd ?? '')).toBe(await realpath(rootDir));
   });
 
-  it("uses host-local tmpdir for session_attach without touching shared-folder workingDirectory, and guards workspace_shell with checkSharedFolderPath", async () => {
-    const suiteDir = await mkdtemp(join(tmpdir(), "happier-terminal-sf-"));
-    const hungSharedDir = join(suiteDir, "shared-code");
-    await mkdir(hungSharedDir, { recursive: true });
+  it("attaches a session's view while the computer that shares its folder is away, and starts no shell there", async () => {
+    const home = await mkdtemp(join(tmpdir(), "happier-terminal-sf-"));
+    const awaySharedDir = join(home, "code");
+    await mkdir(awaySharedDir);
+    addAwaySharedFolder(home, "laptop", "code");
+    vi.stubEnv("HOME", home);
 
     const provider = new FakePtyProvider();
     const sessionManager = createTerminalPtySessionManager({
@@ -580,11 +587,6 @@ describe('registerMachineTerminalRpcHandlers', () => {
       },
     });
 
-    const checkSharedFolderPathFn = vi.fn(async (_p: string) => ({
-      inSharedFolder: true,
-      problem: "~/code is offline",
-    }));
-
     const registered = new Map<string, (params: any) => Promise<any>>();
     const rpcHandlerManager = {
       registerHandler: (method: string, handler: (params: any) => Promise<any>) => registered.set(method, handler),
@@ -594,13 +596,11 @@ describe('registerMachineTerminalRpcHandlers', () => {
       rpcHandlerManager,
       deps: {
         env: { PIGGERCODE_DAEMON_TERMINAL_ENABLED: "1" },
-        workingDirectory: hungSharedDir,
-        accessPolicy: { kind: "restrictedRoots", roots: [join(suiteDir, "allowed-only")] },
+        workingDirectory: awaySharedDir,
+        accessPolicy: { kind: "osUser" },
         sessionManager,
         buildHappyCliSubprocessLaunchSpecFn: (args: readonly string[]) => ({ filePath: "/opt/piggercode", args: [...args] }),
         readTerminalAttachmentInfoFn: async () => ({ version: 1, sessionId: "sid-1", terminal: { mode: "tmux", requested: "tmux", tmux: { target: "happy:1" } } } as any),
-        isInSharedFolderFn: (p: string) => p.startsWith(hungSharedDir),
-        checkSharedFolderPathFn,
       } as any,
     });
 
@@ -611,21 +611,19 @@ describe('registerMachineTerminalRpcHandlers', () => {
       launch: { kind: "session_attach", sessionId: "sid-1", viewerId: "v-1" },
     });
     expect(attachRes).toEqual(expect.objectContaining({ ok: true }));
-    expect(checkSharedFolderPathFn).not.toHaveBeenCalled();
     expect(provider.spawned[0]?.options.cwd).toBe(tmpdir());
 
     const shellRes = await ensure({
       terminalKey: "ws-shell",
-      cwd: hungSharedDir,
+      cwd: awaySharedDir,
       cols: 100,
       rows: 30,
     });
     expect(shellRes).toEqual({
       ok: false,
       errorCode: "terminal_cwd_denied",
-      error: "~/code is offline",
+      error: expect.stringContaining("the computer laptop shares here"),
     });
-    expect(checkSharedFolderPathFn).toHaveBeenCalledTimes(1);
     expect(provider.spawned).toHaveLength(1);
   });
 

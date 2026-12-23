@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import axios, { type AxiosAdapter } from 'axios';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import { configuration } from '@/configuration';
+import { addAwaySharedFolder } from '@/testkit/fs/awaySharedFolder';
 import { withTempDir } from '@/testkit/fs/tempDir';
 import { resetInMemoryAccountSettingsContextForTests } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
 import { resolveAcpSdkEntryFromCwd, writeFakeAcpAgentScript } from '@/capabilities/probes/agentModelsProbe.testkit';
@@ -103,6 +104,16 @@ describe('capabilities.invoke control probes through the real catalog and native
     await withProbeFixture(async ({ cwd, capturePath, invoke }) => {
       expectObservedControls(await invoke(method, { cwd: join(cwd, 'missing', 'child'), timeoutMs: 1234 }), method);
       expect(JSON.parse(await readFile(capturePath, 'utf8'))).toMatchObject({ cwd, rpcTimeoutMs: 1034 });
+    });
+  });
+
+  it('does not run in a folder another computer shares here while that computer is away', async () => {
+    await withProbeFixture(async ({ cwd, capturePath, invoke }) => {
+      await mkdir(join(cwd, 'code', 'app'), { recursive: true });
+      addAwaySharedFolder(cwd, 'laptop', 'code');
+      vi.stubEnv('HOME', cwd);
+      expectObservedControls(await invoke('probeModels', { cwd: join(cwd, 'code', 'app'), timeoutMs: 1234 }), 'probeModels');
+      expect(JSON.parse(await readFile(capturePath, 'utf8'))).toMatchObject({ cwd });
     });
   });
 

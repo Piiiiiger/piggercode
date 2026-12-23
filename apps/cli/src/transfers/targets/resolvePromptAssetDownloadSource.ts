@@ -1,5 +1,6 @@
 import type { PromptAssetReadRequest } from '@piggercode/protocol';
 
+import { projectPromptAssetShareProblem } from '@/promptAssets/shared/projectPromptAssetShareProblem';
 import { writePromptAssetTransferPayload } from '@/promptAssets/shared/promptAssetTransferPayload';
 import type { PromptAssetAdapter } from '@/promptAssets/types';
 
@@ -20,6 +21,9 @@ export async function resolvePromptAssetDownloadSource(input: Readonly<{
       error: 'unsupported asset type',
     };
   }
+
+  const projectProblem = await projectPromptAssetShareProblem(input.request.scope, input.request.directory);
+  if (projectProblem) return { success: false, error: projectProblem };
 
   const result = await adapter.read(input.request);
   if (!result.ok) {

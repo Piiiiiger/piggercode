@@ -189,6 +189,25 @@ describe('whether a path in a shared folder can be used now', () => {
     expect(located?.kind === 'notConnected' && located.problem).toContain('laptop');
   });
 
+  it('reads the mount table and authorized_keys once for all the paths of one request', async () => {
+    const read: string[] = [];
+    const health = createSharedFolderHealth({
+      homeDir: () => home,
+      readMountinfo: () => { read.push('mount table'); return mountinfo(); },
+      readAuthorizedKeys: () => { read.push('authorized_keys'); return shareLine('tower', 'work'); },
+      probe: probes(true).probe,
+    });
+
+    const sharedFolders = health.read();
+    for (const name of ['a', 'b', 'c']) {
+      expect(await sharedFolders.check(`/home/u/code/${name}`)).toEqual({ inSharedFolder: true, problem: null });
+      expect((await sharedFolders.check(`/home/u/work/${name}`)).problem).toContain('the computer tower shares here');
+      expect(await sharedFolders.check(`/home/u/${name}`)).toEqual({ inSharedFolder: false, problem: null });
+    }
+
+    expect(read).toEqual(['mount table', 'authorized_keys']);
+  });
+
   it('asks the folder itself once it is mounted at its place', async () => {
     const { asked, probe } = probes(true);
     const health = createSharedFolderHealth({

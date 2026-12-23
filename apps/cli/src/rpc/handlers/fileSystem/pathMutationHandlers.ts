@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
-import { mkdir, realpath, rename, rm, stat } from 'fs/promises';
-import { basename, dirname, join, relative, resolve as resolvePath } from 'path';
+import { mkdir, rename, rm, stat } from 'fs/promises';
+import { dirname, join, relative } from 'path';
 
 import type { RpcHandlerRegistrar } from '@/api/rpc/types';
 import {
@@ -10,12 +10,17 @@ import {
   realHomeOf,
   type SharedFolderMount,
 } from '@/integrations/folderShare/sharedFolderMounts';
+import { readSharedFolders } from '@/integrations/folderShare/sharedFolderHealth';
 import { logger } from '@/ui/logger';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import type { FilesystemAccessPolicy } from './accessPolicy/filesystemAccessPolicy';
 import { resolveFilesystemPolicyProtectedRoots } from './accessPolicy/filesystemAccessPolicy';
-import { authorizeFilesystemPath } from './accessPolicy/filesystemPathAuthorization';
+import {
+  authorizeFilesystemPath,
+  resolveRealPathForAuthorization,
+  type FilesystemPathAuthorizationResult,
+} from './accessPolicy/filesystemPathAuthorization';
 
 type StatFileRequest = Readonly<{ path: string }>;
 type StatFileResponse =
@@ -34,20 +39,6 @@ type RenamePathResponse = Readonly<{ success: true } | { success: false; error: 
 type DeletePathRequest = Readonly<{ path: string; recursive?: boolean }>;
 type DeletePathResponse = Readonly<{ success: true } | { success: false; error: string }>;
 
-async function resolveRealPathBestEffort(path: string): Promise<string> {
-  const resolved = resolvePath(path);
-  try {
-    return await realpath(resolved);
-  } catch {
-    try {
-      const parent = await realpath(dirname(resolved));
-      return resolvePath(parent, basename(resolved));
-    } catch {
-      return resolved;
-    }
-  }
-}
-
 /**
  * Why deleting, renaming or replacing `path` would act on another computer's files: it is a folder that
  * computer shares here (`listSharedFolderMounts`), or it holds one, and the change would reach through
@@ -62,9 +53,11 @@ function sharedFolderProblem(path: string, mounts: readonly SharedFolderMount[])
 }
 
 async function isRootPath(resolvedPath: string, protectedRoots: readonly string[]): Promise<boolean> {
-  const normalizedTarget = await resolveRealPathBestEffort(resolvedPath);
-  const realRoots = await Promise.all(protectedRoots.map((root) => resolveRealPathBestEffort(root)));
-  return realRoots.some((root) => normalizedTarget === root);
+  const sharedFolders = readSharedFolders();
+  const [target, ...roots] = await Promise.all(
+    [resolvedPath, ...protectedRoots].map((path) => resolveRealPathForAuthorization(path, process.platform, sharedFolders)),
+  );
+  return roots.some((root) => target === root);
 }
 
 export function registerPathMutationHandlers(
@@ -93,7 +86,22 @@ export function registerPathMutationHandlers(
     const asGiven = sharedFolderProblem(resolvedPath, mounts) ?? sharedFolderProblem(resolvedPath, asMounted);
     // Inside a shared folder nothing here is at stake (shared folders never nest).
     if (asGiven || [...mounts, ...asMounted].some((mount) => isWithin(resolvedPath, mount.path))) return asGiven;
-    return sharedFolderProblem(await resolveRealPathBestEffort(resolvedPath), asMounted);
+    return sharedFolderProblem(await resolveRealPathForAuthorization(resolvedPath, process.platform), asMounted);
+  };
+  /**
+   * The path a change may act on. A shared folder itself is refused for what it is, also while its computer is away:
+   * coming back later would not help.
+   */
+  const authorizeChange = async (path: string): Promise<FilesystemPathAuthorizationResult> => {
+    const authorized = await authorizeFilesystemPath({
+      targetPath: path,
+      defaultDirectory: deps.defaultDirectory,
+      accessPolicy: deps.accessPolicy,
+      additionalAllowedDirs: deps.getAdditionalAllowedWriteDirs(),
+    });
+    const target = authorized.valid ? authorized.resolvedPath : authorized.awayPath;
+    const shared = target === undefined ? null : await sharedFolderProblemAt(target);
+    return shared ? { valid: false, error: shared } : authorized;
   };
   const protectedRoots = resolveFilesystemPolicyProtectedRoots({
     defaultDirectory: deps.defaultDirectory,
@@ -139,27 +147,13 @@ export function registerPathMutationHandlers(
     const overwrite = Boolean(data?.overwrite);
     logger.debug('Rename path request:', from, '->', to);
 
-    const fromValidation = await authorizeFilesystemPath({
-      targetPath: from,
-      defaultDirectory: deps.defaultDirectory,
-      accessPolicy: deps.accessPolicy,
-      additionalAllowedDirs: deps.getAdditionalAllowedWriteDirs(),
-    });
-    const toValidation = await authorizeFilesystemPath({
-      targetPath: to,
-      defaultDirectory: deps.defaultDirectory,
-      accessPolicy: deps.accessPolicy,
-      additionalAllowedDirs: deps.getAdditionalAllowedWriteDirs(),
-    });
+    const fromValidation = await authorizeChange(from);
+    const toValidation = await authorizeChange(to);
     if (!fromValidation.valid) {
       return { success: false, error: fromValidation.error };
     }
     if (!toValidation.valid) {
       return { success: false, error: toValidation.error };
-    }
-    const shared = await sharedFolderProblemAt(fromValidation.resolvedPath) ?? await sharedFolderProblemAt(toValidation.resolvedPath);
-    if (shared) {
-      return { success: false, error: shared };
     }
 
     if (await isRootPath(fromValidation.resolvedPath, protectedRoots)) {
@@ -191,18 +185,9 @@ export function registerPathMutationHandlers(
     const recursive = Boolean(data?.recursive);
     logger.debug('Delete path request:', path, 'recursive:', recursive);
 
-    const validation = await authorizeFilesystemPath({
-      targetPath: path,
-      defaultDirectory: deps.defaultDirectory,
-      accessPolicy: deps.accessPolicy,
-      additionalAllowedDirs: deps.getAdditionalAllowedWriteDirs(),
-    });
+    const validation = await authorizeChange(path);
     if (!validation.valid) {
       return { success: false, error: validation.error };
-    }
-    const shared = await sharedFolderProblemAt(validation.resolvedPath);
-    if (shared) {
-      return { success: false, error: shared };
     }
 
     if (await isRootPath(validation.resolvedPath, protectedRoots)) {

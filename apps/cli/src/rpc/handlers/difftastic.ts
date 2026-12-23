@@ -28,19 +28,15 @@ export function registerDifftasticHandler(
     rpcHandlerManager.registerHandler<DifftasticRequest, DifftasticResponse>(RPC_METHODS.DIFFTASTIC, async (data) => {
         logger.debug('Difftastic request with args:', data.args, 'cwd:', data.cwd);
 
-        let cwd = workingDirectory;
-        if (data.cwd) {
-            const validation = await authorizeFilesystemPath({
-                targetPath: data.cwd,
-                defaultDirectory: workingDirectory,
-                accessPolicy,
-            });
-            if (!validation.valid) return { success: false, error: validation.error };
-            cwd = validation.resolvedPath;
-        }
+        const cwd = await authorizeFilesystemPath({
+            targetPath: data.cwd || workingDirectory,
+            defaultDirectory: workingDirectory,
+            accessPolicy,
+        });
+        if (!cwd.valid) return { success: false, error: cwd.error };
 
         try {
-            const result = await runDifftastic(data.args, { cwd });
+            const result = await runDifftastic(data.args, { cwd: cwd.resolvedPath });
             return {
                 success: true,
                 exitCode: result.exitCode,

@@ -1,7 +1,8 @@
 import type { Dirent } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
+import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { readSharedFolders } from '@/integrations/folderShare/sharedFolderHealth'
 import { defaultScmBackendRegistry } from '@/scm/defaultRegistry'
 
 import type { DirectoryListingEntry, DirectoryListingEntryType, DirectoryListingResult } from './directoryListingTypes'
@@ -68,9 +69,13 @@ export async function listDirectoryEntries(input: ListDirectoryEntriesInput): Pr
   const truncated = normalizedMaxEntries != null && sortedEntries.length > normalizedMaxEntries
   const visibleEntries = truncated ? sortedEntries.slice(0, normalizedMaxEntries) : sortedEntries
 
+  const sharedFolders = readSharedFolders()
   const entries = await mapWithConcurrency(visibleEntries, input.statConcurrency, async (entry) => {
+    // A folder another computer shares here, and that computer is away: listed by its name, nothing asks it for more.
+    if ((await sharedFolders.check(entry.absolutePath)).problem) return entry
     try {
-      const stats = await stat(entry.absolutePath)
+      // Of a link itself, not of what it leads to, which may lie in such a folder.
+      const stats = await lstat(entry.absolutePath)
       return {
         ...entry,
         size: stats.size,

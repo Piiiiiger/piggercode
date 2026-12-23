@@ -1,10 +1,10 @@
 import { mkdir, readdir, stat } from 'fs/promises';
-import { basename, join, resolve } from 'path';
+import { basename, join } from 'path';
 
 import type { RpcHandlerRegistrar } from '@/api/rpc/types';
 import { logger } from '@/ui/logger';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
-import { checkSharedFolderPath } from '@/integrations/folderShare/sharedFolderHealth';
+import { readSharedFolders } from '@/integrations/folderShare/sharedFolderHealth';
 
 import { listDirectoryEntries } from './directoryListing/listDirectoryEntries';
 import type { FilesystemAccessPolicy } from './accessPolicy/filesystemAccessPolicy';
@@ -59,10 +59,6 @@ export function registerDirectoryHandlers(
     async (data) => {
       const path = typeof data?.path === 'string' ? data.path : '';
       logger.debug('Create directory request:', path);
-
-      // Before anything resolves the path: nothing is made in a shared folder whose computer is away.
-      const shared = await checkSharedFolderPath(resolve(deps.defaultDirectory, path));
-      if (shared.problem) return { success: false, error: shared.problem };
 
       const validation = await authorizeFilesystemPath({
         targetPath: path,
@@ -145,6 +141,7 @@ export function registerDirectoryHandlers(
         return { success: false, error: 'maxDepth must be non-negative' };
       }
 
+      const sharedFolders = readSharedFolders();
       async function buildTree(nodePath: string, name: string, currentDepth: number): Promise<TreeNode | null> {
         try {
           const stats = await stat(nodePath);
@@ -167,6 +164,11 @@ export function registerDirectoryHandlers(
                   return;
                 }
                 const childPath = join(nodePath, entry.name);
+                if ((await sharedFolders.check(childPath)).problem) {
+                  // A folder another computer shares here, and that computer is away: shown, without what is in it.
+                  if (entry.isDirectory()) children.push({ name: entry.name, path: childPath, type: 'directory' });
+                  return;
+                }
                 const childNode = await buildTree(childPath, entry.name, currentDepth + 1);
                 if (childNode) children.push(childNode);
               }),

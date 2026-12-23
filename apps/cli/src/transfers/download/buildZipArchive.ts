@@ -3,6 +3,8 @@ import { createWriteStream } from 'node:fs';
 import { mkdir, readdir, stat, lstat } from 'fs/promises';
 import { basename, dirname, join } from 'path';
 
+import { readSharedFolders } from '@/integrations/folderShare/sharedFolderHealth';
+
 function toZipEntryPath(parts: string[]): string {
   return parts.filter(Boolean).join('/').replace(/\\/g, '/');
 }
@@ -55,6 +57,7 @@ export async function buildZipArchive(input: Readonly<{
     archive.file(filePath, { name: entryPath });
   };
 
+  const sharedFolders = readSharedFolders();
   const walkDir = async (dirPath: string, relPrefix: string): Promise<void> => {
     const entries = await readdir(dirPath, { withFileTypes: true });
     for (const entry of entries) {
@@ -68,6 +71,10 @@ export async function buildZipArchive(input: Readonly<{
       const fullPath = join(dirPath, name);
       const relPath = relPrefix ? join(relPrefix, name) : name;
       const entryPath = toZipEntryPath([rootName, relPath]);
+
+      // An archive that left out a folder another computer shares here, because that computer is away, would look complete.
+      const { problem } = await sharedFolders.check(fullPath);
+      if (problem) throw new Error(problem);
 
       const linkStats = await lstat(fullPath);
       if (linkStats.isSymbolicLink()) continue;

@@ -1,9 +1,10 @@
 import { checkSharedFolderPath } from '@/integrations/folderShare/sharedFolderHealth';
 
 /**
- * Why a project-scoped prompt asset cannot be written into `directory` now, or null: a project in a folder another
- * computer shares here while that computer is away (`checkSharedFolderPath`). The directory is read as
- * `resolveScopedPromptAssetRoot` reads it (trimmed), so the folder checked is the folder written.
+ * Why the project-scoped prompt assets in `directory` cannot be read or written now, or null: a project in a folder
+ * another computer shares here while that computer is away (`checkSharedFolderPath`). Asked before every use of an
+ * adapter for a project: they work synchronously, and would hold the daemon. The directory is read as
+ * `resolveScopedPromptAssetRoot` reads it (trimmed), so the folder checked is the folder used.
  */
 export async function projectPromptAssetShareProblem(
   scope: 'user' | 'project',

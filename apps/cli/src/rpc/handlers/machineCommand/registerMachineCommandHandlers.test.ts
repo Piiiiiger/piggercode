@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import type { RpcHandlerRegistrar } from '@/api/rpc/types';
+import { addAwaySharedFolder } from '@/testkit/fs/awaySharedFolder';
 import { withConfiguredDaemonTestHome } from '@/daemon/testkit/fakeDaemonLifecycle.testkit';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 import { updateSettings } from '@/persistence';
@@ -107,6 +108,22 @@ describe.skipIf(process.platform === 'win32')('machine command RPC on the target
       expect(String((underHome as { stdout?: string }).stdout).trim()).toBe(join(allowedRoot, 'project'));
       expect(refused).toMatchObject({ success: false, errorCode: 'cwd_not_allowed' });
       expect(existsSync(join(outside, 'ran'))).toBe(false);
+    });
+  });
+
+  it('runs nothing in a folder another computer shares here while that computer is away, and does not call the place refused', async () => {
+    await withConfiguredDaemonTestHome({ prefix: 'piggercode-machine-command-home-' }, async () => {
+      const home = createTempDirectory();
+      mkdirSync(join(home, 'code'));
+      addAwaySharedFolder(home, 'laptop', 'code');
+      homeScope.patch({ HOME: home, USERPROFILE: home });
+      const run = registerHandler(home);
+      await setRemoteCommands(true);
+
+      const result = await run({ command: 'touch ran', cwd: '~/code' });
+
+      expect(result).toEqual({ success: false, error: expect.stringContaining('the computer laptop shares here') });
+      expect(existsSync(join(home, 'code', 'ran'))).toBe(false);
     });
   });
 

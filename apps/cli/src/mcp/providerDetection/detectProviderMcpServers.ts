@@ -2,6 +2,7 @@ import type { DaemonMcpServersDetectWarningV1, DetectedMcpServerV1, McpDetectedP
 
 import { detectClaudeMcpServers } from '@/backends/claude/mcp/detectClaudeMcpServers';
 import { detectCodexMcpServers } from '@/backends/codex/mcp/detectCodexMcpServers';
+import { checkSharedFolderPath } from '@/integrations/folderShare/sharedFolderHealth';
 
 export type DetectProviderMcpServersResult = Readonly<{
   servers: ReadonlyArray<DetectedMcpServerV1>;
@@ -32,7 +33,14 @@ export async function detectProviderMcpServers(params: Readonly<{
   const include = (provider: McpDetectedProviderV1): boolean => (!providers || providers.has(provider));
 
   if (include('claude')) {
-    const out = await detectClaudeMcpServers({ directory, env });
+    // The project's settings are read synchronously: in a folder of a computer that is away, that would hold the daemon.
+    let projectDirectory = directory;
+    const problem = directory ? (await checkSharedFolderPath(directory)).problem : null;
+    if (directory && problem) {
+      warnings.push({ provider: 'claude', code: 'read_failed', path: directory, detail: problem });
+      projectDirectory = null;
+    }
+    const out = await detectClaudeMcpServers({ directory: projectDirectory, env });
     servers.push(...out.servers);
     warnings.push(...out.warnings);
   }

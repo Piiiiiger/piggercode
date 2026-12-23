@@ -2588,11 +2588,20 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   connection is ended; in the daemon that held every request for hours. So the daemon checks a path first
   (`checkSharedFolderPath`, `sharedFolderHealth.ts`: a separate `stat` from `/` of a name only the computer
   can answer, at most 5 s, one at a time per folder, an answer standing 10 s and a missing one only until
-  its probe is gone) before git and other SCM commands, shell commands, session spawns (their
-  folder and the tmux socket folder they are given), creating folders, writing files and uploads there, and refuses with the
-  computer's name while the folder
+  its probe is gone) before git and other SCM commands, shell commands and session spawns there (their
+  folder and the tmux socket folder they are given), and refuses with the computer's name while the folder
   does not answer. git in a shared folder starts from `/` with `-C`, so a folder dropping right after the
   check cannot hold the daemon either, and a timed-out SCM command answers at once.
+- **Every path of a file request passes the same check.** It sits in the one authorization those paths go
+  through (`filesystemPathAuthorization.ts`: reading, writing, listing, renaming and deleting, uploads and
+  downloads, searches and diffs, project icons, review comments, the file browser, terminals, remote commands),
+  before anything touches the path or resolves an allowed folder that lies in a shared one. A caller limited to
+  some folders hears which computer is away only for a path within them. A folder that holds a shared folder is
+  listed as usual, the shared one by its name alone and a link without following it; a tree stops at it, and an
+  archive that would leave it out fails. The mount table and `authorized_keys` are read for a request, never for
+  each of its paths (`readSharedFolders`). Outside that authorization, a project's MCP servers and prompt assets
+  are asked for first too (both are read synchronously): the servers of the user are still listed, with a
+  warning for the project's, and a model probe runs in the closest folder that is not away.
 - **A place with nothing mounted is the computer away, not an empty folder.** While a computer is not
   connected, the place it may mount a folder at (its line in `authorized_keys`, read with
   `listAcceptedComputers`) is a plain folder of the server. The same check counts a path there as that

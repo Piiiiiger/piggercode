@@ -44,6 +44,7 @@ import {
     type ConnectedServiceBindingsV1,
 } from '@piggercode/protocol';
 import { invokeProviderCliInstall as invokeSharedProviderCliInstall } from '@/runtime/managedTools/invokeProviderCliInstall';
+import { checkSharedFolderPath } from '@/integrations/folderShare/sharedFolderHealth';
 import { stat } from 'node:fs/promises';
 import { dirname, resolve as resolvePath } from 'node:path';
 import os from 'node:os';
@@ -133,6 +134,8 @@ function titleCase(value: string): string {
 
 async function isExistingDirectory(value: string): Promise<boolean> {
     if (!value) return false;
+    // Not one in a folder another computer shares here while that computer is away: a stat there would wait on it.
+    if ((await checkSharedFolderPath(value)).problem) return false;
     try {
         return (await stat(value)).isDirectory();
     } catch {

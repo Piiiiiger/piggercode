@@ -28,19 +28,15 @@ export function registerRipgrepHandler(
     rpcHandlerManager.registerHandler<RipgrepRequest, RipgrepResponse>(RPC_METHODS.RIPGREP, async (data) => {
         logger.debug('Ripgrep request with args:', data.args, 'cwd:', data.cwd);
 
-        let cwd = workingDirectory;
-        if (data.cwd) {
-            const validation = await authorizeFilesystemPath({
-                targetPath: data.cwd,
-                defaultDirectory: workingDirectory,
-                accessPolicy,
-            });
-            if (!validation.valid) return { success: false, error: validation.error };
-            cwd = validation.resolvedPath;
-        }
+        const cwd = await authorizeFilesystemPath({
+            targetPath: data.cwd || workingDirectory,
+            defaultDirectory: workingDirectory,
+            accessPolicy,
+        });
+        if (!cwd.valid) return { success: false, error: cwd.error };
 
         try {
-            const result = await runRipgrep(data.args, { cwd });
+            const result = await runRipgrep(data.args, { cwd: cwd.resolvedPath });
             return {
                 success: true,
                 exitCode: result.exitCode,

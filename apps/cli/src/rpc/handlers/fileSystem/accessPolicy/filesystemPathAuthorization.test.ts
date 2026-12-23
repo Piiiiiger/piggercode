@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -62,7 +62,7 @@ describe('authorizeFilesystemPath', () => {
         defaultDirectory: '/home/alice',
         accessPolicy: { kind: 'restrictedRoots', roots: ['/srv/project'] },
       }),
-    ).toEqual({ valid: true, resolvedPath: resolve('/srv/project/file.txt') });
+    ).toMatchObject({ valid: true, resolvedPath: resolve('/srv/project/file.txt') });
   });
 
   it('rejects sibling-prefix collisions in restricted mode', async () => {
@@ -84,7 +84,7 @@ describe('authorizeFilesystemPath', () => {
         defaultDirectory: '/home/alice',
         accessPolicy: { kind: 'restrictedRoots', roots: ['/home/alice'] },
       }),
-    ).toEqual({ valid: true, resolvedPath: resolve('/home/alice/..project/file.txt') });
+    ).toMatchObject({ valid: true, resolvedPath: resolve('/home/alice/..project/file.txt') });
   });
 
   it('allows dynamic additional directories outside restricted roots', async () => {
@@ -95,7 +95,7 @@ describe('authorizeFilesystemPath', () => {
         accessPolicy: { kind: 'restrictedRoots', roots: ['/home/alice'] },
         additionalAllowedDirs: ['/tmp/happier/uploads'],
       }),
-    ).toEqual({ valid: true, resolvedPath: resolve('/tmp/happier/uploads/file.txt') });
+    ).toMatchObject({ valid: true, resolvedPath: resolve('/tmp/happier/uploads/file.txt') });
   });
 
   it('rejects symlinks that escape a restricted root', async () => {
@@ -131,6 +131,7 @@ describe('authorizeFilesystemPath', () => {
     expect(result).toEqual({
       valid: true,
       resolvedPath: join(aliasRoot, '.piggercode', 'uploads', 'generated'),
+      realPath: join(realpathSync(realRoot), '.piggercode', 'uploads', 'generated'),
     });
   });
 
@@ -141,7 +142,7 @@ describe('authorizeFilesystemPath', () => {
       accessPolicy: { kind: 'restrictedRoots', roots: ['C:\\Users\\alice\\work'] },
       platform: 'win32',
     });
-    expect(allowed).toEqual({ valid: true, resolvedPath: 'C:\\Users\\alice\\work\\repo\\file.txt' });
+    expect(allowed).toMatchObject({ valid: true, resolvedPath: 'C:\\Users\\alice\\work\\repo\\file.txt' });
 
     const rejected = await authorizeFilesystemPath({
       targetPath: 'C:\\Users\\alice2\\work\\repo\\file.txt',
@@ -196,6 +197,7 @@ describe('prepareFilesystemPathAuthorizer', () => {
     await expect(authorizePath(targetPath)).resolves.toEqual({
       valid: true,
       resolvedPath: targetPath,
+      realPath: join(realpathSync(realRoot), '.piggercode', 'uploads', 'generated'),
     });
   });
 
@@ -206,7 +208,7 @@ describe('prepareFilesystemPathAuthorizer', () => {
       platform: 'win32',
     });
 
-    await expect(authorizePath('C:/Users/alice/work\\repo/file.txt')).resolves.toEqual({
+    await expect(authorizePath('C:/Users/alice/work\\repo/file.txt')).resolves.toMatchObject({
       valid: true,
       resolvedPath: 'C:\\Users\\alice\\work\\repo\\file.txt',
     });

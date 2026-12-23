@@ -68,7 +68,8 @@ export function registerMachineCommandHandlers(params: Readonly<{
         accessPolicy: params.accessPolicy,
       });
       if (!cwd.valid) {
-        return { success: false, errorCode: 'cwd_not_allowed', error: cwd.error };
+        // Allowed, but in a folder another computer shares here while that computer is away: not a refusal of the place.
+        return { success: false, error: cwd.error, ...(cwd.awayPath ? {} : { errorCode: 'cwd_not_allowed' as const }) };
       }
 
       const result = await executeShellCommandRequest(

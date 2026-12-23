@@ -1,12 +1,11 @@
-import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { posix, win32 } from 'node:path'
 
 import type { RpcHandlerRegistrar } from '@/api/rpc/types'
 import {
   type FilesystemAccessPolicy,
   resolveFilesystemAccessPolicy,
 } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy'
+import { resolveRealPathForAuthorization } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemPathAuthorization'
 import type { MachineFileBrowserRoot } from '@piggercode/protocol'
 import { RPC_METHODS } from '@piggercode/protocol/rpc'
 
@@ -14,6 +13,7 @@ import { resolveMachineFileBrowserConfig } from './machineFileBrowserConfig'
 import { listMachineBrowseDirectory } from './listMachineBrowseDirectory'
 import { listMachineBrowseRoots } from './listMachineBrowseRoots'
 import { resolveMachineBrowseRoots } from './resolveMachineBrowseRoots'
+import { readSharedFolders } from '@/integrations/folderShare/sharedFolderHealth'
 import { listSharedFolderRoots } from '@/integrations/folderShare/sharedFolderRoots'
 
 type RegisterMachineFileBrowserHandlersParams = Readonly<{
@@ -29,36 +29,15 @@ type RegisterMachineFileBrowserHandlersParams = Readonly<{
   }>
 }>
 
-function pathApi(platform: NodeJS.Platform) {
-  return platform === 'win32' ? win32 : posix
-}
-
-function canonicalizeBrowseRoot(rootPath: string, platform: NodeJS.Platform): string {
-  const resolved = pathApi(platform).resolve(rootPath)
-  if (platform !== process.platform) {
-    return resolved
-  }
-  try {
-    return realpathSync.native?.(resolved) ?? realpathSync(resolved)
-  } catch {
-    return resolved
-  }
-}
-
-function rootsFromRestrictedPolicy(accessPolicy: FilesystemAccessPolicy, platform: NodeJS.Platform): MachineFileBrowserRoot[] | null {
+/** The folders a restricted policy allows, by their real paths and each once; null where it restricts nothing. */
+async function rootsFromRestrictedPolicy(accessPolicy: FilesystemAccessPolicy, platform: NodeJS.Platform): Promise<MachineFileBrowserRoot[] | null> {
   if (accessPolicy.kind !== 'restrictedRoots') {
     return null
   }
 
-  const roots: MachineFileBrowserRoot[] = []
-  const seen = new Set<string>()
-  for (const root of accessPolicy.roots) {
-    const path = canonicalizeBrowseRoot(root, platform)
-    if (seen.has(path)) continue
-    seen.add(path)
-    roots.push({ id: path, label: path, path })
-  }
-  return roots
+  const sharedFolders = readSharedFolders()
+  const paths = await Promise.all(accessPolicy.roots.map((root) => resolveRealPathForAuthorization(root, platform, sharedFolders)))
+  return [...new Set(paths)].map((path) => ({ id: path, label: path, path }))
 }
 
 export function registerMachineFileBrowserHandlers(params: RegisterMachineFileBrowserHandlersParams): void {
@@ -68,7 +47,6 @@ export function registerMachineFileBrowserHandlers(params: RegisterMachineFileBr
   const statConcurrency = params.deps?.statConcurrency ?? config.statConcurrency
   const platform = params.deps?.platform ?? process.platform
   const accessPolicy = params.accessPolicy ?? resolveFilesystemAccessPolicy({ platform })
-  const restrictedRoots = rootsFromRestrictedPolicy(accessPolicy, platform)
   const sharedFolderRoots = params.deps?.sharedFolderRoots ?? (async () => await listSharedFolderRoots({ homeDir: homedir() }))
 
   params.rpcHandlerManager.registerHandler(
@@ -76,14 +54,14 @@ export function registerMachineFileBrowserHandlers(params: RegisterMachineFileBr
     async () => await listMachineBrowseRoots({
       // The folders the user's computers share with this machine come after its own roots, so a
       // picker finds them without walking ~/local. A restricted policy lists only its own roots.
-      resolveRoots: async () => restrictedRoots ?? [...await resolveRoots({ platform }), ...await sharedFolderRoots()],
+      resolveRoots: async () => await rootsFromRestrictedPolicy(accessPolicy, platform) ?? [...await resolveRoots({ platform }), ...await sharedFolderRoots()],
     }),
   )
 
   params.rpcHandlerManager.registerHandler(
     RPC_METHODS.DAEMON_FILESYSTEM_LIST_DIRECTORY,
     async (raw) => {
-      const roots = restrictedRoots ?? await resolveRoots({ platform })
+      const roots = await rootsFromRestrictedPolicy(accessPolicy, platform) ?? await resolveRoots({ platform })
       return await listMachineBrowseDirectory({
         raw,
         roots,

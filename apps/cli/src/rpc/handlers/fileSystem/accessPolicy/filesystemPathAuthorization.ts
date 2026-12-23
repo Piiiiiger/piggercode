@@ -1,6 +1,8 @@
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, posix, win32 } from 'node:path';
 
+import { readSharedFolders, type SharedFolders } from '@/integrations/folderShare/sharedFolderHealth';
+
 import {
   filesystemPathComparisonKey,
   type FilesystemAccessPolicy,
@@ -9,8 +11,10 @@ import {
 } from './filesystemAccessPolicy';
 
 export type FilesystemPathAuthorizationResult =
-  | Readonly<{ valid: true; resolvedPath: string }>
-  | Readonly<{ valid: false; error: string }>;
+  /** `realPath`: the path the policy was held against, where it limits the folders. */
+  | Readonly<{ valid: true; resolvedPath: string; realPath?: string }>
+  /** `awayPath`: the policy allows this path, but it lies in a folder another computer shares here, and that computer is away. */
+  | Readonly<{ valid: false; error: string; awayPath?: string }>;
 
 export type AuthorizeFilesystemPathInput = Readonly<{
   targetPath: unknown;
@@ -28,10 +32,21 @@ function pathApi(platform: NodeJS.Platform) {
   return platform === 'win32' ? win32 : posix;
 }
 
-/** `pathValue`'s real path, also for a path that does not exist yet: its deepest existing ancestor's, then the rest. */
-export async function resolveRealPathForAuthorization(pathValue: string, platform: NodeJS.Platform): Promise<string> {
+/**
+ * `pathValue`'s real path, also for a path that does not exist yet: its deepest existing ancestor's, then the rest.
+ * In a folder another computer shares here, while that computer is away: the path as written, since asking for the
+ * real one would wait on that computer (`checkSharedFolderPath`).
+ */
+export async function resolveRealPathForAuthorization(
+  pathValue: string,
+  platform: NodeJS.Platform,
+  sharedFolders?: SharedFolders,
+): Promise<string> {
   const resolved = normalizeFilesystemPathForPolicy(pathValue, platform);
   if (platform !== process.platform) {
+    return resolved;
+  }
+  if ((await (sharedFolders ?? readSharedFolders()).check(resolved)).problem) {
     return resolved;
   }
 
@@ -59,18 +74,6 @@ function isWithinResolvedRoot(targetPath: string, rootPath: string, platform: No
   const relativePath = api.relative(rootPath, targetPath);
   return relativePath === ''
     || (relativePath !== '..' && !relativePath.startsWith(`..${api.sep}`) && !api.isAbsolute(relativePath));
-}
-
-async function isWithinRoot(targetPath: string, rootPath: string, platform: NodeJS.Platform): Promise<boolean> {
-  const [target, root] = await Promise.all([
-    resolveRealPathForAuthorization(targetPath, platform),
-    resolveRealPathForAuthorization(rootPath, platform),
-  ]);
-  return isWithinResolvedRoot(
-    filesystemPathComparisonKey(target, platform),
-    filesystemPathComparisonKey(root, platform),
-    platform,
-  );
 }
 
 function normalizeAdditionalAllowedDirs(
@@ -114,58 +117,36 @@ export function resolveFilesystemTargetPath(input: Readonly<{
   return { valid: true, resolvedPath };
 }
 
+/**
+ * The path `input.targetPath` means, once it is one this process may use now: the access policy allows it, and when
+ * it lies in a folder another computer shares here, that computer answers. Nothing touches such a folder before it
+ * has answered: a stat or realpath in one whose computer is asleep holds one of this process's few file threads
+ * until the connection ends, and enough of them stop everything else.
+ */
 export async function authorizeFilesystemPath(
   input: AuthorizeFilesystemPathInput,
 ): Promise<FilesystemPathAuthorizationResult> {
-  const platform = input.platform ?? process.platform;
-  const resolved = resolveFilesystemTargetPath({
-    targetPath: input.targetPath,
-    defaultDirectory: input.defaultDirectory,
-    platform,
-  });
-  if (!resolved.valid) {
-    return resolved;
-  }
-
-  if (input.accessPolicy.kind === 'osUser') {
-    return resolved;
-  }
-
-  const allowedRoots = [
-    ...input.accessPolicy.roots,
-    ...normalizeAdditionalAllowedDirs(input.additionalAllowedDirs, platform),
-  ];
-  for (const root of allowedRoots) {
-    if (await isWithinRoot(resolved.resolvedPath, root, platform)) {
-      return resolved;
-    }
-  }
-
-  return {
-    valid: false,
-    error: `Access denied: Path '${String(input.targetPath ?? '')}' is outside the allowed directories`,
-  };
+  return await (await prepareFilesystemPathAuthorizer(input))(input.targetPath);
 }
 
+/** `authorizeFilesystemPath` for the several paths of one request: what they have in common is read once. */
 export async function prepareFilesystemPathAuthorizer(
   input: Omit<AuthorizeFilesystemPathInput, 'targetPath'>,
 ): Promise<FilesystemPathAuthorizer> {
   const platform = input.platform ?? process.platform;
-  if (input.accessPolicy.kind === 'osUser') {
-    return async (targetPath) => resolveFilesystemTargetPath({
-      targetPath,
-      defaultDirectory: input.defaultDirectory,
-      platform,
-    });
-  }
-
-  const allowedRoots = [
+  // Paths of another platform are only compared as text: there is nothing here to touch.
+  const sharedFolders = platform === process.platform ? readSharedFolders() : undefined;
+  const allowedRoots = input.accessPolicy.kind === 'osUser' ? null : [
     ...input.accessPolicy.roots,
     ...normalizeAdditionalAllowedDirs(input.additionalAllowedDirs, platform),
   ];
-  const resolvedRootKeys = await Promise.all(allowedRoots.map(async (root) => (
-    filesystemPathComparisonKey(await resolveRealPathForAuthorization(root, platform), platform)
+  const realRoots = await Promise.all((allowedRoots ?? []).map(async (root) => (
+    await resolveRealPathForAuthorization(root, platform, sharedFolders)
   )));
+  const isAllowed = (targetPath: string, roots: readonly string[]) => {
+    const targetKey = filesystemPathComparisonKey(targetPath, platform);
+    return roots.some((root) => isWithinResolvedRoot(targetKey, filesystemPathComparisonKey(root, platform), platform));
+  };
 
   return async (targetPath) => {
     const resolved = resolveFilesystemTargetPath({
@@ -175,14 +156,17 @@ export async function prepareFilesystemPathAuthorizer(
     });
     if (!resolved.valid) return resolved;
 
-    const resolvedTargetKey = filesystemPathComparisonKey(
-      await resolveRealPathForAuthorization(resolved.resolvedPath, platform),
-      platform,
-    );
-    for (const root of resolvedRootKeys) {
-      if (isWithinResolvedRoot(resolvedTargetKey, root, platform)) {
-        return resolved;
+    const problem = (await sharedFolders?.check(resolved.resolvedPath))?.problem;
+    if (problem) {
+      // Judged as written, and named only to who may use it: the real path is that computer's to tell.
+      if (!allowedRoots || isAllowed(resolved.resolvedPath, allowedRoots)) {
+        return { valid: false, error: problem, awayPath: resolved.resolvedPath };
       }
+    } else if (!allowedRoots) {
+      return resolved;
+    } else {
+      const realPath = await resolveRealPathForAuthorization(resolved.resolvedPath, platform, sharedFolders);
+      if (isAllowed(realPath, realRoots)) return { ...resolved, realPath };
     }
 
     return {

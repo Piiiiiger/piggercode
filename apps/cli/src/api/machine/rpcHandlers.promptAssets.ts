@@ -10,6 +10,7 @@ import {
 import type { PromptAssetAdapter } from '@/promptAssets/types';
 import type { RpcHandlerManager } from '../rpc/RpcHandlerManager';
 import { createPromptAssetAdapterRegistry } from '@/promptAssets/createPromptAssetAdapterRegistry';
+import { projectPromptAssetShareProblem } from '@/promptAssets/shared/projectPromptAssetShareProblem';
 
 function invalidRequest(error: string): Exclude<PromptAssetMutationResponseV1, { ok: true }> {
   return { ok: false, errorCode: 'invalid_request', error };
@@ -42,6 +43,9 @@ export function registerMachinePromptAssetsRpcHandlers(params: Readonly<{
     const adapter = registry.get(parsed.data.assetTypeId);
     if (!adapter) return invalidRequest('unsupported asset type');
 
+    const projectProblem = await projectPromptAssetShareProblem(parsed.data.scope, parsed.data.directory);
+    if (projectProblem) return invalidRequest(projectProblem);
+
     return {
       ok: true,
       items: await adapter.discover(parsed.data),
@@ -54,6 +58,9 @@ export function registerMachinePromptAssetsRpcHandlers(params: Readonly<{
 
     const adapter = registry.get(parsed.data.assetTypeId);
     if (!adapter) return invalidRequest('unsupported asset type');
+
+    const projectProblem = await projectPromptAssetShareProblem(parsed.data.scope, parsed.data.directory);
+    if (projectProblem) return { ok: false, errorCode: 'access_denied', error: projectProblem };
 
     return await adapter.delete(parsed.data);
   });

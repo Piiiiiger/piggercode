@@ -12,7 +12,6 @@ import {
 } from '@piggercode/protocol';
 import { tmpdir } from 'node:os';
 
-import { checkSharedFolderPath, isInSharedFolder } from '@/integrations/folderShare/sharedFolderHealth';
 import { expandHomeDirPath } from '@/utils/path/expandHomeDirPath';
 
 import type { RpcHandlerManager } from '../rpc/RpcHandlerManager';
@@ -49,8 +48,6 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
     sessionManager?: TerminalPtySessionManager;
     buildHappyCliSubprocessLaunchSpecFn?: typeof buildHappyCliSubprocessLaunchSpec;
     readTerminalAttachmentInfoFn?: typeof readTerminalAttachmentInfo;
-    isInSharedFolderFn?: typeof isInSharedFolder;
-    checkSharedFolderPathFn?: typeof checkSharedFolderPath;
   }>;
 }>): void {
   const { rpcHandlerManager } = params;
@@ -80,8 +77,6 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
   const buildHappyCliSubprocessLaunchSpecFn =
     params.deps?.buildHappyCliSubprocessLaunchSpecFn ?? buildHappyCliSubprocessLaunchSpec;
   const readTerminalAttachmentInfoFn = params.deps?.readTerminalAttachmentInfoFn ?? readTerminalAttachmentInfo;
-  const isInSharedFolderFn = params.deps?.isInSharedFolderFn ?? isInSharedFolder;
-  const checkSharedFolderPathFn = params.deps?.checkSharedFolderPathFn ?? checkSharedFolderPath;
 
   // A tmux client draws its whole view again, terminal modes included, when told its window changed (verified on
   // tmux 3.3a); other hosts are not known to, so their views keep attaching afresh. No record of the host: the same.
@@ -147,13 +142,6 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
     }
     const raw = typeof cwdInput === 'string' && cwdInput.trim().length > 0 ? cwdInput.trim() : workingDirectory;
     const expanded = expandHomeDirPath(raw, env, platform);
-    if (isInSharedFolderFn(expanded)) {
-      const sharedCheck = await checkSharedFolderPathFn(expanded);
-      if (sharedCheck.problem) {
-        return err('terminal_cwd_denied', sharedCheck.problem);
-      }
-    }
-
     const validation = await authorizeFilesystemPath({
       targetPath: expanded,
       defaultDirectory: workingDirectory,
@@ -161,7 +149,7 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
       platform,
     });
     if (!validation.valid) {
-      return err('terminal_cwd_denied');
+      return err('terminal_cwd_denied', validation.awayPath ? validation.error : undefined);
     }
     return { ok: true, cwd: validation.resolvedPath };
   };
