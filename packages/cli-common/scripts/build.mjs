@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -83,7 +82,7 @@ export async function buildCliCommonDist(options = {}) {
       },
       stdio: options.stdio ?? 'inherit',
       platform: options.platform ?? process.platform,
-      runCommandImpl: options.runCommandImpl ?? spawnSync,
+      runCommandImpl: options.runCommandImpl,
       resolveTypeScriptCommandInvocationImpl: options.resolveTypeScriptCommandInvocationImpl,
       validateStagedOutput: validateCliCommonStagedOutput,
     });

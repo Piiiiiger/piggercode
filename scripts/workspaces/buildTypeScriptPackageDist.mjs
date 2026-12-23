@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { buildIntoTempThenReplace } from '../../apps/stack/scripts/utils/fs/atomic_dir_swap.mjs';
-import { resolveTypeScriptCommandInvocation } from './typescriptCommand.mjs';
+import { resolveTypeScriptCommandInvocation, runTypeScriptCommand } from './typescriptCommand.mjs';
 import { withWorkspaceBundleLock } from './workspaceBundleLock.mjs';
 import { resolveWorkspacePackageBuildLockPath } from './workspacePackageBuildLock.mjs';
 
@@ -80,11 +79,12 @@ export function verifyStagedPackageExportTargets({ packageDir, outputDir, packag
   );
 }
 
-function runChecked(command, args, options, runCommandImpl) {
-  const result = runCommandImpl(command, args, options);
-  if (result?.error) throw result.error;
-  if ((result?.status ?? 0) !== 0) {
-    throw new Error(`TypeScript package build failed with code ${result?.status ?? 'unknown'}`);
+async function runChecked(command, args, options, runCommandImpl) {
+  const result = await runCommandImpl(command, args, options);
+  if (result.error) throw result.error;
+  // A compiler ended by a signal has no exit code; what it left behind is not a build.
+  if (result.status !== 0) {
+    throw new Error(`TypeScript package build failed with ${result.signal ?? `code ${result.status}`}`);
   }
 }
 
@@ -105,7 +105,7 @@ export async function buildTypeScriptPackageDist({
   env = process.env,
   stdio = 'inherit',
   platform = process.platform,
-  runCommandImpl = spawnSync,
+  runCommandImpl = runTypeScriptCommand,
   resolveTypeScriptCommandInvocationImpl = resolveTypeScriptCommandInvocation,
   validateStagedOutput,
   withWorkspaceBundleLockImpl = withWorkspaceBundleLock,
@@ -127,7 +127,7 @@ export async function buildTypeScriptPackageDist({
       args: withOutputCompilerArgs(Array.isArray(args) ? args : [], stagedDistDir, tsBuildInfoFile),
       processExecPath: process.execPath,
     });
-    runChecked(
+    await runChecked(
       invocation.command,
       invocation.args,
       {

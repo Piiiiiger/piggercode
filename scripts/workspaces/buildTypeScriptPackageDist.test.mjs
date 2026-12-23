@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 import { buildTypeScriptPackageDist } from './buildTypeScriptPackageDist.mjs';
 
@@ -61,6 +64,62 @@ test('buildTypeScriptPackageDist preserves previous dist when TypeScript compila
     /failed with code|TypeScript package build failed/,
   );
 
+  assert.equal(await readFile(join(packageDir, 'dist', 'index.js'), 'utf-8'), 'export const stable = true;\n');
+});
+
+test('buildTypeScriptPackageDist preserves previous dist when the compiler is killed after it wrote its entry files', async (t) => {
+  const packageDir = await createPackageFixture(t, 'build-ts-package-killed');
+
+  await assert.rejects(
+    () =>
+      buildTypeScriptPackageDist({
+        packageDir,
+        args: ['-p', 'tsconfig.json'],
+        stdio: 'ignore',
+        resolveTypeScriptCommandInvocationImpl: ({ args }) => ({ command: 'tsc', args }),
+        // What a run ended by the system for lack of memory reports: no exit code, only the signal.
+        runCommandImpl: (_command, args) => {
+          const outDir = args[args.indexOf('--outDir') + 1];
+          mkdirSync(outDir, { recursive: true });
+          writeFileSync(join(outDir, 'index.js'), 'export const built = true;\n', 'utf-8');
+          writeFileSync(join(outDir, 'index.d.ts'), 'export declare const built: boolean;\n', 'utf-8');
+          return { status: null, signal: 'SIGKILL' };
+        },
+      }),
+    /TypeScript package build failed/,
+  );
+
+  assert.equal(await readFile(join(packageDir, 'dist', 'index.js'), 'utf-8'), 'export const stable = true;\n');
+});
+
+test('a build that is told to stop cleans up before it ends', {
+  // Windows ends a process outright: there is no signal to clean up after.
+  skip: process.platform === 'win32',
+}, async (t) => {
+  const packageDir = await createPackageFixture(t, 'build-ts-package-stopped');
+  const compilerDir = join(packageDir, 'node_modules', '@typescript', 'native');
+  await mkdir(compilerDir, { recursive: true });
+  await writeJson(join(compilerDir, 'package.json'), { name: '@typescript/native', bin: { tsc: './tsc.cjs' } });
+  await writeFile(join(compilerDir, 'tsc.cjs'), `
+    process.on('SIGTERM', () => {});
+    const outDir = process.argv[process.argv.indexOf('--outDir') + 1];
+    require('node:fs').writeFileSync(require('node:path').join(outDir, 'index.js'), 'export const half = true;');
+    require('node:fs').writeFileSync(process.argv[process.argv.indexOf('--tsBuildInfoFile') + 1], '{}');
+    setInterval(() => {}, 1000);
+  `);
+  const before = await readdir(packageDir);
+  const build = spawn(process.execPath, [fileURLToPath(new URL('./buildTypeScriptPackageDist.mjs', import.meta.url)), '-p', 'tsconfig.json'], {
+    cwd: packageDir,
+    stdio: 'ignore',
+  });
+  t.after(() => build.kill('SIGKILL'));
+  const ended = new Promise((resolveEnd) => build.once('exit', (code, signal) => resolveEnd({ code, signal })));
+  for (let waited = 0; waited < 10_000 && !(await readdir(packageDir)).some((name) => name.startsWith('.tsbuildinfo')); waited += 25) await delay(25);
+
+  build.kill('SIGTERM');
+
+  assert.deepEqual(await ended, { code: 1, signal: null });
+  assert.deepEqual(await readdir(packageDir), before);
   assert.equal(await readFile(join(packageDir, 'dist', 'index.js'), 'utf-8'), 'export const stable = true;\n');
 });
 

@@ -4,7 +4,7 @@ import { cp, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { resolveTypeScriptCliPath } from '../../../scripts/workspaces/typescriptCommand.mjs';
+import { resolveTypeScriptCliPath, runTypeScriptCommand } from '../../../scripts/workspaces/typescriptCommand.mjs';
 import { finalizeDist, normalizeCliBuildVersion, readCliDistBuildManifestFingerprint } from './finalizeDist.mjs';
 import { withOptionalCliSharedDepsBuildLock } from './optionalWorkspaceBundleLock.mjs';
 import { main as rmDist } from './rmDist.mjs';
@@ -79,17 +79,16 @@ async function createImmutableBuildSource({ packageRoot, buildVersion = '' }) {
   };
 }
 
-function runNodeScript(scriptPath, args, options = {}) {
-  const result = spawnSync(process.execPath, [scriptPath, ...args], {
+async function runTypecheck(compilerPath, args, options = {}) {
+  const result = await runTypeScriptCommand(process.execPath, [compilerPath, ...args], {
     cwd: options.cwd,
     env: options.env,
     stdio: 'inherit',
   });
-  if (typeof result.status === 'number' && result.status !== 0) {
-    throw new Error(`${scriptPath} exited with status ${result.status}`);
-  }
-  if (result.error) {
-    throw result.error;
+  if (result.error) throw result.error;
+  // A compiler ended by a signal has no exit code and has checked nothing.
+  if (result.status !== 0) {
+    throw new Error(`The CLI type check failed with ${result.signal ?? `code ${result.status}`}`);
   }
 }
 
@@ -179,7 +178,7 @@ async function buildCliDistUnlocked(options = {}) {
   const expectedCurrentFingerprint = readCliDistBuildManifestFingerprint(join(packageRoot, 'dist'));
   const rmDistImpl = options.rmDistImpl ?? rmDist;
   const resolveTypeScriptCliPathImpl = options.resolveTypeScriptCliPathImpl ?? resolveTypeScriptCliPath;
-  const runTypecheckImpl = options.runTypecheckImpl ?? runNodeScript;
+  const runTypecheckImpl = options.runTypecheckImpl ?? runTypecheck;
   const runPkgrollBuildImpl = options.runPkgrollBuildImpl ?? runPkgrollBuild;
   const probeDistRuntimeImportImpl = options.probeDistRuntimeImportImpl ?? probeDistRuntimeImport;
   const resolveDistRuntimeEntrypointsImpl = options.resolveDistRuntimeEntrypointsImpl ?? resolveDistRuntimeEntrypoints;
@@ -208,7 +207,7 @@ async function buildCliDistUnlocked(options = {}) {
       skipLock: true,
     });
 
-    runTypecheckImpl(resolveTypeScriptCliPathImpl({ cwd: immutableSource.packageRoot }), ['-p', 'tsconfig.build.json', '--noEmit'], {
+    await runTypecheckImpl(resolveTypeScriptCliPathImpl({ cwd: immutableSource.packageRoot }), ['-p', 'tsconfig.build.json', '--noEmit'], {
       cwd: immutableSource.packageRoot,
       env,
     });

@@ -63,6 +63,31 @@ describe('buildCliDist', () => {
     }
   });
 
+  it('rejects the build when the system ends the type check, as it does when memory runs out', async () => {
+    const packageRoot = createTempDirSync('happier-cli-build-killed-typecheck-');
+    const compilerPath = join(packageRoot, 'killed-compiler.cjs');
+    const published: string[] = [];
+    try {
+      writeRuntimeManifest(packageRoot);
+      writeFileSync(compilerPath, "process.kill(process.pid, 'SIGKILL');\n", 'utf8');
+
+      await expect(buildCliDist({
+        packageRoot,
+        skipLock: true,
+        env: { ...process.env },
+        rmDistImpl: async () => {},
+        resolveTypeScriptCliPathImpl: () => compilerPath,
+        runPkgrollBuildImpl: () => { published.push('bundle'); },
+        resolveDistRuntimeEntrypointsImpl: () => [],
+        finalizeDistImpl: () => { published.push('dist'); },
+      })).rejects.toThrow(/type check/i);
+
+      expect(published).toEqual([]);
+    } finally {
+      rmSync(packageRoot, { recursive: true, force: true });
+    }
+  });
+
   it('uses the canonical source-runtime import budget for every staged entrypoint', async () => {
     const packageRoot = createTempDirSync('happier-cli-build-runtime-probe-budget-');
     try {

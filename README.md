@@ -32,7 +32,7 @@ PiggerCode 是一个自托管、自用的工具。Claude Code、Codex 和 Antigr
 
 ## 构建
 
-需要 Node 22 和 Yarn 1.22。
+需要 Node 22（22.15 起）或 24 及以上，以及 Yarn 1.22。
 
 ```bash
 yarn install --frozen-lockfile
