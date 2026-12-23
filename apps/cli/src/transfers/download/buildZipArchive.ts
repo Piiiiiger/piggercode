@@ -15,13 +15,16 @@ export async function buildZipArchive(input: Readonly<{
   maxTotalBytes: number;
   maxOutputBytes: number;
 }>): Promise<void> {
+  const rootStats = await stat(input.sourcePath);
   await mkdir(dirname(input.zipPath), { recursive: true });
 
   const archive = archiver('zip', { zlib: { level: 9 } });
   const output = createWriteStream(input.zipPath);
 
-  const closePromise = new Promise<void>((resolvePromise, rejectPromise) => {
+  const closed = new Promise<void>((resolvePromise) => {
     output.on('close', () => resolvePromise());
+  });
+  const failed = new Promise<never>((_resolve, rejectPromise) => {
     output.on('error', rejectPromise);
     archive.on('warning', (err: unknown) => {
       if ((err as { code?: string } | null)?.code === 'ENOENT') return;
@@ -29,13 +32,14 @@ export async function buildZipArchive(input: Readonly<{
     });
     archive.on('error', rejectPromise);
   });
+  // It is raised below, but may come while the folder is still being read, and one nobody handles ends the daemon.
+  failed.catch(() => undefined);
 
   archive.pipe(output);
 
   let entryCount = 0;
   let totalBytes = 0;
 
-  const rootStats = await stat(input.sourcePath);
   const rootName = basename(input.sourcePath);
 
   const addFile = async (filePath: string, entryPath: string): Promise<void> => {
@@ -78,16 +82,24 @@ export async function buildZipArchive(input: Readonly<{
     }
   };
 
-  if (rootStats.isFile()) {
-    await addFile(input.sourcePath, toZipEntryPath([rootName]));
-  } else if (rootStats.isDirectory()) {
-    await walkDir(input.sourcePath, '');
-  } else {
-    throw new Error('Unsupported path type for zip');
-  }
+  try {
+    if (rootStats.isFile()) {
+      await addFile(input.sourcePath, toZipEntryPath([rootName]));
+    } else if (rootStats.isDirectory()) {
+      await walkDir(input.sourcePath, '');
+    } else {
+      throw new Error('Unsupported path type for zip');
+    }
 
-  await archive.finalize();
-  await closePromise;
+    // Once either has failed, nothing takes the rest of the archive, and it would never be finished.
+    await Promise.race([failed, archive.finalize().then(() => closed)]);
+  } catch (error) {
+    // What was queued so far is not read and packed on, and the file is closed, for an archive nobody gets.
+    archive.abort();
+    output.destroy();
+    await closed;
+    throw error;
+  }
 
   const zipStats = await stat(input.zipPath);
   if (zipStats.size > input.maxOutputBytes) {
