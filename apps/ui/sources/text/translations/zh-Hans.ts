@@ -10406,6 +10406,157 @@ settingsSession: {
     },
   },
 
+  projectMap: {
+    title: "项目骨架",
+    counts: ({ have, todo, done }: { have: number; todo: number; done: number }) =>
+      `已有 ${have} · 要做 ${todo}${done > 0 ? ` · 做完 ${done}` : ""}`,
+    undo: "撤销",
+    redo: "重做",
+    namesOnly: "只看名字",
+    asText: "文字版",
+    saving: "正在保存…",
+    saved: "已保存",
+    keys: "Tab 加下级 · 回车加同级 · 双击改名 · 方向键换一块",
+    start: {
+      noneTitle: "还没有骨架",
+      noneBody: ({ path }: { path: string }) => `骨架是项目里的一个文件：\n${path}`,
+      generate: "生成骨架",
+      generateHint:
+        "点了会打开新会话，要说的话已经写好，你看过再发。在这之前会先往项目里放一个小文件 .piggercode/.gitignore，让骨架不进 Git；就算后来没发，它也会留着。",
+      prepared: "已写入忽略规则。AI 写好以后，回到这里就能看到骨架。",
+      lookAgain: "再看一次",
+      ownRulesTitle: "这里原来就有忽略规则",
+      ownRulesBody:
+        "骨架要用的两行已经补在后面，原来的没动。提交前看一眼 .piggercode 文件夹。就算这次不生成，补的两行也会留着。",
+      ownRulesContinue: "继续",
+      deletedBody: "骨架已经不在这里了。最后看到的内容还留着，可以看，也可以复制。",
+      brokenTitle: "这里放的不是骨架",
+      brokenBody: ({ path }: { path: string }) => `${path}\n它不是能读的文字文件。去那个文件夹看一眼，挪开以后再回来。`,
+      failedTitle: "没读到骨架",
+      notPreparedTitle: "没能准备好",
+      otherServerTitle: ({ server }: { server: string }) => `这个项目在「${server}」上`,
+      otherServerBody: "现在选的服务器开不了它的会话。先切到那台服务器，再点一次。",
+      folderGone: "这个文件夹已经不在这台电脑上",
+      ignoreFileChanged: ".piggercode/.gitignore 刚刚被别处改过，所以没有动它。再点一次就好。",
+      ignoreFileNotWhole: ({ before }: { before: string }) =>
+        `.piggercode/.gitignore 没写完整。先打开它看一眼，补好以后再点一次。${before ? `\n\n它原来写的是：\n${before}` : ""}`,
+    },
+    notice: {
+      retry: "再试一次",
+      conflictTitle: "文件在别处改过，你的改动还没存进去",
+      conflictBody: "用文件里的：图换成文件现在的样子。用我的：拿图上的内容盖掉文件。没选上的那一份会留着，可以看，也可以复制。",
+      useTheirs: "用文件里的",
+      useMine: "用我的",
+      deletedTitle: "骨架文件被删掉了，你的改动还没存进去",
+      deletedBody: "可以把图上的内容重新写成文件；不写的话，内容还能在这一页看到和复制。",
+      writeAgain: "重新写一份",
+      leaveDeleted: "不写了",
+      failedTitle: "没存进文件，改动还在这里",
+      cutShortTitle: "文件里只有前半段，你的改动没存全",
+      cutShortBody: "多半是没写完，也可能是后半段被别处删掉了。用我的：把图上的内容写完整。用文件里的：图换成文件现在的样子。没选上的那一份会留着，能看能复制。",
+      folderGoneTitle: "这个文件夹已经不在这台电脑上",
+      folderGoneBody: "没有存，也没有重新建文件夹。图上的内容可以在文字版里复制。",
+      earlierTitle: "文件的内容换过了",
+      earlierBody: "图上是现在的内容。换下来的那一版还留着，可以看，也可以复制。",
+      seeEarlier: "看换下来的",
+      putAway: "知道了",
+      rereadTitle: "没能重新读到文件，图上是上次读到的样子",
+      readOnlyTitle: "文件里有图上放不下的写法",
+      readOnlyBody: "图可以看。要改请用文字版，免得丢东西。",
+      openText: "打开文字版",
+      offMap: ({ count }: { count: number }) => `文件里还有 ${count} 行不在图上，会原样保留。在文字版里能看到。`,
+    },
+    guide: {
+      title: "怎么用",
+      look: "点图上任意一块，看它管什么、在哪个文件夹。",
+      add: "想加东西，就在它该在的地方点 ＋，写清要做成什么样。",
+      send: "下面会拼好提示词，可以直接开新会话，也可以复制。",
+    },
+    item: {
+      wholeProject: "整个项目",
+      unnamed: "没有名字",
+      newName: "要加什么",
+      name: "名字",
+      have: "已经有",
+      todo: "要做",
+      done: "做完了",
+      about: "它管什么",
+      aboutTodo: "做成什么样（越具体，AI 做得越准）",
+      aboutProject: "这个项目是做什么的",
+      path: "在哪（路径）",
+      note: "备注",
+      addTodoInside: "在里面加一条要做的",
+      addInside: "在里面加一条",
+      addBelow: "在下面加一条",
+      remove: "删除",
+      takeOff: "从图上去掉",
+      takeOffHint: "从图上去掉只改这张图，不会删代码。想让 AI 删掉它，就在里面加一条要做的。",
+      fold: ({ count }: { count: number }) => `收起里面 ${count} 条`,
+      unfold: ({ count }: { count: number }) => `展开里面 ${count} 条`,
+    },
+    text: {
+      hint: "图和这份文字是同一个文件，改哪边都行。",
+      cancel: "不改了",
+      apply: "按这份画图",
+      earlierHint: "这是换下来的那一版，只能看和复制。",
+      copy: "复制",
+      close: "关上",
+    },
+    send: {
+      title: "转成提示词",
+      selected: "选中的这一块",
+      all: "整张图",
+      topLevel: "最上层",
+      including: ({ count }: { count: number }) => `连同里面 ${count} 条`,
+      preview: "提示词预览",
+      newSession: "用它开新会话",
+      copy: "复制提示词",
+      pickFirst: "先在图上点一块。",
+      noneTicked: "一条都没勾。",
+      nothingInside: "这一块里还没有要做的。点 ＋ 加一条。",
+      nothingAnywhere: "图上还没有要做的。点一块，再点 ＋ 加一条。",
+      notSaved: "骨架还没存好，先处理图上方的提示。",
+      lookFirst: "文件刚在别处改过，图已经换成新的。看一眼，没问题就再点一次。",
+    },
+    prompt: {
+      whatItShouldBe: ({ text }: { text: string }) => `做成什么样：${text}`,
+      lookHereFirst: ({ path }: { path: string }) => `先看这里：${path}`,
+      including: "包括：",
+      todo: ({ project, count, file, items }: { project: string; count: number; file: string; items: string }) =>
+        `请在「${project}」里完成下面 ${count} 件事。
+${count === 1 ? "它" : "它们"}来自项目骨架 ${file}。动手前先读一遍这个文件，弄清楚整体结构。
+
+${items}
+只做上面列出的内容。骨架里其他没打勾的条目是以后的事，这次不要动。
+有不清楚、而且会影响结果的地方，先问我再动手。
+
+做完以后更新 ${file}。先重新读一遍，看过内容再改；用编辑工具只改涉及的那几行，不要用命令替换，也不要整份重写：
+- 做完的条目写成「- [x] 名字 \`真实路径\`：说明」，说明文字不要动。没做完的保持 [ ]，在下面写一句还差什么。
+- 条目已经和上面写的不一样，或者找不到了，就不要动它，告诉我。
+- 这次改动影响到的条目跟着改，其他条目原样保留。
+`,
+      generate: ({ file }: { file: string }) => `请读一遍这个项目，把它的骨架写进 ${file}，让不看代码的人也能看懂项目由哪几块组成。
+如果这个文件已经存在，先停下来告诉我，不要覆盖。
+
+只用下面几种写法：
+# 项目名
+一两句话说明它是做什么的。
+<!-- 骨架生成于 日期，对应提交 短提交号 -->
+- 名字 \`相对路径\`：一句大白话，说清这一块管什么
+  - 下一层，同样的写法
+
+要求：
+- 按“负责什么”来分，不要照抄文件夹结构。最多 3 层。
+- 一般 30 到 60 条。小项目按实际写，十来条也行，不要为了凑数把一个文件拆成好几条。
+- 路径必须真实存在，写之前逐个核对。没有对应文件的条目不写路径。
+- 不写依赖包、构建产物和自动生成的文件。
+- 不写密钥、账号、域名和 IP。
+- 如果不是代码项目，就按内容主题或工作阶段来分。
+- 只写这一个文件，别改其他东西。
+`,
+    },
+  },
+
   message: {
     sessionReferenceUnavailable: "会话不可用",
     sessionReferenceOpen: ({ name }: { name: string }) => `打开会话 ${name}`,

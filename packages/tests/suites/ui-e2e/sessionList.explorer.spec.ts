@@ -1,5 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -374,6 +374,54 @@ test.describe('ui e2e: session list folder explorer', () => {
       // Back in the Sessions view the sessions return.
       await page.getByTestId('session-explorer-mode:sessions').click();
       await expect(row(sidebarSession)).toHaveCount(1, { timeout: 60_000 });
+
+      // A folder's menu opens its project map. Without one, an agent is asked to write it, in that folder.
+      const mapPath = join(machineHome, 'code', 'happier', '.piggercode', 'project-map.md');
+      const composer = page.getByTestId('new-session-composer-input');
+      const expectNewSession = async (prompt: string) => {
+        await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/new');
+        expect(new URL(page.url()).searchParams.get('directory')).toBe(join(machineHome, 'code/happier'));
+        await expect.poll(async () => await composer.inputValue(), { timeout: 60_000 }).toContain(prompt);
+      };
+      await happier.click({ button: 'right' });
+      await page.getByTestId('session-explorer-folder-project-map').click();
+      await page.getByTestId('project-map-generate').click();
+      await expectNewSession(mapPath);
+      await page.screenshot({ path: join(screenshotDir, '14-project-map-asked-for.png') });
+
+      // Coming back to the map shows it. A part goes inside one that has parts already, with the ＋ beside it.
+      await writeFile(mapPath, '# Shop\n\n- Pages `apps`: what people see\n  - Cart\n- Server\n', 'utf8');
+      await page.goBack();
+      await page.getByTestId('project-map-item:Pages').click();
+      await page.getByTestId('project-map-add-inside').click({ timeout: 30_000 });
+      await page.keyboard.type('Coupons');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => readFileSync(mapPath, 'utf8'), { timeout: 30_000 }).toContain('  - [ ] Coupons\n');
+      await page.screenshot({ path: join(screenshotDir, '15-project-map.png') });
+
+      // Its prompt starts a session; when the map is looked at again, it shows what was done meanwhile.
+      await page.getByTestId('project-map-new-session').click();
+      await expectNewSession('Pages › Coupons');
+      await writeFile(mapPath, readFileSync(mapPath, 'utf8').replace('[ ] Coupons', '[x] Coupons'), 'utf8');
+      await page.goBack();
+      await expect(page.getByTestId('project-map-notice:earlier')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId('project-map-new-session')).toHaveCount(0);
+
+      // On a phone the name is typed within its card, and the panel below shows the new part from its beginning.
+      await page.setViewportSize({ width: 390, height: 780 });
+      await page.getByTestId('project-map-item:Cart').click();
+      await page.getByTestId('project-map-add-todo').click();
+      const nameInput = page.getByTestId('project-map-name-input');
+      const rightEdge = async (part: Locator) => {
+        const box = await part.boundingBox();
+        return box ? box.x + box.width : 0;
+      };
+      expect(await rightEdge(nameInput)).toBeLessThan(await rightEdge(page.getByRole('treeitem').filter({ has: nameInput })));
+      await page.keyboard.type('Keep it');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('project-map-item:Keep it')).toBeVisible();
+      await expect(page.getByTestId('project-map-field-name')).toBeInViewport();
+      await page.screenshot({ path: join(screenshotDir, '16-project-map-phone.png') });
     } catch (error) {
       throw appendBrowserDiagnostics(error, diagnostics());
     }

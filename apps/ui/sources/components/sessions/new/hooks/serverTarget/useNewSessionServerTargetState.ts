@@ -27,6 +27,8 @@ export type NewSessionServerTargetState = Readonly<{
     resolvedSettingsTarget: ResolvedActiveServerSelection;
     allowedTargetServerIds: string[];
     targetServerId: string;
+    /** The requested server when a session cannot be started there now; the target is then another server. */
+    rejectedRequestedServerId: string | null;
     targetServerProfile: ServerProfile | null;
     targetServerName: string;
     showServerPickerChip: boolean;
@@ -149,6 +151,7 @@ export function useNewSessionServerTargetState(params: Readonly<{
         resolvedSettingsTarget,
         allowedTargetServerIds,
         targetServerId,
+        rejectedRequestedServerId: newSessionServerTarget.rejectedRequestedServerId,
         targetServerProfile,
         targetServerName: targetServerProfile?.name ?? targetServerId,
         showServerPickerChip: allowedTargetServerIds.length > 1,

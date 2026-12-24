@@ -108,10 +108,11 @@ export const Header = React.memo((props: HeaderProps) => {
     );
 });
 
-// Extended navigation options to support subtitle
+// Extended navigation options to support subtitle, and pages that are wider than the usual column
 interface ExtendedNavigationOptions extends Partial<NativeStackHeaderProps['options']> {
     headerSubtitle?: string;
     headerSubtitleStyle?: any;
+    headerContentStyle?: StyleProp<ViewStyle>;
 }
 
 // Default back button component
@@ -193,6 +194,7 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
                 undefined
             }
             headerStyle={options.headerStyle}
+            headerContentStyle={extendedOptions.headerContentStyle}
             headerTitleStyle={options.headerTitleStyle}
             headerSubtitleStyle={extendedOptions.headerSubtitleStyle}
             headerShadowVisible={options.headerShadowVisible}

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { RPC_ERROR_CODES } from '@piggercode/protocol/rpc';
 
 import { SESSION_WRITE_FILE_TOO_LARGE_ERROR, sessionWriteFile } from '@/sync/ops';
+import { isGuardedWriteConflictError } from '@/sync/ops/guardedFileWrite';
 import { t } from '@/text';
 import { Modal } from '@/modal';
 import { showDaemonUnavailableAlert, tryShowDaemonUnavailableAlertForRpcError } from '@/utils/errors/daemonUnavailableAlert';
@@ -10,13 +11,6 @@ import type { CodeEditorHandle } from '@/components/ui/code/editor/codeEditorTyp
 import { createAdvancedDebounce } from '@/utils/timing/debounce';
 import { sessionFileEditorDraftCache } from './sessionFileEditorDraftCache';
 import type { FileDisplayMode } from '@/components/sessions/files/file/FileActionToolbar';
-
-function isGuardedWriteConflictError(error: string | undefined): boolean {
-    if (!error) return false;
-    return error.startsWith('File hash mismatch.')
-        || error === 'File does not exist but hash was provided'
-        || error === 'File already exists but was expected to be new';
-}
 
 export type SessionFileEditorState = Readonly<{
     editorSurfaceEnabled: boolean;

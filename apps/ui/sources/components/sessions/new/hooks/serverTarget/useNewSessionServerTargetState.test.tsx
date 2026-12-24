@@ -135,7 +135,16 @@ describe('useNewSessionServerTargetState', () => {
         expect(latest.allowedTargetServerIds).toEqual(['server-b', 'server-c']);
         expect(latest.targetServerId).toBe('server-c');
         expect(latest.targetServerName).toBe('Server C');
+        expect(latest.rejectedRequestedServerId).toBeNull();
         expect(latest.showServerPickerChip).toBe(true);
+    });
+
+    it('says when the requested server is outside that scope, instead of only answering with another one', async () => {
+        const captured: Array<ReturnType<typeof useNewSessionServerTargetState>> = [];
+
+        await renderScreen(<Probe request={{ spawnServerIdParam: 'server-a' }} onState={(state) => captured.push(state)} />);
+
+        expect(captured.at(-1)).toMatchObject({ targetServerId: 'server-b', rejectedRequestedServerId: 'server-a' });
     });
 
     it('falls back to the first allowed group server when requested server is outside current active target scope', async () => {

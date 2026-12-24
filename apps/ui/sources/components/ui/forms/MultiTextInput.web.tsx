@@ -65,6 +65,8 @@ export type MultiTextInputSubmitBehavior = 'newline' | 'submit' | 'blurAndSubmit
 interface MultiTextInputProps {
     textStyle?: TextStyle;
     testID?: string;
+    /** What the field is for, when no label is tied to it. */
+    accessibilityLabel?: string;
     value: string;
     onChangeText: (text: string) => void;
     placeholder?: string;
@@ -709,6 +711,7 @@ export const MultiTextInput = React.forwardRef<MultiTextInputHandle, MultiTextIn
     const commonTextareaProps = {
         ref: textareaRef,
         'data-testid': props.testID,
+        'aria-label': props.accessibilityLabel,
         placeholder,
         defaultValue: value,
         onChange: handleChange,

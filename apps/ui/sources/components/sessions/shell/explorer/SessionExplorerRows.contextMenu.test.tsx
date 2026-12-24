@@ -79,4 +79,33 @@ describe('SessionExplorerFolderRow on the web', () => {
         expect(menuState.current?.placement).toBe('bottom');
         expect(menuState.current?.items.map((item) => item.id)).toEqual(['new-folder', 'copy-path', 'delete-folder']);
     });
+
+    it('offers the map of the project in the folder, where there can be one', async () => {
+        const { SessionExplorerFolderRow } = await import('./SessionExplorerRows');
+        const onOpenProjectMap = vi.fn();
+        const screen = await renderScreen(
+            <SessionExplorerFolderRow
+                testID="folder"
+                title="code"
+                depth={1}
+                kind="folder"
+                expanded={false}
+                sessionCount={0}
+                activeSessionCount={0}
+                onToggle={vi.fn()}
+                onCreateSession={vi.fn()}
+                folderActions={{
+                    newSession: null, onNewFolder: null, onCopyPath: null, onOpenAsTop: null, onRefresh: null, onRename: null, onDelete: null,
+                    onOpenProjectMap,
+                }}
+            />,
+        );
+        await act(async () => {
+            screen.findByTestId('folder:row')?.props.onContextMenu({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+        });
+
+        expect(menuState.current?.items.map((item) => item.id)).toEqual(['project-map']);
+        await act(async () => { menuState.current?.onSelect('project-map'); });
+        expect(onOpenProjectMap).toHaveBeenCalledTimes(1);
+    });
 });

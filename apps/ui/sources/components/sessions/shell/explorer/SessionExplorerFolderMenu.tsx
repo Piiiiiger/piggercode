@@ -26,6 +26,8 @@ export type SessionExplorerFolderActions = Readonly<{
     onNewFolder: (() => void) | null;
     onCopyPath: (() => void) | null;
     onOpenAsTop: (() => void) | null;
+    /** Folders only: the map of the project in the folder. */
+    onOpenProjectMap?: (() => void) | null;
     onRefresh: (() => void) | null;
     onRename: (() => void) | null;
     onDelete: (() => void) | null;
@@ -36,7 +38,7 @@ export type SessionExplorerFolderActions = Readonly<{
 export function hasSessionExplorerFolderActions(actions: SessionExplorerFolderActions | null | undefined): boolean {
     if (!actions) return false;
     return Boolean(actions.newSession || actions.onNewFolder || actions.onCopyPath || actions.onOpenAsTop
-        || actions.onRefresh || actions.onRename || actions.onDelete || actions.onDownload);
+        || actions.onOpenProjectMap || actions.onRefresh || actions.onRename || actions.onDelete || actions.onDownload);
 }
 
 const NEW_SESSION_PREFIX = 'new-session:';
@@ -71,7 +73,7 @@ export type SessionExplorerFolderMenuProps = Readonly<{
 }>;
 
 /**
- * An explorer folder's menu, VS Code style: new session (per agent), new folder, copy path, open as the top
+ * An explorer folder's menu, VS Code style: new session (per agent), project map, new folder, copy path, open as the top
  * folder, refresh, rename and delete. It mounts only while open, so idle rows keep no subscriptions.
  */
 export function SessionExplorerFolderMenu(props: SessionExplorerFolderMenuProps) {
@@ -101,6 +103,14 @@ export function SessionExplorerFolderMenu(props: SessionExplorerFolderMenuProps)
                     icon: <Icon name="plus" size={ICON_SIZE.sm} color={iconColor} />,
                     submenu: { items: agentItems },
                 });
+        }
+        if (actions.onOpenProjectMap) {
+            list.push({
+                id: 'project-map',
+                testID: 'session-explorer-folder-project-map',
+                title: t('projectMap.title'),
+                icon: <Icon name="graph" size={ICON_SIZE.sm} color={iconColor} />,
+            });
         }
         if (actions.onNewFolder) {
             list.push({
@@ -166,7 +176,8 @@ export function SessionExplorerFolderMenu(props: SessionExplorerFolderMenuProps)
         if (itemId.startsWith(NEW_SESSION_PREFIX)) {
             const agentId = itemId.slice(NEW_SESSION_PREFIX.length);
             if (isAgentId(agentId)) actions.newSession?.start(agentId);
-        } else if (itemId === 'new-folder') actions.onNewFolder?.();
+        } else if (itemId === 'project-map') actions.onOpenProjectMap?.();
+        else if (itemId === 'new-folder') actions.onNewFolder?.();
         else if (itemId === 'copy-path') actions.onCopyPath?.();
         else if (itemId === 'download') actions.onDownload?.();
         else if (itemId === 'open-as-top') actions.onOpenAsTop?.();

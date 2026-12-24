@@ -10155,6 +10155,159 @@ settingsSession: {
         },
     },
 
+    projectMap: {
+        title: 'Project map',
+        counts: ({ have, todo, done }: { have: number; todo: number; done: number }) =>
+            `${have} there · ${todo} to do${done > 0 ? ` · ${done} done` : ''}`,
+        undo: 'Undo',
+        redo: 'Redo',
+        namesOnly: 'Names only',
+        asText: 'As text',
+        saving: 'Saving…',
+        saved: 'Saved',
+        keys: 'Tab adds inside · Enter adds below · double-click renames · arrows move',
+        start: {
+            noneTitle: 'No project map yet',
+            noneBody: ({ path }: { path: string }) => `The map is a file in the project:\n${path}`,
+            generate: 'Make the map',
+            generateHint:
+                'This opens a new session with the request already written, for you to read and send. Before that, a small file, .piggercode/.gitignore, is added to the project so the map stays out of Git. It stays even if you send nothing.',
+            prepared: 'The ignore rules are written. Once the AI has written the map, you will find it here.',
+            lookAgain: 'Look again',
+            ownRulesTitle: 'There were ignore rules here already',
+            ownRulesBody:
+                'The two lines the map needs were added at the end; the others were left alone. Look at the .piggercode folder before you commit. The two lines stay even if you make no map now.',
+            ownRulesContinue: 'Continue',
+            deletedBody: 'The map is not here any more. What was last seen of it is kept for you to read and copy.',
+            brokenTitle: 'This is not a project map',
+            brokenBody: ({ path }: { path: string }) => `${path}\nIt is not a readable text file. Look in that folder, move it away, and come back.`,
+            failedTitle: 'The map could not be read',
+            notPreparedTitle: 'Not ready',
+            otherServerTitle: ({ server }: { server: string }) => `This project is on “${server}”`,
+            otherServerBody: 'The server chosen now cannot start its sessions. Switch to that server and try again.',
+            folderGone: 'This folder is no longer on the computer',
+            ignoreFileChanged: '.piggercode/.gitignore was changed elsewhere just now, so it was left alone. Try once more.',
+            ignoreFileNotWhole: ({ before }: { before: string }) =>
+                `.piggercode/.gitignore was not written whole. Look at it and put it right, then press again.${before ? `\n\nBefore, it said:\n${before}` : ''}`,
+        },
+        notice: {
+            retry: 'Try again',
+            conflictTitle: 'The file was changed elsewhere, and your change is not in it yet',
+            conflictBody: 'Use the file: the map shows what the file says now. Use mine: what the map says replaces the file. The other one is kept for you to read and copy.',
+            useTheirs: 'Use the file',
+            useMine: 'Use mine',
+            deletedTitle: 'The map file was deleted, and your change is not saved yet',
+            deletedBody: 'The map can be written to a new file. If not, you can still read and copy it on this page.',
+            writeAgain: 'Write it again',
+            leaveDeleted: 'Leave it',
+            failedTitle: 'Not saved to the file; your change is still here',
+            cutShortTitle: 'The file has only the beginning of your map',
+            cutShortBody: 'The save probably stopped halfway; it may also be that someone removed the rest. Use mine: the file gets everything on the map. Use the file: the map becomes what the file says now. The one you do not choose is kept for you to read and copy.',
+            folderGoneTitle: 'This folder is no longer on the computer',
+            folderGoneBody: 'Nothing was saved and no folder was made. You can copy the map from its text.',
+            earlierTitle: 'The file says something else now',
+            earlierBody: 'The map shows what it says now. The version it replaced is kept for you to read and copy.',
+            seeEarlier: 'See the replaced version',
+            putAway: 'Got it',
+            rereadTitle: 'The file could not be read again; the map shows what was read last',
+            readOnlyTitle: 'The file has things the map cannot show',
+            readOnlyBody: 'You can look at the map. Change the text instead, so nothing gets lost.',
+            openText: 'Open the text',
+            offMap: ({ count }: { count: number }) => count === 1
+                ? '1 more line of the file is not on the map. It is kept as it is; you can see it in the text.'
+                : `${count} more lines of the file are not on the map. They are kept as they are; you can see them in the text.`,
+        },
+        guide: {
+            title: 'How it works',
+            look: 'Click any part to see what it is for and where it is.',
+            add: 'To add something, press ＋ where it belongs and say what it should be like.',
+            send: 'The prompt is put together below: start a session with it, or copy it.',
+        },
+        item: {
+            wholeProject: 'The whole project',
+            unnamed: 'No name',
+            newName: 'What to add',
+            name: 'Name',
+            have: 'There',
+            todo: 'To do',
+            done: 'Done',
+            about: 'What it is for',
+            aboutTodo: 'What it should be like (the clearer, the better the AI does)',
+            aboutProject: 'What this project does',
+            path: 'Where it is (path)',
+            note: 'Notes',
+            addTodoInside: 'Add something to do inside',
+            addInside: 'Add inside',
+            addBelow: 'Add below',
+            remove: 'Delete',
+            takeOff: 'Take off the map',
+            takeOffHint: 'This changes only the map and deletes no code. To have the AI remove it, add that as something to do inside.',
+            fold: ({ count }: { count: number }) => `Hide the ${count} inside`,
+            unfold: ({ count }: { count: number }) => `Show the ${count} inside`,
+        },
+        text: {
+            hint: 'The map and this text are the same file; change either one.',
+            cancel: 'Leave it',
+            apply: 'Draw this',
+            earlierHint: 'This is the replaced version, to read and copy only.',
+            copy: 'Copy',
+            close: 'Close',
+        },
+        send: {
+            title: 'Turn into a prompt',
+            selected: 'The selected part',
+            all: 'The whole map',
+            topLevel: 'Top level',
+            including: ({ count }: { count: number }) => `with the ${count} inside`,
+            preview: 'Prompt preview',
+            newSession: 'Start a session with it',
+            copy: 'Copy prompt',
+            pickFirst: 'Choose a part of the map first.',
+            noneTicked: 'Nothing is ticked.',
+            nothingInside: 'Nothing to do in this part yet. Press ＋ to add something.',
+            nothingAnywhere: 'Nothing to do on the map yet. Choose a part, then press ＋ to add something.',
+            notSaved: 'The map is not saved yet. See the notice above it first.',
+            lookFirst: 'The file was changed elsewhere, and the map shows it now. Have a look, then press again.',
+        },
+        prompt: {
+            whatItShouldBe: ({ text }: { text: string }) => `What it should be like: ${text}`,
+            lookHereFirst: ({ path }: { path: string }) => `Look here first: ${path}`,
+            including: 'Including:',
+            todo: ({ project, count, file, items }: { project: string; count: number; file: string; items: string }) =>
+                `Please do ${count === 1 ? 'this' : `these ${count} things`} in “${project}”.
+${count === 1 ? 'It comes' : 'They come'} from the project map ${file}. Read that file first to understand how the project is put together.
+
+${items}
+Do only what is listed above. Other unticked items on the map are for later; leave them alone.
+If something is unclear and would change the result, ask me before you start.
+
+When you are done, update ${file}. Read it again first and look at what it says, then change only the lines concerned with your editing tool; do not replace text with a command and do not rewrite the whole file:
+- Write finished items as “- [x] Name \`real path\`：description” and leave the description as it is. Keep unfinished ones as [ ] and add a line below saying what is missing.
+- If an item no longer says what is written above, or is gone, leave it alone and tell me.
+- Update the items this change affects; keep all others exactly as they are.
+`,
+            generate: ({ file }: { file: string }) => `Please read through this project and write a map of it to ${file}, so that someone who does not read code can see what parts it is made of.
+If this file already exists, stop and tell me; do not overwrite it.
+
+Use only these forms:
+# Project name
+One or two sentences on what it does.
+<!-- map made on DATE, for commit SHORT-HASH -->
+- Name \`relative path\`：one plain sentence on what this part is for
+  - the next level, written the same way
+
+Rules:
+- Divide by what each part is responsible for; do not copy the folder structure. At most 3 levels.
+- Usually 30 to 60 items. A small project gets as many as it needs, ten or so is fine: do not split one file into several items to reach a number.
+- Paths must exist: check each one before you write it. Items without a file of their own get no path.
+- Leave out dependencies, build output and generated files.
+- Write no keys, accounts, domains or IP addresses.
+- If this is not a code project, divide it by subject or by stage of work.
+- Write only this one file; change nothing else.
+`,
+        },
+    },
+
     message: {
         sessionReferenceUnavailable: 'Unavailable session',
         sessionReferenceOpen: ({ name }: { name: string }) => `Open session ${name}`,

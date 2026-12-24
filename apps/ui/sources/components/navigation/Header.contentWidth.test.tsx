@@ -94,4 +94,13 @@ describe('Header content width', () => {
         expect(flattenStyle(screen.findByTestId('desktop-route-header-content')?.props.style).maxWidth)
             .toBe(Number.POSITIVE_INFINITY);
     });
+
+    it('is as wide as a page that asks for all the room, whatever the setting', async () => {
+        shared.contentWidthMode = 'compact';
+        const { createHeader } = await import('./Header');
+        const options = { title: 'Project map', headerContentStyle: { maxWidth: '100%' } };
+        const screen = await renderScreen(<>{createHeader({ options, route: { name: 'map' } } as never)}</>);
+
+        expect(flattenStyle(screen.findByTestId('desktop-route-header-content')?.props.style).maxWidth).toBe('100%');
+    });
 });

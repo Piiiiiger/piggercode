@@ -227,6 +227,8 @@ interface MultiTextInputProps {
     onChangeText: (text: string) => void;
     placeholder?: string;
     testID?: string;
+    /** What the field is for, when no label is tied to it. */
+    accessibilityLabel?: string;
     maxHeight?: number;
     autoFocus?: boolean;
     editable?: boolean;
@@ -528,6 +530,7 @@ export const MultiTextInput = React.forwardRef<MultiTextInputHandle, MultiTextIn
                 // rejects that by default; Android already allows it).
                 rejectResponderTermination={false}
                 testID={props.testID}
+                accessibilityLabel={props.accessibilityLabel}
                 style={{
                     width: '100%',
                     fontSize: MULTI_TEXT_INPUT_BASE_FONT_SIZE,

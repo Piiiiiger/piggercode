@@ -103,10 +103,9 @@ import {
 } from './row/sessionListVisibleRowStoreScopes';
 import { treeRowId } from './drop-resolution/treeRowId';
 import { SessionListViewMenuButton } from './sessionListViewMenu';
-import { buildNewSessionTempDataFromSessionConfiguration } from '@/components/sessions/authoring/draft/sessionConfigurationSeed';
-import { storeTempData } from '@/utils/sessions/tempDataStore';
 import { resolveNewSessionDraftRouteIdentity } from '@/components/sessions/new/navigation/newSessionDraftRouteIdentity';
 import { buildNewSessionLaunchRouteParams } from '@/components/sessions/new/navigation/newSessionRouteParams';
+import { openNewSessionInDirectory } from '@/components/sessions/new/navigation/openNewSessionInDirectory';
 import type { Session } from '@/sync/domains/state/storageTypes';
 import {
     buildVisibleSessionNavigationEntries,
@@ -1097,26 +1096,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         const seedSession = params.seedSessionId
             ? ((storage.getState() as any)?.sessions?.[params.seedSessionId] as Session | undefined)
             : undefined;
-        const draftId = resolveNewSessionDraftRouteIdentity({ routeDraftId: undefined }).draftId;
-        const routeParams = {
-            ...buildNewSessionLaunchRouteParams({
-                draftId,
-                machineId: params.machineId,
-                directory: params.directory,
-                targetServerId: params.serverId,
-            }),
-            ...(params.agentId ? { agentType: params.agentId } : {}),
-        };
-        if (seedSession) {
-            const dataId = storeTempData(buildNewSessionTempDataFromSessionConfiguration({
-                session: seedSession,
-                machineId: params.machineId,
-                directoryOverride: params.directory,
-            }));
-            router.push({ pathname: '/new', params: { ...routeParams, dataId } } as any);
-            return;
-        }
-        router.push({ pathname: '/new', params: routeParams } as any);
+        openNewSessionInDirectory(router, { ...params, seedSession });
     }, [router]);
 
     const handleCreateSessionFromProject = React.useCallback((item: Extract<SessionListViewItem, { type: 'header' }>) => {
@@ -2018,6 +1998,9 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
     const handleCopyExplorerPath = React.useCallback(async (path: string) => {
         if (!await setClipboardStringSafe(path)) Modal.alert(t('common.error'), t('items.failedToCopyToClipboard'));
     }, []);
+    const handleOpenProjectMap = React.useCallback((hint: Readonly<{ serverId: string; machineId: string; rootPath: string }>) => {
+        router.push(`/machine/${encodeURIComponent(hint.machineId)}/map?path=${encodeURIComponent(hint.rootPath)}&serverId=${encodeURIComponent(hint.serverId)}`);
+    }, [router]);
     // What a folder row's ⋯ and right-click menu offer; the header flags say where folders can change.
     const explorerFolderActionsFor = React.useCallback((item: Extract<SessionListViewItem, { type: 'header' }>): SessionExplorerFolderActions | null => {
         const hint = item.workspaceScopeHint;
@@ -2031,6 +2014,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
             onNewFolder: item.explorerCanCreateFolder ? () => { void handleCreateExplorerSubfolder(item); } : null,
             onCopyPath: () => { void handleCopyExplorerPath(hint.rootPath); },
             onOpenAsTop: item.explorerNodeKind === 'folder' ? () => handleOpenExplorerFolderAsTop(hint) : null,
+            onOpenProjectMap: item.explorerCanCreateFolder ? () => handleOpenProjectMap(hint) : null,
             onRefresh: item.explorerCanCreateFolder ? () => refreshExplorerFolder(hint) : null,
             onRename: item.explorerCanChange ? () => { void handleRenameExplorerFolder(item); } : null,
             onDelete: item.explorerCanChange ? () => { void handleDeleteExplorerFolder(item); } : null,
@@ -2041,6 +2025,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         handleCreateSessionInExplorerFolder,
         handleDeleteExplorerFolder,
         handleOpenExplorerFolderAsTop,
+        handleOpenProjectMap,
         handleRenameExplorerFolder,
     ]);
 

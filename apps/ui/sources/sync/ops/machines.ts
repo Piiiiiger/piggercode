@@ -41,6 +41,7 @@ import { isPlainObject, normalizeSpawnSessionResult } from './_shared';
 import { isSocketIoAckTimeoutError } from '@piggercode/protocol/rpcErrors';
 import { mergeMachineMetadataForVersionMismatch } from './machineMetadataMerge';
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
+import { isGuardedWriteConflictError } from './guardedFileWrite';
 import { isMachineRpcTimeoutError } from '@/sync/runtime/orchestration/serverScopedRpc/machineRpcTimeoutError';
 import { getSyncSingleton } from '@/sync/runtime/getSyncSingleton';
 import { readRpcErrorCode } from '@piggercode/protocol/rpcErrors';
@@ -1020,6 +1021,79 @@ export async function machineReadFile(
     } catch (error) {
         return {
             success: false,
+            error: error instanceof Error ? error.message : 'Unknown error',
+            errorCode: readRpcErrorCode(error),
+        };
+    }
+}
+
+/**
+ * What is at a path. Nothing there is an answer (`exists: false`); a path that could not be looked at (the
+ * computer is away, no permission) is a failure, so a caller never takes the one for the other.
+ */
+export async function machineStatPath(
+    machineId: string,
+    path: string,
+    options?: { serverId?: string | null },
+): Promise<
+    | { success: true; exists: false }
+    | { success: true; exists: true; kind: 'file' | 'directory' | 'other' }
+    | { success: false; error: string; errorCode?: string }
+> {
+    try {
+        const result = await machineRpcWithServerScope<
+            { success: true; exists: boolean; kind?: 'file' | 'directory' | 'other' } | { success: false; error: string },
+            { path: string }
+        >({
+            machineId,
+            method: RPC_METHODS.STAT_FILE,
+            payload: { path },
+            serverId: options?.serverId,
+        });
+        if (result.success === false) return result;
+        if (result.exists === false) return { success: true, exists: false };
+        return result.exists === true
+            ? { success: true, exists: true, kind: result.kind ?? 'other' }
+            : { success: false, error: 'Unexpected statFile response' };
+    } catch (error) {
+        return {
+            success: false,
+            error: error instanceof Error ? error.message : 'Unknown error',
+            errorCode: readRpcErrorCode(error),
+        };
+    }
+}
+
+/**
+ * Writes a small file whole, base64 encoded. `expectedHash` is the SHA-256 (hex) of the bytes the file must have
+ * now, or null for a file that must not be there yet; when it is not so the machine writes nothing and the
+ * answer says `conflict`.
+ */
+export async function machineWriteFile(
+    machineId: string,
+    path: string,
+    contentBase64: string,
+    options: { serverId?: string | null; expectedHash: string | null },
+): Promise<
+    | { success: true }
+    | { success: false; conflict: boolean; error: string; errorCode?: string }
+> {
+    try {
+        const result = await machineRpcWithServerScope<
+            { success: true; hash: string } | { success: false; error: string },
+            { path: string; content: string; expectedHash: string | null }
+        >({
+            machineId,
+            method: RPC_METHODS.WRITE_FILE,
+            payload: { path, content: contentBase64, expectedHash: options.expectedHash },
+            serverId: options.serverId,
+        });
+        if (result.success) return { success: true };
+        return { success: false, conflict: isGuardedWriteConflictError(result.error), error: result.error };
+    } catch (error) {
+        return {
+            success: false,
+            conflict: false,
             error: error instanceof Error ? error.message : 'Unknown error',
             errorCode: readRpcErrorCode(error),
         };
