@@ -4,12 +4,12 @@ import { THEME_PROFILE_TOKEN_DEFINITIONS, type ThemeProfileTokenDefinition } fro
 import type { ThemeProfileMode, ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 
 export type ThemeProfileTokenGroupModel = Readonly<{
-    group: string;
+    group: ThemeProfileTokenDefinition['group'];
     tokens: readonly ThemeProfileTokenDefinition[];
 }>;
 
 export const buildThemeProfileTokenGroups = (): readonly ThemeProfileTokenGroupModel[] => {
-    const groups = new Map<string, ThemeProfileTokenDefinition[]>();
+    const groups = new Map<ThemeProfileTokenDefinition['group'], ThemeProfileTokenDefinition[]>();
     for (const token of THEME_PROFILE_TOKEN_DEFINITIONS) {
         const existing = groups.get(token.group) ?? [];
         existing.push(token);

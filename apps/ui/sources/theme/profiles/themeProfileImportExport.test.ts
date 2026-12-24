@@ -171,6 +171,37 @@ describe('theme profile import/export', () => {
         }
     });
 
+    it('takes the terminal colors of an imported VS Code theme, and leaves the ones it does not name to the base theme', () => {
+        const json = JSON.stringify({
+            name: 'Terminal Theme',
+            type: 'dark',
+            colors: {
+                'editor.background': '#101010',
+                'terminal.ansiBlack': '#010101',
+                'terminal.ansiRed': '#aa0000',
+                'terminal.ansiBrightBlack': '#444444',
+                'terminal.ansiBrightRed': '#ff5555',
+                'terminal.ansiBrightWhite': '#fefefe',
+            },
+        });
+
+        const result = importThemeProfileFromJson(json, { now: '2026-05-12T00:00:00.000Z' });
+
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+            const terminalOverrides = Object.fromEntries(
+                Object.entries(result.profile.overrides.dark).filter(([tokenId]) => tokenId.startsWith('ansi.')),
+            );
+            expect(terminalOverrides).toEqual({
+                'ansi.black': '#010101',
+                'ansi.red': '#aa0000',
+                'ansi.brightBlack': '#444444',
+                'ansi.brightRed': '#ff5555',
+                'ansi.brightWhite': '#fefefe',
+            });
+        }
+    });
+
     it('exposes the supported import formats used by the import screen', () => {
         expect(getSupportedThemeProfileImportFormats().map((format) => format.id)).toEqual([
             'happier-theme-profile-json',

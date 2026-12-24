@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { lightTheme } from '@/theme';
+
+import { buildXtermTheme } from '../xtermTheme';
+
 describe('buildXtermWebViewHtml', () => {
     it('embeds the Xterm bundle when available and avoids CDN imports', async () => {
         vi.resetModules();
@@ -11,13 +15,7 @@ describe('buildXtermWebViewHtml', () => {
         const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
 
         const html = buildXtermWebViewHtml({
-            theme: {
-                backgroundColor: '#000',
-                textColor: '#fff',
-                cursorColor: '#fff',
-                selectionBackgroundColor: '#222',
-                isDark: true,
-            },
+            theme: buildXtermTheme(lightTheme.colors),
             fontSizePx: 14,
             lineHeightPx: 18,
             maxChunkBytes: 64_000,
@@ -39,13 +37,7 @@ describe('buildXtermWebViewHtml', () => {
         const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
 
         const html = buildXtermWebViewHtml({
-            theme: {
-                backgroundColor: '#000',
-                textColor: '#fff',
-                cursorColor: '#fff',
-                selectionBackgroundColor: '#222',
-                isDark: true,
-            },
+            theme: buildXtermTheme(lightTheme.colors),
             fontSizePx: 14,
             lineHeightPx: 18,
             maxChunkBytes: 64_000,
@@ -65,13 +57,7 @@ describe('buildXtermWebViewHtml', () => {
         const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
 
         const html = buildXtermWebViewHtml({
-            theme: {
-                backgroundColor: '#000',
-                textColor: '#fff',
-                cursorColor: '#fff',
-                selectionBackgroundColor: '#222',
-                isDark: true,
-            },
+            theme: buildXtermTheme(lightTheme.colors),
             fontSizePx: 14,
             lineHeightPx: 18,
             maxChunkBytes: 64_000,
@@ -93,13 +79,7 @@ describe('buildXtermWebViewHtml', () => {
         const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
 
         const html = buildXtermWebViewHtml({
-            theme: {
-                backgroundColor: '#000',
-                textColor: '#fff',
-                cursorColor: '#fff',
-                selectionBackgroundColor: '#222',
-                isDark: true,
-            },
+            theme: buildXtermTheme(lightTheme.colors),
             fontSizePx: 14,
             lineHeightPx: 18,
             maxChunkBytes: 64_000,
@@ -119,13 +99,7 @@ describe('buildXtermWebViewHtml', () => {
         const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
 
         const html = buildXtermWebViewHtml({
-            theme: {
-                backgroundColor: '#000',
-                textColor: '#fff',
-                cursorColor: '#fff',
-                selectionBackgroundColor: '#222',
-                isDark: true,
-            },
+            theme: buildXtermTheme(lightTheme.colors),
             fontSizePx: 14,
             lineHeightPx: 18,
             maxChunkBytes: 64_000,
@@ -149,13 +123,7 @@ describe('buildXtermWebViewHtml', () => {
         const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
 
         const html = buildXtermWebViewHtml({
-            theme: {
-                backgroundColor: '#000',
-                textColor: '#fff',
-                cursorColor: '#fff',
-                selectionBackgroundColor: '#222',
-                isDark: true,
-            },
+            theme: buildXtermTheme(lightTheme.colors),
             fontSizePx: 14,
             lineHeightPx: 18,
             maxChunkBytes: 64_000,
@@ -178,13 +146,7 @@ describe('buildXtermWebViewHtml', () => {
         const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
 
         const html = buildXtermWebViewHtml({
-            theme: {
-                backgroundColor: '#000',
-                textColor: '#fff',
-                cursorColor: '#fff',
-                selectionBackgroundColor: '#222',
-                isDark: true,
-            },
+            theme: buildXtermTheme(lightTheme.colors),
             fontSizePx: 14,
             lineHeightPx: 18,
             maxChunkBytes: 64_000,
@@ -206,13 +168,7 @@ describe('buildXtermWebViewHtml', () => {
         const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
 
         const html = buildXtermWebViewHtml({
-            theme: {
-                backgroundColor: '#000',
-                textColor: '#fff',
-                cursorColor: '#fff',
-                selectionBackgroundColor: '#222',
-                isDark: true,
-            },
+            theme: buildXtermTheme(lightTheme.colors),
             fontSizePx: 14,
             lineHeightPx: 18,
             maxChunkBytes: 64_000,

@@ -396,6 +396,8 @@ describe('built-in theme profiles', () => {
         expect(BUILT_IN_THEME_PROFILES.map((definition) => definition.presetId)).toEqual([
             'claudeCodeDark',
             'claudeCodeLight',
+            'calmDark',
+            'calmLight',
             'premiumDark',
             'pitchDark',
             'sunsetDark',

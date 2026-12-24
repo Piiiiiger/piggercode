@@ -1,10 +1,7 @@
-import type { ThemePreference } from '@/components/ui/layout/statusBarStyle';
-import { localSettingsDefaults, type LocalSettings } from '@/sync/domains/settings/localSettings';
 import { THEME_PROFILE_ID_PREFIX, THEME_PROFILE_MAX_PROFILES } from '@/theme/profiles/themeProfileConstants';
 import { isReservedThemeProfileId, isRouteSafeThemeProfileId, sanitizeThemeProfileName, sanitizeThemeProfileOverridesForV1TrustBoundary } from '@/theme/profiles/themeProfileImportExport';
 import { inferThemeProfileAssetAppearance, isThemeProfileAssetAppearance } from '@/theme/profiles/themeProfileAssetAppearance';
-import type { ThemeProfileMode, ThemeProfilesLocalStateV1, ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
-import { activateThemeProfile } from '@/theme/profiles/themeProfileRuntime';
+import type { ThemeProfilesLocalStateV1, ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 import { clearActiveThemeProfileReferences } from '@/theme/profiles/themeProfilePersistence';
 
 export const createThemeProfileId = (): string => {
@@ -65,41 +62,4 @@ export const removeThemeProfile = (
 ): ThemeProfilesLocalStateV1 => ({
     ...clearActiveThemeProfileReferences(state, profileId),
     profiles: state.profiles.filter((entry) => entry.id !== profileId),
-});
-
-export const activateThemeProfileFromSettingsScreen = async (input: Readonly<{
-    profileId: string | null;
-    profileMode?: ThemeProfileMode | 'all';
-    themePreference: ThemePreference;
-    nextThemePreference?: ThemePreference;
-    themeProfiles: ThemeProfilesLocalStateV1;
-    setThemePreference?: (themePreference: ThemePreference) => void;
-    setThemeProfiles: (state: ThemeProfilesLocalStateV1) => void;
-    forceAnimate?: boolean;
-    reduceMotion?: boolean;
-}>): Promise<void> => {
-    await activateThemeProfile({
-        profileId: input.profileId,
-        profileMode: input.profileMode,
-        themePreference: input.nextThemePreference,
-        forceAnimate: input.forceAnimate,
-        reduceMotion: input.reduceMotion,
-        loadLocalSettings: () => ({
-            themePreference: input.themePreference,
-            themeProfiles: input.themeProfiles,
-        }),
-        saveLocalSettings: (settings: LocalSettings) => {
-            input.setThemePreference?.(settings.themePreference);
-            input.setThemeProfiles(settings.themeProfiles);
-        },
-    });
-};
-
-export const buildLocalSettingsForThemeProfiles = (input: Readonly<{
-    themePreference: ThemePreference;
-    themeProfiles: ThemeProfilesLocalStateV1;
-}>): LocalSettings => ({
-    ...localSettingsDefaults,
-    themePreference: input.themePreference,
-    themeProfiles: input.themeProfiles,
 });

@@ -318,11 +318,16 @@ describe('Appearance settings theme preference', () => {
         });
     });
 
-    it('opens theme profile management from the theme group', async () => {
+    it('names the themes in use on the row that opens the theme store', async () => {
+        shared.settingsState.themePreference = 'adaptive';
+        shared.settingsState.themeProfiles = { activeProfileIds: { light: 'calmLight', dark: 'tokyoNight' }, profiles: [] };
         const mod = await import('@/app/(app)/settings/appearance');
         const screen = await renderSettingsView(React.createElement(mod.default), {
             flushOptions: { cycles: 0 },
         });
+
+        expect(screen.findByTestId('settings-appearance-themeProfiles')?.props.detail)
+            .toBe('settingsAppearance.themeProfiles.pairs.calm / settingsAppearance.themeProfiles.presets.tokyoNight');
 
         await act(async () => {
             screen.pressByTestId('settings-appearance-themeProfiles');

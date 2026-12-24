@@ -161,6 +161,26 @@ const buildExternalThemeOverlays = (mode: ThemeProfileMode): Readonly<{
         }
 );
 
+/** VS Code's name for each of the terminal's 16 colors. */
+const VS_CODE_TERMINAL_COLOR_KEYS: Readonly<Record<string, string>> = {
+    'ansi.black': 'terminal.ansiBlack',
+    'ansi.red': 'terminal.ansiRed',
+    'ansi.green': 'terminal.ansiGreen',
+    'ansi.yellow': 'terminal.ansiYellow',
+    'ansi.blue': 'terminal.ansiBlue',
+    'ansi.magenta': 'terminal.ansiMagenta',
+    'ansi.cyan': 'terminal.ansiCyan',
+    'ansi.white': 'terminal.ansiWhite',
+    'ansi.brightBlack': 'terminal.ansiBrightBlack',
+    'ansi.brightRed': 'terminal.ansiBrightRed',
+    'ansi.brightGreen': 'terminal.ansiBrightGreen',
+    'ansi.brightYellow': 'terminal.ansiBrightYellow',
+    'ansi.brightBlue': 'terminal.ansiBrightBlue',
+    'ansi.brightMagenta': 'terminal.ansiBrightMagenta',
+    'ansi.brightCyan': 'terminal.ansiBrightCyan',
+    'ansi.brightWhite': 'terminal.ansiBrightWhite',
+};
+
 const buildThemeProfileOverridesFromVsCodeTheme = (theme: Record<string, unknown>, mode: ThemeProfileMode): ThemeProfileV1['overrides'] => {
     const colors = isRecord(theme.colors) ? theme.colors : {};
     const overlay = buildExternalThemeOverlays(mode);
@@ -296,6 +316,10 @@ const buildThemeProfileOverridesFromVsCodeTheme = (theme: Record<string, unknown
     setOverride(overrides, 'overlay.scrimWizard', mode === 'dark' ? 'rgba(25,23,36,0.80)' : 'rgba(0,0,0,0.42)');
     setOverride(overrides, 'overlay.foreground', textPrimary);
     setOverride(overrides, 'overlay.secondaryForeground', textSecondary);
+
+    for (const [tokenId, vsCodeKey] of Object.entries(VS_CODE_TERMINAL_COLOR_KEYS)) {
+        setOverride(overrides, tokenId, pickString(colors, [vsCodeKey]));
+    }
 
     assignTokenColors(theme.tokenColors, overrides);
     assignSemanticTokenColors(theme.semanticTokenColors, overrides);

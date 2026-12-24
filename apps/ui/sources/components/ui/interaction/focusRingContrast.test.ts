@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { darkTheme, lightTheme } from '@/theme';
+import { getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
+import { resolveThemeProfile } from '@/theme/profiles/resolveThemeProfile';
 import { parseThemeColor, themeContrastRatioOverLayers } from '@/theme/themeContrastMath';
 import {
     getEditableThemeColorTokenDefinition,
@@ -48,6 +50,8 @@ const DARK_BACKDROPS: Readonly<Record<string, readonly string[]>> = {
 const THEMES = [
     ['light', lightTheme, LIGHT_BACKDROPS],
     ['dark', darkTheme, DARK_BACKDROPS],
+    ['calmLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('calmLight')?.profile ?? null }), LIGHT_BACKDROPS],
+    ['calmDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('calmDark')?.profile ?? null }), DARK_BACKDROPS],
 ] as const;
 
 function readLayer(theme: typeof lightTheme, layer: string): string {

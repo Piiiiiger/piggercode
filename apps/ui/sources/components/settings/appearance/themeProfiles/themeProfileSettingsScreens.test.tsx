@@ -8,7 +8,6 @@ import { THEME_PROFILE_MAX_PROFILES } from '@/theme/profiles/themeProfileConstan
 import type { ThemeProfilesLocalStateV1, ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 import { exportThemeProfileToJson } from '@/theme/profiles/themeProfileImportExport';
 import { getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
-import type { ItemAction } from '@/components/ui/lists/itemActions';
 
 const testGlobal = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean };
 testGlobal.IS_REACT_ACT_ENVIRONMENT = true;
@@ -163,23 +162,10 @@ const findPresetDropdown = async (screen: Awaited<ReturnType<typeof renderSettin
         .find((node: any) => node.props?.itemTrigger?.title === 'settingsAppearance.themeProfiles.presetSource');
 };
 
-const findBuiltInThemesDropdown = async (screen: Awaited<ReturnType<typeof renderSettingsView>>) => {
-    const { DropdownMenu } = await import('@/components/ui/forms/dropdown/DropdownMenu');
-    return screen.findAllByType(DropdownMenu as any)
-        .find((node: any) => node.props?.itemTrigger?.title === 'settingsAppearance.themeProfiles.builtInGroup');
-};
-
 const findAssetAppearanceDropdown = async (screen: Awaited<ReturnType<typeof renderSettingsView>>) => {
     const { DropdownMenu } = await import('@/components/ui/forms/dropdown/DropdownMenu');
     return screen.findAllByType(DropdownMenu as any)
         .find((node: any) => node.props?.itemTrigger?.title === 'settingsAppearance.themeProfiles.assetAppearance');
-};
-
-const findRowActionsInNode = (node: React.ReactNode): ItemAction[] => {
-    if (!React.isValidElement(node)) return [];
-    const props = node.props as { actions?: ItemAction[]; children?: React.ReactNode };
-    if (Array.isArray(props.actions)) return props.actions;
-    return React.Children.toArray(props.children).flatMap(findRowActionsInNode);
 };
 
 async function renderProfilesScreen() {
@@ -234,95 +220,93 @@ afterEach(() => {
     });
 });
 
-describe('Theme profile settings screen', () => {
-    it('renders built-in themes in a management dropdown and shows custom themes only when they exist', async () => {
+describe('Theme store', () => {
+    const cardIds = (screen: Awaited<ReturnType<typeof renderSettingsView>>): string[] => [
+        ...new Set(screen.findAll((node) => /^settings-theme-store-[A-Za-z_]+$/.test(String(node.props?.testID ?? '')))
+            .map((node) => String(node.props.testID).replace('settings-theme-store-', ''))),
+    ];
+    const cardLabel = (screen: Awaited<ReturnType<typeof renderSettingsView>>, id: string): unknown => (
+        screen.findByTestId(`settings-theme-store-${id}`)?.props.accessibilityLabel
+    );
+    const text = (key: string) => `settingsAppearance.themeProfiles.${key}`;
+
+    it('shows one card per theme, own themes first', async () => {
         setThemeProfiles({ activeProfileIds: { light: null, dark: null }, profiles: [baseProfile('theme_ocean')] });
         const screen = await renderProfilesScreen();
 
-        expect(screen.findByTestId('settings-theme-profiles-screen')).not.toBeNull();
-        expect(screen.findByTestId('settings-theme-profile-built-in-dropdown-trigger')).not.toBeNull();
-        expect(screen.findByTestId('settings-theme-profile-built-in-premiumDark')).toBeNull();
-        expect(screen.findByTestId('settings-theme-profile-custom-theme_ocean')).not.toBeNull();
-        expect(screen.findByTestId('settings-theme-selector-trigger')).toBeNull();
-
-        const builtInDropdown = await findBuiltInThemesDropdown(screen);
-        expect(builtInDropdown?.props.items.map((item: { id: string }) => item.id)).toEqual([
-            'light',
-            'dark',
-            'claudeCodeDark',
-            'claudeCodeLight',
-            'premiumDark',
-            'pitchDark',
-            'sunsetDark',
-            'tokyoNight',
-            'nightDark',
-            'classicDark',
-            'catppuccinMocha',
-            'catppuccinMacchiato',
-            'catppuccinFrappe',
-            'oneDarkPro',
-            'monokaiPro',
-            'githubDark',
-            'darkModern',
-            'graphiteDark',
-            'premiumLight',
-            'paperLight',
-            'catppuccinLatte',
-            'githubLight',
+        expect(cardIds(screen)).toEqual([
+            'theme_ocean',
+            'claudeCode', 'calm', 'original', 'crisp', 'github', 'catppuccin',
+            'pitchDark', 'sunsetDark', 'tokyoNight', 'nightDark', 'classicDark', 'catppuccinMacchiato', 'catppuccinFrappe',
+            'oneDarkPro', 'monokaiPro', 'darkModern', 'graphiteDark', 'paperLight',
         ]);
+        expect(screen.findByTestId('settings-theme-duplicate-theme_ocean')).not.toBeNull();
+        expect(screen.findByTestId('settings-theme-duplicate-calm')).toBeNull();
     });
 
-    it('does not render a custom themes section when there are no custom profiles', async () => {
+    it('tells the name, the looks and the use of a theme without relying on the picture', async () => {
+        setThemeProfiles({ activeProfileIds: { light: 'calmLight', dark: 'tokyoNight' }, profiles: [] });
         const screen = await renderProfilesScreen();
 
-        expect(screen.findByTestId('settings-theme-profile-custom-empty')).toBeNull();
-        expect(screen.findByTestId('settings-theme-profile-create')).not.toBeNull();
+        expect(cardLabel(screen, 'calm')).toBe([text('pairs.calm'), text('looks.both'), text('use.now')].join(', '));
+        expect(cardLabel(screen, 'tokyoNight')).toBe([text('presets.tokyoNight'), text('looks.dark'), text('use.dark')].join(', '));
+        expect(cardLabel(screen, 'paperLight')).toBe([text('presets.paperLight'), text('looks.light')].join(', '));
     });
 
-    it('activates a built-in theme from the built-in dropdown without storing it as a custom profile', async () => {
+    it('puts a theme to use at a tap, without storing it as an own theme', async () => {
         const screen = await renderProfilesScreen();
 
-        const builtInDropdown = await findBuiltInThemesDropdown(screen);
+        await screen.pressByTestIdAsync('settings-theme-store-calm');
 
-        await act(async () => {
-            builtInDropdown!.props.onSelect('premiumDark');
-        });
-
-        expect(getThemeProfiles().profiles).toEqual([]);
-        expect(getThemeProfiles().activeProfileIds).toEqual({ light: null, dark: 'premiumDark' });
+        expect(getThemeProfiles()).toEqual({ activeProfileIds: { light: 'calmLight', dark: 'calmDark' }, profiles: [] });
         expect(shared.settingsState.themePreference).toBe('light');
         expect(shared.updateTheme).toHaveBeenCalled();
     });
 
-    it('duplicates a built-in theme from row actions and opens its editor', async () => {
+    it('shows a dark theme that was tapped in light mode', async () => {
         const screen = await renderProfilesScreen();
-        const builtInDropdown = await findBuiltInThemesDropdown(screen);
-        const premiumDarkItem = builtInDropdown!.props.items.find((item: { id: string }) => item.id === 'premiumDark');
-        const duplicateAction = findRowActionsInNode(premiumDarkItem.rightElement).find((action) => action.id === 'duplicate-premiumDark');
-        expect(duplicateAction?.onPress).toBeTypeOf('function');
 
-        await act(async () => {
-            duplicateAction?.onPress?.();
-        });
+        await screen.pressByTestIdAsync('settings-theme-store-tokyoNight');
 
-        const [clone] = getThemeProfiles().profiles;
-        expect(clone?.id).not.toBe('premiumDark');
-        expect(clone?.overrides.dark['background.canvas']).toBeDefined();
+        expect(getThemeProfiles().activeProfileIds).toEqual({ light: null, dark: 'tokyoNight' });
+        expect(shared.settingsState.themePreference).toBe('dark');
+        expect(shared.setTheme).toHaveBeenLastCalledWith('dark');
+    });
+
+    it('switches between light, dark and the system without changing the themes', async () => {
+        setThemeProfiles({ activeProfileIds: { light: 'calmLight', dark: 'tokyoNight' }, profiles: [] });
+        const screen = await renderProfilesScreen();
+
+        await screen.pressByTestIdAsync('settings-theme-store-mode:adaptive');
+
+        expect(shared.settingsState.themePreference).toBe('adaptive');
+        expect(getThemeProfiles().activeProfileIds).toEqual({ light: 'calmLight', dark: 'tokyoNight' });
+        expect(shared.setAdaptiveThemes).toHaveBeenLastCalledWith(true);
+    });
+
+    it('duplicates an own theme and opens the copy', async () => {
+        const ocean = baseProfile('ocean', { light: { 'background.canvas': '#fafafa' }, dark: {} });
+        setThemeProfiles({ activeProfileIds: { light: null, dark: null }, profiles: [ocean] });
+        const screen = await renderProfilesScreen();
+
+        await screen.pressByTestIdAsync('settings-theme-duplicate-ocean');
+
+        const [, copy] = getThemeProfiles().profiles;
+        expect(copy?.id).not.toBe('ocean');
+        expect(copy?.overrides.light['background.canvas']).toBe('#fafafa');
         expect(shared.routerPush).toHaveBeenCalledWith({
             pathname: '/settings/appearance/themes/[profileId]',
-            params: { profileId: clone?.id },
+            params: { profileId: copy?.id },
         });
     });
 
-    it('disables profile creation and duplicate actions after the profile limit is reached', async () => {
+    it('offers no further own themes once the limit is reached', async () => {
         setThemeProfiles({ activeProfileIds: { light: null, dark: null }, profiles: maxProfiles() });
         const screen = await renderProfilesScreen();
-        const builtInDropdown = await findBuiltInThemesDropdown(screen);
-        const premiumDarkItem = builtInDropdown!.props.items.find((item: { id: string }) => item.id === 'premiumDark');
 
         expect(screen.findByTestId('settings-theme-profile-create')?.props.disabled).toBe(true);
-        expect(screen.findByTestId('settings-theme-duplicate-premiumDark')).toBeNull();
-        expect(findRowActionsInNode(premiumDarkItem.rightElement)).toEqual([]);
+        expect(screen.findByTestId('settings-theme-duplicate-theme_0')).toBeNull();
+        expect(screen.findByTestId('settings-theme-edit-theme_0')).not.toBeNull();
     });
 
     it('opens a new unsaved theme editor from the actions group', async () => {
@@ -337,9 +321,10 @@ describe('Theme profile settings screen', () => {
         });
     });
 
-    it('keeps custom theme management controls in row actions', async () => {
+    it('opens an own theme in the editor', async () => {
         setThemeProfiles({ activeProfileIds: { light: null, dark: null }, profiles: [baseProfile('ocean')] });
         const screen = await renderProfilesScreen();
+
         await screen.pressByTestIdAsync('settings-theme-edit-ocean');
 
         expect(shared.routerPush).toHaveBeenCalledWith({
@@ -348,12 +333,15 @@ describe('Theme profile settings screen', () => {
         });
     });
 
-    it('deletes a custom theme from row actions after confirmation', async () => {
+    it('deletes an own theme after confirmation and stops using it', async () => {
         setThemeProfiles({ activeProfileIds: { light: 'ocean', dark: 'ocean' }, profiles: [baseProfile('ocean')] });
         const screen = await renderProfilesScreen();
-        await screen.pressByTestIdAsync('settings-theme-delete-ocean');
 
-        expect(shared.modalConfirm).toHaveBeenCalled();
+        shared.modalConfirm.mockResolvedValueOnce(false);
+        await screen.pressByTestIdAsync('settings-theme-delete-ocean');
+        expect(getThemeProfiles().profiles).toHaveLength(1);
+
+        await screen.pressByTestIdAsync('settings-theme-delete-ocean');
         expect(getThemeProfiles()).toEqual({ activeProfileIds: { light: null, dark: null }, profiles: [] });
     });
 });
@@ -369,8 +357,8 @@ describe('Theme profile editor', () => {
         expect(screen.findByTestId('settings-theme-color-token-dark-background.canvas')).not.toBeNull();
         expect(screen.findRowByTitle('Canvas background')?.props.subtitle).toBe('App, root, screen, and settings-list backdrop color.');
         expect(screen.findRowByTitle('settingsAppearance.themeProfiles.groups.composer')).not.toBeNull();
+        expect(screen.findRowByTitle('settingsAppearance.themeProfiles.groups.ansi')).not.toBeNull();
         expect(screen.findByTestId('settings-theme-editor-mode:dark')).toBeNull();
-        expect(screen.findRowByTitle('settingsAppearance.themeProfiles.editorMode')).toBeNull();
     });
 
     it('renders profile name as an inline transparent text field', async () => {
@@ -666,7 +654,7 @@ describe('Theme profile import and export screens', () => {
     it('shows the supported import formats hint on the import screen', async () => {
         const screen = await renderImportScreen();
 
-        expect(screen.getTextContent()).toContain('Supported formats: Happier theme profile JSON, VS Code theme JSON');
+        expect(screen.getTextContent()).toContain('Supported formats: PiggerCode theme JSON, VS Code theme JSON');
     });
 
     it('keeps import warnings visible before leaving the import screen', async () => {

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,23 +32,22 @@ vi.mock('react-native-webview', () => ({
     }),
 }));
 
+/** The app theme the terminal reads; null is the test theme. */
+const appTheme = vi.hoisted(() => ({ current: null as unknown }));
+
 vi.mock('react-native-unistyles', async () => {
     const { createUnistylesMock } = await import('@/dev/testkit/mocks/unistyles');
-    return createUnistylesMock({
-        theme: {
-            dark: true,
-            colors: {
-                surface: '#000',
-                text: '#fff',
-                surfaceSelected: '#222',
-                divider: '#333',
-            },
-        },
-    });
+    const unistyles = await createUnistylesMock();
+    return {
+        ...unistyles,
+        useUnistyles: () => (appTheme.current ? { ...unistyles.useUnistyles(), theme: appTheme.current } : unistyles.useUnistyles()),
+    };
 });
 
 import { encodeChunkedEnvelope } from '@/components/ui/webview/bridge/chunkedBridge';
+import { darkTheme, lightTheme } from '@/theme';
 
+import { buildXtermTheme } from '../xtermTheme';
 import { XtermWebViewSurface } from './XtermWebViewSurface.native';
 import { renderScreen } from '@/dev/testkit';
 
@@ -73,6 +72,10 @@ function findPostedEnvelopeByType(type: string): any {
 }
 
 describe('XtermWebViewSurface (native)', () => {
+    beforeEach(() => {
+        appTheme.current = null;
+    });
+
     it('buffers writes until ready and forwards input/resize', async () => {
         postMessageSpy.mockClear();
         lastWebViewProps = null;
@@ -238,56 +241,92 @@ describe('XtermWebViewSurface (native)', () => {
         expect(onInput).toHaveBeenCalledWith('chunked');
     });
 
-    it('re-buffers writes after the webview html changes until ready fires again', async () => {
-        postMessageSpy.mockClear();
-        lastWebViewProps = null;
-        webViewRenderCount = 0;
+    describe('when the theme or the font size changes', () => {
+        const surface = (ref: React.RefObject<any>, props: Partial<React.ComponentProps<typeof XtermWebViewSurface>> = {}) => (
+            React.createElement(XtermWebViewSurface, {
+                ref,
+                fontSize: 12,
+                lineHeightPx: 18,
+                onInput: vi.fn(),
+                onResize: vi.fn(),
+                onReady: vi.fn(),
+                bridgeMaxChunkBytes: 64_000,
+                ...props,
+            })
+        );
 
-        const onInput = vi.fn();
-        const onResize = vi.fn();
-        const onReady = vi.fn();
-        const ref = React.createRef<any>();
-
-        let tree!: renderer.ReactTestRenderer;
-        tree = (await renderScreen(React.createElement(XtermWebViewSurface, {
-                    ref,
-                    fontSize: 12,
-                    lineHeightPx: 18,
-                    onInput,
-                    onResize,
-                    onReady,
-                    bridgeMaxChunkBytes: 64_000,
-                }))).tree;
-
-        emitEnvelope({ v: 1, type: 'ready', payload: { cols: 80, rows: 24 } });
-        postMessageSpy.mockClear();
-
-        await act(async () => {
-            tree.update(
-                React.createElement(XtermWebViewSurface, {
-                    ref,
-                    fontSize: 14,
-                    lineHeightPx: 21,
-                    onInput,
-                    onResize,
-                    onReady,
-                    bridgeMaxChunkBytes: 64_000,
-                }),
-            );
+        beforeEach(() => {
+            postMessageSpy.mockClear();
+            lastWebViewProps = null;
+            webViewRenderCount = 0;
         });
 
-        ref.current.write('after-reload');
-        expect(findPostedEnvelopeByType('write')).toBeNull();
+        it('recolors the running terminal in place: same page, no new start, and output goes on at once', async () => {
+            const ref = React.createRef<any>();
+            appTheme.current = lightTheme;
+            const { tree } = await renderScreen(surface(ref));
+            const startPage = lastWebViewProps.source.html;
+            emitEnvelope({ v: 1, type: 'ready', payload: { cols: 80, rows: 24 } });
+            postMessageSpy.mockClear();
 
-        emitEnvelope({ v: 1, type: 'ready', payload: { cols: 80, rows: 24 } });
+            appTheme.current = darkTheme;
+            await act(async () => {
+                tree.update(surface(ref));
+            });
 
-        expect(findPostedEnvelopeByType('write')).toEqual(
-            expect.objectContaining({
-                v: 1,
-                type: 'write',
-                payload: { data: 'after-reload' },
-            }),
-        );
+            expect(lastWebViewProps.source.html).toBe(startPage);
+            expect(findPostedEnvelopeByType('setTheme')?.payload).toEqual(buildXtermTheme(darkTheme.colors));
+            ref.current.write('goes on');
+            expect(findPostedEnvelopeByType('write')?.payload).toEqual({ data: 'goes on' });
+        });
+
+        it('resizes the font of the running terminal in place', async () => {
+            const ref = React.createRef<any>();
+            const { tree } = await renderScreen(surface(ref));
+            const startPage = lastWebViewProps.source.html;
+            emitEnvelope({ v: 1, type: 'ready', payload: { cols: 80, rows: 24 } });
+            postMessageSpy.mockClear();
+
+            await act(async () => {
+                tree.update(surface(ref, { fontSize: 14, lineHeightPx: 21 }));
+            });
+
+            expect(lastWebViewProps.source.html).toBe(startPage);
+            expect(findPostedEnvelopeByType('setFontSize')?.payload).toEqual({ fontSizePx: 14, lineHeight: 1.5 });
+            ref.current.write('goes on');
+            expect(findPostedEnvelopeByType('write')?.payload).toEqual({ data: 'goes on' });
+        });
+
+        it('sends a change made while the page was still starting once the page is ready', async () => {
+            const ref = React.createRef<any>();
+            appTheme.current = lightTheme;
+            const { tree } = await renderScreen(surface(ref));
+
+            appTheme.current = darkTheme;
+            await act(async () => {
+                tree.update(surface(ref));
+            });
+            expect(findPostedEnvelopeByType('setTheme')).toBeNull();
+
+            emitEnvelope({ v: 1, type: 'ready', payload: { cols: 80, rows: 24 } });
+            expect(findPostedEnvelopeByType('setTheme')?.payload).toEqual(buildXtermTheme(darkTheme.colors));
+        });
+
+        it('starts a page rebuilt after a failed start with the colors of that moment', async () => {
+            const ref = React.createRef<any>();
+            appTheme.current = lightTheme;
+            const { tree } = await renderScreen(surface(ref));
+
+            appTheme.current = darkTheme;
+            await act(async () => {
+                tree.update(surface(ref));
+            });
+            await act(async () => {
+                emitEnvelope({ v: 1, type: 'bootError', payload: { code: 'terminal_boot_failed' } });
+            });
+
+            expect(lastWebViewProps.source.html).toContain(JSON.stringify(buildXtermTheme(darkTheme.colors)));
+        });
     });
 
     it('reloads the WebView once when the embedded terminal reports a boot error', async () => {

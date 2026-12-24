@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { darkTheme, lightTheme, type Theme } from '@/theme';
-import { localSettingsDefaults, type LocalSettings } from '@/sync/domains/settings/localSettings';
+import type { ThemePreferenceChangeInput } from '@/components/settings/appearance/themePreferenceTransition';
 import {
-    activateThemeProfile,
     applyThemeRuntimeSelection,
+    changeThemeSelection,
     resolveEffectiveThemeRuntimeBackground,
     resolveThemeRuntimeStartupThemes,
     resolveThemeRuntimeThemes,
+    type ThemeSelection,
 } from './themeProfileRuntime';
 import { getBuiltInThemeProfileDefinition } from './builtInThemeProfiles';
+import { setActiveThemeProfileForMode } from './themeProfilePersistence';
 import type { ThemeProfilesLocalStateV1 } from './themeProfileTypes';
 
 const profileState: ThemeProfilesLocalStateV1 = {
@@ -289,129 +291,92 @@ describe('theme profile runtime', () => {
         expect(finalDarkUpdater?.(profileState)).toBe(darkTheme);
     });
 
-    it('activates profiles through the theme transition path with forced animation', async () => {
-        const saveLocalSettings = vi.fn();
-        const runThemePreferenceChange = vi.fn(async (input: { mutation: () => void; forceAnimate?: boolean; reduceMotion: boolean }) => {
-            input.mutation();
-        });
+    const selection = (overrides: Partial<ThemeSelection> = {}): ThemeSelection => ({
+        themePreference: 'light',
+        themeProfiles: profileState,
+        ...overrides,
+    });
 
-        await activateThemeProfile({
-            profileId: 'ocean',
-            forceAnimate: true,
+    it('saves a change and shows it, both inside the theme transition', async () => {
+        const saveSelection = vi.fn();
+        const applySelection = vi.fn();
+        const setStatusBarStyle = vi.fn();
+        let runMutation = () => {};
+        const runThemePreferenceChange = vi.fn(async (input: ThemePreferenceChangeInput) => {
+            runMutation = input.mutation;
+        });
+        const next = selection({ themePreference: 'dark' });
+
+        await changeThemeSelection({
+            change: (current) => ({ ...current, themePreference: 'dark' }),
+            loadSelection: () => selection(),
+            saveSelection,
+            animate: true,
             reduceMotion: false,
             systemTheme: 'light',
             platform: 'web',
-            loadLocalSettings: () => ({
-                themePreference: 'light',
-                themeProfiles: profileState,
-            }),
-            saveLocalSettings,
             runThemePreferenceChange,
-            applySelection: vi.fn(),
-            setStatusBarStyle: vi.fn(),
+            applySelection,
+            setStatusBarStyle,
         });
 
         expect(runThemePreferenceChange).toHaveBeenCalledWith(expect.objectContaining({
             currentPreference: 'light',
-            nextPreference: 'light',
+            nextPreference: 'dark',
             forceAnimate: true,
             reduceMotion: false,
         }));
-        expect(saveLocalSettings).toHaveBeenCalledWith(expect.objectContaining({
-            themeProfiles: expect.objectContaining({
-                activeProfileIds: { light: 'ocean', dark: 'ocean' },
-            }),
-        }));
+        expect(saveSelection).not.toHaveBeenCalled();
+
+        runMutation();
+
+        expect(saveSelection).toHaveBeenCalledWith(next);
+        expect(applySelection).toHaveBeenCalledWith({ ...next, systemTheme: 'light' });
+        expect(setStatusBarStyle).toHaveBeenCalledWith('light', true);
     });
 
-    it('merges profile activation with the latest local settings inside the transition mutation', async () => {
-        let currentSettings: LocalSettings = {
-            ...localSettingsDefaults,
-            themePreference: 'light' as const,
-            themeProfiles: profileState,
-            uiFontScale: 1,
-        };
-        const saveLocalSettings = vi.fn((nextSettings: LocalSettings) => {
-            currentSettings = nextSettings;
-        });
-        const runThemePreferenceChange = vi.fn(async (input: { mutation: () => void }) => {
-            currentSettings = { ...currentSettings, uiFontScale: 1.2 };
-            input.mutation();
-        });
-
-        await activateThemeProfile({
-            profileId: 'ocean',
-            forceAnimate: true,
+    it('keeps an earlier choice whose transition had not got to its turn yet', async () => {
+        let current = selection({ themeProfiles: { activeProfileIds: { light: null, dark: null }, profiles: [] } });
+        const waiting: Array<() => void> = [];
+        const change = (mode: 'light' | 'dark', id: string) => changeThemeSelection({
+            change: (latest) => ({ ...latest, themeProfiles: setActiveThemeProfileForMode(latest.themeProfiles, mode, id) }),
+            loadSelection: () => current,
+            saveSelection: (next) => { current = next; },
+            animate: true,
             reduceMotion: false,
             systemTheme: 'light',
             platform: 'web',
-            loadLocalSettings: () => currentSettings,
-            saveLocalSettings,
-            runThemePreferenceChange,
+            runThemePreferenceChange: async (input) => { waiting.push(input.mutation); },
             applySelection: vi.fn(),
             setStatusBarStyle: vi.fn(),
         });
 
-        expect(saveLocalSettings).toHaveBeenCalledWith(expect.objectContaining({
-            uiFontScale: 1.2,
-            themeProfiles: expect.objectContaining({
-                activeProfileIds: { light: 'ocean', dark: 'ocean' },
-            }),
-        }));
+        await change('light', 'calmLight');
+        await change('dark', 'nightDark');
+        waiting.forEach((mutation) => mutation());
+
+        expect(current.themeProfiles.activeProfileIds).toEqual({ light: 'calmLight', dark: 'nightDark' });
     });
 
-    it('activates built-in presets without adding them to the custom profile collection', async () => {
-        const saveLocalSettings = vi.fn();
-        const runThemePreferenceChange = vi.fn(async (input: { mutation: () => void }) => {
-            input.mutation();
-        });
+    it.each([
+        ['the device asks for less motion', { animate: true, reduceMotion: true }],
+        ['the change is not to be animated', { animate: false, reduceMotion: false }],
+    ])('has made the change when it returns, if %s', (_case, motion) => {
+        const saveSelection = vi.fn();
+        const applySelection = vi.fn();
 
-        await activateThemeProfile({
-            profileId: 'premiumDark',
-            forceAnimate: true,
-            reduceMotion: false,
-            systemTheme: 'dark',
-            loadLocalSettings: () => ({
-                themePreference: 'dark',
-                themeProfiles: { activeProfileIds: { light: null, dark: null }, profiles: [] },
-            }),
-            saveLocalSettings,
-            runThemePreferenceChange,
-            applySelection: vi.fn(),
+        void changeThemeSelection({
+            change: (current) => ({ ...current, themeProfiles: setActiveThemeProfileForMode(current.themeProfiles, 'light', null) }),
+            loadSelection: () => selection(),
+            saveSelection,
+            systemTheme: 'light',
+            platform: 'web',
+            applySelection,
             setStatusBarStyle: vi.fn(),
+            ...motion,
         });
 
-        expect(saveLocalSettings).toHaveBeenCalledWith(expect.objectContaining({
-            themeProfiles: {
-                activeProfileIds: { light: null, dark: 'premiumDark' },
-                profiles: [],
-            },
-        }));
-    });
-
-    it('keeps reduced motion authoritative for forced profile activation', async () => {
-        const runThemePreferenceChange = vi.fn(async (input: { mutation: () => void }) => {
-            input.mutation();
-        });
-
-        await activateThemeProfile({
-            profileId: 'ocean',
-            forceAnimate: true,
-            reduceMotion: true,
-            systemTheme: 'dark',
-            loadLocalSettings: () => ({
-                themePreference: 'dark',
-                themeProfiles: profileState,
-            }),
-            saveLocalSettings: vi.fn(),
-            runThemePreferenceChange,
-            applySelection: vi.fn(),
-            setStatusBarStyle: vi.fn(),
-        });
-
-        expect(runThemePreferenceChange).toHaveBeenCalledWith(expect.objectContaining({
-            forceAnimate: false,
-            reduceMotion: true,
-        }));
+        expect(saveSelection).toHaveBeenCalledOnce();
+        expect(applySelection).toHaveBeenCalledOnce();
     });
 });

@@ -188,12 +188,13 @@ const createCuratedBuiltInProfile = (
     profile: createBuiltInProfile(presetId, name, preferredMode, overrides),
 });
 
-const createDarkProfile = (presetId: BuiltInThemeProfilePresetId, name: string, palette: CuratedThemePalette): BuiltInThemeProfileDefinition => (
-    createCuratedBuiltInProfile(presetId, name, 'dark', { light: {}, dark: createCuratedThemeOverrides(palette) })
+/** `ownRoles` holds the colors for which a theme departs from the palette's usual mapping, or that the palette has no entry for. */
+const createDarkProfile = (presetId: BuiltInThemeProfilePresetId, name: string, palette: CuratedThemePalette, ownRoles: ThemeProfileColorOverrides = {}): BuiltInThemeProfileDefinition => (
+    createCuratedBuiltInProfile(presetId, name, 'dark', { light: {}, dark: { ...createCuratedThemeOverrides(palette), ...ownRoles } })
 );
 
-const createLightProfile = (presetId: BuiltInThemeProfilePresetId, name: string, palette: CuratedThemePalette): BuiltInThemeProfileDefinition => (
-    createCuratedBuiltInProfile(presetId, name, 'light', { light: createCuratedThemeOverrides(palette), dark: {} })
+const createLightProfile = (presetId: BuiltInThemeProfilePresetId, name: string, palette: CuratedThemePalette, ownRoles: ThemeProfileColorOverrides = {}): BuiltInThemeProfileDefinition => (
+    createCuratedBuiltInProfile(presetId, name, 'light', { light: { ...createCuratedThemeOverrides(palette), ...ownRoles }, dark: {} })
 );
 
 /**
@@ -215,6 +216,45 @@ export const CLAUDE_CODE_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[
         textPrimary: '#141413', textSecondary: '#3D3D3A', textTertiary: '#6B6A64', textLink: '#AE5630', textDestructive: '#AB2B3F', textPlaceholder: '#7A7973', textDisabled: '#A3A29B',
         activeBackground: 'rgba(201,100,66,0.10)', activeBorder: 'rgba(201,100,66,0.32)', activeForeground: '#AE5630', successForeground: '#2C7A39', successBackground: 'rgba(44,122,57,0.10)', successBorder: 'rgba(44,122,57,0.22)', warningForeground: '#966C1E', warningBackground: 'rgba(150,108,30,0.10)', warningBorder: 'rgba(150,108,30,0.22)', dangerForeground: '#AB2B3F', dangerBackground: 'rgba(171,43,63,0.10)', dangerBorder: 'rgba(171,43,63,0.22)', infoForeground: '#4A5BD8', infoBackground: 'rgba(87,105,247,0.10)', infoBorder: 'rgba(87,105,247,0.24)', neutralBackground: 'rgba(61,61,58,0.07)', neutralBorder: 'rgba(61,61,58,0.14)',
         buttonBackground: '#F0EEE6', buttonDisabled: '#E8E6DC', inputBackground: '#FFFFFF', switchActive: '#C96442', syntaxKeyword: '#AE5630', syntaxString: '#2C7A39', syntaxComment: '#7A7973', syntaxNumber: '#966C1E', syntaxFunction: '#4A5BD8', diffAddedForeground: '#1F6B30', diffRemovedForeground: '#9E2A3C', diffHunkForeground: '#3F51D8', permissionPlan: '#006666', permissionReadOnly: '#4A5BD8', overlayScrimSoft: 'rgba(20,20,19,0.20)', overlayScrim: 'rgba(20,20,19,0.34)', overlayScrimStrong: 'rgba(20,20,19,0.50)', overlayScrimWizard: 'rgba(20,20,19,0.42)',
+    }),
+] as const;
+
+/**
+ * Calm (安静): the shell is neutral gray, in the way of Linear or Zed, so the colors that are left stand out: the pig pink of
+ * links and unread sessions, and the state colors. Buttons and switches are ink on the page, not pink, and work in
+ * progress is gray, because it needs nobody. It brings its own terminal colors, readable on its own page.
+ */
+export const CALM_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
+    createDarkProfile('calmDark', 'Calm Dark', {
+        canvas: '#0F0F11', base: '#151518', inset: '#0B0B0D', elevated: '#1C1C20', selected: '#2B2B31', pressed: '#242429',
+        pressedOverlay: 'rgba(255,255,255,0.06)', sectionTint: 'rgba(255,255,255,0.014)', ripple: 'rgba(255,255,255,0.10)', borderDefault: 'rgba(255,255,255,0.08)', borderSurface: 'rgba(255,255,255,0.08)', borderStrong: 'rgba(255,255,255,0.16)', borderModal: 'rgba(255,255,255,0.12)', highlight: 'transparent',
+        textPrimary: '#EDEDF0', textSecondary: '#A6A6B0', textTertiary: '#92929D', textLink: '#FF9CAA', textDestructive: '#EC6A5E', textPlaceholder: '#83838E', textDisabled: '#62626C',
+        activeBackground: 'rgba(255,156,170,0.13)', activeBorder: 'rgba(255,156,170,0.36)', activeForeground: '#FF9CAA', successForeground: '#7CC592', successBackground: 'rgba(124,197,146,0.13)', successBorder: 'rgba(124,197,146,0.28)', warningForeground: '#DDB565', warningBackground: 'rgba(221,181,101,0.12)', warningBorder: 'rgba(221,181,101,0.26)', dangerForeground: '#EC6A5E', dangerBackground: 'rgba(236,106,94,0.14)', dangerBorder: 'rgba(236,106,94,0.30)', infoForeground: '#A6A6B0', infoBackground: 'rgba(166,166,176,0.10)', infoBorder: 'rgba(166,166,176,0.24)', neutralBackground: 'rgba(166,166,176,0.10)', neutralBorder: 'rgba(166,166,176,0.20)',
+        buttonBackground: '#28282E', buttonDisabled: '#3B3B44', inputBackground: '#1C1C20', switchActive: '#EDEDF0', syntaxKeyword: '#C6A3E6', syntaxString: '#7CC592', syntaxComment: '#83838E', syntaxNumber: '#DDB565', syntaxFunction: '#8DB2F2', diffAddedForeground: '#BFE6CB', diffRemovedForeground: '#F7C3BD', diffHunkForeground: '#A6A6B0', permissionPlan: '#7CC4CC', permissionReadOnly: '#8DB2F2', overlayScrimSoft: 'rgba(8,8,10,0.60)', overlayScrim: 'rgba(8,8,10,0.76)', overlayScrimStrong: 'rgba(8,8,10,0.88)', overlayScrimWizard: 'rgba(8,8,10,0.80)',
+    }, {
+        'border.subtle': 'rgba(255,255,255,0.05)', 'composer.chipTint': '#A6A6B0',
+        'state.active.onTint': '#FF9CAA', 'state.success.onTint': '#7CC592', 'state.warning.onTint': '#DDB565', 'state.danger.onTint': '#F58A7F', 'state.info.onTint': '#B4B4BE', 'state.neutral.onTint': '#B4B4BE',
+        'control.button.primary.background': '#EDEDF0', 'control.button.primary.foreground': '#151518',
+        'control.fab.background': '#EDEDF0', 'control.fab.backgroundPressed': '#D0D0D6', 'control.fab.foreground': '#151518',
+        'control.switch.thumb.active': '#151518', 'control.radio.active': '#EDEDF0',
+        'ansi.black': '#45454F', 'ansi.red': '#EC6A5E', 'ansi.green': '#7CC592', 'ansi.yellow': '#DDB565', 'ansi.blue': '#8DB2F2', 'ansi.magenta': '#C6A3E6', 'ansi.cyan': '#7CC4CC', 'ansi.white': '#D0D0D6',
+        'ansi.brightBlack': '#83838E', 'ansi.brightRed': '#F58A7F', 'ansi.brightGreen': '#98D8AB', 'ansi.brightYellow': '#EBCB86', 'ansi.brightBlue': '#A9C6F8', 'ansi.brightMagenta': '#D7BDF0', 'ansi.brightCyan': '#9AD6DC', 'ansi.brightWhite': '#F7F7F9',
+    }),
+    createLightProfile('calmLight', 'Calm Light', {
+        canvas: '#F5F5F7', base: '#FFFFFF', inset: '#F0F0F3', elevated: '#FFFFFF', selected: '#E5E5EA', pressed: '#EBEBEF',
+        pressedOverlay: 'rgba(0,0,0,0.05)', sectionTint: 'rgba(0,0,0,0.012)', ripple: 'rgba(0,0,0,0.08)', borderDefault: 'rgba(0,0,0,0.10)', borderSurface: 'rgba(0,0,0,0.10)', borderStrong: 'rgba(0,0,0,0.18)', borderModal: 'rgba(0,0,0,0.12)', highlight: 'transparent',
+        textPrimary: '#17171A', textSecondary: '#55555F', textTertiary: '#64646E', textLink: '#B52C4F', textDestructive: '#B93A28', textPlaceholder: '#6D6D77', textDisabled: '#A0A0AA',
+        activeBackground: 'rgba(181,44,79,0.08)', activeBorder: 'rgba(181,44,79,0.32)', activeForeground: '#B52C4F', successForeground: '#1F7A45', successBackground: 'rgba(31,122,69,0.10)', successBorder: 'rgba(31,122,69,0.24)', warningForeground: '#855D00', warningBackground: 'rgba(133,93,0,0.10)', warningBorder: 'rgba(133,93,0,0.24)', dangerForeground: '#B93A28', dangerBackground: 'rgba(185,58,40,0.10)', dangerBorder: 'rgba(185,58,40,0.24)', infoForeground: '#55555F', infoBackground: 'rgba(85,85,95,0.08)', infoBorder: 'rgba(85,85,95,0.22)', neutralBackground: 'rgba(85,85,95,0.08)', neutralBorder: 'rgba(85,85,95,0.18)',
+        buttonBackground: '#F0F0F3', buttonDisabled: '#B9B9C2', inputBackground: '#F5F5F7', switchActive: '#17171A', syntaxKeyword: '#8344B0', syntaxString: '#1F7A45', syntaxComment: '#6D6D77', syntaxNumber: '#855D00', syntaxFunction: '#2A5FC4', diffAddedForeground: '#175C34', diffRemovedForeground: '#922C1D', diffHunkForeground: '#55555F', permissionPlan: '#12707B', permissionReadOnly: '#2A5FC4', overlayScrimSoft: 'rgba(23,23,26,0.20)', overlayScrim: 'rgba(23,23,26,0.45)', overlayScrimStrong: 'rgba(23,23,26,0.55)', overlayScrimWizard: 'rgba(23,23,26,0.42)',
+    }, {
+        'border.subtle': 'rgba(0,0,0,0.06)', 'composer.chipTint': '#55555F',
+        'state.active.onTint': '#93203D', 'state.success.onTint': '#175C34', 'state.warning.onTint': '#654700', 'state.danger.onTint': '#922C1D', 'state.info.onTint': '#4B4B55', 'state.neutral.onTint': '#4B4B55',
+        'control.button.primary.background': '#17171A', 'control.button.primary.foreground': '#FFFFFF',
+        'control.fab.background': '#17171A', 'control.fab.backgroundPressed': '#3B3B43', 'control.fab.foreground': '#FFFFFF',
+        'control.switch.thumb.active': '#FFFFFF', 'control.radio.active': '#17171A', 'control.segmentedControl.activeBackground': '#FFFFFF',
+        'overlay.foreground': '#FFFFFF', 'overlay.secondaryForeground': 'rgba(255,255,255,0.90)',
+        'ansi.black': '#17171A', 'ansi.red': '#C03A27', 'ansi.green': '#217F48', 'ansi.yellow': '#966900', 'ansi.blue': '#2F66CF', 'ansi.magenta': '#8D4BBB', 'ansi.cyan': '#147683', 'ansi.white': '#5F5F69',
+        'ansi.brightBlack': '#73737D', 'ansi.brightRed': '#CB4430', 'ansi.brightGreen': '#26854D', 'ansi.brightYellow': '#9C6E00', 'ansi.brightBlue': '#3B70D9', 'ansi.brightMagenta': '#9A58C8', 'ansi.brightCyan': '#177D8A', 'ansi.brightWhite': '#3B3B43',
     }),
 ] as const;
 

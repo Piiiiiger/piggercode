@@ -5,6 +5,7 @@ import { useUnistyles } from 'react-native-unistyles';
 
 import { encodeChunkedEnvelope, decodeChunkedEnvelope } from '@/components/ui/webview/bridge/chunkedBridge';
 
+import { buildXtermTheme } from '../xtermTheme';
 import { buildXtermWebViewHtml } from './xtermWebViewHtml';
 
 const XTERM_WEBVIEW_BOOT_RETRY_LIMIT = 1;
@@ -37,47 +38,27 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
         const webViewRef = React.useRef<WebView>(null);
         const readyRef = React.useRef(false);
         const pendingWriteRef = React.useRef('');
-        const bootRetryCountRef = React.useRef(0);
         const inputEnabled = props.inputEnabled !== false;
         const inputEnabledRef = React.useRef(inputEnabled);
         inputEnabledRef.current = inputEnabled;
-        const [reloadNonce, setReloadNonce] = React.useState(0);
         const maxChunkBytes = typeof props.bridgeMaxChunkBytes === 'number' ? props.bridgeMaxChunkBytes : 64_000;
 
         const allowCdnFallback = typeof (__DEV__ as any) === 'boolean' ? (__DEV__ as any) : true;
 
-        const html = React.useMemo(
-            () =>
-                buildXtermWebViewHtml({
-                    theme: {
-                        backgroundColor: theme.colors.surface.base,
-                        textColor: theme.colors.text.primary,
-                        cursorColor: theme.colors.text.primary,
-                        selectionBackgroundColor: theme.colors.surface.selected,
-                        isDark: Boolean(theme.dark),
-                    },
-                    fontSizePx: Math.max(8, Math.round(props.fontSize)),
-                    lineHeightPx: Math.max(10, Math.round(props.lineHeightPx)),
-                    maxChunkBytes,
-                    allowCdnFallback,
-                    inputEnabled: inputEnabledRef.current,
-                }),
-            [
-                allowCdnFallback,
-                maxChunkBytes,
-                props.fontSize,
-                props.lineHeightPx,
-                theme.colors.surface.base,
-                theme.colors.surface.selected,
-                theme.colors.text.primary,
-                theme.dark,
-            ],
-        );
+        const xtermTheme = React.useMemo(() => buildXtermTheme(theme.colors), [theme.colors]);
+        const fontSizePx = Math.max(8, Math.round(props.fontSize));
 
-        React.useEffect(() => {
-            readyRef.current = false;
-            bootRetryCountRef.current = 0;
-        }, [html]);
+        // One start page per WebView. A new theme or font size is sent to the running page: a new page would restart
+        // the terminal, with an empty screen, for a change of colors.
+        const buildStartPage = () => buildXtermWebViewHtml({
+            theme: xtermTheme,
+            fontSizePx,
+            lineHeightPx: Math.max(10, Math.round(props.lineHeightPx)),
+            maxChunkBytes,
+            allowCdnFallback,
+            inputEnabled,
+        });
+        const [page, setPage] = React.useState(() => ({ restarts: 0, html: buildStartPage() }));
 
         const postEnvelope = React.useCallback(
             (envelope: { v: 1; type: string; payload: unknown }) => {
@@ -132,36 +113,28 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
             [flushPendingWrite, postEnvelope, requestNativeFocus],
         );
 
-        React.useEffect(() => {
-            if (!readyRef.current) return;
-            postEnvelope({
-                v: 1,
-                type: 'setTheme',
-                payload: {
-                    backgroundColor: theme.colors.surface.base,
-                    textColor: theme.colors.text.primary,
-                    cursorColor: theme.colors.text.primary,
-                    selectionBackgroundColor: theme.colors.surface.selected,
-                    isDark: Boolean(theme.dark),
-                },
-            });
+        const postColors = React.useCallback(() => {
+            postEnvelope({ v: 1, type: 'setTheme', payload: xtermTheme });
+        }, [postEnvelope, xtermTheme]);
+
+        const postFont = React.useCallback(() => {
             postEnvelope({
                 v: 1,
                 type: 'setFontSize',
                 payload: {
-                    fontSizePx: Math.max(8, Math.round(props.fontSize)),
+                    fontSizePx,
                     lineHeight: Math.max(1, Math.min(2.5, props.lineHeightPx / Math.max(1, props.fontSize))),
                 },
             });
-        }, [
-            postEnvelope,
-            props.fontSize,
-            props.lineHeightPx,
-            theme.colors.surface.base,
-            theme.colors.surface.selected,
-            theme.colors.text.primary,
-            theme.dark,
-        ]);
+        }, [fontSizePx, postEnvelope, props.fontSize, props.lineHeightPx]);
+
+        React.useEffect(() => {
+            if (readyRef.current) postColors();
+        }, [postColors]);
+
+        React.useEffect(() => {
+            if (readyRef.current) postFont();
+        }, [postFont]);
 
         React.useEffect(() => {
             if (!readyRef.current) return;
@@ -179,7 +152,7 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
             >
                 <WebView
                     ref={webViewRef}
-                    source={{ html }}
+                    source={{ html: page.html }}
                     style={{ flex: 1 }}
                     keyboardDisplayRequiresUserAction={false}
                     onMessage={(event) => {
@@ -201,25 +174,8 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
                             readyRef.current = true;
                             requestNativeFocus();
                             props.onReady(cols, rows);
-                            postEnvelope({
-                                v: 1,
-                                type: 'setTheme',
-                                payload: {
-                                    backgroundColor: theme.colors.surface.base,
-                                    textColor: theme.colors.text.primary,
-                                    cursorColor: theme.colors.text.primary,
-                                    selectionBackgroundColor: theme.colors.surface.selected,
-                                    isDark: Boolean(theme.dark),
-                                },
-                            });
-                            postEnvelope({
-                                v: 1,
-                                type: 'setFontSize',
-                                payload: {
-                                    fontSizePx: Math.max(8, Math.round(props.fontSize)),
-                                    lineHeight: Math.max(1, Math.min(2.5, props.lineHeightPx / Math.max(1, props.fontSize))),
-                                },
-                            });
+                            postColors();
+                            postFont();
                             postEnvelope({
                                 v: 1,
                                 type: 'setInputEnabled',
@@ -249,14 +205,13 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
 
                         if (decoded.type === 'bootError') {
                             readyRef.current = false;
-                            if (bootRetryCountRef.current < XTERM_WEBVIEW_BOOT_RETRY_LIMIT) {
-                                bootRetryCountRef.current += 1;
-                                setReloadNonce((value) => value + 1);
+                            if (page.restarts < XTERM_WEBVIEW_BOOT_RETRY_LIMIT) {
+                                setPage({ restarts: page.restarts + 1, html: buildStartPage() });
                             }
                             return;
                         }
                     }}
-                    key={`xterm-webview-${reloadNonce}`}
+                    key={`xterm-webview-${page.restarts}`}
                 />
             </View>
         );

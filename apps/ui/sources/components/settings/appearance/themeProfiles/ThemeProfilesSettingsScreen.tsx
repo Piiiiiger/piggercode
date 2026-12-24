@@ -1,255 +1,155 @@
 import * as React from 'react';
-import { Appearance, Platform, View } from 'react-native';
-import { setStatusBarStyle } from 'expo-status-bar';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useUnistyles } from 'react-native-unistyles';
+import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
+import { useThemeSelection } from '@/components/settings/appearance/useThemeSelection';
+import { Icon } from '@/components/ui/icons/Icon';
+import type { ThemePreference } from '@/components/ui/layout/statusBarStyle';
 import { Item } from '@/components/ui/lists/Item';
+import type { ItemAction } from '@/components/ui/lists/itemActions';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { ItemList } from '@/components/ui/lists/ItemList';
-import { ItemRowActions } from '@/components/ui/lists/ItemRowActions';
-import type { ItemAction } from '@/components/ui/lists/itemActions';
-import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
-import { resolveStatusBarStyleForThemePreference, type ThemePreference } from '@/components/ui/layout/statusBarStyle';
-import { runThemePreferenceChange } from '@/components/settings/appearance/themePreferenceTransition';
-import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreference';
+import { SegmentedTabBar, type SegmentedTab } from '@/components/ui/navigation/SegmentedTabBar';
 import { Modal } from '@/modal';
-import { useLocalSettingMutable } from '@/sync/domains/state/storage';
 import { t } from '@/text';
 import { createThemeProfileDraft } from '@/theme/profiles/createThemeProfileDraft';
 import { THEME_PROFILE_MAX_PROFILES } from '@/theme/profiles/themeProfileConstants';
-import { applyThemeRuntimeSelection } from '@/theme/profiles/themeProfileRuntime';
-import { isThemeProfileActive, setActiveThemeProfileForMode } from '@/theme/profiles/themeProfilePersistence';
-import type { ThemeProfileMode, ThemeProfilesLocalStateV1, ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
-import { buildThemePresetSourceOptions, type ThemePresetSourceOption } from './themeProfilePresetOptions';
-import { Icon } from '@/components/ui/icons/Icon';
+import { isThemeProfileActive } from '@/theme/profiles/themeProfilePersistence';
 import {
     createThemeProfileId,
     nowThemeProfileTimestamp,
     removeThemeProfile,
     upsertThemeProfile,
 } from './themeProfileScreenUtils';
+import { ThemeStoreCard } from './themeStore/ThemeStoreCard';
+import {
+    buildBuiltInThemeStoreEntries,
+    buildCustomThemeStoreEntries,
+    resolveThemeStoreEntryUse,
+    selectThemeStoreEntry,
+    type ThemeStoreEntry,
+} from './themeStore/themeStoreEntries';
 
 const profileEditorRoute = (profileId: string) => ({
     pathname: '/settings/appearance/themes/[profileId]' as const,
     params: { profileId },
 });
 
-const createProfileName = (count: number): string => t('settingsAppearance.themeProfiles.newProfileName', { count });
-
+/** The theme store: every built-in theme and the user's own ones, as pictures of the app in that theme. */
 export const ThemeProfilesSettingsScreen = React.memo(function ThemeProfilesSettingsScreen() {
     const { theme } = useUnistyles();
     const router = useRouter();
-    const reduceMotion = useReducedMotionPreference();
-    const [themePreference, setThemePreference] = useLocalSettingMutable('themePreference');
-    const [themeProfiles, setThemeProfiles] = useLocalSettingMutable('themeProfiles');
-    const [builtInDropdownOpen, setBuiltInDropdownOpen] = React.useState(false);
-    const presetOptions = React.useMemo(() => buildThemePresetSourceOptions(themeProfiles), [themeProfiles]);
-    const customPresetOptions = React.useMemo(() => presetOptions.filter((option) => option.kind === 'custom'), [presetOptions]);
-    const builtInPresetOptions = React.useMemo(() => presetOptions.filter((option) => option.kind !== 'custom'), [presetOptions]);
+    const { selection, changeThemeSelection, setThemeProfiles } = useThemeSelection();
+    const { themePreference, themeProfiles } = selection;
+    const modeOnScreen = theme.dark ? 'dark' : 'light';
+    const modeTabs = React.useMemo((): readonly SegmentedTab<ThemePreference>[] => [
+        { id: 'light', label: t('settingsAppearance.themeOptions.light') },
+        { id: 'dark', label: t('settingsAppearance.themeOptions.dark') },
+        { id: 'adaptive', label: t('settingsAppearance.themeOptions.adaptive') },
+    ], []);
+    const builtInEntries = React.useMemo(() => buildBuiltInThemeStoreEntries(), []);
+    const customEntries = React.useMemo(() => buildCustomThemeStoreEntries(themeProfiles.profiles), [themeProfiles.profiles]);
     const profileLimitReached = themeProfiles.profiles.length >= THEME_PROFILE_MAX_PROFILES;
 
-    const openImport = React.useCallback(() => {
-        router.push('/settings/appearance/themes/import');
-    }, [router]);
+    const selectMode = React.useCallback((nextThemePreference: ThemePreference) => {
+        void changeThemeSelection((current) => ({ ...current, themePreference: nextThemePreference }));
+    }, [changeThemeSelection]);
 
-    const openCreate = React.useCallback(() => {
-        router.push(profileEditorRoute('new'));
-    }, [router]);
+    const selectEntry = React.useCallback((entry: ThemeStoreEntry) => {
+        void changeThemeSelection((current) => selectThemeStoreEntry(current, entry));
+    }, [changeThemeSelection]);
 
-    const applyThemeSelection = React.useCallback((nextThemePreference: ThemePreference, nextThemeProfiles: ThemeProfilesLocalStateV1) => {
-        const systemTheme = Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
-        void runThemePreferenceChange({
-            currentPreference: themePreference,
-            nextPreference: nextThemePreference,
-            platform: Platform.OS,
-            reduceMotion,
-            forceAnimate: true,
-            systemTheme,
-            mutation: () => {
-                setThemePreference(nextThemePreference);
-                setThemeProfiles(nextThemeProfiles);
-                applyThemeRuntimeSelection({
-                    themePreference: nextThemePreference,
-                    themeProfiles: nextThemeProfiles,
-                    systemTheme,
-                });
-                setStatusBarStyle(resolveStatusBarStyleForThemePreference(nextThemePreference, systemTheme), true);
-            },
+    const duplicateProfile = (profileId: string) => {
+        const source = themeProfiles.profiles.find((profile) => profile.id === profileId);
+        if (!source) return;
+        const copy = createThemeProfileDraft({
+            id: createThemeProfileId(),
+            name: t('settingsAppearance.themeProfiles.cloneName', { name: source.name }),
+            now: nowThemeProfileTimestamp(),
+            sourceProfile: source,
         });
-    }, [reduceMotion, setThemePreference, setThemeProfiles, themePreference]);
+        setThemeProfiles(upsertThemeProfile(themeProfiles, copy));
+        router.push(profileEditorRoute(copy.id));
+    };
 
-    const duplicateTheme = React.useCallback((option: ThemePresetSourceOption) => {
-        if (profileLimitReached) return;
-        const id = createThemeProfileId();
-        const now = nowThemeProfileTimestamp();
-        const profile = createThemeProfileDraft({
-            id,
-            name: t('settingsAppearance.themeProfiles.cloneName', { name: option.title || createProfileName(themeProfiles.profiles.length + 1) }),
-            now,
-            sourceProfile: option.profile ?? undefined,
-        });
-        setThemeProfiles(upsertThemeProfile(themeProfiles, profile));
-        router.push(profileEditorRoute(id));
-    }, [profileLimitReached, router, setThemeProfiles, themeProfiles]);
-
-    const selectBaseTheme = React.useCallback((mode: ThemeProfileMode) => {
-        applyThemeSelection(themePreference, setActiveThemeProfileForMode(themeProfiles, mode, null));
-    }, [applyThemeSelection, themePreference, themeProfiles]);
-
-    const selectProfile = React.useCallback((option: ThemePresetSourceOption) => {
-        applyThemeSelection(themePreference, setActiveThemeProfileForMode(themeProfiles, option.preferredMode, option.id));
-    }, [applyThemeSelection, themePreference, themeProfiles]);
-
-    const activatePresetOption = React.useCallback((option: ThemePresetSourceOption) => {
-        if (option.id === 'light' || option.id === 'dark') {
-            selectBaseTheme(option.id);
-            return;
-        }
-        selectProfile(option);
-    }, [selectBaseTheme, selectProfile]);
-
-    const deleteProfile = React.useCallback(async (profile: ThemeProfileV1) => {
+    const deleteProfile = async (profileId: string) => {
         const confirmed = await Modal.confirm(
             t('settingsAppearance.themeProfiles.deleteProfile'),
             t('settingsAppearance.themeProfiles.deleteProfileSubtitle'),
             { confirmText: t('common.delete'), destructive: true },
         );
         if (!confirmed) return;
-
-        const nextThemeProfiles = removeThemeProfile(themeProfiles, profile.id);
-        if (isThemeProfileActive(themeProfiles, profile.id)) {
-            applyThemeSelection(themePreference, nextThemeProfiles);
-            return;
-        }
-        setThemeProfiles(nextThemeProfiles);
-    }, [applyThemeSelection, setThemeProfiles, themePreference, themeProfiles]);
-
-    const isPresetOptionActive = React.useCallback((option: ThemePresetSourceOption): boolean => {
-        if (option.id === 'light') return themeProfiles.activeProfileIds.light === null;
-        if (option.id === 'dark') return themeProfiles.activeProfileIds.dark === null;
-        return themeProfiles.activeProfileIds.light === option.id || themeProfiles.activeProfileIds.dark === option.id;
-    }, [themeProfiles.activeProfileIds]);
-
-    const renderPresetActions = React.useCallback((option: ThemePresetSourceOption) => {
-        const actions: ItemAction[] = [];
-
-        if (!profileLimitReached) {
-            actions.push({
-                id: `duplicate-${option.id}`,
-                title: t('settingsAppearance.themeProfiles.duplicateTheme'),
-                subtitle: option.title,
-                icon: 'copy',
-                color: theme.colors.accent.blue,
-                inlineTestID: `settings-theme-duplicate-${option.id}`,
-                onPress: () => duplicateTheme(option),
-            });
-        }
-
-        if (option.kind === 'custom' && option.profile) {
-            const profile = option.profile;
-            actions.unshift({
-                id: `edit-${option.id}`,
-                title: t('settingsAppearance.themeProfiles.editProfile'),
-                subtitle: option.title,
-                icon: 'pencil-simple',
-                color: theme.colors.accent.blue,
-                inlineTestID: `settings-theme-edit-${option.id}`,
-                onPress: () => router.push(profileEditorRoute(profile.id)),
-            });
-            actions.push({
-                id: `delete-${option.id}`,
-                title: t('settingsAppearance.themeProfiles.deleteProfile'),
-                subtitle: option.title,
-                icon: 'trash',
-                destructive: true,
-                inlineTestID: `settings-theme-delete-${option.id}`,
-                onPress: () => { void deleteProfile(profile); },
-            });
-        }
-
-        return (
-            <View testID={`settings-theme-profile-${option.kind === 'custom' ? 'custom' : 'built-in'}-actions-${option.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                {isPresetOptionActive(option) ? (
-                    <Icon name="check-circle" size={20} color={theme.colors.status.connected} />
-                ) : null}
-                <ItemRowActions
-                    title={option.title}
-                    actions={actions}
-                    compactActionIds={actions.map((action) => action.id)}
-                    pinnedActionIds={actions.map((action) => action.id)}
-                    overflowTriggerTestID={`settings-theme-actions-${option.id}`}
-                    iconSize={18}
-                    gap={12}
-                />
-            </View>
+        void changeThemeSelection(
+            (current) => ({ ...current, themeProfiles: removeThemeProfile(current.themeProfiles, profileId) }),
+            { animate: isThemeProfileActive(themeProfiles, profileId) },
         );
-    }, [deleteProfile, duplicateTheme, isPresetOptionActive, profileLimitReached, router, theme.colors.accent.blue, theme.colors.status.connected]);
+    };
 
-    const renderPresetRow = React.useCallback((option: ThemePresetSourceOption) => {
-        const builtIn = option.kind !== 'custom';
-        const iconName = option.kind === 'builtIn' ? 'sparkle' : option.id === 'dark' ? 'moon' : 'sun';
-        return (
-            <Item
-                key={option.id}
-                testID={builtIn ? `settings-theme-profile-built-in-${option.id}` : `settings-theme-profile-custom-${option.id}`}
-                title={option.title}
-                subtitle={option.subtitle}
-                selected={isPresetOptionActive(option)}
-                icon={<Icon name={iconName} size={29} color={option.kind === 'builtIn' ? theme.colors.accent.indigo : theme.colors.status.connecting} />}
-                rightElement={renderPresetActions(option)}
-                onPress={() => activatePresetOption(option)}
+    const customActions = (profileId: string): ItemAction[] => [
+        {
+            id: `edit-${profileId}`,
+            title: t('settingsAppearance.themeProfiles.editProfile'),
+            icon: 'pencil-simple',
+            inlineTestID: `settings-theme-edit-${profileId}`,
+            onPress: () => router.push(profileEditorRoute(profileId)),
+        },
+        ...(profileLimitReached ? [] : [{
+            id: `duplicate-${profileId}`,
+            title: t('settingsAppearance.themeProfiles.duplicateTheme'),
+            icon: 'copy',
+            inlineTestID: `settings-theme-duplicate-${profileId}`,
+            onPress: () => duplicateProfile(profileId),
+        } satisfies ItemAction]),
+        {
+            id: `delete-${profileId}`,
+            title: t('settingsAppearance.themeProfiles.deleteProfile'),
+            icon: 'trash',
+            destructive: true,
+            inlineTestID: `settings-theme-delete-${profileId}`,
+            onPress: () => { void deleteProfile(profileId); },
+        },
+    ];
+
+    const renderCard = (entry: ThemeStoreEntry, actions?: ItemAction[]) => (
+        <View key={entry.id} style={styles.cell}>
+            <ThemeStoreCard
+                entry={entry}
+                use={resolveThemeStoreEntryUse(entry, selection, modeOnScreen)}
+                onSelect={selectEntry}
+                actions={actions}
             />
-        );
-    }, [activatePresetOption, isPresetOptionActive, renderPresetActions, theme.colors.accent.indigo, theme.colors.status.connecting]);
-
-    const builtInDropdownItems = React.useMemo((): readonly DropdownMenuItem[] => (
-        builtInPresetOptions.map((option) => {
-            const iconName = option.kind === 'builtIn' ? 'sparkle' : option.id === 'dark' ? 'moon' : 'sun';
-            return {
-                id: option.id,
-                testID: `settings-theme-profile-built-in-option-${option.id}`,
-                title: option.title,
-                subtitle: option.subtitle,
-                icon: <Icon name={iconName} size={20} color={option.kind === 'builtIn' ? theme.colors.accent.indigo : theme.colors.status.connecting} />,
-                rightElement: renderPresetActions(option),
-            };
-        })
-    ), [builtInPresetOptions, renderPresetActions, theme.colors.accent.indigo, theme.colors.status.connecting]);
+        </View>
+    );
 
     return (
         <ItemList testID="settings-theme-profiles-screen" style={{ paddingTop: 0 }}>
-            <ItemGroup title={t('settingsAppearance.themeProfiles.builtInGroup')} footer={t('settingsAppearance.themeProfiles.builtInFooter')}>
-                <DropdownMenu
-                    open={builtInDropdownOpen}
-                    onOpenChange={setBuiltInDropdownOpen}
-                    variant="selectable"
-                    search
-                    selectedId={null}
-                    showCategoryTitles={false}
-                    matchTriggerWidth
-                    connectToTrigger
-                    rowKind="item"
-                    itemTrigger={{
-                        title: t('settingsAppearance.themeProfiles.builtInGroup'),
-                        subtitle: t('settingsAppearance.themeProfiles.builtInFooter'),
-                        icon: <Icon name="sparkle" size={29} color={theme.colors.accent.indigo} />,
-                        showSelectedSubtitle: false,
-                        itemProps: { testID: 'settings-theme-profile-built-in-dropdown-trigger' },
-                    }}
-                    items={builtInDropdownItems}
-                    onSelect={(itemId) => {
-                        const option = builtInPresetOptions.find((entry) => entry.id === itemId);
-                        if (option) activatePresetOption(option);
-                    }}
+            <ItemGroup containerStyle={styles.flatGroup}>
+                <SegmentedTabBar
+                    testIDPrefix="settings-theme-store-mode"
+                    tabs={modeTabs}
+                    activeTabId={themePreference}
+                    onSelectTab={selectMode}
                 />
             </ItemGroup>
 
-            {customPresetOptions.length > 0 ? (
-                <ItemGroup title={t('settingsAppearance.themeProfiles.customGroup')} footer={t('settingsAppearance.themeProfiles.customFooter')}>
-                    {customPresetOptions.map(renderPresetRow)}
+            {customEntries.length > 0 ? (
+                <ItemGroup
+                    title={t('settingsAppearance.themeProfiles.customGroup')}
+                    footer={t('settingsAppearance.themeProfiles.customFooter')}
+                    containerStyle={styles.flatGroup}
+                >
+                    <CardGrid>{customEntries.map((entry) => renderCard(entry, customActions(entry.id)))}</CardGrid>
                 </ItemGroup>
             ) : null}
+
+            <ItemGroup
+                title={t('settingsAppearance.themeProfiles.builtInGroup')}
+                footer={t('settingsAppearance.themeProfiles.builtInFooter')}
+                containerStyle={styles.flatGroup}
+            >
+                <CardGrid>{builtInEntries.map((entry) => renderCard(entry))}</CardGrid>
+            </ItemGroup>
 
             <ItemGroup title={t('settingsAppearance.themeProfiles.actionsGroup')}>
                 <Item
@@ -257,7 +157,7 @@ export const ThemeProfilesSettingsScreen = React.memo(function ThemeProfilesSett
                     title={t('settingsAppearance.themeProfiles.createProfile')}
                     subtitle={t('settingsAppearance.themeProfiles.createProfileSubtitle')}
                     icon={<Icon name="plus-circle" size={29} color={theme.colors.accent.blue} />}
-                    onPress={openCreate}
+                    onPress={() => router.push(profileEditorRoute('new'))}
                     disabled={profileLimitReached}
                 />
                 <Item
@@ -265,9 +165,45 @@ export const ThemeProfilesSettingsScreen = React.memo(function ThemeProfilesSett
                     title={t('settingsAppearance.themeProfiles.importProfile')}
                     subtitle={t('settingsAppearance.themeProfiles.importProfileSubtitle')}
                     icon={<Icon name="file-arrow-down" size={29} color={theme.colors.accent.green} />}
-                    onPress={openImport}
+                    onPress={() => router.push('/settings/appearance/themes/import')}
                 />
             </ItemGroup>
         </ItemList>
     );
 });
+
+/**
+ * One to three equal columns, by the room there is, laid out without measuring. The two empty cells complete the last row,
+ * so that its cards do not grow wider than the others.
+ */
+function CardGrid(props: Readonly<{ children: React.ReactNode }>) {
+    return (
+        <View style={styles.grid}>
+            {props.children}
+            <View style={styles.cell} />
+            <View style={styles.cell} />
+        </View>
+    );
+}
+
+const styles = StyleSheet.create(() => ({
+    /** The cards stand on the page itself instead of in one more card. */
+    flatGroup: {
+        backgroundColor: 'transparent',
+        borderWidth: 0,
+        borderTopWidth: 0,
+        boxShadow: 'none',
+        shadowOpacity: 0,
+        elevation: 0,
+    },
+    grid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    cell: {
+        flexGrow: 1,
+        flexBasis: 150,
+        minWidth: '30%',
+    },
+}));

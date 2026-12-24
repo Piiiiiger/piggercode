@@ -105,7 +105,7 @@ export function SessionListSelectionCheckbox(props: SessionListSelectionCheckbox
                         testID={`session-list-selection-checkbox-inner-${props.sessionId}`}
                         style={[styles.selectedFill, { backgroundColor: theme.colors.state.active.foreground }]}
                     >
-                        <Icon name="check" size={10} color={theme.colors.overlay.foreground} />
+                        <Icon name="check" size={10} color={theme.colors.background.canvas} />
                     </View>
                 ) : null}
             </View>

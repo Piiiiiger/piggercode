@@ -9,10 +9,9 @@ import { ItemList } from '@/components/ui/lists/ItemList';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { SettingsActionFooter } from '@/components/ui/settingsSurface/SettingsActionFooter';
 import { Text, TextInput } from '@/components/ui/text/Text';
-import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreference';
+import { useThemeSelection } from '@/components/settings/appearance/useThemeSelection';
 import { Modal } from '@/modal';
-import { useLocalSettingMutable } from '@/sync/domains/state/storage';
-import { t } from '@/text';
+import { t, type TranslationKeyNoParams } from '@/text';
 import { BUILT_IN_THEME_PROFILES } from '@/theme/profiles/builtInThemeProfiles';
 import { createThemeProfileDraft, resetThemeProfileDraftMode, resetThemeProfileDraftToken, updateThemeProfileDraftColor } from '@/theme/profiles/createThemeProfileDraft';
 import { THEME_PROFILE_MAX_PROFILES } from '@/theme/profiles/themeProfileConstants';
@@ -25,7 +24,8 @@ import {
     isThemeProfileActive,
     setActiveThemeProfileForMode,
 } from '@/theme/profiles/themeProfilePersistence';
-import type { ThemeProfileMode, ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
+import type { ThemeProfileTokenDefinition } from '@/theme/profiles/themeProfileTokenRegistry';
+import type { ThemeProfileMode, ThemeProfilesLocalStateV1, ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 import { ThemeColorTokenRow } from './ThemeColorTokenRow';
 import { ThemeProfilePresetDropdown } from './ThemeProfilePresetDropdown';
 import { ThemeProfilePreviewPane } from './ThemeProfilePreviewPane';
@@ -38,7 +38,6 @@ import {
     themeProfileDraftMatchesPresetSource,
 } from './themeProfilePresetOptions';
 import {
-    activateThemeProfileFromSettingsScreen,
     createThemeProfileId,
     nowThemeProfileTimestamp,
     removeThemeProfile,
@@ -61,7 +60,8 @@ const groupTitleKeys = {
     diff: 'settingsAppearance.themeProfiles.groups.diff',
     permission: 'settingsAppearance.themeProfiles.groups.permission',
     overlay: 'settingsAppearance.themeProfiles.groups.overlay',
-} as const;
+    ansi: 'settingsAppearance.themeProfiles.groups.ansi',
+} as const satisfies Record<ThemeProfileTokenDefinition['group'], TranslationKeyNoParams>;
 
 const getProfileIdParam = (value: string | string[] | undefined): string | null => {
     if (Array.isArray(value)) return value[0] ?? null;
@@ -98,9 +98,7 @@ export const ThemeProfileEditorScreen = React.memo(function ThemeProfileEditorSc
     const styles = stylesheet;
     const router = useRouter();
     const params = useLocalSearchParams();
-    const reduceMotion = useReducedMotionPreference();
-    const [themePreference, setThemePreference] = useLocalSettingMutable('themePreference');
-    const [themeProfiles, setThemeProfiles] = useLocalSettingMutable('themeProfiles');
+    const { selection: { themePreference, themeProfiles }, changeThemeSelection, setThemeProfiles } = useThemeSelection();
     const profileId = getProfileIdParam(params.profileId);
     const isNewProfile = profileId === createNewProfileRouteId;
     const builtInDefinition = BUILT_IN_THEME_PROFILES.find((definition) => definition.profile.id === profileId);
@@ -261,34 +259,25 @@ export const ThemeProfileEditorScreen = React.memo(function ThemeProfileEditorSc
     const saveAndActivate = React.useCallback(async () => {
         if (!draft || readonly || saveDisabled) return;
         committedRef.current = true;
-        const nextThemeProfiles = {
-            ...setActiveThemeProfileForMode(upsertThemeProfile(themeProfiles, draft), assetAppearance, draft.id),
-        };
-        await activateThemeProfileFromSettingsScreen({
-            profileId: draft.id,
-            profileMode: assetAppearance,
-            themePreference,
-            themeProfiles: nextThemeProfiles,
-            setThemePreference,
-            setThemeProfiles,
-            forceAnimate: true,
-            reduceMotion,
-        });
-    }, [assetAppearance, draft, readonly, reduceMotion, saveDisabled, setThemePreference, setThemeProfiles, themePreference, themeProfiles]);
+        await changeThemeSelection((current) => ({
+            ...current,
+            themeProfiles: setActiveThemeProfileForMode(upsertThemeProfile(current.themeProfiles, draft), assetAppearance, draft.id),
+        }));
+    }, [assetAppearance, changeThemeSelection, draft, readonly, saveDisabled]);
 
-    const deactivate = React.useCallback(async () => {
+    // The page closes with the change, so there is nothing to animate.
+    const changeThemeProfilesAndLeave = React.useCallback((
+        change: (themeProfiles: ThemeProfilesLocalStateV1) => ThemeProfilesLocalStateV1,
+    ) => {
         committedRef.current = true;
-        if (draft) {
-            const nextThemeProfiles = clearActiveThemeProfileReferences(themeProfiles, draft.id);
-            setThemeProfiles(nextThemeProfiles);
-            applyThemeRuntimeSelection({
-                themePreference,
-                themeProfiles: nextThemeProfiles,
-                systemTheme: Appearance.getColorScheme() === 'dark' ? 'dark' : 'light',
-            });
-        }
+        void changeThemeSelection((current) => ({ ...current, themeProfiles: change(current.themeProfiles) }), { animate: false });
         router.back();
-    }, [draft, router, setThemeProfiles, themePreference, themeProfiles]);
+    }, [changeThemeSelection, router]);
+
+    const deactivate = React.useCallback(() => {
+        if (!draft) return;
+        changeThemeProfilesAndLeave((current) => clearActiveThemeProfileReferences(current, draft.id));
+    }, [changeThemeProfilesAndLeave, draft]);
 
     const savePreviewThemeProfiles = React.useCallback(() => {
         if (!draft) return themeProfiles;
@@ -303,16 +292,8 @@ export const ThemeProfileEditorScreen = React.memo(function ThemeProfileEditorSc
             { confirmText: t('common.delete'), destructive: true },
         );
         if (!confirmed) return;
-        committedRef.current = true;
-        const nextThemeProfiles = removeThemeProfile(themeProfiles, draft.id);
-        setThemeProfiles(nextThemeProfiles);
-        applyThemeRuntimeSelection({
-            themePreference,
-            themeProfiles: nextThemeProfiles,
-            systemTheme: Appearance.getColorScheme() === 'dark' ? 'dark' : 'light',
-        });
-        router.back();
-    }, [draft, readonly, router, setThemeProfiles, themePreference, themeProfiles]);
+        changeThemeProfilesAndLeave((current) => removeThemeProfile(current, draft.id));
+    }, [changeThemeProfilesAndLeave, draft, readonly]);
 
     React.useEffect(() => {
         if (!draft || readonly || hasInvalidColor || hasInvalidProfileName || hasProfileLimitReached) return;
@@ -442,7 +423,7 @@ export const ThemeProfileEditorScreen = React.memo(function ThemeProfileEditorSc
             <ThemeProfilePreviewPane profile={draft} mode={mode} />
 
             {groups.map((group) => (
-                <ItemGroup key={group.group} title={t(groupTitleKeys[group.group as keyof typeof groupTitleKeys] ?? 'settingsAppearance.themeProfiles.groups.background')}>
+                <ItemGroup key={group.group} title={t(groupTitleKeys[group.group])}>
                     {group.tokens.map((token) => (
                         <ThemeColorTokenRow
                             key={token.id}
@@ -475,7 +456,7 @@ export const ThemeProfileEditorScreen = React.memo(function ThemeProfileEditorSc
                                 title={t('settingsAppearance.themeProfiles.deactivateProfile')}
                                 subtitle={t('settingsAppearance.themeProfiles.deactivateProfileSubtitle')}
                                 icon={<Icon name="circle-half" size={29} color={theme.colors.status.connecting} />}
-                                onPress={() => { void deactivate(); }}
+                                onPress={deactivate}
                             />
                             <Item
                                 testID="settings-theme-profile-delete"

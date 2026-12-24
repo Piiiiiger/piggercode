@@ -3,7 +3,11 @@ import { StyleSheet, View } from 'react-native';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
+import { Icon } from '@/components/ui/icons/Icon';
 import { renderScreen } from '@/dev/testkit';
+import { BUILT_IN_THEME_PROFILES } from '@/theme/profiles/builtInThemeProfiles';
+import { resolveThemeProfile } from '@/theme/profiles/resolveThemeProfile';
+import { parseThemeColor, themeContrastRatio } from '@/theme/themeContrastMath';
 
 import { SessionListSelectionProvider } from './SessionListSelectionContext';
 import { SessionListSelectionCheckbox } from './SessionListSelectionCheckbox';
@@ -67,6 +71,22 @@ describe('SessionListSelectionCheckbox', () => {
         expect(rootStyle.height).toBeGreaterThanOrEqual(40);
         expect(boxStyle.width).toBeLessThan(24);
         expect(boxStyle.height).toBeLessThan(24);
+    });
+
+    it('cuts the check mark out in the page color, which every built-in theme keeps readable on the fill', async () => {
+        const screen = await renderScreen(<SessionListSelectionCheckbox sessionId="session-a" selectionKey="server-a:session-a" selected />);
+        const checkbox = screen.findByProps({ testID: 'session-list-selection-checkbox-session-a' });
+
+        expect(checkbox.findByType(Icon).props.color).toBe(StyleSheet.flatten(checkbox.findByType(View).props.style).backgroundColor);
+        for (const { profile } of BUILT_IN_THEME_PROFILES) {
+            for (const mode of ['light', 'dark'] as const) {
+                const { background, state } = resolveThemeProfile({ mode, profile }).colors;
+                expect(
+                    themeContrastRatio(parseThemeColor(background.canvas), parseThemeColor(state.active.foreground)),
+                    `${profile.id}, ${mode}`,
+                ).toBeGreaterThanOrEqual(3);
+            }
+        }
     });
 
     it('keeps the checked fill optically aligned to the unchecked inner circle', async () => {

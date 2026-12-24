@@ -124,6 +124,17 @@ describe('resolveThemeProfile', () => {
         expect(effective.colors.feed.card.background).not.toBe(darkTheme.colors.feed.card.background);
     });
 
+    it('paints the composer and glass panels of a dark theme in its own elevated tone and keeps them white in a light one', () => {
+        const overrides = { 'surface.elevated': '#10131A' };
+        const glass = (mode: 'light' | 'dark') => resolveThemeProfile({
+            mode,
+            profile: profile({ light: overrides, dark: overrides }),
+        }).colors.glass;
+
+        expect(glass('dark')).toMatchObject({ composerSurface: '#10131A', panelSurface: '#10131A' });
+        expect(glass('light')).toEqual(lightTheme.colors.glass);
+    });
+
     it('derives connection status colors from public state overrides', () => {
         const effective = resolveThemeProfile({
             mode: 'light',

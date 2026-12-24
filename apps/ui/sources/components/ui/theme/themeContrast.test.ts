@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { darkTheme, lightTheme } from '@/theme';
+import { getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
 import { resolveThemeProfile } from '@/theme/profiles/resolveThemeProfile';
 import type { ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 import {
@@ -42,6 +43,8 @@ const COMPOSITE_SURFACE_TOKEN_IDS = [
 const THEMES = [
     ['light', lightTheme],
     ['dark', darkTheme],
+    ['calmLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('calmLight')?.profile ?? null })],
+    ['calmDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('calmDark')?.profile ?? null })],
 ] as const;
 
 function readToken(theme: typeof lightTheme, tokenId: string): string {

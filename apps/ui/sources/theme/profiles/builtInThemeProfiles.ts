@@ -1,4 +1,4 @@
-import { CLAUDE_CODE_THEME_PROFILES, COMMUNITY_BUILT_IN_THEME_PROFILES } from './communityBuiltInThemeProfiles';
+import { CALM_THEME_PROFILES, CLAUDE_CODE_THEME_PROFILES, COMMUNITY_BUILT_IN_THEME_PROFILES } from './communityBuiltInThemeProfiles';
 import { createBuiltInProfile } from './builtInThemeProfileFactory';
 import { classicDarkProfile } from './classicDarkThemeProfile';
 import { pitchDarkProfile, premiumDarkProfile, sunsetDarkProfile, tokyoNightProfile } from './builtInDarkThemeProfiles';
@@ -6,6 +6,7 @@ import type { BuiltInThemeProfileDefinition, BuiltInThemeProfilePresetId } from 
 
 export const BUILT_IN_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
     ...CLAUDE_CODE_THEME_PROFILES,
+    ...CALM_THEME_PROFILES,
     {
         presetId: 'premiumDark',
         translationKey: 'settingsAppearance.themeProfiles.presets.premiumDark',

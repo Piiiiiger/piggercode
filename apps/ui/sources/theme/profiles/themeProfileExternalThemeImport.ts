@@ -47,8 +47,8 @@ const resolveBestExternalThemeImportAdapter = (value: unknown): ThemeProfileExte
 export const getSupportedThemeProfileImportFormats = (): readonly ThemeProfileImportFormatSummary[] => [
     {
         id: 'happier-theme-profile-json',
-        label: 'Happier theme profile JSON',
-        description: 'Exported Happier theme profiles and backups.',
+        label: 'PiggerCode theme JSON',
+        description: 'Themes exported from PiggerCode.',
     },
     ...THEME_PROFILE_EXTERNAL_IMPORT_ADAPTERS.map((adapter) => ({
         id: adapter.id,

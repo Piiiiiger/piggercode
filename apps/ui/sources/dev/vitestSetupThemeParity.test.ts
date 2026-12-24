@@ -35,4 +35,10 @@ describe('vitest unistyles theme mock', () => {
 
         expect(theme.colors.surface).toEqual(lightTheme.colors.surface);
     });
+
+    it('serves the real terminal palette to rendered components', () => {
+        const { theme } = useUnistyles();
+
+        expect(theme.colors.ansi).toEqual(lightTheme.colors.ansi);
+    });
 });

@@ -12,20 +12,12 @@ import {
     runThemePreferenceChange as defaultRunThemePreferenceChange,
     type ThemePreferenceChangeInput,
 } from '@/components/settings/appearance/themePreferenceTransition';
-import {
-    loadLocalSettings as defaultLoadLocalSettings,
-    saveLocalSettings as defaultSaveLocalSettings,
-} from '@/sync/domains/state/persistence';
 import type { LocalSettings } from '@/sync/domains/settings/localSettings';
-import { applyLocalSettings, localSettingsDefaults } from '@/sync/domains/settings/localSettings';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { addBreadcrumbIfEnabled } from '@/utils/system/sentry';
-import {
-    findActiveThemeProfileForMode,
-    setActiveThemeProfileForMode,
-} from './themeProfilePersistence';
+import { findActiveThemeProfileForMode } from './themeProfilePersistence';
 import { resolveThemeProfile } from './resolveThemeProfile';
-import type { ThemeProfileMode, ThemeProfileSelectionByMode, ThemeProfilesLocalStateV1 } from './themeProfileTypes';
+import type { ThemeProfileSelectionByMode, ThemeProfilesLocalStateV1 } from './themeProfileTypes';
 
 type AppThemeName = 'light' | 'dark';
 
@@ -71,16 +63,18 @@ type ThemeRuntimeStartupThemes = Readonly<{
     backgroundColor: string;
 }>;
 
-type ActivateThemeProfileInput = Readonly<{
-    profileId: string | null;
-    profileMode?: ThemeProfileMode | 'all';
-    themePreference?: ThemePreference;
-    forceAnimate?: boolean;
-    reduceMotion?: boolean;
+/** The settings that decide what this device looks like: light, dark or like the system, and the theme for each. */
+export type ThemeSelection = Readonly<Pick<LocalSettings, 'themePreference' | 'themeProfiles'>>;
+
+type ChangeThemeSelectionInput = Readonly<{
+    change: (current: ThemeSelection) => ThemeSelection;
+    loadSelection: () => ThemeSelection;
+    saveSelection: (selection: ThemeSelection) => void;
+    /** Without animation the change has been made when the call returns. */
+    animate: boolean;
+    reduceMotion: boolean;
     systemTheme?: AppThemeName | null;
     platform?: string;
-    loadLocalSettings?: () => Pick<LocalSettings, 'themePreference' | 'themeProfiles'>;
-    saveLocalSettings?: (settings: LocalSettings) => void;
     runThemePreferenceChange?: (input: ThemePreferenceChangeInput) => Promise<void>;
     applySelection?: (input: ApplyThemeRuntimeSelectionInput) => void;
     setStatusBarStyle?: (style: StatusBarStyle, animated?: boolean) => void;
@@ -285,79 +279,29 @@ export const applyThemeRuntimeSelection = (input: ApplyThemeRuntimeSelectionInpu
     }
 };
 
-const resolveActivationModes = (input: Readonly<{
-    profileMode?: ThemeProfileMode | 'all';
-    themePreference?: ThemePreference;
-}>): readonly ThemeProfileMode[] => {
-    if (input.profileMode === 'light' || input.profileMode === 'dark') {
-        return [input.profileMode];
-    }
-    if (input.profileMode === 'all') {
-        return ['light', 'dark'];
-    }
-    const themePreference = input.themePreference;
-    if (themePreference === 'light' || themePreference === 'dark') {
-        return [themePreference];
-    }
-    return ['light', 'dark'];
-};
-
-export const activateThemeProfile = async (input: ActivateThemeProfileInput): Promise<void> => {
-    const loadLocalSettings = input.loadLocalSettings ?? defaultLoadLocalSettings;
-    const saveLocalSettings = input.saveLocalSettings ?? defaultSaveLocalSettings;
+/**
+ * The only way the app changes its theme: works the change out, saves it and shows it in one step of the theme transition.
+ * The transition may start later than the call, so the change is worked out from the selection in force at that moment.
+ */
+export const changeThemeSelection = async (input: ChangeThemeSelectionInput): Promise<void> => {
     const runThemePreferenceChange = input.runThemePreferenceChange ?? defaultRunThemePreferenceChange;
     const applySelection = input.applySelection ?? applyThemeRuntimeSelection;
     const applyStatusBarStyle = input.setStatusBarStyle ?? setStatusBarStyle;
-    const resolveNextThemeProfiles = (
-        themeProfiles: ThemeProfilesLocalStateV1,
-        fallbackThemePreference: ThemePreference,
-    ): ThemeProfilesLocalStateV1 => (
-        resolveActivationModes({
-            profileMode: input.profileMode,
-            themePreference: input.themePreference ?? fallbackThemePreference,
-        }).reduce(
-            (nextThemeProfiles, mode) => setActiveThemeProfileForMode(nextThemeProfiles, mode, input.profileId),
-            themeProfiles,
-        )
-    );
-    const currentSettings = loadLocalSettings();
-    const nextThemeProfiles = resolveNextThemeProfiles(currentSettings.themeProfiles, currentSettings.themePreference);
-    const currentSettingsForApply = {
-        ...localSettingsDefaults,
-        ...currentSettings,
-    } satisfies LocalSettings;
-    const nextSettings = applyLocalSettings(currentSettingsForApply, {
-        ...(input.themePreference ? { themePreference: input.themePreference } : {}),
-        themeProfiles: nextThemeProfiles,
-    });
     const systemTheme = input.systemTheme ?? getSystemTheme();
-    const reduceMotion = input.reduceMotion ?? false;
+    const current = input.loadSelection();
 
     await runThemePreferenceChange({
-        currentPreference: currentSettings.themePreference,
-        nextPreference: nextSettings.themePreference,
+        currentPreference: current.themePreference,
+        nextPreference: input.change(current).themePreference,
         platform: input.platform ?? Platform.OS,
-        reduceMotion,
-        forceAnimate: reduceMotion ? false : input.forceAnimate,
+        reduceMotion: input.reduceMotion || !input.animate,
+        forceAnimate: true,
         systemTheme,
         mutation: () => {
-            const latestSettings = loadLocalSettings();
-            const latestSettingsForApply = {
-                ...localSettingsDefaults,
-                ...latestSettings,
-            } satisfies LocalSettings;
-            const latestNextSettings = applyLocalSettings(latestSettingsForApply, {
-                ...(input.themePreference ? { themePreference: input.themePreference } : {}),
-                themeProfiles: resolveNextThemeProfiles(latestSettings.themeProfiles, latestSettings.themePreference),
-            });
-
-            saveLocalSettings(latestNextSettings);
-            applySelection({
-                themePreference: latestNextSettings.themePreference,
-                themeProfiles: latestNextSettings.themeProfiles,
-                systemTheme,
-            });
-            applyStatusBarStyle(resolveStatusBarStyleForThemePreference(latestNextSettings.themePreference, systemTheme), true);
+            const { themePreference, themeProfiles } = input.change(input.loadSelection());
+            input.saveSelection({ themePreference, themeProfiles });
+            applySelection({ themePreference, themeProfiles, systemTheme });
+            applyStatusBarStyle(resolveStatusBarStyleForThemePreference(themePreference, systemTheme), true);
         },
     });
 };

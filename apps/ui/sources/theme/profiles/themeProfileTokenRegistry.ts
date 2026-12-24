@@ -1,4 +1,4 @@
-import { EDITABLE_THEME_COLOR_TOKEN_DEFINITIONS } from '../tokens/themeColorTokenDefinitions';
+import { EDITABLE_THEME_COLOR_TOKEN_DEFINITIONS, type ThemeColorTokenGroup } from '../tokens/themeColorTokenDefinitions';
 import { getBaseTheme } from './baseThemeCatalog';
 import { readThemeProfilePathValue, type ThemeProfilePath } from './themeProfilePathAccess';
 import type { ThemeProfileMode, ThemeProfilePublicTokenId } from './themeProfileTypes';
@@ -14,7 +14,7 @@ export type ThemeProfileContrastPair = Readonly<{
 export type ThemeProfileTokenDefinition = Readonly<{
     id: ThemeProfilePublicTokenId;
     path: ThemeProfilePath;
-    group: string;
+    group: ThemeColorTokenGroup;
     label: string;
     description: string;
     editable: true;

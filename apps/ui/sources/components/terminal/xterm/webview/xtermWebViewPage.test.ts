@@ -3,6 +3,10 @@ import { JSDOM } from 'jsdom';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { darkTheme, lightTheme } from '@/theme';
+
+import { buildXtermTheme } from '../xtermTheme';
+
 /**
  * The page the phone's terminal runs, executed in jsdom. The embedded bundle's contract is the global it sets: here
  * the app's real wheel turns (compiled into the page, as the bundle carries them) next to a stand-in for xterm 5.5
@@ -55,6 +59,7 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
       this.wheelEvents = 0;
       this.reports = [];
       this.inputs = [];
+      this.screenCalls = [];
       globalThis.__term = this;
     }
     loadAddon(addon) { this.addons.push(addon.constructor.name); }
@@ -78,9 +83,11 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
     input(data, wasUserInput) { this.inputs.push({ data, wasUserInput }); }
     focus() { this.focusCount += 1; }
     onData() {}
-    write(_data, done) { if (done) done(); }
-    reset() {}
-    clear() {}
+    write(data, done) { this.screenCalls.push('write ' + data); if (done) done(); }
+    reset() { this.screenCalls.push('reset'); }
+    clear() { this.screenCalls.push('clear'); }
+    scrollLines(lines) { this.screenCalls.push('scroll ' + lines); }
+    scrollToBottom() { this.screenCalls.push('scroll to bottom'); }
     resize() {}
     dispose() {}
   }
@@ -108,9 +115,13 @@ type FakeTerminal = {
     wheelEvents: number;
     reports: Array<'up' | 'down'>;
     inputs: Array<{ data: string; wasUserInput: boolean }>;
+    /** What the page did to the screen: its text and where it is scrolled. */
+    screenCalls: string[];
     textarea: HTMLTextAreaElement;
     keyHandler?: (event: KeyboardEvent) => boolean;
 };
+
+const START_THEME = buildXtermTheme(lightTheme.colors);
 
 const doms: JSDOM[] = [];
 afterEach(() => {
@@ -136,7 +147,7 @@ async function openTerminalPage(options: Readonly<{ webgl?: boolean; omitWebKitI
     }));
     const { buildXtermWebViewHtml } = await import('./xtermWebViewHtml');
     const html = buildXtermWebViewHtml({
-        theme: { backgroundColor: '#000', textColor: '#fff', cursorColor: '#fff', selectionBackgroundColor: '#222', isDark: true },
+        theme: START_THEME,
         fontSizePx: 14,
         lineHeightPx: 18,
         maxChunkBytes: 64_000,
@@ -165,7 +176,31 @@ function touch(dom: JSDOM, type: 'touchstart' | 'touchmove' | 'touchend', client
     return event;
 }
 
+/** A message from the app, as the WebView delivers it. */
+function sendFromApp(dom: JSDOM, type: string, payload: unknown): void {
+    dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: JSON.stringify({ v: 1, type, payload }) }));
+}
+
+/** jsdom answers a hex color as `rgb(r, g, b)`. */
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
+
 describe('the phone terminal page', () => {
+    it("starts in the app theme's colors and takes a new theme without touching the screen's text or scroll position", async () => {
+        const { dom, page, term } = await openTerminalPage();
+        const pageBackground = () => dom.window.getComputedStyle(dom.window.document.body).backgroundColor;
+        expect(term.options.theme).toEqual(START_THEME);
+        expect(pageBackground()).toBe(rgb(lightTheme.colors.surface.base));
+        sendFromApp(dom, 'write', { data: 'already on screen' });
+        await vi.waitFor(() => expect(term.screenCalls).toEqual(['write already on screen']));
+
+        sendFromApp(dom, 'setTheme', buildXtermTheme(darkTheme.colors));
+
+        expect(term.options.theme).toEqual(buildXtermTheme(darkTheme.colors));
+        expect(pageBackground()).toBe(rgb(darkTheme.colors.surface.base));
+        expect(page.__term).toBe(term);
+        expect(term.screenCalls).toEqual(['write already on screen']);
+    });
+
     it('counts character widths the way tmux and the CLIs do (Unicode 11)', async () => {
         const { term } = await openTerminalPage();
 

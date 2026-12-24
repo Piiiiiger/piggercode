@@ -12,6 +12,7 @@ export type ThemeColorTokenGroup =
     | 'composer'
     | 'message'
     | 'syntax'
+    | 'ansi'
     | 'versionControl'
     | 'diff'
     | 'permission'
@@ -168,6 +169,23 @@ export const EDITABLE_THEME_COLOR_TOKEN_DEFINITIONS = [
     defineEditableThemeColorToken({ id: 'syntax.number', path: ['syntax', 'number'], group: 'syntax', label: 'Syntax number', description: 'Number token foreground in code and syntax highlighting.', valueKind: 'color' }),
     defineEditableThemeColorToken({ id: 'syntax.function', path: ['syntax', 'function'], group: 'syntax', label: 'Syntax function', description: 'Function/type token foreground in code and syntax highlighting.', valueKind: 'color' }),
     defineEditableThemeColorToken({ id: 'syntax.default', path: ['syntax', 'default'], group: 'syntax', label: 'Syntax default', description: 'Default code foreground for syntax themes.', valueKind: 'color', contrastPairs: stateContrast('surface.inset') }),
+
+    defineEditableThemeColorToken({ id: 'ansi.black', path: ['ansi', 'black'], group: 'ansi', label: 'Terminal black', description: 'Standard black (color 0) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.red', path: ['ansi', 'red'], group: 'ansi', label: 'Terminal red', description: 'Standard red (color 1) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.green', path: ['ansi', 'green'], group: 'ansi', label: 'Terminal green', description: 'Standard green (color 2) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.yellow', path: ['ansi', 'yellow'], group: 'ansi', label: 'Terminal yellow', description: 'Standard yellow (color 3) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.blue', path: ['ansi', 'blue'], group: 'ansi', label: 'Terminal blue', description: 'Standard blue (color 4) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.magenta', path: ['ansi', 'magenta'], group: 'ansi', label: 'Terminal magenta', description: 'Standard magenta (color 5) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.cyan', path: ['ansi', 'cyan'], group: 'ansi', label: 'Terminal cyan', description: 'Standard cyan (color 6) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.white', path: ['ansi', 'white'], group: 'ansi', label: 'Terminal white', description: 'Standard white (color 7) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.brightBlack', path: ['ansi', 'brightBlack'], group: 'ansi', label: 'Terminal bright black', description: 'Bright black (color 8) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.brightRed', path: ['ansi', 'brightRed'], group: 'ansi', label: 'Terminal bright red', description: 'Bright red (color 9) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.brightGreen', path: ['ansi', 'brightGreen'], group: 'ansi', label: 'Terminal bright green', description: 'Bright green (color 10) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.brightYellow', path: ['ansi', 'brightYellow'], group: 'ansi', label: 'Terminal bright yellow', description: 'Bright yellow (color 11) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.brightBlue', path: ['ansi', 'brightBlue'], group: 'ansi', label: 'Terminal bright blue', description: 'Bright blue (color 12) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.brightMagenta', path: ['ansi', 'brightMagenta'], group: 'ansi', label: 'Terminal bright magenta', description: 'Bright magenta (color 13) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.brightCyan', path: ['ansi', 'brightCyan'], group: 'ansi', label: 'Terminal bright cyan', description: 'Bright cyan (color 14) that programs in the terminal draw with.', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'ansi.brightWhite', path: ['ansi', 'brightWhite'], group: 'ansi', label: 'Terminal bright white', description: 'Bright white (color 15) that programs in the terminal draw with.', valueKind: 'color' }),
 
     defineEditableThemeColorToken({ id: 'versionControl.added.foreground', path: ['versionControl', 'added', 'foreground'], group: 'versionControl', label: 'Added foreground', description: 'Foreground for added source-control counts and labels.', valueKind: 'color' }),
     defineEditableThemeColorToken({ id: 'versionControl.removed.foreground', path: ['versionControl', 'removed', 'foreground'], group: 'versionControl', label: 'Removed foreground', description: 'Foreground for removed source-control counts and labels.', valueKind: 'color' }),

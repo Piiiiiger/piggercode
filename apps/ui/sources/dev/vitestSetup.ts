@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { installVitestRnShim } from './vitestRnShim';
 import { resetRuntimeFetch } from '@/utils/system/runtimeFetch';
 import { SHADOW_LEVELS } from '@/shadowElevation';
+import { defaultAnsiColors } from '@/theme/tokens/ansiColors';
 import { buildLightStateColors, LIGHT_STATE_INFO_FOREGROUND } from '@/theme/tokens/stateColors';
 import { lightSurfaceColors, lightTextColors } from '@/theme/tokens/surfaceAndTextColors';
 import { standardCleanup } from './testkit/cleanup/standardCleanup';
@@ -744,6 +745,8 @@ vi.mock('react-native-unistyles', () => {
                 function: '#9333ea',
                 default: '#374151',
             },
+            // Same owner as the real theme, as with `text` above.
+            ansi: defaultAnsiColors,
             versionControl: {
                 added: { foreground: '#22c55e', background: 'rgba(34, 197, 94, 0.12)' },
                 removed: { foreground: '#ef4444', background: 'rgba(239, 68, 68, 0.12)' },

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { THEME_PROFILE_MAX_PROFILES, THEME_PROFILE_SCHEMA_VERSION } from './themeProfileConstants';
+import { THEME_PROFILE_ID_PREFIX, THEME_PROFILE_MAX_PROFILES, THEME_PROFILE_SCHEMA_VERSION } from './themeProfileConstants';
 import {
     migrateThemeProfileOverrideTokenIds,
     sanitizeThemeProfileOverrides,
@@ -90,17 +90,50 @@ const parseThemeProfile = (value: unknown): Readonly<{ profile: ThemeProfileV1; 
     };
 };
 
+const readProfileId = (value: unknown): string | null => (
+    isRecord(value) && typeof value.id === 'string' ? value.id.trim() : null
+);
+
+/**
+ * New ids for saved custom themes whose id is now a built-in theme's. An import keeps the id or the one-word name of its
+ * file, so a later version can give a built-in theme an id that a device already uses; without a new id the custom theme
+ * would be dropped and its selection would show the built-in theme instead.
+ */
+const assignFreeIdsToProfilesWithBuiltInIds = (sourceProfiles: readonly unknown[]): ReadonlyMap<string, string> => {
+    const takenIds = new Set(sourceProfiles.map(readProfileId));
+    const newIds = new Map<string, string>();
+
+    for (const id of sourceProfiles.map(readProfileId)) {
+        if (id === null || newIds.has(id) || !isBuiltInThemeProfilePresetId(id)) continue;
+
+        const firstChoice = `${THEME_PROFILE_ID_PREFIX}${id}`;
+        let newId = firstChoice;
+        for (let number = 2; takenIds.has(newId); number += 1) {
+            newId = `${firstChoice}_${number}`;
+        }
+        takenIds.add(newId);
+        newIds.set(id, newId);
+    }
+
+    return newIds;
+};
+
 export const parseThemeProfilesLocalState = (value: unknown): ParseThemeProfilesLocalStateResult => {
     if (!isRecord(value) || !Array.isArray(value.profiles)) {
         return { state: DEFAULT_THEME_PROFILES_LOCAL_STATE, changed: value !== undefined };
     }
 
+    const sourceProfiles = value.profiles.slice(0, THEME_PROFILE_MAX_PROFILES);
+    const newIds = assignFreeIdsToProfilesWithBuiltInIds(sourceProfiles);
+    const followNewId = (id: unknown): unknown => (typeof id === 'string' ? newIds.get(id) ?? id : id);
+
     const profiles: ThemeProfileV1[] = [];
-    let changed = false;
+    let changed = newIds.size > 0;
     const seenIds = new Set<string>();
 
-    for (const sourceProfile of value.profiles.slice(0, THEME_PROFILE_MAX_PROFILES)) {
-        const parsedProfile = parseThemeProfile(sourceProfile);
+    for (const sourceProfile of sourceProfiles) {
+        const newId = newIds.get(readProfileId(sourceProfile) ?? '');
+        const parsedProfile = parseThemeProfile(isRecord(sourceProfile) && newId ? { ...sourceProfile, id: newId } : sourceProfile);
         if (!parsedProfile || seenIds.has(parsedProfile.profile.id) || isBuiltInThemeProfilePresetId(parsedProfile.profile.id)) {
             changed = true;
             continue;
@@ -118,14 +151,14 @@ export const parseThemeProfilesLocalState = (value: unknown): ParseThemeProfiles
     let activeProfileIds: ThemeProfileSelectionByMode;
     if (isRecord(value.activeProfileIds)) {
         activeProfileIds = {
-            light: sanitizeActiveProfileId(value.activeProfileIds.light, seenIds),
-            dark: sanitizeActiveProfileId(value.activeProfileIds.dark, seenIds),
+            light: sanitizeActiveProfileId(followNewId(value.activeProfileIds.light), seenIds),
+            dark: sanitizeActiveProfileId(followNewId(value.activeProfileIds.dark), seenIds),
         };
         if (stableStringify(activeProfileIds) !== stableStringify(value.activeProfileIds)) {
             changed = true;
         }
     } else {
-        const legacyActiveProfileId = sanitizeActiveProfileId(value.activeProfileId, seenIds);
+        const legacyActiveProfileId = sanitizeActiveProfileId(followNewId(value.activeProfileId), seenIds);
         activeProfileIds = {
             light: legacyActiveProfileId,
             dark: legacyActiveProfileId,

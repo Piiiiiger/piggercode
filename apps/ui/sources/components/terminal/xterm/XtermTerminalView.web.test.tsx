@@ -133,17 +133,16 @@ vi.mock('@xterm/addon-webgl', () => ({
 
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
 
+/** The app theme the terminal reads; null is the test theme. */
+const appTheme = vi.hoisted(() => ({ current: null as unknown }));
+
 vi.mock('react-native-unistyles', async () => {
     const { createUnistylesMock } = await import('@/dev/testkit/mocks/unistyles');
-    return createUnistylesMock({
-        theme: {
-            colors: {
-                surface: '#000000',
-                surfaceSelected: '#333333',
-                text: '#ffffff',
-            },
-        },
-    });
+    const unistyles = await createUnistylesMock();
+    return {
+        ...unistyles,
+        useUnistyles: () => (appTheme.current ? { ...unistyles.useUnistyles(), theme: appTheme.current } : unistyles.useUnistyles()),
+    };
 });
 
 describe('XtermTerminalView.web', () => {
@@ -163,6 +162,7 @@ describe('XtermTerminalView.web', () => {
         viewportTimerObservedDisposedSpy.mockReset();
         terminalConstructorOptions.length = 0;
         terminalInstances.length = 0;
+        appTheme.current = null;
         webglContextLossListeners.length = 0;
         webglDisposeSpy.mockClear();
         registerOscHandlerSpy.mockClear();
@@ -443,6 +443,28 @@ describe('XtermTerminalView.web', () => {
         expect(terminalInstances).toHaveLength(1);
         expect(firstTerm.disposed).toBe(false);
         expect(firstTerm.options.fontSize).toBe(16);
+    });
+
+    it("draws with the app theme's 16 terminal colors, and follows a theme that changes only those", async () => {
+        const { darkTheme } = await import('@/theme');
+        const { buildXtermTheme } = await import('./xtermTheme');
+        const { XtermTerminalView } = await import('./XtermTerminalView.web');
+        const redrawn = { ...darkTheme, colors: { ...darkTheme.colors, ansi: { ...darkTheme.colors.ansi, green: '#123456' } } };
+
+        appTheme.current = darkTheme;
+        await act(async () => {
+            root.render(<XtermTerminalView fontSize={14} onInput={() => {}} onResize={() => {}} onReady={() => {}} />);
+        });
+        const term = terminalInstances[0]!;
+        expect(terminalConstructorOptions[0]?.theme).toEqual(buildXtermTheme(darkTheme.colors));
+
+        appTheme.current = redrawn;
+        await act(async () => {
+            root.render(<XtermTerminalView fontSize={14} onInput={() => {}} onResize={() => {}} onReady={() => {}} />);
+        });
+
+        expect(terminalInstances).toHaveLength(1);
+        expect(term.options.theme).toEqual({ ...buildXtermTheme(darkTheme.colors), green: '#123456' });
     });
 
     it('drops a refused program copy once the user copies their own selection', async () => {

@@ -13,6 +13,7 @@ import { resolveKeyboardPlatform } from '@/keyboard/runtime';
 
 import { createWebKitImeInput } from './webkitImeInput';
 import { createXtermWheelTurnReporter } from './wheelTurns';
+import { buildXtermTheme } from './xtermTheme';
 
 export type XtermTerminalHandle = Readonly<{
     write: (data: string) => void;
@@ -157,12 +158,13 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
     const onPasteImagesRef = React.useRef(props.onPasteImages);
     const inputEnabledRef = React.useRef(props.inputEnabled !== false);
     const initialFontSizeRef = React.useRef(props.fontSize);
-    const initialThemeRef = React.useRef(theme);
+    const xtermTheme = React.useMemo(() => buildXtermTheme(theme.colors), [theme.colors]);
+    const initialXtermThemeRef = React.useRef(xtermTheme);
     const wheelSpeed = props.wheelSpeed ?? 1;
     const wheelSpeedRef = React.useRef(wheelSpeed);
     wheelSpeedRef.current = wheelSpeed;
     initialFontSizeRef.current = props.fontSize;
-    initialThemeRef.current = theme;
+    initialXtermThemeRef.current = xtermTheme;
     onInputRef.current = props.onInput;
     onResizeRef.current = props.onResize;
     onReadyRef.current = props.onReady;
@@ -426,7 +428,6 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             return;
         }
 
-        const initialTheme = initialThemeRef.current;
         const term = new Terminal({
             // The Unicode 11 width table below is a proposed xterm API.
             allowProposedApi: true,
@@ -439,12 +440,7 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             disableStdin: !inputEnabledRef.current,
             // A program holding the mouse (tmux, a full-screen CLI) still lets Option+drag select natively on a Mac.
             macOptionClickForcesSelection: true,
-            theme: {
-                background: initialTheme.colors.surface.base,
-                foreground: initialTheme.colors.text.primary,
-                cursor: initialTheme.colors.text.primary,
-                selectionBackground: initialTheme.colors.surface.selected,
-            },
+            theme: initialXtermThemeRef.current,
         });
         terminalRef.current = term;
 
@@ -648,18 +644,13 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
 
         try {
             term.options.fontSize = Math.max(8, Math.round(props.fontSize));
-            term.options.theme = {
-                background: theme.colors.surface.base,
-                foreground: theme.colors.text.primary,
-                cursor: theme.colors.text.primary,
-                selectionBackground: theme.colors.surface.selected,
-            };
+            term.options.theme = xtermTheme;
         } catch {
             // ignored
         }
 
         fitTerminal('resize');
-    }, [fitTerminal, props.fontSize, theme.colors.surface.base, theme.colors.surface.selected, theme.colors.text.primary]);
+    }, [fitTerminal, props.fontSize, xtermTheme]);
 
     const inputEnabled = props.inputEnabled !== false;
     React.useEffect(() => {

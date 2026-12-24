@@ -1,12 +1,5 @@
+import type { XtermTheme } from '../xtermTheme';
 import { XTERM_WEBVIEW_BUNDLE_JS, XTERM_WEBVIEW_CSS } from './xtermWebViewAssets.generated';
-
-export type XtermWebViewTheme = Readonly<{
-    backgroundColor: string;
-    textColor: string;
-    cursorColor: string;
-    selectionBackgroundColor: string;
-    isDark: boolean;
-}>;
 
 function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
@@ -14,7 +7,7 @@ function clampNumber(value: unknown, fallback: number, min: number, max: number)
 }
 
 export function buildXtermWebViewHtml(params: Readonly<{
-    theme: XtermWebViewTheme;
+    theme: XtermTheme;
     fontSizePx: number;
     lineHeightPx: number;
     maxChunkBytes: number;
@@ -55,7 +48,7 @@ export function buildXtermWebViewHtml(params: Readonly<{
       html, body {
         margin: 0;
         height: 100%;
-        background: ${params.theme.backgroundColor};
+        background: ${params.theme.background};
       }
       #root {
         height: 100%;
@@ -291,15 +284,13 @@ export function buildXtermWebViewHtml(params: Readonly<{
       function applyTheme(theme) {
         if (!term || !theme) return;
         try {
-          term.options.theme = {
-            background: theme.backgroundColor,
-            foreground: theme.textColor,
-            cursor: theme.cursorColor,
-            selectionBackground: theme.selectionBackgroundColor,
-          };
+          term.options.theme = theme;
         } catch (e) {
           // ignore
         }
+        // The strip beside the last column and row is the page itself, not the terminal.
+        document.documentElement.style.background = theme.background;
+        document.body.style.background = theme.background;
       }
 
       function applyFont(fontSizePx, lineHeight) {
@@ -496,12 +487,7 @@ export function buildXtermWebViewHtml(params: Readonly<{
           scrollback: 5000,
           screenReaderMode: false,
           disableStdin: !DEFAULT_CONFIG.inputEnabled,
-          theme: {
-            background: DEFAULT_CONFIG.theme.backgroundColor,
-            foreground: DEFAULT_CONFIG.theme.textColor,
-            cursor: DEFAULT_CONFIG.theme.cursorColor,
-            selectionBackground: DEFAULT_CONFIG.theme.selectionBackgroundColor,
-          },
+          theme: DEFAULT_CONFIG.theme,
         });
 
         fitAddon = new mod.FitAddon();

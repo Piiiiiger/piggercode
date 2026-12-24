@@ -56,12 +56,14 @@ function activeProfileIdFromUrl(page: Page): string {
   return decodeURIComponent(profileId);
 }
 
+const customThemeEditButtons = '[data-testid^="settings-theme-edit-theme_"]:visible';
+
 async function firstCustomProfileId(page: Page): Promise<string> {
-  const row = page.locator('[data-testid^="settings-theme-profile-custom-theme_"]:visible').first();
-  await expect(row).toBeVisible({ timeout: 60_000 });
-  const testId = await row.getAttribute('data-testid');
-  const prefix = 'settings-theme-profile-custom-';
-  if (!testId?.startsWith(prefix)) throw new Error(`expected custom theme row test id, got ${testId ?? 'null'}`);
+  const editButton = page.locator(customThemeEditButtons).first();
+  await expect(editButton).toBeVisible({ timeout: 60_000 });
+  const testId = await editButton.getAttribute('data-testid');
+  const prefix = 'settings-theme-edit-';
+  if (!testId?.startsWith(prefix)) throw new Error(`expected custom theme edit button test id, got ${testId ?? 'null'}`);
   return testId.slice(prefix.length);
 }
 
@@ -118,9 +120,23 @@ test.describe('ui e2e: custom theme profiles', () => {
 
     await openThemeProfiles({ page, uiBaseUrl });
 
-    await (await expectVisibleTestId(page, 'settings-theme-profile-built-in-dropdown-trigger')).click();
-    await expectVisibleTestId(page, 'settings-theme-profile-built-in-option-premiumDark');
-    await expectVisibleTestId(page, 'settings-theme-profile-built-in-option-premiumLight');
+    // A dark-only theme shows itself at once; a theme with both looks then keeps the dark mode.
+    const storePage = visibleTestId(page, 'settings-theme-profiles-screen').first();
+    const modeTab = (mode: 'light' | 'dark') => visibleTestId(page, `settings-theme-store-mode:${mode}`).first();
+    await (await expectVisibleTestId(page, 'settings-theme-store-mode:light')).click();
+    const lightPageColor = await readBackgroundColor(storePage);
+    await (await expectVisibleTestId(page, 'settings-theme-store-tokyoNight')).click();
+    await expect(modeTab('dark')).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).not.toBe(lightPageColor);
+    const tokyoNightPageColor = await readBackgroundColor(storePage);
+    await (await expectVisibleTestId(page, 'settings-theme-store-calm')).click();
+    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).not.toBe(tokyoNightPageColor);
+    await expect(modeTab('dark')).toHaveAttribute('aria-selected', 'true');
+    await modeTab('light').click();
+    await expect(modeTab('light')).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    await (await expectVisibleTestId(page, 'settings-theme-store-claudeCode')).click();
+    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).toBe(lightPageColor);
+
     await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/settings/appearance/themes/premiumDark?happier_hmr=0`, 180_000);
     await expectVisibleTestId(page, 'settings-theme-profile-editor');
     await expect(visibleTestId(page, 'settings-theme-profile-save')).toHaveCount(0, { timeout: 60_000 });
@@ -180,6 +196,6 @@ test.describe('ui e2e: custom theme profiles', () => {
     await (await expectVisibleTestId(page, 'settings-theme-profile-import-submit')).click();
 
     await expectVisibleTestId(page, 'settings-theme-profiles-screen');
-    await expect(page.locator('[data-testid^="settings-theme-profile-custom-theme_"]:visible')).toHaveCount(2, { timeout: 60_000 });
+    await expect(page.locator(customThemeEditButtons)).toHaveCount(2, { timeout: 60_000 });
   });
 });

@@ -90,6 +90,11 @@ const deriveFeedCardBackground = (theme: Theme, baseTheme: Theme): string => {
     return theme.colors.surface.elevated;
 };
 
+/** Glass that is the elevated tone in the base theme (the dark one) follows the profile's; light glass stays white. */
+const deriveGlassSurface = (glassSurface: string, theme: Theme, baseTheme: Theme): string => (
+    glassSurface === baseTheme.colors.surface.elevated ? theme.colors.surface.elevated : glassSurface
+);
+
 export const deriveThemeColors = (theme: Theme, baseTheme: Theme, explicitOverrides: ReadonlySet<string> = new Set()): Theme => ({
     ...theme,
     colors: {
@@ -116,6 +121,11 @@ export const deriveThemeColors = (theme: Theme, baseTheme: Theme, explicitOverri
             dot: explicitOverrides.has('control.radio.dot') ? theme.colors.radio.dot : theme.colors.radio.active,
         },
         state: deriveStateColors(theme, baseTheme),
+        glass: {
+            ...theme.colors.glass,
+            composerSurface: deriveGlassSurface(theme.colors.glass.composerSurface, theme, baseTheme),
+            panelSurface: deriveGlassSurface(theme.colors.glass.panelSurface, theme, baseTheme),
+        },
         feed: {
             ...theme.colors.feed,
             card: {

@@ -7,6 +7,7 @@ import {
     buildLightShadowLevels,
     buildShadowPopoverArrowBoxShadow,
 } from '../shadowElevation';
+import { defaultAnsiColors } from './tokens/ansiColors';
 import {
     buildLightStateColors,
     darkStateColors,
@@ -339,6 +340,9 @@ export const lightTheme = {
             default: '#374151',
         },
 
+        // The terminal's 16 standard colors
+        ansi: { ...defaultAnsiColors },
+
         // Git status colors
         versionControl: {
             added: {
@@ -617,6 +621,9 @@ export const darkTheme = {
             bracket5: '#66DC7E',
             default: '#EFEFEF',
         },
+
+        // The terminal's 16 standard colors
+        ansi: { ...defaultAnsiColors },
 
         // Git status colors
         versionControl: {
