@@ -43,4 +43,18 @@ describe('createExecutionRunTextPromptBackendForTarget', () => {
     }));
   });
 
+  it('has the agent keep nothing of a conversation the user did not begin', async () => {
+    await createExecutionRunTextPromptBackendForTarget({
+      cwd: '/tmp/workspace',
+      sessionId: 'sess-1',
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      permissionMode: 'read-only',
+      intent: 'project_map',
+    });
+
+    expect(createExecutionRunBackendMock).toHaveBeenCalledWith(expect.objectContaining({
+      start: expect.objectContaining({ leavesNoConversation: true }),
+    }));
+  });
+
 });

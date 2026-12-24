@@ -66,6 +66,7 @@ export async function createExecutionRunTextPromptBackendForTarget(params: Reado
       start: {
         intent: params.intent,
         retentionPolicy: 'ephemeral',
+        leavesNoConversation: true,
       },
     }),
   };

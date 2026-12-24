@@ -1,3 +1,4 @@
+import type { AgentMessageHandler } from '@/agent/core/AgentBackend';
 import { readCredentials } from '@/persistence';
 
 import { prepareExecutionRunConnectedServices } from '../runtime/prepareExecutionRunConnectedServices';
@@ -25,6 +26,11 @@ export async function runEphemeralExecutionRunTextPromptWithRunnerConfig(params:
   prompt: string;
   createBackend?: EphemeralExecutionRunTextPromptBackendFactory;
   timeoutMs?: number | null;
+  signal?: AbortSignal;
+  /** Everything the AI reports while it works. */
+  onMessage?: AgentMessageHandler;
+  /** For an agent without PiggerCode accounts: the login of its own the caller chose (`PIGGERCODE_AGY_LOGIN_HOME`). */
+  loginEnv?: Readonly<Record<string, string>>;
 }>): Promise<string> {
   const backendTarget = params.runner?.backendTarget;
   if (!backendTarget) return '';
@@ -39,7 +45,7 @@ export async function runEphemeralExecutionRunTextPromptWithRunnerConfig(params:
     cwd: params.cwd,
     sessionId: params.sessionId,
   });
-  const connectedServicesEnv = connectedServices?.env ?? null;
+  const connectedServicesEnv = connectedServices?.env ?? params.loginEnv ?? null;
   const connectedServicesCleanup = connectedServices?.cleanup ?? null;
   try {
     const resolved = params.createBackend
@@ -85,6 +91,8 @@ export async function runEphemeralExecutionRunTextPromptWithRunnerConfig(params:
       createBackend: () => resolved.backend,
       configureSession: resolved.configureSession,
       timeoutMs: params.timeoutMs,
+      signal: params.signal,
+      onMessage: params.onMessage,
     });
   } finally {
     // The run's backend releases the account when it is disposed; one that never got that far is released here

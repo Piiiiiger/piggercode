@@ -213,6 +213,8 @@ type CodexAppServerStartOrLoadOptions = Readonly<{
     /** A matching machine-local native-return record requires exact identity acceptance. */
     strictNativeResumeIdentity?: boolean;
     importHistory?: boolean;
+    /** Codex keeps nothing of a new thread that is ephemeral: it is in no list and cannot be resumed. */
+    ephemeral?: boolean;
     initialGoal?: SessionInitialGoalRequestV1 | null;
 }>;
 
@@ -4867,6 +4869,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
         let startOrLoadResult: Readonly<{ nextThreadId: string; response: unknown }>;
         let stateRuntimeRetryAttempt = 0;
         let stateRuntimeRetryDelayMs = CODEX_APP_SERVER_STATE_RUNTIME_RETRY_INITIAL_DELAY_MS;
+        const startClientGeneration = clientLifecycleGeneration;
         while (true) {
             try {
                 client = await ensureClient({ reattachRetainedThread: false });
@@ -4893,6 +4896,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                         ...buildThreadServiceTierParams(currentServiceTier, hasServiceTierOverride),
                         ...buildThreadConfigOverrideParams(currentReasoningEffort),
                         ...buildCurrentPermissionParams('thread'),
+                        ...(options.ephemeral ? { ephemeral: true } : {}),
                         experimentalRawEvents: true,
                         persistExtendedHistory: true,
                     };
@@ -4913,6 +4917,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                             ...buildThreadServiceTierParams(currentServiceTier, hasServiceTierOverride),
                             ...buildThreadConfigOverrideParams(currentReasoningEffort),
                             ...buildCurrentLegacyPermissionParams('thread'),
+                            ...(options.ephemeral ? { ephemeral: true } : {}),
                             experimentalRawEvents: true,
                             persistExtendedHistory: true,
                         });
@@ -4935,6 +4940,8 @@ export function createCodexAppServerRuntime(params: Readonly<{
                     retryDelayMs: stateRuntimeRetryDelayMs,
                 });
                 await delay(stateRuntimeRetryDelayMs);
+                // Closed while it waited: another app-server now would be one nobody closes.
+                if (clientLifecycleGeneration !== startClientGeneration) throw error;
                 stateRuntimeRetryDelayMs = Math.min(
                     stateRuntimeRetryDelayMs * 2,
                     CODEX_APP_SERVER_STATE_RUNTIME_RETRY_MAX_DELAY_MS,

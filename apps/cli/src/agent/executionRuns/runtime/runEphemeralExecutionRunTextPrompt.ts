@@ -63,6 +63,8 @@ export async function runEphemeralExecutionRunTextPrompt(params: Readonly<{
   configureSession?: (sessionId: string) => Promise<void>;
   timeoutMs?: number | null;
   signal?: AbortSignal;
+  /** Everything the AI reports while it works. */
+  onMessage?: AgentMessageHandler;
 }>): Promise<string> {
   const intent = String(params.intent ?? '').trim() || 'execution_run';
   const runId = `${intent}_${randomUUID()}`;
@@ -107,6 +109,7 @@ export async function runEphemeralExecutionRunTextPrompt(params: Readonly<{
   };
 
   backend.onMessage(handler);
+  if (params.onMessage) backend.onMessage(params.onMessage);
 
   const abortCleanupRef: { current: (() => void) | null } = { current: null };
 
@@ -132,11 +135,18 @@ export async function runEphemeralExecutionRunTextPrompt(params: Readonly<{
         })
       : null;
 
+    // A run that was stopped while the AI was starting is over: nothing more is asked of it.
+    const throwIfStopped = (): void => {
+      if (params.signal?.aborted) throw createAbortError();
+    };
+
     const executeWork = async (): Promise<string> => {
       const started = await backend.startSession();
+      throwIfStopped();
       activeBackendSessionId = started.sessionId;
       if (params.configureSession) {
         await params.configureSession(started.sessionId);
+        throwIfStopped();
       }
       await backend.sendPrompt(started.sessionId, params.prompt);
 

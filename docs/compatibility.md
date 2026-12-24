@@ -181,6 +181,15 @@ Before adding dual writers, parallel persisted formats, rollout modes, operator 
   Older CLIs require no update because remarks are UI-only; if an unadopted `default` login is later adopted into an
   entry-backed login by the daemon, any remark set before adoption must be re-entered on the adopted card.
 
+### The first project map, written in the app (after CLI 0.3.81, app 0.3.95)
+
+- `daemon.projectMap.generation.start`, `.get` and `.stop` are new machine RPCs. An older CLI has no handler, so the
+  relay answers `RPC_METHOD_NOT_AVAILABLE`; for a machine that is online the page then asks to update it. An older app
+  never calls them and keeps opening a session with a request it writes itself.
+- The error code of a generation is an open string to the app: one it does not know reads as a failure without a
+  reason of its own.
+- The file and its format are unchanged.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.

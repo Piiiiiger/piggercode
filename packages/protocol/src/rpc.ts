@@ -80,6 +80,10 @@ export const RPC_METHODS = {
   DAEMON_CONNECTED_SERVICE_QUOTA_REFRESH: 'daemon.connectedServiceQuota.refresh',
   DAEMON_AGY_ACCOUNT_USAGE_READ: 'daemon.agyAccountUsage.read',
   DAEMON_AGY_ACCOUNT_LOGIN: 'daemon.agyAccountLogin',
+  /** Has an AI write a project's map, without a session (`projectMap/projectMapGeneration.ts`). */
+  DAEMON_PROJECT_MAP_GENERATION_START: 'daemon.projectMap.generation.start',
+  DAEMON_PROJECT_MAP_GENERATION_GET: 'daemon.projectMap.generation.get',
+  DAEMON_PROJECT_MAP_GENERATION_STOP: 'daemon.projectMap.generation.stop',
   DAEMON_SESSION_CONNECTED_SERVICE_AUTH_SWITCH: 'daemon.sessionConnectedServiceAuth.switch',
   DAEMON_SESSION_RUNNER_STATUS_GET: 'daemon.sessionRunner.status.get',
   DAEMON_SESSION_RUNNER_RESTART: 'daemon.sessionRunner.restart',
@@ -239,6 +243,7 @@ const SOCKET_RPC_PROVIDER_STARTING_METHODS = new Set<string>([
   RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER,
   RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST,
   RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST_START,
+  RPC_METHODS.DAEMON_PROJECT_MAP_GENERATION_START,
 ]);
 
 function normalizeSocketRpcSessionId(value: unknown): string | null {

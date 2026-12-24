@@ -6,6 +6,11 @@ export type ExecutionRunBackendStartContext = Readonly<{
   intentInput?: unknown;
   retentionPolicy?: string;
   intent?: string;
+  /**
+   * The agent is to keep nothing of this conversation, so that it is in none of the lists the user goes through to
+   * resume one: PiggerCode asked something for itself, the user did not begin a conversation.
+   */
+  leavesNoConversation?: boolean;
 }>;
 
 export type ExecutionRunBackendIsolation = Readonly<{

@@ -58,6 +58,7 @@ import { authorizeMachineRpcRequest } from './machine/machineRpcAuthorization';
 import { projectMachineRpcTransportAcknowledgement } from './machine/projectMachineRpcTransportAcknowledgement';
 import { registerMachineRpcHandlers, type MachineRpcHandlerDeps, type MachineRpcHandlers } from './machine/rpcHandlers';
 import { resolveMachineRpcWorkingDirectory } from './machine/resolveMachineRpcWorkingDirectory';
+import { registerProjectMapGenerationRpcHandlers } from './machine/rpcHandlers.projectMapGeneration';
 import type { Socket } from 'socket.io-client';
 import {
     createManagedConnectionSupervisor,
@@ -403,6 +404,12 @@ export class ApiMachineClient {
             rpcHandlerManager: this.rpcHandlerManager,
             workingDirectory: machineRpcWorkingDirectory,
             accessPolicy: filesystemAccessPolicy,
+        });
+        registerProjectMapGenerationRpcHandlers({
+            rpcHandlerManager: this.rpcHandlerManager,
+            workingDirectory: machineRpcWorkingDirectory,
+            accessPolicy: filesystemAccessPolicy,
+            getAdditionalAllowedWriteDirs: () => additionalAllowedWriteDirs,
         });
         this.rpcLifecycleRegistrations.push(registerFolderShareHandlers({
             rpcHandlerManager: this.rpcHandlerManager,

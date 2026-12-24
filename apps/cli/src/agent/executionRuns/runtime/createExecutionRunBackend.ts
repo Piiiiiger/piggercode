@@ -10,6 +10,7 @@ import {
   isSharedFolderReadOnlyExecutionRun,
 } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
 import { getExecutionRunBackendDescriptor } from '@/agent/executionRuns/registry/executionRunBackendRegistry';
+import type { ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import { resolveReadOnlyExecutionRunSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { resolveCustomHappierToolsContext } from '@/agent/tools/happierTools/customMcp/resolveCustomHappierToolsContext';
 import { resolveBackendIsolationBundle } from '@/runtime/isolation/resolveBackendIsolationBundle';
@@ -107,7 +108,7 @@ export function createExecutionRunBackend(opts: Readonly<{
   sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1;
   permissionMode: string;
   accountSettings?: Readonly<Record<string, unknown>> | null;
-  start?: Readonly<{ intentInput?: unknown; retentionPolicy?: string; intent?: string }> | null;
+  start?: ExecutionRunBackendStartContext | null;
   /**
    * Provider-agnostic connected-service environment for this run, already materialized by the daemon
    * run-materialization bridge (e.g. `CODEX_HOME`/`CLAUDE_CONFIG_DIR`). Merged into the isolation

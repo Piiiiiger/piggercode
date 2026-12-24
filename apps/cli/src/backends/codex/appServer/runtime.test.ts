@@ -1991,6 +1991,26 @@ describe('createCodexAppServerRuntime', () => {
         ]));
     });
 
+    it('does not start Codex again for a start that was closed while it waited to try again', async () => {
+        const createClient = vi.fn(async () => {
+            throw new Error('Codex app-server exited before completing the request: failed to initialize sqlite state runtime');
+        });
+        const runtime = createCodexAppServerRuntime({
+            directory: process.cwd(),
+            onThinkingChange: vi.fn(),
+            session: { updateMetadata: vi.fn() } as any,
+            permissionMode: 'default',
+            createClient,
+        });
+
+        const starting = runtime.startOrLoad({}).then(() => 'started', () => 'ended');
+        await vi.waitFor(() => expect(createClient).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setImmediate(resolve)); // that one has failed, and the start waits
+        await runtime.reset();
+        await expect(starting).resolves.toBe('ended');
+        expect(createClient).toHaveBeenCalledTimes(1);
+    });
+
     it('does not keep session open on optional goal and session-control projections', async () => {
         const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-optional-startup-', {
             omitGoalGetResponse: true,
@@ -2495,6 +2515,25 @@ describe('createCodexAppServerRuntime', () => {
                 }),
             }),
         );
+    });
+
+    it.each([false, true])('asks Codex to keep nothing of an ephemeral thread (older permissions: %s)', async (rejectPermissionsProfile) => {
+        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-ephemeral-', { rejectPermissionsProfile });
+        const runtime = createCodexAppServerRuntime({
+            directory: root,
+            onThinkingChange: vi.fn(),
+            session: { updateMetadata: vi.fn() } as any,
+            permissionMode: 'read-only',
+        });
+
+        await runtime.startOrLoad({ ephemeral: true });
+        await runtime.startOrLoad({});
+
+        const starts = (await readRequestLog(requestLogPath)).filter((entry) => entry.method === 'thread/start');
+        const kept = starts.pop();
+        expect(starts).toHaveLength(rejectPermissionsProfile ? 2 : 1);
+        for (const start of starts) expect(start).toMatchObject({ params: { ephemeral: true } });
+        expect(kept?.params).not.toHaveProperty('ephemeral');
     });
 
     it('loads an existing app-server thread with resume even when history import is disabled', async () => {

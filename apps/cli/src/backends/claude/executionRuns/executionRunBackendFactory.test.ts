@@ -78,4 +78,17 @@ describe('claude execution run isolation', () => {
       'Bash,Grep,Glob',
     ]);
   });
+
+  it('keeps nothing of a conversation that is to leave none', () => {
+    const extraArgs = (start: Record<string, unknown>): unknown => (executionRunBackendFactory({
+      cwd: '/tmp',
+      backendId: 'claude',
+      permissionMode: 'read_only',
+      permissionHandler: { handleToolCall: async () => ({ decision: 'denied' as const }) },
+      start,
+    }) as any).opts.extraArgs;
+
+    expect(extraArgs({ retentionPolicy: 'ephemeral', leavesNoConversation: true })).toEqual(['--no-session-persistence']);
+    expect(extraArgs({ retentionPolicy: 'ephemeral' })).toBeUndefined();
+  });
 });

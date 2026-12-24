@@ -115,6 +115,7 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
   let lastObservedMessageSeq = 0;
   let promptTurn: PromptTurnState | null = null;
   let nativeReviewStartAttempted = false;
+  let disposed = false;
   const assistantTextByLocalId = new Map<string, string>();
   const toolNameByCallId = new Map<string, string>();
 
@@ -235,12 +236,15 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
   });
 
   const ensureStarted = async (requestedSessionId?: SessionId): Promise<SessionId> => {
+    if (disposed) throw new Error('Backend disposed');
     if (sessionId && (!requestedSessionId || requestedSessionId === sessionId)) {
       return sessionId;
     }
     await runtime.startOrLoad({
       ...(requestedSessionId ? { existingSessionId: requestedSessionId, importHistory: false } : {}),
+      ...(args.start?.leavesNoConversation ? { ephemeral: true } : {}),
     });
+    if (disposed) throw new Error('Backend disposed');
     const startedSessionId = runtime.getSessionId();
     if (!startedSessionId) {
       throw new Error('Codex app-server execution run did not return a thread id');
@@ -381,6 +385,7 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
       handlers.delete(handler);
     },
     async dispose(): Promise<void> {
+      disposed = true;
       await runtime.reset();
       sessionId = null;
       promptTurn = null;

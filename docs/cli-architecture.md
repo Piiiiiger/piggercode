@@ -1429,8 +1429,8 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   recording bindings) and an execution run's selection (explicit or per-service default,
   `prepareExecutionRunConnectedServices`) ignore a binding for another provider's service. `chooseLaunchSelection`
   answers a profile, `none` (no usable account, or the list could not be read) or `management_denied` (the
-  `decideLaunch` refusal, decided once per launch), and the spawn fails with that reason. Execution runs (auditors, delegated runs, and the one-shot memory-hint and replay-summary
-  prompts of `runEphemeralExecutionRunTextPromptWithRunnerConfig`) with no connected selection ask the same broker
+  `decideLaunch` refusal, decided once per launch), and the spawn fails with that reason. Execution runs (auditors, delegated runs, and the one-shot memory-hint, replay-summary and project-map
+  prompts of `runEphemeralExecutionRunTextPromptWithRunnerConfig`, of which the agent keeps no conversation) with no connected selection ask the same broker
   through `POST /terminal-account/launch` (`ensureConnectedLaunchBindings`) and fail closed when it refuses; an
   auditor that gets no account is reported unavailable. A resumed run goes through the same owner
   (`resolveExecutionRunResumeBackendOptions`): it gets the account it recorded or, if it recorded none (it started on

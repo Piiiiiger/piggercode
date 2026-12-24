@@ -164,4 +164,71 @@ describe('runEphemeralExecutionRunTextPrompt', () => {
     expect(out).toBe('OK');
     expect(waitTimeouts).toEqual([4_321]);
   });
+
+  it('sends nothing to an AI that was stopped while it was starting', async () => {
+    const { runEphemeralExecutionRunTextPrompt } = await import('./runEphemeralExecutionRunTextPrompt');
+
+    const events: string[] = [];
+    let finishStart!: () => void;
+    const starting = new Promise<void>((resolve) => { finishStart = resolve; });
+    const backend: AgentBackend = {
+      async startSession(): Promise<{ sessionId: SessionId }> {
+        await starting;
+        events.push('started');
+        return { sessionId: 'vendor-sess-1' };
+      },
+      async sendPrompt(): Promise<void> { events.push('prompt'); },
+      async cancel(): Promise<void> {},
+      onMessage(): void {},
+      async dispose(): Promise<void> { events.push('closed'); },
+    };
+    const stop = new AbortController();
+    const run = runEphemeralExecutionRunTextPrompt({
+      cwd: '/tmp',
+      sessionId: 'sess-123',
+      backendId: 'codex',
+      permissionMode: 'read-only',
+      intent: 'project_map',
+      prompt: 'Return OK',
+      createBackend: () => backend,
+      signal: stop.signal,
+    });
+    stop.abort();
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+
+    finishStart();
+    await vi.waitFor(() => expect(events).toContain('started'));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(['closed', 'started']);
+  });
+
+  it('lets the caller follow what the AI does', async () => {
+    const { runEphemeralExecutionRunTextPrompt } = await import('./runEphemeralExecutionRunTextPrompt');
+
+    const handlers = new Set<AgentMessageHandler>();
+    const backend: AgentBackend = {
+      async startSession(): Promise<{ sessionId: SessionId }> { return { sessionId: 'vendor-sess-1' }; },
+      async sendPrompt(): Promise<void> {
+        for (const handler of handlers) {
+          handler({ type: 'tool-call', toolName: 'Read', args: { file_path: '/tmp/a.ts' }, callId: 'call-1' });
+          handler({ type: 'model-output', fullText: 'OK' });
+        }
+      },
+      async cancel(): Promise<void> {},
+      onMessage(handler: AgentMessageHandler): void { handlers.add(handler); },
+      async dispose(): Promise<void> {},
+    };
+    const seen: string[] = [];
+    await expect(runEphemeralExecutionRunTextPrompt({
+      cwd: '/tmp',
+      sessionId: 'sess-123',
+      backendId: 'claude',
+      permissionMode: 'read-only',
+      intent: 'project_map',
+      prompt: 'Return OK',
+      createBackend: () => backend,
+      onMessage: (message) => { seen.push(message.type); },
+    })).resolves.toBe('OK');
+    expect(seen).toEqual(['tool-call', 'model-output']);
+  });
 });

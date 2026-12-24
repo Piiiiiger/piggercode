@@ -98,6 +98,48 @@ describe('createCodexAppServerExecutionRunBackend', () => {
     expect(setSessionConfigOption).toHaveBeenCalledWith(' reasoning_effort\t', 'high');
   });
 
+  it('has no session for a start that ends after the run was closed', async () => {
+    let finishStart!: () => void;
+    const reset = vi.fn(async () => undefined);
+    const sendPrompt = vi.fn(async () => undefined);
+    createCodexAppServerRuntimeMock.mockReturnValueOnce({
+      startOrLoad: () => new Promise<void>((resolve) => { finishStart = resolve; }),
+      getSessionId: () => 'thread_1',
+      sendPrompt,
+      reset,
+    });
+
+    const { createCodexAppServerExecutionRunBackend } = await import('./createCodexAppServerExecutionRunBackend');
+    const backend = createCodexAppServerExecutionRunBackend({
+      cwd: '/tmp/happier-worktree',
+      env: {},
+      permissionMode: 'read-only' as any,
+      permissionHandler: null,
+    });
+    const starting = backend.startSession();
+    await backend.dispose();
+    expect(reset).toHaveBeenCalledTimes(1);
+
+    finishStart();
+    await expect(starting).rejects.toThrow('Backend disposed');
+    await expect(backend.sendPrompt('thread_1' as any, 'Look around')).rejects.toThrow('Backend disposed');
+    expect(sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it('has Codex keep nothing of a conversation that is to leave none', async () => {
+    const startOrLoad = vi.fn(async () => undefined);
+    createCodexAppServerRuntimeMock.mockImplementation(() => ({ startOrLoad, getSessionId: () => 'thread_1' }));
+    const { createCodexAppServerExecutionRunBackend } = await import('./createCodexAppServerExecutionRunBackend');
+    const begin = async (start: Record<string, unknown>) => {
+      await createCodexAppServerExecutionRunBackend({ cwd: '/tmp', env: {}, permissionMode: 'read-only' as any, start }).startSession();
+    };
+
+    await begin({ retentionPolicy: 'ephemeral', leavesNoConversation: true });
+    expect(startOrLoad).toHaveBeenLastCalledWith({ ephemeral: true });
+    await begin({ retentionPolicy: 'ephemeral' });
+    expect(startOrLoad).toHaveBeenLastCalledWith({});
+  });
+
   it('loads existing execution-run sessions without importing provider history', async () => {
     const startOrLoad = vi.fn(async () => undefined);
     createCodexAppServerRuntimeMock.mockReturnValueOnce({

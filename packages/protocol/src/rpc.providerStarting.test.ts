@@ -16,6 +16,7 @@ describe("resolveSocketRpcProviderStartingMethod", () => {
     RPC_METHODS.DAEMON_SESSION_HANDOFF_TARGET_RESUME_V2,
     RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER,
     RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST,
+    RPC_METHODS.DAEMON_PROJECT_MAP_GENERATION_START,
   ])("resolves provider-starting method %s with or without a machine prefix", (method) => {
     expect(resolveSocketRpcProviderStartingMethod(method)).toBe(method);
     expect(resolveSocketRpcProviderStartingMethod(`machine-1:${method}`)).toBe(method);
@@ -24,5 +25,7 @@ describe("resolveSocketRpcProviderStartingMethod", () => {
   it("does not classify read-only machine RPCs as provider-starting", () => {
     expect(resolveSocketRpcProviderStartingMethod(RPC_METHODS.DAEMON_SESSION_RUNNER_STATUS_GET)).toBeNull();
     expect(resolveSocketRpcProviderStartingMethod(`machine-1:${RPC_METHODS.CAPABILITIES_INVOKE}`)).toBeNull();
+    expect(resolveSocketRpcProviderStartingMethod(RPC_METHODS.DAEMON_PROJECT_MAP_GENERATION_GET)).toBeNull();
+    expect(resolveSocketRpcProviderStartingMethod(RPC_METHODS.DAEMON_PROJECT_MAP_GENERATION_STOP)).toBeNull();
   });
 });

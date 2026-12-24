@@ -22,7 +22,8 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
   const sharedFolderArgs = opts.sharedFolderReadOnly
     ? ['--disallowedTools', 'Bash,Grep,Glob']
     : [];
-  const extraArgs = [...effortArgs, ...sharedFolderArgs];
+  const historyArgs = opts.start?.leavesNoConversation ? ['--no-session-persistence'] : [];
+  const extraArgs = [...effortArgs, ...sharedFolderArgs, ...historyArgs];
 
   return new ClaudeSdkAgentBackend({
     cwd: opts.cwd,
