@@ -15,10 +15,21 @@ index 5e90a5c..13a44d7 100644
       * New arch only
       * Called when the layout is committed. Can be used to measure list.
 diff --git a/node_modules/@shopify/flash-list/dist/recyclerview/RecyclerView.js b/node_modules/@shopify/flash-list/dist/recyclerview/RecyclerView.js
-index 6799c8a..e505a79 100644
+index 6799c8a..502a640 100644
 --- a/node_modules/@shopify/flash-list/dist/recyclerview/RecyclerView.js
 +++ b/node_modules/@shopify/flash-list/dist/recyclerview/RecyclerView.js
-@@ -28,7 +28,8 @@ import { RenderTimeTracker } from "./helpers/RenderTimeTracker";
+@@ -21,6 +21,10 @@ import { StickyHeaders } from "./components/StickyHeaders";
+ import { ScrollAnchor } from "./components/ScrollAnchor";
+ import { useRecyclerViewController } from "./hooks/useRecyclerViewController";
+ import { RenderTimeTracker } from "./helpers/RenderTimeTracker";
++// HAPPIER PATCH(flash-list-commit-layout-guard): a row settles in a pass or two. Rows that measure
++// differently in every pass must not redraw without end: React gives up after 50 nested updates,
++// and a commit with the pass after it takes two of them.
++const MAX_ROW_SIZE_COMMITS_PER_CASCADE = 10;
+ /**
+  * Main RecyclerView component that handles list rendering, scrolling, and item recycling.
+  * @template T - The type of items in the list
+@@ -28,7 +32,8 @@ import { RenderTimeTracker } from "./helpers/RenderTimeTracker";
  const RecyclerViewComponent = (props, ref) => {
      var _a, _b, _c, _d, _e;
      // Destructure props and initialize refs
@@ -28,7 +39,7 @@ index 6799c8a..e505a79 100644
      const [renderTimeTracker] = useState(() => new RenderTimeTracker());
      renderTimeTracker.startTracking();
      // Sticky header config
-@@ -62,6 +63,11 @@ const RecyclerViewComponent = (props, ref) => {
+@@ -62,6 +67,12 @@ const RecyclerViewComponent = (props, ref) => {
      const { applyOffsetCorrection, computeFirstVisibleIndexForOffsetCorrection, applyInitialScrollIndex, handlerMethods, } = useRecyclerViewController(recyclerViewManager, ref, scrollViewRef, scrollAnchorRef);
      // Initialize view holder collection ref
      const viewHolderCollectionRef = useRef(null);
@@ -37,10 +48,28 @@ index 6799c8a..e505a79 100644
 +    // layout effect from calling commitLayout() (an unconditional setState) on every pass.
 +    const hasPendingCommitRef = useRef(true);
 +    const hasCommittedOnceRef = useRef(false);
++    const rowSizeCommitsInCascadeRef = useRef(0);
      // Hook to handle list loading
      useOnListLoad(recyclerViewManager, onLoad);
      // Hook to detect when scrolling reaches list bounds
-@@ -125,13 +131,46 @@ const RecyclerViewComponent = (props, ref) => {
+@@ -104,8 +115,15 @@ const RecyclerViewComponent = (props, ref) => {
+         if (pendingChildIds.size > 0) {
+             return;
+         }
++        let hasNewRowSize = false;
+         const layoutInfo = Array.from(refHolder, ([index, viewHolderRef]) => {
+-            const layout = measureItemLayout(viewHolderRef.current, recyclerViewManager.tryGetLayout(index));
++            const assumedLayout = recyclerViewManager.tryGetLayout(index);
++            const layout = measureItemLayout(viewHolderRef.current, assumedLayout);
++            if (assumedLayout &&
++                (assumedLayout.height !== layout.height ||
++                    (horizontal && assumedLayout.width !== layout.width))) {
++                hasNewRowSize = true;
++            }
+             // comapre height with stored layout
+             // const storedLayout = recyclerViewManager.getLayout(index);
+             // if (
+@@ -125,13 +143,60 @@ const RecyclerViewComponent = (props, ref) => {
          if (hasExceededMaxRendersWithoutCommit) {
              console.warn(WarningMessages.exceededMaxRendersWithoutCommit);
          }
@@ -64,8 +93,22 @@ index 6799c8a..e505a79 100644
 +            // - only commit when a layout modification is actually pending;
 +            // - when the renders-without-commit budget is exceeded AND we already revealed once,
 +            //   skip the commit and settle the tracker so the cascade dies and the pending commit
-+            //   lands on the next natural render instead.
++            //   lands on the next natural render instead;
++            // - modifyChildrenLayout() only tells whether other rows came into view. A row that turns
++            //   out higher or lower than assumed moves every row after it as well, so it needs a
++            //   commit too, or the rows keep their old places until something else redraws the list.
 +            if (didModifyChildrenLayout) {
++                hasPendingCommitRef.current = true;
++            }
++            else if (hasNewRowSize &&
++                rowSizeCommitsInCascadeRef.current < MAX_ROW_SIZE_COMMITS_PER_CASCADE) {
++                if (rowSizeCommitsInCascadeRef.current === 0) {
++                    // Nested layout passes run without a break; a microtask runs after the last of them.
++                    queueMicrotask(() => {
++                        rowSizeCommitsInCascadeRef.current = 0;
++                    });
++                }
++                rowSizeCommitsInCascadeRef.current += 1;
 +                hasPendingCommitRef.current = true;
 +            }
 +            const shouldBlockCommitToBreakUpdateLoop = hasExceededMaxRendersWithoutCommit && hasCommittedOnceRef.current;
@@ -273,10 +316,22 @@ index 1dba06c..e101b75 100644
     * New arch only
     * Called when the layout is committed. Can be used to measure list.
 diff --git a/node_modules/@shopify/flash-list/src/recyclerview/RecyclerView.tsx b/node_modules/@shopify/flash-list/src/recyclerview/RecyclerView.tsx
-index 3c25e7e..ac460c8 100644
+index 3c25e7e..0fbc156 100644
 --- a/node_modules/@shopify/flash-list/src/recyclerview/RecyclerView.tsx
 +++ b/node_modules/@shopify/flash-list/src/recyclerview/RecyclerView.tsx
-@@ -84,12 +84,14 @@ const RecyclerViewComponent = <T,>(
+@@ -54,6 +54,11 @@ import { ScrollAnchor, ScrollAnchorRef } from "./components/ScrollAnchor";
+ import { useRecyclerViewController } from "./hooks/useRecyclerViewController";
+ import { RenderTimeTracker } from "./helpers/RenderTimeTracker";
+ 
++// HAPPIER PATCH(flash-list-commit-layout-guard): a row settles in a pass or two. Rows that measure
++// differently in every pass must not redraw without end: React gives up after 50 nested updates,
++// and a commit with the pass after it takes two of them.
++const MAX_ROW_SIZE_COMMITS_PER_CASCADE = 10;
++
+ /**
+  * Main RecyclerView component that handles list rendering, scrolling, and item recycling.
+  * @template T - The type of items in the list
+@@ -84,12 +89,14 @@ const RecyclerViewComponent = <T,>(
      style,
      stickyHeaderIndices,
      maintainVisibleContentPosition,
@@ -291,7 +346,7 @@ index 3c25e7e..ac460c8 100644
  
    const [renderTimeTracker] = useState(() => new RenderTimeTracker());
  
-@@ -151,6 +153,12 @@ const RecyclerViewComponent = <T,>(
+@@ -151,6 +158,13 @@ const RecyclerViewComponent = <T,>(
    // Initialize view holder collection ref
    const viewHolderCollectionRef = useRef<ViewHolderCollectionRef>(null);
  
@@ -300,11 +355,34 @@ index 3c25e7e..ac460c8 100644
 +  // layout effect from calling commitLayout() (an unconditional setState) on every pass.
 +  const hasPendingCommitRef = useRef(true);
 +  const hasCommittedOnceRef = useRef(false);
++  const rowSizeCommitsInCascadeRef = useRef(0);
 +
    // Hook to handle list loading
    useOnListLoad(recyclerViewManager, onLoad);
  
-@@ -234,14 +242,51 @@ const RecyclerViewComponent = <T,>(
+@@ -205,11 +219,17 @@ const RecyclerViewComponent = <T,>(
+     if (pendingChildIds.size > 0) {
+       return;
+     }
++    let hasNewRowSize = false;
+     const layoutInfo = Array.from(refHolder, ([index, viewHolderRef]) => {
+-      const layout = measureItemLayout(
+-        viewHolderRef.current!,
+-        recyclerViewManager.tryGetLayout(index)
+-      );
++      const assumedLayout = recyclerViewManager.tryGetLayout(index);
++      const layout = measureItemLayout(viewHolderRef.current!, assumedLayout);
++      if (
++        assumedLayout &&
++        (assumedLayout.height !== layout.height ||
++          (horizontal && assumedLayout.width !== layout.width))
++      ) {
++        hasNewRowSize = true;
++      }
+ 
+       // comapre height with stored layout
+       // const storedLayout = recyclerViewManager.getLayout(index);
+@@ -234,14 +254,66 @@ const RecyclerViewComponent = <T,>(
        console.warn(WarningMessages.exceededMaxRendersWithoutCommit);
      }
  
@@ -332,8 +410,23 @@ index 3c25e7e..ac460c8 100644
 +      // - only commit when a layout modification is actually pending;
 +      // - when the renders-without-commit budget is exceeded AND we already revealed once,
 +      //   skip the commit and settle the tracker so the cascade dies and the pending commit
-+      //   lands on the next natural render instead.
++      //   lands on the next natural render instead;
++      // - modifyChildrenLayout() only tells whether other rows came into view. A row that turns
++      //   out higher or lower than assumed moves every row after it as well, so it needs a
++      //   commit too, or the rows keep their old places until something else redraws the list.
 +      if (didModifyChildrenLayout) {
++        hasPendingCommitRef.current = true;
++      } else if (
++        hasNewRowSize &&
++        rowSizeCommitsInCascadeRef.current < MAX_ROW_SIZE_COMMITS_PER_CASCADE
++      ) {
++        if (rowSizeCommitsInCascadeRef.current === 0) {
++          // Nested layout passes run without a break; a microtask runs after the last of them.
++          queueMicrotask(() => {
++            rowSizeCommitsInCascadeRef.current = 0;
++          });
++        }
++        rowSizeCommitsInCascadeRef.current += 1;
 +        hasPendingCommitRef.current = true;
 +      }
 +      const shouldBlockCommitToBreakUpdateLoop =
