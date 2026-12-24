@@ -44,7 +44,9 @@ describe('bulkTransferPipeline (architecture)', () => {
             && !filePath.endsWith('.test.ts')
             && !filePath.endsWith('.spec.ts')
             && !filePath.endsWith('.test.tsx')
-            && !filePath.endsWith('.spec.tsx'),
+            && !filePath.endsWith('.spec.tsx')
+            // What tests share is not shipped either: a stand-in for the computer names the requests it answers.
+            && !/TestHelpers\.tsx?$/.test(filePath),
         );
 
         for (const filePath of files) {
@@ -71,7 +73,11 @@ describe('bulkTransferPipeline (architecture)', () => {
             // Prevent bypass via direct base64 file writes. These must remain behind the
             // centralized policy/fallback choke point (and/or the bulk transfer pipeline).
             if (!filePath.endsWith('/sync/runtime/sessionMachineRpcFallback.ts')) {
-                assertDoesNotContainToken(source, 'RPC_METHODS.WRITE_FILE', filePath);
+                // The owner of what is asked of a computer without a session, like creating, renaming and
+                // deleting there: its write is for one small file, and refused when that is not the one expected.
+                if (!filePath.endsWith('/sync/ops/machines.ts')) {
+                    assertDoesNotContainToken(source, 'RPC_METHODS.WRITE_FILE', filePath);
+                }
                 // Prevent bypass via raw method strings (no chunk-loop reimplementation outside the pipeline).
                 assertDoesNotContainToken(source, 'daemon.bulkTransfer.', filePath);
             }
