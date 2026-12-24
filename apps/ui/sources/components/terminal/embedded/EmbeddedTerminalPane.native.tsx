@@ -1,38 +1,30 @@
 import * as React from 'react';
-import { PixelRatio, Platform, Pressable, ScrollView, View } from 'react-native';
-import { useUnistyles } from 'react-native-unistyles';
+import { PixelRatio, Platform, View } from 'react-native';
 
 import { resolveCodeEditorFontMetrics } from '@/components/ui/code/editor/codeEditorFontMetrics';
-import { Text } from '@/components/ui/text/Text';
 import { useKeyboardHeight } from '@/hooks/ui/useKeyboardHeight';
 import { useLocalSetting } from '@/sync/domains/state/storage';
-import { getClipboardStringTrimmedSafe } from '@/utils/ui/clipboard';
 import { XtermWebViewSurface, type XtermWebViewSurfaceHandle } from '@/components/terminal/xterm/webview/XtermWebViewSurface.native';
 import type { EmbeddedTerminalRendererHandle } from '@/components/sessions/terminal/embeddedTerminalRendererHandle';
 import { EmbeddedTerminalPaneFrame } from './EmbeddedTerminalPaneFrame';
-import { embeddedTerminalPaneStyles } from './embeddedTerminalPaneStyles';
+import { EmbeddedTerminalQuickKeys } from './EmbeddedTerminalQuickKeys';
 import type { EmbeddedTerminalPaneController } from './types';
-
-const DEFAULT_QUICK_KEYS: ReadonlyArray<Readonly<{ id: string; label: string; data: string }>> = [
-    { id: 'escape', label: 'Esc', data: '\u001b' },
-    { id: 'ctrl-c', label: 'Ctrl+C', data: '\u0003' },
-    { id: 'ctrl-d', label: 'Ctrl+D', data: '\u0004' },
-    { id: 'enter', label: 'Enter', data: '\r' },
-];
+import { useEmbeddedTerminalPaste } from './useEmbeddedTerminalPaste';
 
 export type EmbeddedTerminalPaneProps = Readonly<{
-    title: string;
+    /** Names the terminal in its own toolbar. Without it the terminal is the page: no toolbar, no frame. */
+    title?: string;
     controller: EmbeddedTerminalPaneController;
     terminalRef: React.MutableRefObject<EmbeddedTerminalRendererHandle | null>;
     onRequestClose?: (() => void) | null;
     toolbarActionsStart?: React.ReactNode;
     testIdPrefix?: string | null;
     showQuickKeys?: boolean;
+    /** What covers the bottom of the pane while no keyboard does: a phone's tab bar, or its gesture area. */
+    bottomInset?: number;
 }>;
 
 export const EmbeddedTerminalPane = React.memo(function EmbeddedTerminalPaneNative(props: EmbeddedTerminalPaneProps) {
-    const { theme } = useUnistyles();
-    const styles = embeddedTerminalPaneStyles;
     const uiFontScale = useLocalSetting('uiFontScale');
     const osFontScale = typeof PixelRatio.getFontScale === 'function' ? PixelRatio.getFontScale() : 1;
     const fontMetrics = React.useMemo(() => resolveCodeEditorFontMetrics({ uiFontScale, osFontScale }), [osFontScale, uiFontScale]);
@@ -40,49 +32,31 @@ export const EmbeddedTerminalPane = React.memo(function EmbeddedTerminalPaneNati
     const webViewRef = props.terminalRef as React.MutableRefObject<XtermWebViewSurfaceHandle | null>;
 
     const inputEnabled = props.controller.status === 'connected';
-
-    const onPaste = React.useCallback(async () => {
-        if (!inputEnabled) return;
-        const text = await getClipboardStringTrimmedSafe();
-        if (!text) return;
-        props.controller.onInput(text);
-    }, [inputEnabled, props.controller]);
-
-    const footer = props.showQuickKeys ? (
-        <ScrollView
-            horizontal={true}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickKeysRow}
-            style={styles.quickKeysScroll}
-        >
-            {DEFAULT_QUICK_KEYS.map((key) => (
-                <Pressable
-                    key={key.id}
-                    accessibilityRole="button"
-                    disabled={!inputEnabled}
-                    onPress={() => {
-                        if (!inputEnabled) return;
-                        props.controller.onInput(key.data);
-                        webViewRef.current?.focus();
-                    }}
-                    style={styles.quickKey}
-                >
-                    <Text style={styles.quickKeyLabel}>{key.label}</Text>
-                </Pressable>
-            ))}
-        </ScrollView>
-    ) : null;
+    const paste = useEmbeddedTerminalPaste(webViewRef);
+    const { onInput } = props.controller;
+    const pressKey = React.useCallback((data: string) => {
+        onInput(data);
+        webViewRef.current?.focus();
+    }, [onInput, webViewRef]);
 
     return (
         <EmbeddedTerminalPaneFrame
             title={props.title}
             controller={props.controller}
             onRequestClose={props.onRequestClose}
-            onPaste={onPaste}
+            onPaste={props.showQuickKeys ? null : paste}
             toolbarActionsStart={props.toolbarActionsStart}
             testIdPrefix={props.testIdPrefix}
-            footer={footer}
+            footer={props.showQuickKeys ? (
+                <EmbeddedTerminalQuickKeys
+                    disabled={!inputEnabled}
+                    onKey={pressKey}
+                    onPaste={paste}
+                    testIdPrefix={props.testIdPrefix}
+                />
+            ) : null}
             keyboardBottomInset={keyboardBottomInset}
+            bottomInset={props.bottomInset}
             platformOS={Platform.OS === 'android' ? 'android' : 'ios'}
             surface={(
                 <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
@@ -92,7 +66,8 @@ export const EmbeddedTerminalPane = React.memo(function EmbeddedTerminalPaneNati
                         fontSize={fontMetrics.fontSize}
                         lineHeightPx={fontMetrics.lineHeight}
                         inputEnabled={inputEnabled}
-                        onInput={props.controller.onInput}
+                        framed={props.title !== undefined}
+                        onInput={onInput}
                         onResize={props.controller.onResize}
                         onReady={props.controller.onReady}
                     />

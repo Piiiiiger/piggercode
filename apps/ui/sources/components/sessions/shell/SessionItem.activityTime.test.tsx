@@ -265,9 +265,10 @@ function createSessionRowModel(overrides: Partial<SessionListRowModel> = {}): Se
         title: 'Model Session',
         subtitle: 'Model Subtitle',
         subtitleEllipsizeMode: 'head',
-        groupKey: 'recent',
+        groupKey: 'group-a',
         groupKind: null,
-        section: 'recent',
+        overviewGroup: null,
+        section: 'inactive',
         variant: 'default',
         folder: { id: null, depth: 0, tree: false },
         adjacency: { isFirst: true, isLast: true, isSingle: true },
@@ -1375,12 +1376,10 @@ describe('SessionItem activity time', () => {
 
         const toReview = await renderRow('sess_to_review', 'ready', false);
         expect(toReview.findByTestId('session-row-attention-indicator-label-sess_to_review-trailing:label')?.props.children).toBe('status.readyForReview');
-        expect(toReview.findByTestId('session-row-attention-indicator-label-sess_to_review-trailing:variant:success')).toBeTruthy();
 
         const reviewed = await renderRow('sess_reviewed', 'quiet', true);
         expect(reviewed.findByTestId('session-row-attention-indicator-sess_reviewed-trailing')?.props.accessibilityLabel).toBe('status.reviewed');
         expect(reviewed.findByTestId('session-row-attention-indicator-label-sess_reviewed-trailing:label')?.props.children).toBe('status.reviewed');
-        expect(reviewed.findByTestId('session-row-attention-indicator-label-sess_reviewed-trailing:variant:neutral')).toBeTruthy();
         expect(reviewed.getTextContent()).toContain('1m');
     });
 

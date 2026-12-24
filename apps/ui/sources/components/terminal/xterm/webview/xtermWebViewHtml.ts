@@ -450,6 +450,10 @@ export function buildXtermWebViewHtml(params: Readonly<{
           focusTerminal();
           return;
         }
+        if (message.type === 'paste') {
+          if (term && typeof payload.data === 'string' && payload.data) term.paste(payload.data);
+          return;
+        }
         if (message.type === 'setTheme') {
           applyTheme(payload);
           return;

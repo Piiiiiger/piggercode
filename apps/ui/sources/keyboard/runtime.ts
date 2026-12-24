@@ -1,11 +1,13 @@
 import { Platform } from 'react-native';
 
 import { defaultKeyboardCommands } from './commands';
+import { isTauriDesktop } from '@/utils/platform/tauri';
 import {
     formatKeybindingLabel,
     matchKeybindingRule,
     parseKeybindingRule,
     readKeybindingRuleModifierShape,
+    type KeybindingLabelStyle,
 } from './bindings';
 import type {
     KeyboardCommandId,
@@ -31,11 +33,15 @@ export type KeyboardShortcutDispatcherOptions = Readonly<{
 }>;
 
 export type KeyboardShortcutLabelOptions = Readonly<{
+    /** Whether the shortcuts are switched on (they are unless this says no); off, only the keys that still work get a label. */
+    enabled?: boolean;
+    enabledWhenDisabledCommandIds?: readonly KeyboardCommandId[];
     disabledCommandIds?: readonly string[];
     overrides?: Readonly<Record<string, readonly KeybindingRule[]>>;
     singleKeyShortcutsEnabled?: boolean;
     handlers?: KeyboardShortcutHandlers;
     context?: KeyboardContext;
+    style?: KeybindingLabelStyle;
 }>;
 
 export type NativeHardwareKeyboardEventLike = Readonly<{
@@ -73,23 +79,33 @@ function isSingleKeyRule(rule: KeybindingRule): boolean {
         && parsed.shift !== true;
 }
 
-function getCommandBindings(
+/** The keys that run a command: the user's own ones, or else the defaults. */
+export function getCommandBindings(
     commandId: KeyboardCommandId,
     overrides: Readonly<Record<string, readonly KeybindingRule[]>>,
 ): readonly KeybindingRule[] {
     const override = overrides[commandId];
     const command = defaultKeyboardCommands.find((entry) => entry.id === commandId);
+    const defaults = command?.defaultBindings ?? (command?.defaultBinding ? [command.defaultBinding] : []);
     if (override && override.length > 0) {
-        const defaultAllowInEditable = command?.defaultBindings?.find((rule) => rule.allowInEditable != null)?.allowInEditable
-            ?? command?.defaultBinding?.allowInEditable;
+        // A key of the user's own works in text fields only where every default key of the command does.
+        const worksInEditable = defaults.length > 0 && defaults.every((rule) => rule.allowInEditable === true);
         return override.map((rule) => (
-            rule.allowInEditable == null && defaultAllowInEditable != null
-                ? { ...rule, allowInEditable: defaultAllowInEditable }
-                : rule
+            rule.allowInEditable == null && worksInEditable ? { ...rule, allowInEditable: true } : rule
         ));
     }
-    if (command?.defaultBindings && command.defaultBindings.length > 0) return command.defaultBindings;
-    return command?.defaultBinding ? [command.defaultBinding] : [];
+    return defaults;
+}
+
+/** Whether switching the shortcuts off takes this key from the command: all but the desktop app's own and the commands named. */
+function isKeySwitchedOff(
+    commandId: KeyboardCommandId,
+    rule: KeybindingRule,
+    options: Pick<KeyboardShortcutLabelOptions, 'enabled' | 'enabledWhenDisabledCommandIds'>,
+): boolean {
+    return options.enabled === false
+        && rule.desktopAppOnly !== true
+        && options.enabledWhenDisabledCommandIds?.includes(commandId) !== true;
 }
 
 export function isKeybindingRuleAvailable(
@@ -109,6 +125,7 @@ export function isKeybindingRuleAvailable(
         return false;
     }
     if (parsed.blockedSurfaces?.includes(options.surface)) return false;
+    if (parsed.desktopAppOnly && !isTauriDesktop()) return false;
     if (!isNativeHardwareKeybindingAvailable(parsed, options.platform, options.surface)) return false;
     if (!options.singleKeyShortcutsEnabled && isSingleKeyRule(parsed)) return false;
     return true;
@@ -197,17 +214,15 @@ export function buildNativeHardwareKeyboardAllowlist(options: Readonly<{
 export function createKeyboardShortcutDispatcher(options: KeyboardShortcutDispatcherOptions) {
     return (event: NormalizedKeyboardEvent): boolean => {
         const surface = options.surface ?? 'native';
-        const enabledWhenDisabledCommandIds = options.enabledWhenDisabledCommandIds ?? [];
-        if (!options.enabled && enabledWhenDisabledCommandIds.length === 0) return false;
         const context = options.getContext();
         for (const command of defaultKeyboardCommands) {
-            if (!options.enabled && !enabledWhenDisabledCommandIds.includes(command.id)) continue;
             const handler = options.handlers[command.id];
             if (!handler) continue;
             if (options.disabledCommandIds.includes(command.id)) continue;
             if (command.when && !command.when(context)) continue;
 
             for (const rule of getCommandBindings(command.id, options.overrides)) {
+                if (isKeySwitchedOff(command.id, rule, options)) continue;
                 if (!isKeybindingRuleAvailable(rule, {
                     platform: options.platform,
                     surface,
@@ -291,12 +306,12 @@ export function buildKeyboardShortcutLabels(
             .filter((command) => !options.context || !command.when || command.when(options.context))
             .map((command) => {
                 const binding = getCommandBindings(command.id, options.overrides ?? {})
-                    .find((rule) => isKeybindingRuleAvailable(rule, {
+                    .find((rule) => !isKeySwitchedOff(command.id, rule, options) && isKeybindingRuleAvailable(rule, {
                         platform,
                         surface,
                         singleKeyShortcutsEnabled: options.singleKeyShortcutsEnabled !== false,
                     }));
-                return binding ? [command.id, formatKeybindingLabel(binding, platform)] : null;
+                return binding ? [command.id, formatKeybindingLabel(binding, platform, options.style)] : null;
             })
             .filter((entry): entry is [KeyboardCommandId, string] => entry != null),
     ) as Partial<Record<KeyboardCommandId, string>>;

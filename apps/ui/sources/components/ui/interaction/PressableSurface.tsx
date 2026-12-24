@@ -51,8 +51,12 @@ export type PressableSurfaceProps = Readonly<{
     webTooltip?: string;
     tooltipContent?: React.ReactNode;
     tooltipPlacement?: 'top' | 'bottom' | 'left' | 'right';
+    /** Web: a press leaves the focus where it is, so a phone's keyboard neither closes nor opens. */
+    keepsFocus?: boolean;
     testID?: string;
 }>;
+
+const KEEP_FOCUS = { onMouseDown: (event: Pick<Event, 'preventDefault'>) => event.preventDefault() };
 
 export const PressableSurface = React.memo((props: PressableSurfaceProps) => {
     const disabled = props.disabled ?? false;
@@ -77,6 +81,12 @@ export const PressableSurface = React.memo((props: PressableSurfaceProps) => {
     const handleBlur = React.useCallback(() => setFocused(false), []);
     const handleHoverIn = React.useCallback(() => setHovered(true), []);
     const handleHoverOut = React.useCallback(() => setHovered(false), []);
+    const { onPress } = props;
+    // A press ends the tooltip until the pointer comes back: what it opens, a menu say, may stand where the tooltip is.
+    const handlePress = React.useCallback((event: GestureResponderEvent) => {
+        setHovered(false);
+        return onPress?.(event);
+    }, [onPress]);
 
     const resolveStyle = React.useCallback(({ pressed, hovered }: { pressed?: boolean; hovered?: boolean }) => {
         const backgroundColor = feedback.resolveBackgroundColor({ pressed, hovered });
@@ -92,7 +102,7 @@ export const PressableSurface = React.memo((props: PressableSurfaceProps) => {
         <Pressable
             ref={anchorRef}
             testID={props.testID}
-            onPress={disabled ? undefined : props.onPress}
+            onPress={disabled || !onPress ? undefined : handlePress}
             onLongPress={disabled ? undefined : props.onLongPress}
             onFocus={handleFocus}
             onBlur={handleBlur}
@@ -108,6 +118,7 @@ export const PressableSurface = React.memo((props: PressableSurfaceProps) => {
             aria-expanded={props.accessibilityState?.expanded}
             aria-selected={props.accessibilityState?.selected}
             aria-busy={props.accessibilityState?.busy}
+            {...(Platform.OS === 'web' && props.keepsFocus ? KEEP_FOCUS : null)}
             {...(Platform.OS === 'web' && (props.accessibilityRole === 'switch' || props.accessibilityRole === 'checkbox') ? {
                 // RN Web activates Space only for button roles; checkable controls need the same key contract.
                 onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {

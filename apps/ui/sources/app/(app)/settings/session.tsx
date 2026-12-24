@@ -218,9 +218,9 @@ export default React.memo(function SessionSettingsScreen() {
     ], []);
 
     const normalizedSessionHeaderIdentityDisplay =
-        sessionHeaderIdentityDisplay === 'agentLogo' || sessionHeaderIdentityDisplay === 'none'
+        sessionHeaderIdentityDisplay === 'agentLogo' || sessionHeaderIdentityDisplay === 'avatar'
             ? sessionHeaderIdentityDisplay
-            : 'avatar';
+            : 'none';
     const handleSessionHeaderIdentityDisplaySelect = React.useCallback((itemId: string) => {
         if (itemId !== 'avatar' && itemId !== 'agentLogo' && itemId !== 'none') return;
         setSessionHeaderIdentityDisplay(itemId);

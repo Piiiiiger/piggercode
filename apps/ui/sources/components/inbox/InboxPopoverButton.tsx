@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
+import { IconAction, type IconActionProps } from '@/components/ui/buttons/IconAction';
 import { Icon } from '@/components/ui/icons/Icon';
 import { FloatingOverlay } from '@/components/ui/overlays/FloatingOverlay';
 import { Popover } from '@/components/ui/popover';
@@ -40,9 +41,8 @@ const InboxPopoverContent = React.memo(function InboxPopoverContent(props: Reado
     );
 });
 
-export const InboxPopoverButton = React.memo(function InboxPopoverButton(props: Readonly<{
+export const InboxPopoverButton = React.memo(function InboxPopoverButton(props: Pick<IconActionProps, 'size' | 'hitSlop'> & Readonly<{
     summary: InboxSummary;
-    buttonSize: number;
     iconSize: number;
     testID?: string;
 }>) {
@@ -59,12 +59,13 @@ export const InboxPopoverButton = React.memo(function InboxPopoverButton(props: 
 
     return (
         <View ref={anchorRef} collapsable={false} style={styles.anchor}>
-            <Pressable
+            <IconAction
                 testID={props.testID ?? 'sidebar-inbox-button'}
-                accessibilityRole="button"
                 accessibilityLabel={t('tabs.inbox')}
                 accessibilityState={{ expanded: open }}
-                hitSlop={8}
+                active={open}
+                size={props.size}
+                hitSlop={props.hitSlop}
                 onPress={(event) => {
                     if (!open && Platform.OS === 'web') {
                         const target = event?.currentTarget as unknown as {
@@ -75,25 +76,16 @@ export const InboxPopoverButton = React.memo(function InboxPopoverButton(props: 
                     }
                     setOpen((current) => !current);
                 }}
-                style={({ pressed }) => [
-                    styles.button,
-                    {
-                        width: props.buttonSize,
-                        height: props.buttonSize,
-                        borderRadius: props.buttonSize / 2,
-                    },
-                    pressed ? styles.buttonPressed : null,
-                ]}
             >
                 <View style={styles.glyph}>
                     <Icon
                         name="mailbox"
                         size={props.iconSize}
-                        color={theme.colors.chrome.header.foreground}
+                        color={theme.colors.text.secondary}
                     />
                     {props.summary.hasContent ? <View testID="sidebar-inbox-attention-dot" style={styles.attentionDot} /> : null}
                 </View>
-            </Pressable>
+            </IconAction>
 
             {open ? (
                 <Popover
@@ -105,7 +97,7 @@ export const InboxPopoverButton = React.memo(function InboxPopoverButton(props: 
                         coordinateSpace: 'window',
                     } : undefined}
                     boundaryRef={null}
-                    placement="bottom"
+                    placement="auto-vertical"
                     edgePadding={{ horizontal: 12, vertical: 12 }}
                     portal={{ web: { target: 'body' }, native: true, matchAnchorWidth: false, anchorAlign: 'end' }}
                     maxWidthCap={420}
@@ -133,14 +125,6 @@ const styles = StyleSheet.create((theme) => ({
     anchor: {
         alignItems: 'center',
         justifyContent: 'center',
-    },
-    button: {
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    buttonPressed: {
-        opacity: 0.68,
-        transform: [{ scale: 0.96 }],
     },
     glyph: {
         position: 'relative',

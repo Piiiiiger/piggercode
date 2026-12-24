@@ -48,7 +48,7 @@ describe('PressableSurface web tooltip', () => {
         }
     });
 
-    it.each(['button', 'text'] as const)('reveals a portaled %s tooltip on hover and keyboard focus without moving focus', async (role) => {
+    it.each(['button', 'text'] as const)('reveals a portaled %s tooltip on hover and keyboard focus without moving focus, until it is pressed', async (role) => {
         vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1024);
         vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(768);
         vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(performance.now()), 0));
@@ -67,7 +67,7 @@ describe('PressableSurface web tooltip', () => {
         }
         try {
             await act(async () => {
-                root.render(<PressableSurface accessibilityRole={role} testID="trigger" accessibilityLabel="Next file" webTooltip="Next file" tooltipContent={role === 'button' ? <TooltipDetails /> : undefined} />);
+                root.render(<PressableSurface accessibilityRole={role} testID="trigger" accessibilityLabel="Next file" webTooltip="Next file" tooltipContent={role === 'button' ? <TooltipDetails /> : undefined} onPress={() => {}} />);
             });
             const trigger = container.querySelector<HTMLElement>('[data-testid="trigger"]');
             if (!trigger) throw new Error('Missing trigger');
@@ -98,6 +98,18 @@ describe('PressableSurface web tooltip', () => {
             expect(document.activeElement).toBe(trigger);
             await act(async () => { trigger.blur(); });
             await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
+
+            // Pressed under the pointer: what the press opens may stand where the tooltip is.
+            const point = async (at: 'enter' | 'leave') => act(async () => {
+                trigger.dispatchEvent(new MouseEvent(window.PointerEvent != null ? `pointer${at}` : `mouse${at}`, { bubbles: true }));
+            });
+            await point('enter');
+            await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
+            await act(async () => { trigger.click(); });
+            await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')).toBeNull());
+            await point('leave');
+            await point('enter');
+            await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')).not.toBeNull());
         } finally {
             await act(async () => root.unmount());
             container.remove();

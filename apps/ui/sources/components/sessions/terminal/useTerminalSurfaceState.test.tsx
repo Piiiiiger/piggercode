@@ -9,7 +9,12 @@ import { useTerminalSurfaceState } from './useTerminalSurfaceState';
 
 // The xterm view is the boundary: a fake renderer records what reaches the screen.
 function fakeRenderer() {
-    return { write: vi.fn((_data: string) => {}), clear: vi.fn(() => {}), reset: vi.fn(() => {}) };
+    return {
+        write: vi.fn((_data: string) => {}),
+        clear: vi.fn(() => {}),
+        reset: vi.fn(() => {}),
+        pasteFromClipboard: vi.fn(async () => 'pasted' as const),
+    };
 }
 
 async function mountSurface(terminalKey: string, renderer: EmbeddedTerminalRendererHandle, options: Readonly<{ wholeScreenOnly?: boolean }> = {}) {

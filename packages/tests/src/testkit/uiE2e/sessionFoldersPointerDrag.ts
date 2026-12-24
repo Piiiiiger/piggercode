@@ -644,7 +644,7 @@ export async function readVisibleSessionRowOrder(page: Page): Promise<readonly s
     const prefix = 'session-list-item-';
     const nodes = Array.from(
       document.querySelectorAll<HTMLElement>(`[data-testid^="${prefix}"]`),
-    ).filter((node) => !node.closest('[data-testid="session-list-recent-box"]'));
+    ).filter((node) => !node.closest('[data-testid="session-list-overview"]'));
     return nodes
       .map((node) => ({
         id: (node.getAttribute('data-testid') ?? '').slice(prefix.length),

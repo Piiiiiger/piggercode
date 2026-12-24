@@ -32,6 +32,10 @@ vi.mock('react-native-webview', () => ({
     }),
 }));
 
+/** The phone's clipboard is the boundary. */
+const clipboard = vi.hoisted(() => ({ read: vi.fn(async (): Promise<string> => '') }));
+vi.mock('expo-clipboard', () => ({ getStringAsync: () => clipboard.read() }));
+
 /** The app theme the terminal reads; null is the test theme. */
 const appTheme = vi.hoisted(() => ({ current: null as unknown }));
 
@@ -48,7 +52,7 @@ import { encodeChunkedEnvelope } from '@/components/ui/webview/bridge/chunkedBri
 import { darkTheme, lightTheme } from '@/theme';
 
 import { buildXtermTheme } from '../xtermTheme';
-import { XtermWebViewSurface } from './XtermWebViewSurface.native';
+import { XtermWebViewSurface, type XtermWebViewSurfaceHandle } from './XtermWebViewSurface.native';
 import { renderScreen } from '@/dev/testkit';
 
 
@@ -208,6 +212,46 @@ describe('XtermWebViewSurface (native)', () => {
                 type: 'focus',
             }),
         );
+    });
+
+    describe('pasting the phone\'s clipboard', () => {
+        async function renderPastable(inputEnabled = true) {
+            postMessageSpy.mockClear();
+            const ref = React.createRef<XtermWebViewSurfaceHandle>();
+            const view = (enabled: boolean) => React.createElement(XtermWebViewSurface, {
+                ref, fontSize: 12, lineHeightPx: 18, onInput: vi.fn(), onResize: vi.fn(), onReady: vi.fn(), inputEnabled: enabled,
+            });
+            const screen = await renderScreen(view(inputEnabled));
+            emitEnvelope({ v: 1, type: 'ready', payload: { cols: 80, rows: 24 } });
+            return { paste: () => ref.current!.pasteFromClipboard(), setInputEnabled: (enabled: boolean) => act(async () => screen.tree.update(view(enabled))) };
+        }
+
+        it('hands the text to the page whole', async () => {
+            clipboard.read.mockResolvedValueOnce('  indented\n\tsecond line \n');
+            const { paste } = await renderPastable();
+            expect(await paste()).toBe('pasted');
+            expect(findPostedEnvelopeByType('paste')?.payload).toEqual({ data: '  indented\n\tsecond line \n' });
+        });
+
+        it('tells a refusal from an empty clipboard', async () => {
+            const { paste } = await renderPastable();
+            clipboard.read.mockRejectedValueOnce(new Error('denied'));
+            expect(await paste()).toBe('refused');
+            clipboard.read.mockResolvedValueOnce('');
+            expect(await paste()).toBe('empty');
+            expect(findPostedEnvelopeByType('paste')).toBeNull();
+        });
+
+        it('sends nothing once the connection dropped while the clipboard was read', async () => {
+            let answer: (text: string) => void = () => {};
+            clipboard.read.mockReturnValueOnce(new Promise<string>((resolve) => { answer = resolve; }));
+            const { paste, setInputEnabled } = await renderPastable();
+            const outcome = paste();
+            await setInputEnabled(false);
+            answer('late');
+            expect(await outcome).toBe('not_connected');
+            expect(findPostedEnvelopeByType('paste')).toBeNull();
+        });
     });
 
     it('decodes chunked incoming messages', async () => {

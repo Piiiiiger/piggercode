@@ -271,3 +271,17 @@ export function buildSessionListReachabilityModels(input: Readonly<{
 
     return models;
 }
+
+const NO_REACHABLE_SESSION_DISPLAYS: Readonly<Record<string, never>> = Object.freeze({});
+
+/** The displays as the rows' settings hold them, by row key. */
+export function buildReachableDisplayRecord(
+    displayByKey: ReadonlyMap<string, Omit<SessionReachableDisplay, 'machineId'>>,
+): Readonly<Record<string, Omit<SessionReachableDisplay, 'machineId'>>> {
+    if (displayByKey.size === 0) return NO_REACHABLE_SESSION_DISPLAYS;
+    return Object.fromEntries(Array.from(displayByKey, ([rowKey, display]) => [rowKey, {
+        machineLabel: display.machineLabel,
+        workspaceSubtitle: display.workspaceSubtitle,
+        workspaceSubtitleEllipsizeMode: display.workspaceSubtitleEllipsizeMode,
+    }]));
+}

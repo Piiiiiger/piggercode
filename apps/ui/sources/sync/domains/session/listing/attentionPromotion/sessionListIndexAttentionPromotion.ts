@@ -25,6 +25,7 @@ import {
     type SessionListRetainedAttentionPlacement,
     type SessionListWorkingPlacementOptions,
 } from './sessionListAttentionPromotion';
+import { SESSION_LIST_ATTENTION_REASON_PRIORITY } from './sessionListAttentionPromotionTypes';
 
 export const WORKING_PLACEMENT_GROUP_KEY_V1 = 'working-placement-v1';
 
@@ -68,18 +69,6 @@ type PlacementLane<Reason extends PlacementReason> = Readonly<{
     createGlobalSessionItem: (candidate: PlacementCandidate<Reason>) => SessionIndexItem;
     createWithinGroupSessionItem: (candidate: PlacementCandidate<Reason>) => SessionIndexItem;
 }>;
-
-const ATTENTION_REASON_PRIORITY: Readonly<Record<SessionListAttentionPromotionReason, number>> = {
-    action_required: 0,
-    permission_required: 1,
-    failed: 2,
-    ready: 3,
-    unread: 4,
-    // Standing is the floor of the band: it only reaches sessions whose own
-    // signals place them nowhere, so it always sorts behind every earned reason.
-    standing: 5,
-    reminder: 5,
-};
 
 function normalizeRetainedKeys(retained: ReadonlySet<string> | ReadonlyArray<string> | null | undefined): ReadonlySet<string> {
     if (!retained) return new Set();
@@ -125,7 +114,7 @@ function compareAttentionCandidates(
     left: PlacementCandidate<SessionListAttentionPromotionReason>,
     right: PlacementCandidate<SessionListAttentionPromotionReason>,
 ): number {
-    const priorityDelta = ATTENTION_REASON_PRIORITY[left.reason] - ATTENTION_REASON_PRIORITY[right.reason];
+    const priorityDelta = SESSION_LIST_ATTENTION_REASON_PRIORITY[left.reason] - SESSION_LIST_ATTENTION_REASON_PRIORITY[right.reason];
     if (priorityDelta !== 0) return priorityDelta;
     return comparePlacementCandidatesByTimestamp(left, right);
 }

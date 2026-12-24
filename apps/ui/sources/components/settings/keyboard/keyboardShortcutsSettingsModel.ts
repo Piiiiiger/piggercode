@@ -5,7 +5,7 @@ import {
     formatKeybindingLabel,
     parseKeybindingRule,
 } from '@/keyboard/bindings';
-import { isKeybindingRuleAvailable } from '@/keyboard/runtime';
+import { getCommandBindings, isKeybindingRuleAvailable } from '@/keyboard/runtime';
 import type { KeyboardCommandId, KeyboardPlatform, KeyboardSurface, KeybindingRule } from '@/keyboard/types';
 import type { Settings } from '@/sync/domains/settings/settings';
 import type { TranslationKey } from '@/text';
@@ -63,25 +63,6 @@ function isKeyboardSettingsVisibleCommand(command: (typeof defaultKeyboardComman
     return command.settingsTitleKey != null;
 }
 
-function getEffectiveBindings(
-    commandId: KeyboardCommandId,
-    overrides: Readonly<Record<string, readonly KeybindingRule[]>>,
-): readonly KeybindingRule[] {
-    const override = overrides[commandId];
-    const command = defaultKeyboardCommands.find((entry) => entry.id === commandId);
-    if (override && override.length > 0) {
-        const defaultAllowInEditable = command?.defaultBindings?.find((rule) => rule.allowInEditable != null)?.allowInEditable
-            ?? command?.defaultBinding?.allowInEditable;
-        return override.map((rule) => (
-            rule.allowInEditable == null && defaultAllowInEditable != null
-                ? { ...rule, allowInEditable: defaultAllowInEditable }
-                : rule
-        ));
-    }
-    if (command?.defaultBindings && command.defaultBindings.length > 0) return command.defaultBindings;
-    return command?.defaultBinding ? [command.defaultBinding] : [];
-}
-
 function getActiveEffectiveBindings(params: Readonly<{
     commandId: KeyboardCommandId;
     overrides: Readonly<Record<string, readonly KeybindingRule[]>>;
@@ -89,7 +70,7 @@ function getActiveEffectiveBindings(params: Readonly<{
     surface: KeyboardSurface;
     singleKeyShortcutsEnabled: boolean;
 }>): readonly KeybindingRule[] {
-    return getEffectiveBindings(params.commandId, params.overrides)
+    return getCommandBindings(params.commandId, params.overrides)
         .filter((binding) => isKeybindingRuleAvailable(binding, {
             platform: params.platform,
             surface: params.surface,
@@ -125,7 +106,7 @@ function buildBrowserReservedConflicts(params: Readonly<{
             surface,
             singleKeyShortcutsEnabled: params.singleKeyShortcutsEnabled,
         }).flatMap((binding) => {
-            const conflict = browserShortcutConflicts.find((entry) => (
+            const conflict = binding.desktopAppOnly ? undefined : browserShortcutConflicts.find((entry) => (
                 entry.platforms.includes('web')
                 && areKeybindingRulesSemanticallyEquivalent(entry, binding, params.platform)
             ));
@@ -195,7 +176,7 @@ export function buildKeyboardShortcutSettingsModel(params: Readonly<{
             platform: params.platform,
             surface: params.surface,
             singleKeyShortcutsEnabled,
-        })[0] ?? getEffectiveBindings(command.id, overrides)[0] ?? null;
+        })[0] ?? getCommandBindings(command.id, overrides)[0] ?? null;
         const defaultLabel = effectiveBinding
             ? formatKeybindingLabel(effectiveBinding, params.platform)
             : null;

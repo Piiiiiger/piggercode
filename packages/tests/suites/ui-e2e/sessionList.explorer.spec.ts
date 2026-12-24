@@ -197,6 +197,7 @@ test.describe('ui e2e: session list folder explorer', () => {
       });
       const scratchSession = await seed('Scratch notes', '', 'claude');
       const gradSession = await seed('Grade the essays', 'code/grad', 'codex');
+      await seed('Old experiment', 'code/a-removed-project-with-a-long-name', 'claude');
       const greetingSession = await seed('Respond to greeting', '', 'claude');
       const sidebarSession = await seed('Fix the sidebar layout', 'code/happier', 'claude');
 
@@ -204,8 +205,8 @@ test.describe('ui e2e: session list folder explorer', () => {
       await waitForInitialAppUi({ page, timeoutMs: 180_000 });
 
       const folder = (path: string) => page.getByTestId(`session-list-header:explorer:${serverId}:${machineId}:${path}`);
-      // A session's row in the tree. The recent box above it lists the same sessions; it has its own spec.
-      const row = (sessionId: string) => page.locator(`[data-testid="session-list-item-${sessionId}"]:not([data-testid="session-list-recent-box"] *)`);
+      // A session's row in the tree. The groups above it list the same sessions; they have their own spec.
+      const row = (sessionId: string) => page.locator(`[data-testid="session-list-item-${sessionId}"]:not([data-testid="session-list-overview"] *)`);
       const home = folder(machineHome);
       const code = folder(join(machineHome, 'code'));
       const happier = folder(join(machineHome, 'code/happier'));
@@ -226,6 +227,11 @@ test.describe('ui e2e: session list folder explorer', () => {
       await expect(folder(join(machineHome, 'code/happier/apps'))).toHaveCount(1, { timeout: 60_000 });
       await expect(hiddenConfig).toHaveCount(0);
       await expect(folder(join(machineHome, 'notes.txt'))).toHaveCount(0);
+
+      // A folder gone from the machine stays for its sessions: it says so and keeps its name.
+      const gone = folder(join(machineHome, 'code/a-removed-project-with-a-long-name'));
+      await expect(gone.locator('[data-testid$=":missing"]')).toBeVisible({ timeout: 60_000 });
+      await expect(gone.getByText('a-removed-project-with-a-long-name', { exact: true })).toBeVisible();
       await page.screenshot({ path: join(screenshotDir, '1-explorer-claude.png') });
 
       // Opening an empty folder lists it and says so.
@@ -345,7 +351,7 @@ test.describe('ui e2e: session list folder explorer', () => {
       await page.keyboard.press('Escape');
 
       // The Files view turns the explorer into a file manager: folders and files, no sessions.
-      await page.getByTestId('session-explorer-mode:files').click();
+      await page.getByTestId('session-list-files-toggle').click();
       await expect(row(sidebarSession)).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByTestId('session-list-agent-picker')).toHaveCount(0);
       await expect(happier).toHaveCount(1, { timeout: 60_000 });
@@ -372,7 +378,7 @@ test.describe('ui e2e: session list folder explorer', () => {
       await expect.poll(() => existsSync(readmePath), { timeout: 30_000 }).toBe(false);
 
       // Back in the Sessions view the sessions return.
-      await page.getByTestId('session-explorer-mode:sessions').click();
+      await page.getByTestId('session-list-files-toggle').click();
       await expect(row(sidebarSession)).toHaveCount(1, { timeout: 60_000 });
 
       // A folder's menu opens its project map. Without one, the page itself has an agent write it; here none has an account.

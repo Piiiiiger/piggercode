@@ -7,6 +7,7 @@ import type { SessionPending } from '@/sync/store/domains/pending';
 import type { SessionStatus } from '@/utils/sessions/sessionUtils';
 import type { SessionListSecondaryLineMode } from '@/sync/domains/session/listing/deriveSessionListActivity';
 import type { SessionAttentionStandingPolicy, SessionReminderPresentation } from '@/sync/domains/session/organization/attentionStanding';
+import type { SessionOverviewGroup } from '../overview/sessionOverviewGroupIds';
 import type { SessionRowAttentionState, SessionRowDensity, SessionRowPresentation } from './resolveSessionRowPresentation';
 
 export type SessionListRowSessionItem = Extract<SessionListViewItem, { type: 'session' }>;
@@ -112,7 +113,9 @@ export type SessionListRowModel = Readonly<{
     subtitleEllipsizeMode: 'head' | 'tail';
     groupKey: string;
     groupKind: SessionListRowSessionItem['groupKind'] | null;
-    section: SessionListRowSessionItem['section'] | 'recent' | 'pinned' | 'archived' | null;
+    /** The group above the explorer this row is in; null for a row of the list itself. */
+    overviewGroup: SessionOverviewGroup | null;
+    section: SessionListRowSessionItem['section'] | 'pinned' | 'archived' | null;
     variant: SessionListRowSessionItem['variant'] | null;
     /** `tree`: an explorer row, drawn as a flat leaf indented to its folder. */
     folder: Readonly<{ id: string | null; depth: number; tree: boolean }>;

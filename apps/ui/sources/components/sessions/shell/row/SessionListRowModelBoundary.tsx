@@ -82,7 +82,7 @@ export type SessionListRowModelBoundaryProps = Readonly<{
     rowStoreSubscriptionMode: SessionListRowStoreSubscriptionMode;
     settings: SessionListRowPresentationSettings;
     viewableSessionRowKeys: ReadonlySet<string> | null;
-    /** A row outside the list (the 「最近」 box) takes no part in selecting sessions: a click opens it. */
+    /** A row outside the list (the groups above the folders) takes no part in selecting sessions: a click opens it. */
     selectionDisabled?: boolean;
 }>;
 

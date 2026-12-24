@@ -19,12 +19,12 @@ import { collectBrowserDiagnostics, appendBrowserDiagnostics } from '../../src/t
 import { createPlainSession } from '../../src/testkit/uiE2e/sessionFoldersDrag';
 import { withTimeoutMs } from '../../src/testkit/timing/withTimeout';
 
-const run = createRunDirs({ runLabel: 'ui-e2e-session-recent-box' });
+const run = createRunDirs({ runLabel: 'ui-e2e-session-overview-groups' });
 
 const IDENTITY = {
-  email: `session-recent-box-${run.runId}@example.com`,
-  issuer: 'happier-ui-e2e-session-recent-box',
-  fingerprint: `session-recent-box-${run.runId}`,
+  email: `session-overview-groups-${run.runId}@example.com`,
+  issuer: 'happier-ui-e2e-session-overview-groups',
+  fingerprint: `session-overview-groups-${run.runId}`,
 } as const;
 
 async function stopBestEffort(label: string, stop: (() => Promise<void>) | null | undefined): Promise<void> {
@@ -32,12 +32,12 @@ async function stopBestEffort(label: string, stop: (() => Promise<void>) | null 
   await withTimeoutMs({ promise: stop(), timeoutMs: 90_000, label }).catch(() => {});
 }
 
-test.describe('ui e2e: the 「最近」 box', () => {
+test.describe('ui e2e: the groups above the tree', () => {
   test.describe.configure({ mode: 'serial' });
-  // The owner's language: a finished turn reads 「待查阅」 until it is opened, 「已查阅」 after.
+  // The owner's language: a finished turn reads 「待查阅」 until it is opened.
   test.use({ locale: 'zh-CN' });
 
-  const suiteDir = run.testDir('session-recent-box-suite');
+  const suiteDir = run.testDir('session-overview-groups-suite');
   const cliHomeDir = resolve(join(suiteDir, 'cli-home'));
   // The daemon's home folder: what the explorer shows as `~`.
   const machineHome = resolve(join(suiteDir, 'machine-home'));
@@ -63,7 +63,7 @@ test.describe('ui e2e: the 「最近」 box', () => {
     test.setTimeout(resolveUiWebBeforeAllTimeoutMs(uiWebEnv));
     await mkdir(cliHomeDir, { recursive: true });
     await mkdir(screenshotDir, { recursive: true });
-    for (const folder of ['code/happier/apps', 'code/grad', 'Downloads', '.config/tool']) {
+    for (const folder of ['code/happier/apps', 'code/exams', 'Downloads', '.config/tool']) {
       await mkdir(join(machineHome, folder), { recursive: true });
     }
     await writeFile(join(machineHome, 'notes.txt'), 'files are not folders\n', 'utf8');
@@ -116,10 +116,10 @@ test.describe('ui e2e: the 「最近」 box', () => {
   test.afterAll(async () => {
     test.setTimeout(180_000);
     await Promise.allSettled([
-      stopBestEffort('recent box daemon stop', daemon?.stop),
-      stopBestEffort('recent box UI web stop', ui?.stop),
-      stopBestEffort('recent box proxy stop', proxyStop),
-      stopBestEffort('recent box server stop', server?.stop),
+      stopBestEffort('overview groups daemon stop', daemon?.stop),
+      stopBestEffort('overview groups UI web stop', ui?.stop),
+      stopBestEffort('overview groups proxy stop', proxyStop),
+      stopBestEffort('overview groups server stop', server?.stop),
     ]);
   });
 
@@ -170,7 +170,7 @@ test.describe('ui e2e: the 「最近」 box', () => {
     return await waitForDaemonMachineIdFromCliSettings({ cliHomeDir, timeoutMs: 120_000 });
   }
 
-  test('puts a finished turn the user has not opened first, in words, and lets seen ones go first', async ({ page }) => {
+  test('keeps a finished turn the user has not opened under 需要你处理, in words, until they open it', async ({ page }) => {
     test.setTimeout(900_000);
     if (!server || !uiBaseUrl || !proxyBaseUrl) throw new Error('missing fixtures');
     const diagnostics = collectBrowserDiagnostics({ page });
@@ -193,7 +193,7 @@ test.describe('ui e2e: the 「最近」 box', () => {
         rootPath: join(machineHome, 'code/happier'),
         homeDir: machineHome,
         machineId,
-        tagPrefix: 'recent-box',
+        tagPrefix: 'overview-groups',
       });
       // A turn ends the way a terminal session's runner reports it: the session's ready event.
       const finishTurn = async (sessionId: string) => await api(`/v2/sessions/${sessionId}/messages`, {
@@ -219,42 +219,38 @@ test.describe('ui e2e: the 「最近」 box', () => {
 
       await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/?happier_hmr=0`, 300_000);
       await waitForInitialAppUi({ page, timeoutMs: 180_000 });
-      const box = page.getByTestId('session-list-recent-box');
-      await expect(box).toHaveCount(1, { timeout: 180_000 });
+      const group = (name: 'needsYou' | 'working' | 'recent') => page.getByTestId(`session-overview-group-${name}`);
+      const rowIds = async (name: 'needsYou' | 'recent') => await group(name).locator('[data-testid^="session-list-item-"]').evaluateAll((nodes) =>
+        nodes.map((node) => (node.getAttribute('data-testid') ?? '').slice('session-list-item-'.length)));
+      await expect(page.getByTestId('session-list-overview')).toHaveCount(1, { timeout: 180_000 });
 
-      // The unopened one is in the box, first, and says it in words; the oldest seen one gave way.
-      await expect(box.getByTestId(`session-list-item-${unopened}`)).toHaveCount(1, { timeout: 120_000 });
-      const label = box.getByTestId(`session-row-attention-indicator-label-${unopened}-trailing:label`);
-      await expect(label).toHaveText('待查阅', { timeout: 60_000 });
-      await expect(box.getByTestId(`session-row-attention-indicator-label-${seen[4]}-trailing:label`)).toHaveText('已查阅');
-      await expect(box.getByTestId(`session-list-item-${seen[0]}`)).toHaveCount(0);
-      const order = await box.locator('[data-testid^="session-list-item-"]').evaluateAll((nodes) =>
-        nodes.map((node) => node.getAttribute('data-testid')));
-      expect(order[0]).toBe(`session-list-item-${unopened}`);
-      await page.screenshot({ path: join(screenshotDir, 'recent-1-unopened-first.png') });
-      await page.screenshot({ path: join(screenshotDir, 'recent-1-sidebar.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
+      // The one never opened waits for the user, and says it in words; the five looked at are the ones used last.
+      await expect(group('needsYou').getByTestId(`session-list-item-${unopened}`)).toHaveCount(1, { timeout: 120_000 });
+      await expect(group('needsYou').getByTestId(`session-overview-second-line-${unopened}`)).toContainText('待查阅', { timeout: 60_000 });
+      await expect.poll(async () => await rowIds('recent'), { timeout: 60_000 }).toEqual([...seen].reverse());
+      await expect(group('working')).toHaveCount(0);
+      await page.screenshot({ path: join(screenshotDir, 'overview-1-needs-you.png') });
+      await page.screenshot({ path: join(screenshotDir, 'overview-1-sidebar.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
 
-      // Opening it is looking at it: done and seen, it becomes the oldest seen one and leaves the box.
-      await box.getByTestId(`session-list-item-${unopened}`).click();
-      // A hovered row shows its actions where the label is, and the next new session lands under the pointer.
+      // Opening it is looking at it. It is older than those five, so it is in its folder only.
+      await group('needsYou').getByTestId(`session-list-item-${unopened}`).click();
+      // A hovered row shows its actions where the time is, and the next new session lands under the pointer.
       await page.mouse.move(1000, 700);
-      await expect(page.getByTestId('session-list-recent-box').getByTestId(`session-list-item-${unopened}`)).toHaveCount(0, { timeout: 120_000 });
-      await expect(page.getByTestId('session-list-recent-box').getByTestId(`session-list-item-${seen[0]}`)).toHaveCount(1);
-      await page.screenshot({ path: join(screenshotDir, 'recent-2-after-opening.png') });
-      await page.screenshot({ path: join(screenshotDir, 'recent-2-sidebar.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
+      await expect(group('needsYou')).toHaveCount(0, { timeout: 120_000 });
+      await expect.poll(async () => await rowIds('recent')).toEqual([...seen].reverse());
+      await page.screenshot({ path: join(screenshotDir, 'overview-2-after-opening.png') });
 
-      // A turn that finishes while the list is open: 「待查阅」 until the user opens it, 「已查阅」 once they have.
+      // A turn that finishes while the list is open waits there until the user opens it, then replaces the oldest of the five.
       await pause();
       const fresh = await seed('检查回收站');
       await finishTurn(fresh);
-      const freshBox = page.getByTestId('session-list-recent-box');
-      const freshLabel = freshBox.getByTestId(`session-row-attention-indicator-label-${fresh}-trailing:label`);
-      await expect(freshLabel).toHaveText('待查阅', { timeout: 120_000 });
-      await page.screenshot({ path: join(screenshotDir, 'recent-3-to-review.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
-      await freshBox.getByTestId(`session-list-item-${fresh}`).click();
+      await expect(group('needsYou').getByTestId(`session-overview-second-line-${fresh}`)).toContainText('待查阅', { timeout: 120_000 });
+      await page.screenshot({ path: join(screenshotDir, 'overview-3-to-review.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
+      await group('needsYou').getByTestId(`session-list-item-${fresh}`).click();
       await page.mouse.move(1000, 700);
-      await expect(freshLabel).toHaveText('已查阅', { timeout: 120_000 });
-      await page.screenshot({ path: join(screenshotDir, 'recent-4-reviewed.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
+      await expect(group('needsYou')).toHaveCount(0, { timeout: 120_000 });
+      await expect.poll(async () => await rowIds('recent')).toEqual([fresh, ...seen.slice(1).reverse()]);
+      await page.screenshot({ path: join(screenshotDir, 'overview-4-reviewed.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
     } catch (error) {
       throw appendBrowserDiagnostics(error, diagnostics());
     }

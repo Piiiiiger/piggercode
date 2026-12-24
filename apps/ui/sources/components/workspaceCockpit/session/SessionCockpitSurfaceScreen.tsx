@@ -208,8 +208,6 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
         });
     }, [openDetailsSurface]);
 
-    const safeAreaTopMode = 'internal';
-    const headerSafeAreaTopMode = 'internal';
     const renderSessionChrome = React.useCallback((contentOverride?: React.ReactNode) => (
         <SessionView
             id={props.sessionId}
@@ -220,14 +218,11 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
             routeAnchorOverride={true}
             contentOverride={contentOverride}
             routeHydrationState={props.routeHydrationState}
-            safeAreaTopMode={safeAreaTopMode}
-            headerSafeAreaTopMode={headerSafeAreaTopMode}
             surfaceFocusedOverride={isFocused}
             parentRouteFocused={props.routeFocused}
             chatBottomSpacing="none"
         />
     ), [
-        headerSafeAreaTopMode,
         isFocused,
         props.routeFocused,
         props.initialAttachmentDrafts,
@@ -236,7 +231,6 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
         props.routeServerId,
         props.routeHydrationState,
         props.sessionId,
-        safeAreaTopMode,
     ]);
 
     if (props.surface === 'chat') {

@@ -26,6 +26,9 @@ type KeyboardShortcutRegistrationContextValue = Readonly<{
 }>;
 
 const KeyboardShortcutRegistrationContext = React.createContext<KeyboardShortcutRegistrationContextValue | null>(null);
+type KeyboardShortcutHints = Partial<Record<KeyboardCommandId, string>>;
+const NO_HINTS: KeyboardShortcutHints = {};
+const KeyboardShortcutHintContext = React.createContext<KeyboardShortcutHints>(NO_HINTS);
 const HANDLER_KEY_SIGNATURE_SEPARATOR = '\u0000';
 
 function buildHandlerKeySignature(handlers: KeyboardShortcutHandlers): string {
@@ -76,6 +79,11 @@ export function useKeyboardShortcutHandlers(handlers: KeyboardShortcutHandlers):
 export function useKeyboardCommand(): (commandId: KeyboardCommandId) => boolean {
     const registration = React.useContext(KeyboardShortcutRegistrationContext);
     return React.useCallback((commandId: KeyboardCommandId) => registration?.executeCommand(commandId) ?? false, [registration]);
+}
+
+/** The keys that run a command right now, as a menu shows them, or null while no key does. */
+export function useKeyboardShortcutHint(commandId: KeyboardCommandId): string | null {
+    return React.useContext(KeyboardShortcutHintContext)[commandId] ?? null;
 }
 
 function buildHelpBody(shortcutLabels: Partial<Record<string, string>>): string {
@@ -168,6 +176,24 @@ export function KeyboardShortcutProvider(props: React.PropsWithChildren<Readonly
             surface,
         ],
     );
+
+    const { enabledWhenDisabledCommandIds } = props;
+    const shortcutHints = React.useMemo((): KeyboardShortcutHints => buildKeyboardShortcutLabels(platform, surface, {
+        enabled: keyboardShortcutsV2Enabled === true,
+        enabledWhenDisabledCommandIds,
+        disabledCommandIds: keyboardShortcutDisabledCommandIdsV1 ?? [],
+        overrides: keyboardShortcutOverridesV1 ?? {},
+        singleKeyShortcutsEnabled: keyboardSingleKeyShortcutsEnabled === true,
+        style: 'keycaps',
+    }), [
+        enabledWhenDisabledCommandIds,
+        keyboardShortcutDisabledCommandIdsV1,
+        keyboardShortcutOverridesV1,
+        keyboardShortcutsV2Enabled,
+        keyboardSingleKeyShortcutsEnabled,
+        platform,
+        surface,
+    ]);
 
     const handlers = React.useMemo<KeyboardShortcutHandlers>(() => ({
         ...rootHandlers,
@@ -300,7 +326,9 @@ export function KeyboardShortcutProvider(props: React.PropsWithChildren<Readonly
 
     return (
         <KeyboardShortcutRegistrationContext.Provider value={registrationContextValue}>
-            <FocusReturnProvider>{props.children}</FocusReturnProvider>
+            <KeyboardShortcutHintContext.Provider value={shortcutHints}>
+                <FocusReturnProvider>{props.children}</FocusReturnProvider>
+            </KeyboardShortcutHintContext.Provider>
         </KeyboardShortcutRegistrationContext.Provider>
     );
 }

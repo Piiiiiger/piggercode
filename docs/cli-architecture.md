@@ -2294,7 +2294,13 @@ xterm.js 5.5 reports one per wheel event, however far it scrolled, so a trackpad
 times too far), scaled by the per-device 外观 › 终端 › 滚轮速度 setting (`terminalWheelSpeed`, half/equal/double). In the
 phone app's terminal (a WebView page, `components/terminal/xterm/webview/xtermWebViewHtml.ts`) a one-finger swipe goes
 through the same wheel turns while the program takes the mouse, one line per row the finger moved (xterm.js scrolls its
-own lines on a swipe only when no program takes the mouse); a tap, not a swipe, opens the keyboard. The app's terminal
+own lines on a swipe only when no program takes the mouse); a tap, not a swipe, opens the keyboard. Since app 0.3.97 the
+terminal is the session's whole page: what can be done with it (account, audit, refresh, 「清空屏幕」) is in the one bar over
+it (`components/sessions/actions/SessionHeaderActions.tsx`, to which `NativeTerminalSessionContent` hands the terminal's
+own two actions through `sessionTerminalActions.tsx` while it is on the page), and the app on a phone or tablet, and a
+phone's browser, have a row of keys under it (`components/terminal/embedded/EmbeddedTerminalQuickKeys.tsx`: Esc, Ctrl+C,
+Ctrl+D, Enter, paste). That paste goes through xterm's own (`term.paste`), so a text of many lines arrives unchanged and as
+one paste, and a clipboard that is refused or empty is said. The app's terminal
 (`components/terminal/xterm/XtermTerminalView.web.tsx`) writes what a program copies (OSC 52, tmux's own mouse
 selection included) to the clipboard of the computer the view is on, never answers a clipboard query, and keeps a
 copy WebKit refused outside a key press for the next Cmd+C (Ctrl+Shift+C off a Mac), until the user copies a selection
@@ -2306,10 +2312,10 @@ leaves it (it shows another conversation, or closes), what was typed there and n
 view is back on the same attach before it went out; what is typed after that goes there again (since app 0.3.87; app
 0.3.84–0.3.86 sent nothing more to an attach that a view had once left, until the app was restarted). A keystroke
 that went out but got no answer, or whose connection dropped once it was out, stops input to that attach until it is
-replaced (the pane's refresh button): it may still arrive later, after newer ones. A new stream (a re-attach, or another
+replaced (the refresh button in the session's bar, or a docked pane's own): it may still arrive later, after newer ones. A new stream (a re-attach, or another
 terminal in the same view) starts on a fully reset terminal (RIS through xterm's write queue, also in the native WebView),
 so mouse and focus reporting left on by the previous attach do not type mouse moves into the next one before tmux runs
-again; the pane's Clear button (and a `gap` redraw) closes any interrupted OSC/DCS escape or line-drawing charset while
+again; 「清空屏幕」 in the session bar's menu, a docked pane's Clear button (and a `gap` redraw) closes any interrupted OSC/DCS escape or line-drawing charset while
 erasing the screen and keeping the running program's modes. WebKit (the desktop app on
 macOS, Safari) with a Chinese or Japanese input method inserts a shifted key's character (the "(" of Shift+9) before the
 key's keydown, which xterm.js 5.5 drops and then types the key's own "9"; `webkitImeInput.ts` sends such an insertion and
@@ -2359,7 +2365,7 @@ relay reconnect policy; a success, a forced refresh, a required minimum version 
 at once. The runner reads only the notification choices and the idle
 limit below; the CLI got its environment before and gets none of the account's settings.
 
-**Running turns, the 「最近」 box and idle stop (CLI 0.3.32 / app 0.3.35; running time since CLI 0.3.33 / app
+**Running turns, the sidebar's groups and idle stop (CLI 0.3.32 / app 0.3.35; running time since CLI 0.3.33 / app
 0.3.36).** The reporter also records each turn on the session through the canonical turn lifecycle (`beginTurn` at
 the first sign of work or a prompt, `completeTurn` when the CLI is idle again with no background work left; the session's end cancels one left
 open). The app shows a terminal's turn like a chat's: `latestTurnStatus: 'in_progress'` stays live through the
@@ -2368,19 +2374,25 @@ cursor. The heartbeat itself says `thinking: false` (0.3.32 said `true` while a 
 touches the open turn, and the server's `latestTurnStatusObservedAt` for an open turn is its last update, so without
 touches it stays the turn's start, which `resolveRunningTurnStartedAt` reads and the row shows as its running time
 (`2m 54s`, `components/sessions/workState/runningTurnClock.ts`) in place of how long ago. Before 0.3.32 terminals never
-showed as running. The sidebar's explorer gets the 「最近」 box above the list (`components/sessions/shell/recent/`):
-the five sessions used last: first the ones whose row has something to tell the user (its own attention state: a running
-turn, a prompt waiting for them, a finished turn not yet opened, a failure), then the ones done and already seen or
-stopped, so those are the first a newer session replaces; each part by the time its row shows (app 0.3.45; before, only
-running and waiting rows went first). A very compact row says a finished turn, a request and a failure in words where
-the time is (a `StatusPill` with the row's status text, «待查阅» / «需要权限» / «需要操作» / «错误»), not only by a dot; from app 0.3.47 a quiet row whose latest finished turn the user has opened says «已查阅» there in plain neutral text (`resolveSessionTurnCompletionSeen` in `sessionListReadyForReview.ts` decides seen or unseen; rows with a second line keep their path). From app 0.3.51 the pet companion's tray (the desktop overlay's bubbles and the in-app companion) asks the same owner with the row's own input (`buildSessionTurnReviewInput` in `buildSessionListRowModel.ts`, then `isSessionListReadyForReview`): a running turn's bubble shows the app's spinner, which settles into a check when the turn finishes (`StatusTransition`); the bubble then carries the «待查阅» pill and stays until the session is opened (before, a finished turn showed as waiting with a clock). Both read the newer of the transcript's and the session's ready event (`resolveLatestReadyEvent`): a session not on screen gets new events as session fields only (realtime projection) while the transcript kept from an earlier visit stays behind, so before 0.3.51 a session's next finished turn after the user had opened it once showed neither «待查阅» nor unread in the list. A session open on screen marks itself seen up to the newest seq the app knows for it, its record's or its list row's (`useSessionViewShellSessionSeq`, used by `SessionSurfaceViewedLifecycle`): a session with no transcript on screen, which is every session since each shows its CLI's terminal, takes realtime message updates as list-row patches only, so before app 0.3.55 a turn that finished while its session was open in front of the user stayed «待查阅» until the session record was refreshed. Its rows are the list's own rows (`SessionListRowModelBoundary`, live through the row store; no drag,
-drop or bulk selection: a click opens the session), it does not scroll with the list, folds with its header (collapse
-key `recent`), and shows only in the explorer's Sessions view, not while searching (the List layout keeps its own
-attention and working bands). What the user types counts as use (app and relay 0.3.44): Enter in an app's view of a
+showed as running. The sidebar's explorer has three groups above the folder tree (`components/sessions/shell/overview/`;
+they replaced the one 「最近」 box in app 0.3.97): 「需要你处理」, the sessions whose row has something for the user (a
+request, a failure not yet looked at, a finished turn not yet opened) or that they asked to keep there (offered here
+whatever `sessionListAttentionPromotionModeV1` says, which is about the List layout's band), the most pressing reason
+first; 「运行中」, the sessions at work, the longest turn first; 「最近」, the five used last of all the others, stopped ones
+included. A session's group follows the mark its row shows (`rankSessionOverviewCandidate` over
+`resolveSessionListRowAttention`), so the two never disagree. A group shows five rows, and 20 more with each press on
+「再显示 N 个」; an empty one is not drawn. Its row has the mark, title, project and time on one line, and says below what a
+waiting session waits for, by which agent and where (on a phone every row has the second line). In the tree a
+very compact row says a finished turn, a request and a failure in words where
+the time is (a `StatusPill` with the row's status text, «待查阅» / «需要权限» / «需要操作» / «错误»), not only by a dot; from app 0.3.47 a quiet row whose latest finished turn the user has opened says «已查阅» there in plain neutral text (`resolveSessionTurnCompletionSeen` in `sessionListReadyForReview.ts` decides seen or unseen; rows with a second line keep their path). From app 0.3.51 the pet companion's tray (the desktop overlay's bubbles and the in-app companion) asks the same owner with the row's own input (`buildSessionTurnReviewInput` in `buildSessionListRowModel.ts`, then `isSessionListReadyForReview`): a running turn's bubble shows the app's spinner, which settles into a check when the turn finishes (`StatusTransition`); the bubble then carries the «待查阅» pill and stays until the session is opened (before, a finished turn showed as waiting with a clock). Both read the newer of the transcript's and the session's ready event (`resolveLatestReadyEvent`): a session not on screen gets new events as session fields only (realtime projection) while the transcript kept from an earlier visit stays behind, so before 0.3.51 a session's next finished turn after the user had opened it once showed neither «待查阅» nor unread in the list. A session open on screen marks itself seen up to the newest seq the app knows for it, its record's or its list row's (`useSessionViewShellSessionSeq`, used by `SessionSurfaceViewedLifecycle`): a session with no transcript on screen, which is every session since each shows its CLI's terminal, takes realtime message updates as list-row patches only, so before app 0.3.55 a turn that finished while its session was open in front of the user stayed «待查阅» until the session record was refreshed. The groups' rows are the list's own rows (`SessionListRowModelBoundary`, live through the row store; no drag,
+drop or bulk selection: a click opens the session). They scroll with the tree (which, in a browser, keeps its place when they change
+height out of sight: `overview/useHoldTreePlace.ts`), each folds with its header (collapse
+keys `overview:needs-you`, `overview:working` and `recent`), and they show only in the explorer's Sessions view, not while searching (the List layout keeps
+its own attention and working bands). What the user types counts as use (app and relay 0.3.44): Enter in an app's view of a
 session's terminal (`useSessionEmbeddedTerminalPty`, attach views only, not the folder's shell) calls `POST
 /v2/sessions/:sessionId/terminal-input` (`sync/ops/sessionTerminalInput.ts`, one request per session at a time); the
 relay sets the session's `meaningfulActivityAt` by its own clock, as a sent chat message does, and sends
-`update-session` to the owner's devices, so the box, the list order and the row's time follow the conversation the
+`update-session` to the owner's devices, so the groups, the list order and the row's time follow the conversation the
 user types into on any device, whatever its runner reports (runners before CLI 0.3.32 report no turns, and they send
 no ready event for a turn that ends with a background shell). A relay without the route answers 404 and the session
 stays dated by its runner. Since app 0.3.42 an explorer folder row shows the row's working spinner in place of its

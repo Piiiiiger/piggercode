@@ -715,6 +715,18 @@ function resetVisibleSessionListViewData(): void {
     ];
 }
 
+/** What the search button in the bar above the list does. */
+async function openSearchFromBar(returnFocus?: () => void) {
+    const { useSessionListSearch } = await import('./sessionListSearchHost');
+    let open: ReturnType<typeof useSessionListSearch> = null;
+    const Bar = () => {
+        open = useSessionListSearch();
+        return null;
+    };
+    await renderScreen(<Bar />);
+    await act(async () => { expectPresent(open, 'expected a list to offer its search')(returnFocus); });
+}
+
 async function renderSessionsList() {
     const { SessionsList } = await import('./SessionsList');
     return renderScreen(<SessionsList />);
@@ -954,17 +966,8 @@ describe('SessionsList (native virtualization)', () => {
         const screen = await renderSessionsList();
         expect(screen.findAllByTestId('session-list-search-input')).toHaveLength(0);
 
-        const trigger = expectPresent(
-            screen.findByTestId('session-list-search-trigger'),
-            'expected collapsed search trigger',
-        );
-        const stopPropagation = vi.fn(function (this: { nativeEvent?: unknown }) {
-            expect(this.nativeEvent).toEqual({ type: 'press' });
-        });
-        await act(async () => {
-            trigger.props.onPress?.({ nativeEvent: { type: 'press' }, stopPropagation });
-        });
-        expect(stopPropagation).toHaveBeenCalledTimes(1);
+        const returnFocus = vi.fn();
+        await openSearchFromBar(returnFocus);
 
         const input = expectPresent(
             screen.findByTestId('session-list-search-input'),
@@ -985,6 +988,8 @@ describe('SessionsList (native virtualization)', () => {
             screen.findByTestId('session-list-search-clear')?.props.onPress?.({ stopPropagation: vi.fn() });
         });
         expect(screen.findAllByTestId('session-list-search-input')).toHaveLength(0);
+        // The button that opened it takes the keyboard back.
+        expect(returnFocus).toHaveBeenCalledTimes(1);
     });
 
     it('shows the header controls on the pinned group when it is the first visible section', async () => {
@@ -1009,7 +1014,6 @@ describe('SessionsList (native virtualization)', () => {
 
         const screen = await renderSessionsList();
 
-        expect(screen.findAllByTestId('session-list-search-trigger')).toHaveLength(1);
         expect(screen.findAllByTestId('session-list-ordering-menu-trigger')).toHaveLength(1);
     });
 
@@ -1038,11 +1042,10 @@ describe('SessionsList (native virtualization)', () => {
 
         const screen = await renderSessionsList();
 
-        expect(screen.findAllByTestId('session-list-search-trigger')).toHaveLength(1);
         expect(screen.findAllByTestId('session-list-ordering-menu-trigger')).toHaveLength(1);
     });
 
-    it('keeps the header search control anchored to the section that opened it', async () => {
+    it('keeps the search and its text while the sections below it change', async () => {
         mockVisibleSessionListViewData = [
             {
                 type: 'header',
@@ -1079,15 +1082,7 @@ describe('SessionsList (native virtualization)', () => {
         ];
 
         const screen = await renderSessionsList();
-        const searchTriggers = screen.findAllByTestId('session-list-search-trigger');
-        expect(searchTriggers).toHaveLength(2);
-
-        await act(async () => {
-            expectPresent(
-                searchTriggers[1],
-                'expected active header search trigger',
-            ).props.onPress?.({ stopPropagation: vi.fn() });
-        });
+        await openSearchFromBar();
 
         const input = expectPresent(
             screen.findByTestId('session-list-search-input'),
@@ -1115,7 +1110,6 @@ describe('SessionsList (native virtualization)', () => {
             screen.findByTestId('session-list-search-clear')?.props.onPress?.({ stopPropagation: vi.fn() });
         });
         expect(screen.findAllByTestId('session-list-search-input')).toHaveLength(0);
-        expect(screen.findAllByTestId('session-list-search-trigger').length).toBeGreaterThan(0);
     });
 
     it('keeps focused search open when clearing the last character after no results', async () => {
@@ -1155,15 +1149,7 @@ describe('SessionsList (native virtualization)', () => {
         ];
 
         const screen = await renderSessionsList();
-        const searchTriggers = screen.findAllByTestId('session-list-search-trigger');
-        expect(searchTriggers).toHaveLength(2);
-
-        await act(async () => {
-            expectPresent(
-                searchTriggers[1],
-                'expected active header search trigger',
-            ).props.onPress?.({ stopPropagation: vi.fn() });
-        });
+        await openSearchFromBar();
 
         await act(async () => {
             expectPresent(
@@ -1172,9 +1158,9 @@ describe('SessionsList (native virtualization)', () => {
             ).props.onChangeText?.('z');
         });
 
-        expect(screen.findAllByTestId('session-list-header:active')).toHaveLength(1);
         expect(screen.findAllByTestId('session-list-session:sess_a')).toHaveLength(0);
         expect(screen.findAllByTestId('session-list-session:sess_b')).toHaveLength(0);
+        expect(screen.findByTestId('session-list-search-no-match')).not.toBeNull();
 
         await act(async () => {
             const inputBeforeClear = expectPresent(
@@ -1223,12 +1209,7 @@ describe('SessionsList (native virtualization)', () => {
         ];
 
         const screen = await renderSessionsList();
-        await act(async () => {
-            expectPresent(
-                screen.findByTestId('session-list-search-trigger'),
-                'expected collapsed search trigger',
-            ).props.onPress?.({ stopPropagation: vi.fn() });
-        });
+        await openSearchFromBar();
 
         const input = expectPresent(
             screen.findByTestId('session-list-search-input'),
@@ -1273,12 +1254,7 @@ describe('SessionsList (native virtualization)', () => {
         ];
 
         const screen = await renderSessionsList();
-        await act(async () => {
-            expectPresent(
-                screen.findByTestId('session-list-search-trigger'),
-                'expected collapsed search trigger',
-            ).props.onPress?.({ stopPropagation: vi.fn() });
-        });
+        await openSearchFromBar();
         await act(async () => {
             expectPresent(
                 screen.findByTestId('session-list-search-input'),
@@ -1352,12 +1328,7 @@ describe('SessionsList (native virtualization)', () => {
         const screen = await renderSessionsList();
         expect(screen.findAllByTestId('session-list-session:sess_a')).toHaveLength(0);
 
-        await act(async () => {
-            expectPresent(
-                screen.findByTestId('session-list-search-trigger'),
-                'expected collapsed search trigger',
-            ).props.onPress?.({ stopPropagation: vi.fn() });
-        });
+        await openSearchFromBar();
 
         const input = expectPresent(
             screen.findByTestId('session-list-search-input'),
@@ -1977,7 +1948,7 @@ describe('SessionsList (native virtualization)', () => {
             );
             const initialData = initialList.props.data as Array<SessionListViewItem & { rowModel?: any }>;
             const initialExtraData = initialList.props.extraData;
-            expect(findSessionItem(screen, 'recent-row')?.props.rowModel?.activity.label).toBe('now');
+            expect(findSessionItem(screen, 'recent-row')?.props.rowModel?.activity.label).toBe('time.nowShort');
             expect(findSessionItem(screen, 'timeless-row')?.props.rowModel?.activity.label).toBe('');
 
             await act(async () => {
@@ -1991,7 +1962,7 @@ describe('SessionsList (native virtualization)', () => {
             const updatedData = updatedList.props.data as Array<SessionListViewItem & { rowModel?: any }>;
             expect(updatedList.props.extraData).toBe(initialExtraData);
             expect(updatedData).toBe(initialData);
-            expect(findSessionItem(screen, 'recent-row')?.props.rowModel?.activity.label).toBe('1m');
+            expect(findSessionItem(screen, 'recent-row')?.props.rowModel?.activity.label).toBe('time.minutesShort');
         } finally {
             vi.useRealTimers();
         }

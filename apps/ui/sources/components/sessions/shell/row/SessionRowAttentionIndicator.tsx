@@ -4,7 +4,7 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 
 import { StatusDot } from '@/components/ui/status/StatusDot';
-import { StatusPill, type StatusPillVariant } from '@/components/ui/status/StatusPill';
+import { StatusPill } from '@/components/ui/status/StatusPill';
 import type {
     SessionRowAttentionIndicator as SessionRowAttentionIndicatorKind,
     SessionRowAttentionState,
@@ -14,19 +14,14 @@ import { resolveSessionRowAttentionIndicatorColor } from './sessionRowAttentionC
 /** Fills the indicator's 16 px slot, so the working mark reads at the scale of the row's agent icons. */
 const DEFAULT_WORKING_SPINNER_SIZE = 16;
 const UNREAD_CENTER_SIZE = 3;
+/** Room for the first glyph of a state in words, in the pill label's type. */
+const MIN_STATE_LABEL_WIDTH = 12;
 
 /**
- * The states a row can say in words, in the same hue its dot has (`sessionRowAttentionColors`). A finished turn
- * the user has looked at (「已查阅」) is plain neutral text: it recedes where one still to review (「待查阅」) stands
- * out, and most quiet rows carry it, so it does not add a tinted badge to each of them.
+ * The states a row can say in words, in the colour of its mark (`sessionRowAttentionColors`): plain text, so the
+ * accent of a turn still to review (「待查阅」) stands out beside the neutral ink of one looked at (「已查阅」).
  */
-const LABELLED_INDICATORS: Partial<Record<SessionRowAttentionIndicatorKind, Readonly<{ variant: StatusPillVariant; chrome?: 'plain' }>>> = {
-    ready: { variant: 'success' },
-    reviewed: { variant: 'neutral', chrome: 'plain' },
-    permission: { variant: 'warning' },
-    action: { variant: 'warning' },
-    failed: { variant: 'danger' },
-};
+const LABELLED_INDICATORS: ReadonlySet<SessionRowAttentionIndicatorKind> = new Set(['ready', 'reviewed', 'permission', 'action', 'failed']);
 
 const stylesheet = StyleSheet.create((theme) => ({
     container: {
@@ -50,7 +45,8 @@ const stylesheet = StyleSheet.create((theme) => ({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    // A labelled state gives way to the row's title: the pill shrinks and its label truncates.
+    // A labelled state gives way to the row's title: it shrinks, its label truncates, and with no room left for a
+    // glyph only its dot shows.
     labelled: {
         flexShrink: 1,
         minWidth: 0,
@@ -64,7 +60,7 @@ export const SessionRowAttentionIndicator = React.memo(function SessionRowAttent
     accessibilityLabel?: string;
     /**
      * The state in words. Given, a finished turn, a request waiting for the user or a failure shows as a
-     * labelled pill instead of the bare dot, so it reads at a glance and not by color alone.
+     * label beside its dot, so it reads at a glance and not by color alone.
      */
     label?: string;
     hasUnreadMessages?: boolean;
@@ -91,9 +87,8 @@ export const SessionRowAttentionIndicator = React.memo(function SessionRowAttent
         || props.indicator === 'action'
         || props.indicator === 'failed'
         || (props.indicator === 'working' && props.workingMode === 'pulse');
-    const labelled = props.label ? LABELLED_INDICATORS[props.indicator] : undefined;
 
-    if (labelled && props.label) {
+    if (props.label && LABELLED_INDICATORS.has(props.indicator)) {
         return (
             <View
                 testID={`session-row-attention-indicator-${props.sessionId}`}
@@ -107,10 +102,12 @@ export const SessionRowAttentionIndicator = React.memo(function SessionRowAttent
                 >
                     <StatusPill
                         testID={`session-row-attention-indicator-label-${props.sessionId}`}
-                        variant={labelled.variant}
-                        chrome={labelled.chrome}
+                        variant="neutral"
+                        chrome="plain"
+                        foregroundColor={color}
                         label={props.label}
                         labelNumberOfLines={1}
+                        minLabelWidth={MIN_STATE_LABEL_WIDTH}
                         style={stylesheet.labelled}
                         // The row's own animation gate (hidden, off screen, inactive list) holds the pulse too.
                         isPulsing={shouldPulse && props.animationEnabled !== false}

@@ -1,16 +1,7 @@
 
 import type { AttachmentDraft } from '@/components/sessions/attachments/attachmentDraftModel';
-import { SessionHeaderView } from '@/components/sessions/shell/SessionHeaderView';
-import { SessionHeaderAccountMenu } from '@/components/sessions/actions/SessionHeaderAccountMenu';
-import { SessionHeaderActionMenu } from '@/components/sessions/actions/SessionHeaderActionMenu';
-import { resolveSessionHeaderActionTargetPx, SESSION_HEADER_ICON_SIZE_PX } from '@/components/sessions/actions/sessionHeaderIconMetrics';
-import { SessionHeaderInfoButton } from '@/components/sessions/actions/SessionHeaderInfoButton';
-import { ActionOperationActivityButton } from '@/components/inbox/actionOperations/ActionOperationActivityButton';
-import { PANE_ACTION_RAIL_WIDTH } from '@/components/appShell/panes/PaneActionRailContext';
-import { useAppPaneActionRailVisible } from '@/components/appShell/panes/hooks/useAppPaneActionRailVisible';
-import { useSessionCockpitChromeRegistration } from '@/components/workspaceCockpit/session/SessionCockpitChromeRegistry';
-import { SessionHeaderTerminalButton } from '@/components/sessions/actions/SessionHeaderTerminalButton';
-import type { DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
+import { SessionHeaderView, type SessionHeaderViewProps } from '@/components/sessions/shell/SessionHeaderView';
+import { SessionHeaderActions } from '@/components/sessions/actions/SessionHeaderActions';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { buildScopedSessionRouteHref } from '@/hooks/session/sessionRouteServerScope';
 import { useEndpointConnectivity, useIsDataReady, useLaunchSelectionMachines, useLocalSetting, useSessionOrganizationProjection, useSetting, useSyncError } from '@/sync/domains/state/storage';
@@ -19,9 +10,8 @@ import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 import { Session } from '@/sync/domains/state/storageTypes';
 import { sync } from '@/sync/sync';
 import { buildSessionOrganizationListViewState } from '@/sync/domains/session/organization/viewState';
-import { shadowLevelStyle } from '@/shadowElevation';
 import { t, type TranslationKey } from '@/text';
-import { useDeviceType, useHeaderHeight, useIsLandscape, useIsTablet } from '@/utils/platform/responsive';
+import { useDeviceType, useIsTablet } from '@/utils/platform/responsive';
 import { getSessionAvatarId, getSessionName } from '@/utils/sessions/sessionUtils';
 import { readDisplayMachineTargetForSession } from '@/sync/ops/sessionMachineTarget';
 import { useSessionMachineControlTarget, useSessionMachineTarget } from '@/components/sessions/model/useSessionMachineTarget';
@@ -34,7 +24,7 @@ import { resolveSessionWorkspacePresentation } from '@/sync/domains/session/list
 import { usePathname, useRouter } from 'expo-router';
 import * as React from 'react';
 import { useMemo } from 'react';
-import { Keyboard, Platform, View, useWindowDimensions } from 'react-native';
+import { Platform, View } from 'react-native';
 import { ActivitySpinner, HERO_SPINNER_SIZE } from '@/components/ui/feedback/ActivitySpinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUnistyles } from 'react-native-unistyles';
@@ -45,10 +35,9 @@ import { useRegisterSessionPaneDriver } from '@/components/sessions/panes/useReg
 import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
 import { SessionScreenTestIdsProvider } from './sessionScreenTestIds';
 import { useSessionScreenIsFocused } from './useSessionScreenIsFocused';
-import { resolveMobileWorkspaceExperienceToggleActionId } from '@/components/workspaceCockpit/mobileWorkspaceExperience';
-import { useMobileWorkspaceExperienceState } from '@/components/workspaceCockpit/useMobileWorkspaceExperienceState';
 import type { SessionPaneUrlState } from '@/components/sessions/panes/url/sessionPaneUrlState';
 import { NativeTerminalSessionContent } from '@/components/sessions/nativeTerminal/NativeTerminalSessionContent';
+import { SessionTerminalActionsProvider } from '@/components/sessions/nativeTerminal/sessionTerminalActions';
 import { AppPaneScopeHost } from '@/components/appShell/panes/AppPaneScopeHost';
 import { useSessionPaneUrlSync } from '@/components/sessions/panes/url/useSessionPaneUrlSync';
 import { useDirectSessionRuntime } from '@/components/sessions/model/useDirectSessionRuntime';
@@ -126,83 +115,6 @@ function SessionAuthRecoveryBanner({ message, style }: Readonly<{
         />
     );
 }
-
-type SessionHeaderRightElementProps = Readonly<{
-    sessionId: string;
-    session: Session;
-    directSessionRuntime: ReturnType<typeof useDirectSessionRuntime>;
-    paneScopeId: string;
-    currentSessionRouteServerId: string;
-    mobileWorkspaceExperienceToggleActionId: string;
-    mobileWorkspaceExperienceToggleLabelKey: TranslationKey | null;
-    onToggleWorkspaceExperience: () => void;
-    shouldFoldHeaderIconActions: boolean;
-    onOpenSessionInfo: () => void;
-    showWorkspaceExperienceToggle: boolean;
-}>;
-
-const SessionHeaderRightElement = React.memo(function SessionHeaderRightElement(props: SessionHeaderRightElementProps) {
-    const { theme } = useUnistyles();
-    const actionRailVisible = useAppPaneActionRailVisible(props.paneScopeId);
-    const cockpitChrome = useSessionCockpitChromeRegistration();
-    const cockpitOwnsSession = cockpitChrome?.sessionId === props.sessionId;
-    const cockpitHasTerminal = cockpitOwnsSession && cockpitChrome.terminalTabAvailable;
-    const handleHeaderExtraItemSelect = React.useCallback((actionId: string) => {
-        if (actionId === props.mobileWorkspaceExperienceToggleActionId) {
-            if (actionId === 'header.openMobileWorkspaceCockpit') {
-                Keyboard.dismiss();
-            }
-            props.onToggleWorkspaceExperience();
-            return true;
-        }
-        return false;
-    }, [props.mobileWorkspaceExperienceToggleActionId, props.onToggleWorkspaceExperience]);
-
-    const headerExtraItems = React.useMemo(() => {
-        const items: DropdownMenuItem[] = [];
-        if (props.showWorkspaceExperienceToggle && props.mobileWorkspaceExperienceToggleLabelKey) {
-            items.push({
-                id: props.mobileWorkspaceExperienceToggleActionId,
-                title: t(props.mobileWorkspaceExperienceToggleLabelKey),
-                icon: <Icon name="device-mobile" size={16} color={theme.colors.text.secondary} />,
-            });
-        }
-        return items;
-    }, [
-        props.mobileWorkspaceExperienceToggleActionId,
-        props.mobileWorkspaceExperienceToggleLabelKey,
-        props.showWorkspaceExperienceToggle,
-        theme.colors.text.secondary,
-    ]);
-
-    return (
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <ActionOperationActivityButton
-                preferredSessionId={props.sessionId}
-                testID="session-header-action-operations"
-                buttonSize={resolveSessionHeaderActionTargetPx()}
-                iconSize={SESSION_HEADER_ICON_SIZE_PX}
-            />
-            <SessionHeaderActionMenu
-                sessionId={props.sessionId}
-                session={props.session}
-                extraItems={headerExtraItems.length > 0 ? headerExtraItems : undefined}
-                onSelectExtraItem={handleHeaderExtraItemSelect}
-            />
-            {!actionRailVisible && !cockpitHasTerminal ? (
-                <SessionHeaderTerminalButton
-                    sessionId={props.sessionId}
-                    scopeId={props.paneScopeId}
-                    serverId={props.currentSessionRouteServerId}
-                />
-            ) : null}
-{/* Never folded. Session details used to be reachable by pressing the avatar, which was
-                shown on every width; moving that navigation to an icon that folds below 520pt would
-                delete the only path to it on phones rather than tidy the row. */}
-            <SessionHeaderInfoButton onPress={props.onOpenSessionInfo} />
-        </View>
-    );
-});
 
 function SessionAuthRecoveryFallback({ message }: Readonly<{ message: string }>) {
     return (
@@ -314,8 +226,6 @@ type SessionViewProps = Readonly<{
     initialAttachmentDrafts?: readonly AttachmentDraft[] | null;
     routeAnchorOverride?: boolean | null;
     contentOverride?: React.ReactNode;
-    safeAreaTopMode?: 'internal' | 'external';
-    headerSafeAreaTopMode?: 'internal' | 'external';
     surfaceFocusedOverride?: boolean | null;
     /**
      * Whether the route holding this view is focused in the app's navigator, for a view inside a navigator of its own
@@ -346,7 +256,6 @@ export const SessionView = React.memo((props: SessionViewProps) => {
         : null;
     const routeHydrationTerminalMissing = !session && routeHydrationState?.kind === 'missing';
     const stableSessionForLoadedView = session;
-    const stableSessionForHeader = session;
     const isDataReady = useIsDataReady();
     const { theme } = useUnistyles();
     const explicitRouteServerId = (routeHydrationState?.serverId ?? props.routeServerId ?? '').trim();
@@ -358,7 +267,6 @@ export const SessionView = React.memo((props: SessionViewProps) => {
         scopeKind: 'spawn',
         serverId: currentSessionRouteServerId,
     });
-    const mobileWorkspaceExperienceState = useMobileWorkspaceExperienceState();
     const handleBackPress = React.useCallback(() => {
         safeRouterBack({
             router,
@@ -366,12 +274,7 @@ export const SessionView = React.memo((props: SessionViewProps) => {
         });
     }, [router]);
     const safeArea = useSafeAreaInsets();
-    const safeAreaTopInset = props.safeAreaTopMode === 'external' ? 0 : safeArea.top;
-    const headerSafeAreaTopMode = props.headerSafeAreaTopMode ?? props.safeAreaTopMode ?? 'internal';
-    const isLandscape = useIsLandscape();
     const deviceType = useDeviceType();
-    const headerHeight = useHeaderHeight();
-    const { width: windowWidth } = useWindowDimensions();
     const isTablet = useIsTablet();
     const hasAuthCredentials = Boolean(credentials);
     const routeFocused = useSessionScreenIsFocused();
@@ -433,21 +336,20 @@ export const SessionView = React.memo((props: SessionViewProps) => {
     const workspaceLabelsV1 = organizationListViewState.workspaceLabelsV1;
     const workspacePathDisplayModeV1 = useSetting('workspacePathDisplayModeV1');
     const sessionWorkspacePresentation = React.useMemo(() => {
-        if (!stableSessionForHeader) return null;
+        if (!session) return null;
         return resolveSessionWorkspacePresentation({
-            metadata: stableSessionForHeader.metadata ?? null,
+            metadata: session.metadata ?? null,
             machines: machinesById,
             target: readDisplayMachineTargetForSession({
-                sessionId: stableSessionForHeader.id,
-                metadata: stableSessionForHeader.metadata ?? null,
+                sessionId: session.id,
+                metadata: session.metadata ?? null,
             }),
             workspaceLabelsV1,
             workspacePathDisplayModeV1,
         });
-    }, [machinesById, stableSessionForHeader, workspaceLabelsV1, workspacePathDisplayModeV1]);
+    }, [machinesById, session, workspaceLabelsV1, workspacePathDisplayModeV1]);
     const sessionEncryptionMode: 'e2ee' | 'plain' = (session?.encryptionMode ?? 'e2ee');
     const isEncryptedSessionLocked = Boolean(session && sessionEncryptionMode === 'e2ee' && !hasAuthCredentials);
-    const showTopHeader = !(isLandscape && deviceType === 'phone' && Platform.OS !== 'web');
     const paneUrlSyncRouteActive = surfaceFocused && isOwnedSessionRootPathname(pathname, sessionId);
     const scopedSyncError = React.useMemo(() => {
         return selectSyncErrorForServer(syncError, currentSessionRouteServerId);
@@ -473,7 +375,6 @@ export const SessionView = React.memo((props: SessionViewProps) => {
     // ignored and makes the UI feel broken on first load.
     const multiPaneEnabled = useLocalSetting('uiMultiPanePanelsEnabled') !== false;
     const paneScopeId = useRegisterSessionPaneDriver(sessionId);
-    const actionRailVisible = useAppPaneActionRailVisible(paneScopeId);
     const pane = useAppPaneScope(paneScopeId);
     const sessionsRightPaneDefaultOpen = useLocalSetting('sessionsRightPaneDefaultOpen');
     const paneUrlState = props.paneUrlState ?? null;
@@ -522,137 +423,67 @@ export const SessionView = React.memo((props: SessionViewProps) => {
         };
     }, [contentWidthSurfaceId]);
 
-    const constrainHeaderWidth = !(multiPaneEnabled
-        && Platform.OS === 'web'
-        && ((pane.scopeState?.right.isOpen ?? false) || (pane.scopeState?.details.isOpen ?? false)));
-
-    const mobileWorkspaceExperienceToggleActionId = React.useMemo(
-        () => resolveMobileWorkspaceExperienceToggleActionId(mobileWorkspaceExperienceState.mobileWorkspaceExperience),
-        [mobileWorkspaceExperienceState.mobileWorkspaceExperience],
-    );
-    const toggleWorkspaceExperienceRef = React.useRef(mobileWorkspaceExperienceState.toggleWorkspaceExperience);
-    toggleWorkspaceExperienceRef.current = mobileWorkspaceExperienceState.toggleWorkspaceExperience;
-
-    const handleToggleWorkspaceExperience = React.useCallback(() => {
-        toggleWorkspaceExperienceRef.current();
-    }, []);
-    const shouldFoldHeaderIconActions = windowWidth < 520;
-
-    // Compute header props based on session state
-    const headerProps = useMemo(() => {
-        if (!shouldRenderSessionSurface) {
-            return {
-                title: '',
-                subtitle: undefined,
-                avatarId: undefined,
-                agentId: undefined,
-                rightElement: undefined,
-                isConnected: false,
-                flavor: null
-            };
-        }
-
-        if ((!isDataReady && !session) || routeHydrationPending) {
-            // Loading state - show empty header
-            return {
-                title: '',
-                subtitle: undefined,
-                avatarId: undefined,
-                agentId: undefined,
-                rightElement: undefined,
-                isConnected: false,
-                flavor: null
-            };
-        }
-
-        if (!session && (routeHydrationTerminalMissing || !routeHydrationState)) {
-            // Deleted state - show deleted message in header
-            return {
-                title: t('errors.sessionDeleted'),
-                subtitle: undefined,
-                avatarId: undefined,
-                agentId: undefined,
-                rightElement: undefined,
-                isConnected: false,
-                flavor: null
-            };
-        }
-
-        // Normal state - show session info
-        const headerSession = stableSessionForHeader ?? session;
-        if (!headerSession) {
-            return {
-                title: t('common.loading'),
-                subtitle: undefined,
-                avatarId: undefined,
-                agentId: undefined,
-                rightElement: undefined,
-                isConnected: false,
-                flavor: null
-            };
-        }
-        const isConnected = headerSession.presence === 'online';
-        const directSessionLink = readDirectSessionLink(headerSession.metadata);
-        const storageBadge = directSessionLink ? t('sessionsList.storageDirectTab') : t('sessionsList.storagePersistedTab');
-        const providerBadge = directSessionLink
-            ? [
-                t(getAgentCore(directSessionLink.providerId).displayNameKey),
-                typeof headerSession.metadata?.host === 'string' && headerSession.metadata.host.trim()
-                    ? headerSession.metadata.host.trim()
-                    : directSessionLink.machineId,
-            ].join(' · ')
-            : null;
-        const openSessionInfo = () => routerRef.current.navigate(buildCurrentSessionHref('/info') as any, {
+    const openSessionInfo = React.useCallback(() => {
+        routerRef.current.navigate(buildCurrentSessionHref('/info') as any, {
             dangerouslySingular() {
                 return 'session-info';
             },
         } as any);
-        const rightElement = (
-            <SessionHeaderRightElement
-                sessionId={sessionId}
-                session={headerSession}
-                directSessionRuntime={directSessionRuntime}
-                paneScopeId={paneScopeId}
-                currentSessionRouteServerId={currentSessionRouteServerId}
-                mobileWorkspaceExperienceToggleActionId={mobileWorkspaceExperienceToggleActionId}
-                mobileWorkspaceExperienceToggleLabelKey={mobileWorkspaceExperienceState.workspaceExperienceToggleLabelKey}
-                onToggleWorkspaceExperience={handleToggleWorkspaceExperience}
-                shouldFoldHeaderIconActions={shouldFoldHeaderIconActions}
-                onOpenSessionInfo={openSessionInfo}
-                showWorkspaceExperienceToggle={mobileWorkspaceExperienceState.showWorkspaceExperienceToggle}
-            />
-        );
+    }, [buildCurrentSessionHref]);
+
+    const headerProps = useMemo((): SessionHeaderViewProps => {
+        if (!shouldRenderSessionSurface || (!isDataReady && !session) || routeHydrationPending) {
+            return { title: '' };
+        }
+        if (!session && (routeHydrationTerminalMissing || !routeHydrationState)) {
+            return { title: t('errors.sessionDeleted') };
+        }
+        if (!session) {
+            return { title: t('common.loading') };
+        }
+
+        const directSessionLink = readDirectSessionLink(session.metadata);
+        const badges = directSessionLink
+            ? [
+                t('sessionsList.storageDirectTab'),
+                [
+                    t(getAgentCore(directSessionLink.providerId).displayNameKey),
+                    session.metadata?.host?.trim() || directSessionLink.machineId,
+                ].join(' · '),
+            ]
+            : undefined;
         return {
-            title: getSessionName(headerSession),
+            title: getSessionName(session),
             subtitle: sessionWorkspacePresentation?.displayTitle || undefined,
-            subtitleEllipsizeMode: sessionWorkspacePresentation?.displayPath && !sessionWorkspacePresentation.hasCustomLabel ? 'head' as const : undefined,
-            avatarId: getSessionAvatarId(headerSession),
-            agentId: resolveAgentIdFromSessionMetadata(headerSession.metadata)
-                ?? resolveAgentIdFromFlavor(headerSession.metadata?.flavor ?? null),
-	            rightElement,
-	            badges: providerBadge ? [storageBadge, providerBadge] : [storageBadge],
-	            titleRowAccessory: shouldFoldHeaderIconActions
-	                ? undefined
-	                : <SessionHeaderAccountMenu sessionId={sessionId} session={headerSession} />,
-	            isConnected: isConnected,
-	            flavor: headerSession.metadata?.flavor || null,
-	        };
-	    }, [
-        directSessionRuntime,
-        handleToggleWorkspaceExperience,
+            subtitleEllipsizeMode: sessionWorkspacePresentation?.displayPath && !sessionWorkspacePresentation.hasCustomLabel ? 'head' : undefined,
+            badges,
+            avatarId: getSessionAvatarId(session),
+            agentId: resolveAgentIdFromSessionMetadata(session.metadata)
+                ?? resolveAgentIdFromFlavor(session.metadata?.flavor ?? null),
+            flavor: session.metadata?.flavor || null,
+            isConnected: session.presence === 'online',
+            rightElement: (
+                <SessionHeaderActions
+                    sessionId={sessionId}
+                    session={session}
+                    serverId={currentSessionRouteServerId}
+                    paneScopeId={paneScopeId}
+                    onOpenSessionInfo={openSessionInfo}
+                />
+            ),
+        };
+    }, [
+        currentSessionRouteServerId,
         isDataReady,
-        mobileWorkspaceExperienceState.showWorkspaceExperienceToggle,
-        mobileWorkspaceExperienceState.workspaceExperienceToggleLabelKey,
-        mobileWorkspaceExperienceToggleActionId,
+        openSessionInfo,
         paneScopeId,
         routeHydrationPending,
         routeHydrationState,
         routeHydrationTerminalMissing,
-        stableSessionForHeader,
+        session,
         sessionWorkspacePresentation,
         sessionId,
         shouldRenderSessionSurface,
-        shouldFoldHeaderIconActions,
     ]);
 
     // Every session shows its CLI's own terminal, with the session panes (git, files, details) beside it.
@@ -667,6 +498,9 @@ export const SessionView = React.memo((props: SessionViewProps) => {
     return (
         <SessionDirectSessionRuntimeProvider value={directSessionRuntime}>
         <SessionScreenTestIdsProvider enabled={surfaceFocused}>
+        <SessionTerminalActionsProvider>
+        {/* A phone held sideways has its camera or its gesture area at the sides. */}
+        <View style={{ flex: 1, minHeight: 0, ...(isTablet ? null : { paddingLeft: safeArea.left, paddingRight: safeArea.right }) }}>
             {session && shouldRenderSessionSurface ? (
                 <SessionSurfaceViewedLifecycle
                     sessionId={sessionId}
@@ -682,42 +516,12 @@ export const SessionView = React.memo((props: SessionViewProps) => {
                     <Text>{pathname}</Text>
                 </View>
             ) : null}
-            {/* Status bar shadow for landscape mode */}
-            {isLandscape && deviceType === 'phone' && (
-                <View style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: safeArea.top,
-                    backgroundColor: theme.colors.surface.base,
-                    zIndex: 1000,
-                    ...shadowLevelStyle(theme.colors.shadowLevels[3]),
-                }} />
-            )}
-
-            {/* Header - always shown on desktop/Mac, hidden in landscape mode only on actual phones */}
-            {showTopHeader && shouldRenderSessionSurface && (
-                <View style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    zIndex: 1000
-                }}>
-                    <SessionHeaderView
-                        {...headerProps}
-                        onBackPress={handleBackPress}
-                        showBackButton={!isTablet}
-                        constrainWidth={constrainHeaderWidth}
-                        contentTrailingInsetPx={actionRailVisible ? PANE_ACTION_RAIL_WIDTH : 0}
-                        includeTopInset={headerSafeAreaTopMode !== 'external'}
-                    />
-                </View>
-            )}
+            {shouldRenderSessionSurface ? (
+                <SessionHeaderView {...headerProps} onBackPress={isTablet ? undefined : handleBackPress} />
+            ) : null}
 
             {/* Content based on state */}
-            <View style={{ flex: 1, paddingTop: showTopHeader ? safeAreaTopInset + headerHeight : 0 }}>
+            <View style={{ flex: 1, minHeight: 0 }}>
                 {!session && authSurfaceState ? (
                     <SessionAuthRecoveryFallback message={authSurfaceState.message} />
                 ) : routeHydrationRetrying ? (
@@ -743,6 +547,8 @@ export const SessionView = React.memo((props: SessionViewProps) => {
                     </View>
                   ) : normalSessionContent}
             </View>
+        </View>
+        </SessionTerminalActionsProvider>
         </SessionScreenTestIdsProvider>
         </SessionDirectSessionRuntimeProvider>
     );

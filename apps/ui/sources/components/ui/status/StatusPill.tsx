@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { Text } from '@/components/ui/text/Text';
@@ -43,6 +43,11 @@ export type StatusPillProps = Readonly<{
     isPulsing?: boolean;
     /** Truncate the label instead of letting it grow, for pills in width-constrained rows. */
     labelNumberOfLines?: number;
+    /**
+     * The least room a truncated label is drawn in. With less, only the dot shows, not a sliver of
+     * the first glyph; the label keeps its place, so it is back once it has the room.
+     */
+    minLabelWidth?: number;
     labelVariant?: StatusPillLabelVariant;
     testID?: string;
     variantTestID?: string;
@@ -90,6 +95,9 @@ const stylesheet = StyleSheet.create(() => ({
         fontWeight: FontWeights.regular,
         letterSpacing: 0,
     },
+    labelWithoutRoom: {
+        opacity: 0,
+    },
 }));
 
 export function StatusPill(props: StatusPillProps): React.ReactElement {
@@ -103,6 +111,11 @@ export function StatusPill(props: StatusPillProps): React.ReactElement {
     const labelColor = props.foregroundColor ?? (chrome === 'pill' ? state.onTint : state.foreground);
     const labelVariantStyle = props.labelVariant === 'phrase' ? styles.phraseLabel : null;
     const dotColor = props.dotColor ?? props.foregroundColor ?? state.foreground;
+    const { minLabelWidth } = props;
+    const [labelHasRoom, setLabelHasRoom] = React.useState(true);
+    const handleLabelLayout = React.useCallback((event: LayoutChangeEvent) => {
+        setLabelHasRoom(minLabelWidth === undefined || event.nativeEvent.layout.width >= minLabelWidth);
+    }, [minLabelWidth]);
 
     return (
         <View
@@ -142,7 +155,14 @@ export function StatusPill(props: StatusPillProps): React.ReactElement {
                 testID={props.testID ? `${props.testID}:label` : undefined}
                 numberOfLines={props.labelNumberOfLines}
                 ellipsizeMode={props.labelNumberOfLines === undefined ? undefined : 'tail'}
-                style={[styles.label, labelVariantStyle, { color: labelColor }, props.labelNumberOfLines === undefined ? null : { flexShrink: 1 }]}
+                onLayout={minLabelWidth === undefined ? undefined : handleLabelLayout}
+                style={[
+                    styles.label,
+                    labelVariantStyle,
+                    { color: labelColor },
+                    props.labelNumberOfLines === undefined ? null : { flexShrink: 1 },
+                    labelHasRoom ? null : styles.labelWithoutRoom,
+                ]}
             >
                 {props.label}
             </Text>

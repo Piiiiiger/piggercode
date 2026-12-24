@@ -296,7 +296,7 @@ describe('DirectSessionsBrowseScreen', () => {
         const candidateSubtitle = candidateItem?.props.subtitle;
         expect(React.isValidElement(candidateSubtitle)).toBe(true);
         const candidateSubtitleLines = React.Children.toArray((candidateSubtitle as any).props.children) as any[];
-        expect(String(candidateSubtitleLines[0]?.props?.children)).toContain('ago');
+        expect(String(candidateSubtitleLines[0]?.props?.children)).toContain('time.shortAgo');
         expect(String(candidateSubtitleLines[2]?.props?.children)).toContain('/tmp/claude-project');
         const badgeChildren = React.Children.toArray(candidateItem!.props.rightElement.props.children);
         const statusDot = badgeChildren.find((child: any) => child?.type === 'StatusDot');

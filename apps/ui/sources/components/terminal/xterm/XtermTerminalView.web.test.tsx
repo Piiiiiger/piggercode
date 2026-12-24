@@ -545,6 +545,66 @@ describe('XtermTerminalView.web', () => {
         // Typed like a dropped file, so Claude Code and Codex attach it as an image.
         expect(pasteSpy.mock.calls).toEqual([["/home/me/Shots\\ \\(Mac\\)\\ it\\'s/paste\\ one.png"]]);
     });
+    describe('pasting on request (a paste button, or a key without a browser paste of its own)', () => {
+        const setClipboard = (clipboard: Readonly<{ read?: () => Promise<unknown>; readText?: () => Promise<string> }> | null) => {
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard ?? undefined });
+        };
+        const refuse = async () => { throw new DOMException('Read permission denied.', 'NotAllowedError'); };
+
+        async function renderPastable(inputEnabled = true) {
+            const { XtermTerminalView } = await import('./XtermTerminalView.web');
+            const handle = React.createRef<import('./XtermTerminalView.web').XtermTerminalHandle>();
+            const render = (enabled: boolean) => act(async () => {
+                root.render(<XtermTerminalView ref={handle} fontSize={14} onInput={() => {}} onResize={() => {}} onReady={() => {}} inputEnabled={enabled} />);
+            });
+            await render(inputEnabled);
+            return { paste: () => handle.current!.pasteFromClipboard(), setInputEnabled: render };
+        }
+
+        it('hands the text over whole, as one paste', async () => {
+            const text = '  indented\n\tsecond line \n\n';
+            setClipboard({ readText: async () => text });
+            const { paste } = await renderPastable();
+            expect(await paste()).toBe('pasted');
+            expect(pasteSpy.mock.calls).toEqual([[text]]);
+        });
+
+        it('takes the text when the browser refuses only the pictures', async () => {
+            setClipboard({ read: refuse, readText: async () => 'text only' });
+            const { paste } = await renderPastable();
+            expect(await paste()).toBe('pasted');
+            expect(pasteSpy.mock.calls).toEqual([['text only']]);
+        });
+
+        it('tells a refusal from an empty clipboard', async () => {
+            const { paste } = await renderPastable();
+            setClipboard({ read: refuse, readText: refuse });
+            expect(await paste()).toBe('refused');
+            setClipboard(null);
+            expect(await paste()).toBe('refused');
+            setClipboard({ readText: async () => '' });
+            expect(await paste()).toBe('empty');
+            expect(pasteSpy).not.toHaveBeenCalled();
+        });
+
+        it('sends nothing without a connection, even one that dropped while the clipboard was read', async () => {
+            const readText = vi.fn(async () => 'late');
+            setClipboard({ readText });
+            const offline = await renderPastable(false);
+            expect(await offline.paste()).toBe('not_connected');
+            expect(readText).not.toHaveBeenCalled();
+
+            let answer: (text: string) => void = () => {};
+            setClipboard({ readText: () => new Promise((resolve) => { answer = resolve; }) });
+            await offline.setInputEnabled(true);
+            const outcome = offline.paste();
+            await offline.setInputEnabled(false);
+            answer('late');
+            expect(await outcome).toBe('not_connected');
+            expect(pasteSpy).not.toHaveBeenCalled();
+        });
+    });
+
     it('takes no typing or pasting while the terminal is not connected, and takes it again once it is', async () => {
         const { XtermTerminalView } = await import('./XtermTerminalView.web');
         const onPasteImages = vi.fn(async (_images: readonly File[]) => ['/home/me/Downloads/paste.png']);

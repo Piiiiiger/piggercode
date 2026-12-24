@@ -77,11 +77,13 @@ const stylesheet = StyleSheet.create((theme) => ({
     titleMissing: {
         flex: 0,
         flexShrink: 1,
+        flexBasis: 'auto',
         textDecorationLine: 'line-through' as const,
     },
+    // Fills the row and keeps its words; a long name shortens instead.
     missingNote: {
-        flex: 1,
-        minWidth: 0,
+        flexGrow: 1,
+        flexShrink: 0,
         marginLeft: 6,
         fontSize: 12,
         color: theme.colors.text.secondary,

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useSessionArchivePending } from '@/hooks/session/useSessionArchivePending';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from 'react-native';
 import { useUnistyles } from 'react-native-unistyles';
 import { useRouter } from 'expo-router';
 
@@ -37,27 +37,23 @@ import {
 } from '@/components/sessions/actions/sessionActionIds';
 import { buildSessionMetadataStabilitySignature } from '@/sync/domains/session/metadata/sessionMetadataStability';
 import { getSessionName } from '@/utils/sessions/sessionUtils';
-import { resolveSessionHeaderActionTargetPx, SESSION_HEADER_ICON_SIZE_PX } from '@/components/sessions/actions/sessionHeaderIconMetrics';
+import { IconAction, type IconActionProps } from '@/components/ui/buttons/IconAction';
 import { useSessionAccountMenuModel } from '@/components/sessions/actions/SessionHeaderAccountMenu';
 import { Icon } from '@/components/ui/icons/Icon';
 import { emitSessionResumeRequest } from '@/components/sessions/model/sessionResumeRequests';
 
-type SessionHeaderActionMenuProps = Readonly<{
+type SessionHeaderActionMenuProps = Pick<IconActionProps, 'size' | 'hitSlop'> & Readonly<{
   sessionId: string;
   session: Session;
+  glyphSize: number;
   /**
-   * Optional extra items to include in the action menu (typically from adjacent header icon actions
-   * that are folded into the three-dots menu on narrow layouts).
+   * What the bar has beyond the session's own actions, first in the menu.
    *
    * Extra item IDs must not collide with protocol action spec IDs.
    */
-  extraItems?: ReadonlyArray<DropdownMenuItem>;
-  /**
-   * Optional handler for selecting extra items. Return `true` when the selection was handled.
-   * This is primarily used to bridge extra items that need access to parent-owned state (e.g.
-   * opening a pane tab) without adding new cross-cutting dependencies here.
-   */
-  onSelectExtraItem?: (actionId: string) => boolean;
+  extraItems: ReadonlyArray<DropdownMenuItem>;
+  /** Runs an extra item; false when the id is none of them. */
+  onSelectExtraItem: (actionId: string) => boolean;
 }>;
 
 function readCurrentSessionForOpenMenu(sessionId: string, fallback: Session): Session {
@@ -135,6 +131,7 @@ function didSessionHeaderActionMenuPropsChange(
   next: SessionHeaderActionMenuProps,
 ): boolean {
   if (prev.sessionId !== next.sessionId) return true;
+  if (prev.size !== next.size || prev.hitSlop !== next.hitSlop || prev.glyphSize !== next.glyphSize) return true;
   if (prev.extraItems !== next.extraItems) return true;
   if (prev.onSelectExtraItem !== next.onSelectExtraItem) return true;
   if (!areSessionActionMenuMetadataSemanticallyEqual(prev.session.metadata, next.session.metadata)) return true;
@@ -194,11 +191,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
     [attentionStandingEnabled, isAttentionStandingSession, readStateSignature, session, sessionServerId, settings],
   );
   const actions = React.useMemo(() => {
-    const out: DropdownMenuItem[] = [];
-
-    if (Array.isArray(props.extraItems) && props.extraItems.length > 0) {
-      out.push(...props.extraItems);
-    }
+    const out: DropdownMenuItem[] = [...props.extraItems];
 
     if (accountMenu.available) {
       out.push({
@@ -207,7 +200,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
         title: t('sessionInfo.switchAccountMenuTitle'),
         subtitle: accountMenu.pillLabel,
         disabled: accountMenu.saving,
-        icon: <Icon name="key" size={16} color={theme.colors.chrome.header.foreground} />,
+        icon: <Icon name="key" size={16} color={theme.colors.text.secondary} />,
         submenu: {
           items: accountMenu.items,
           placement: accountSubmenuPlacement,
@@ -224,7 +217,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
       if (existingActionIds.has(actionId)) continue;
       const actionItem = createSessionActionDropdownItem({
         actionId,
-        iconColor: theme.colors.chrome.header.foreground,
+        iconColor: theme.colors.text.secondary,
       });
       if (actionItem) {
         out.push(archivePending && (actionId === SESSION_ACTION_ARCHIVE_ID || actionId === SESSION_ACTION_STOP_ID)
@@ -244,10 +237,8 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
     props.extraItems,
     archivePending,
     sessionActionTarget,
-    theme.colors.chrome.header.foreground,
+    theme.colors.text.secondary,
   ]);
-
-  if (actions.length === 0) return null;
 
   return (
     <DropdownMenu
@@ -256,7 +247,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
       items={actions}
       onSelect={(actionId) => {
         setOpen(false);
-        if (props.onSelectExtraItem?.(actionId) === true) return;
+        if (props.onSelectExtraItem(actionId)) return;
         if (accountMenu.onSelectItem(actionId)) return;
         const manualReadState = resolveManualReadStateFromSessionActionId(actionId);
         if (manualReadState) {
@@ -391,23 +382,17 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
         }
       }}
       trigger={({ toggle }) => (
-            <Pressable
-              onPress={toggle}
-              testID="session-header-action-menu-trigger"
-              accessibilityRole="button"
-              accessibilityLabel={t('session.actionMenu.openA11y')}
-              style={({ pressed }) => ({
-                width: resolveSessionHeaderActionTargetPx(),
-                height: resolveSessionHeaderActionTargetPx(),
-                alignItems: 'center',
-            justifyContent: 'center',
-            opacity: pressed ? 0.7 : 1,
-          })}
+        <IconAction
+          size={props.size}
+          hitSlop={props.hitSlop}
+          testID="session-header-action-menu-trigger"
+          accessibilityLabel={t('session.actionMenu.openA11y')}
+          accessibilityState={{ expanded: open }}
+          active={open}
+          onPress={toggle}
         >
-          <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="dots-three" size={SESSION_HEADER_ICON_SIZE_PX} color={theme.colors.chrome.header.foreground} />
-          </View>
-        </Pressable>
+          <Icon name="dots-three" size={props.glyphSize} color={theme.colors.text.secondary} />
+        </IconAction>
       )}
       placement="bottom"
       variant="slim"

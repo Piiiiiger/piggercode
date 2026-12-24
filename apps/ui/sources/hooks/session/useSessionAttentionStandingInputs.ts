@@ -12,8 +12,9 @@ export type SessionAttentionStandingInputs = Readonly<{
     /** Where the attention band puts a promoted session, or `off` when there is no band at all. */
     promotionMode: SessionListAttentionPromotionMode;
     /**
-     * Whether the per-session Keep in Needs attention action means anything yet. With the band off
-     * there is nothing for a kept session to be held in, so the action stays hidden.
+     * Whether the per-session Keep in Needs attention action means anything yet. The explorer always
+     * shows the group a kept session is held in; the List layout has none while its band is off, so
+     * there the action stays hidden.
      */
     actionEnabled: boolean;
     policy: SessionAttentionStandingPolicy;
@@ -29,6 +30,7 @@ export function useSessionAttentionStandingInputs(
 ): SessionAttentionStandingInputs {
     const promotionMode = normalizeSessionListAttentionPromotionMode(useSetting('sessionListAttentionPromotionModeV1'));
     const defaultStanding = useSetting('sessionListAttentionStandingDefaultV1') === true;
+    const explorer = useSetting('sessionListLayoutV1') === 'explorer';
     const policy = React.useMemo<SessionAttentionStandingPolicy>(() => ({
         defaultStanding,
         overridesBySessionKey,
@@ -36,7 +38,7 @@ export function useSessionAttentionStandingInputs(
 
     return React.useMemo<SessionAttentionStandingInputs>(() => ({
         promotionMode,
-        actionEnabled: promotionMode !== 'off',
+        actionEnabled: explorer || promotionMode !== 'off',
         policy,
-    }), [policy, promotionMode]);
+    }), [explorer, policy, promotionMode]);
 }

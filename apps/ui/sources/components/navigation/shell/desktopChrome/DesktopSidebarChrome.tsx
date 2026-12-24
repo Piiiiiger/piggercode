@@ -1,266 +1,121 @@
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
-import { useUnistyles } from 'react-native-unistyles';
-import { ConnectionStatusControl } from '@/components/navigation/ConnectionStatusControl';
-import { useDesktopWindowDragMouseProps } from '@/components/navigation/desktopWindowChrome/DesktopWindowDragRegion';
-import { ItemRowActions } from '@/components/ui/lists/ItemRowActions';
-import type { ItemAction } from '@/components/ui/lists/itemActions';
-import { Text } from '@/components/ui/text/Text';
-import { t } from '@/text';
-import {
-    DESKTOP_SIDEBAR_CHROME_ACTIONS_COMPACT_THRESHOLD_PX,
-    DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX,
-    DESKTOP_SIDEBAR_CHROME_TOP_NAV_ICON_BUTTON_SIZE_PX,
-} from './desktopChromeMetrics';
-import { desktopSidebarChromeStyles } from './desktopSidebarChromeStyles';
-import { DesktopShellWindowControlsHost } from './DesktopShellWindowControlsHost';
-import { SidebarCollapseIcon } from '../SidebarIcons';
-import { SidebarLogoButton } from '../SidebarLogoButton';
-import { Icon } from '@/components/ui/icons/Icon';
-import { ActionOperationActivityButton } from '@/components/inbox/actionOperations/ActionOperationActivityButton';
+import { Platform, View } from 'react-native';
+import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+
 import { InboxPopoverButton } from '@/components/inbox/InboxPopoverButton';
-import { UpdatesEntry } from '@/components/updates/UpdatesPopoverButton';
+import { useDesktopWindowDragMouseProps } from '@/components/navigation/desktopWindowChrome/DesktopWindowDragRegion';
+import { SessionListBarButtons } from '@/components/sessions/shell/SessionListBarButtons';
+import { IconAction } from '@/components/ui/buttons/IconAction';
+import { Icon } from '@/components/ui/icons/Icon';
+import { Text } from '@/components/ui/text/Text';
+import { Typography } from '@/constants/Typography';
 import type { InboxSummary } from '@/hooks/inbox/useInboxSummary';
+import { t } from '@/text';
+
+import { BAR_ICON_ACTION } from '../barIconAction';
+import { SidebarCollapseIcon } from '../SidebarIcons';
+import {
+    DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX as GLYPH,
+    DESKTOP_WINDOW_CONTROLS_INSET_PX,
+    WINDOW_BAR_HEIGHT_PX,
+} from './desktopChromeMetrics';
+import { DesktopShellWindowControlsHost } from './DesktopShellWindowControlsHost';
 
 type DesktopSidebarChromeProps = Readonly<{
-    sidebarWidthPx?: number | null;
-    headerHeightPx: number;
-    onPressHome: () => void;
-    onPressCollapse?: () => void;
-    onPressBack?: () => void;
-    onPressForward?: () => void;
-    canNavigateBack?: boolean;
-    canNavigateForward?: boolean;
-    environmentBadge: string | null;
-    headerActions: ItemAction[];
-    topUtilityActions?: ItemAction[];
-    renderHeaderOverflowVisual: () => React.ReactNode;
-    popoverBoundaryRef: React.RefObject<any>;
-    desktopWindowControls?: React.ReactNode;
+    /** The window's own buttons, in the desktop app. A browser has its own, and its own way back. */
+    desktopWindowControls: React.ReactNode;
+    onPressCollapse: () => void;
+    onPressBack: () => void;
+    onPressForward: () => void;
+    canNavigateBack: boolean;
+    canNavigateForward: boolean;
     inboxSummary?: InboxSummary | null;
     inboxEnabled?: boolean;
 }>;
 
+/** The bar over the session list. In the desktop app it is also the window's title bar, and drags it. */
 export const DesktopSidebarChrome = React.memo((props: DesktopSidebarChromeProps) => {
-    const styles = desktopSidebarChromeStyles;
     const { theme } = useUnistyles();
-    const hasDesktopWindowControls = props.desktopWindowControls != null;
-    const topStripDragProps = useDesktopWindowDragMouseProps();
-    const canNavigateBack = props.canNavigateBack ?? true;
-    const canNavigateForward = props.canNavigateForward ?? true;
-    const topUtilityActions = props.topUtilityActions ?? [];
-    const topUtilityActionIds = React.useMemo(
-        () => new Set(topUtilityActions.map((action) => action.id)),
-        [topUtilityActions],
-    );
-    const contentHeaderActions = React.useMemo(() => {
-        if (hasDesktopWindowControls) {
-            return props.headerActions.filter((action) => !topUtilityActionIds.has(action.id));
-        }
-
-        return props.headerActions;
-    }, [hasDesktopWindowControls, props.headerActions, topUtilityActionIds]);
-    const compactContentActionIds = React.useMemo(() => {
-        return hasDesktopWindowControls
-            ? ['projects', 'newSession']
-            : ['projects', 'settings', 'newSession'];
-    }, [hasDesktopWindowControls]);
-
-    const renderTopUtilityAction = React.useCallback((action: ItemAction) => {
-        const color = action.color ?? theme.colors.chrome.header.foreground;
-        const isSettingsAction = action.id === 'settings';
-        const icon = typeof action.icon === 'string'
-            ? <Icon name={action.icon} size={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX} color={color} />
-            : action.icon;
-
-        return (
-            <Pressable
-                key={action.id}
-                testID={action.inlineTestID}
-                onPress={action.onPress}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={action.title}
-                style={isSettingsAction ? styles.topSettingsIconButton : styles.topIconButton}
-            >
-                {icon}
-            </Pressable>
-        );
-    }, [styles.topIconButton, styles.topSettingsIconButton, theme.colors.chrome.header.foreground]);
-
-    const actionsRow = (
-        <View testID="desktop-sidebar-chrome-actions-row" style={styles.rightContainer}>
-            <ItemRowActions
-                title={t('common.moreActions')}
-                actions={contentHeaderActions}
-                layoutWidthPx={props.sidebarWidthPx ?? null}
-                compactThreshold={DESKTOP_SIDEBAR_CHROME_ACTIONS_COMPACT_THRESHOLD_PX}
-                compactActionIds={compactContentActionIds}
-                pinnedActionIds={compactContentActionIds}
-                leadingPinnedContent={(
-                    <View style={styles.inlineUtilityRow}>
-                        {/* Without a desktop top rail, Updates joins this icon row; it leads so the
-                            icons after it stay put when it appears. */}
-                        {hasDesktopWindowControls ? null : (
-                            <UpdatesEntry
-                                variant="icon"
-                                buttonSize={32}
-                                iconSize={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
-                                testID="desktop-sidebar-updates-button"
-                            />
-                        )}
-                        {props.inboxEnabled && props.inboxSummary ? (
-                            <InboxPopoverButton
-                                summary={props.inboxSummary}
-                                testID="sidebar-inbox-button"
-                                buttonSize={32}
-                                iconSize={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
-                            />
-                        ) : null}
-                        <ActionOperationActivityButton
-                            testID="desktop-sidebar-action-operations"
-                            buttonSize={32}
-                            iconSize={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
-                        />
-                    </View>
-                )}
-                overflowPosition="beforePinned"
-                overflowTriggerTestID="sidebar-header-actions-overflow"
-                popoverBoundaryRef={props.popoverBoundaryRef}
-                gap={4}
-                renderOverflowTrigger={({ open, toggle, testID, accessibilityLabel, accessibilityHint }) => (
-                    <Pressable
-                        testID={testID}
-                        hitSlop={15}
-                        style={open ? { opacity: 0 } : undefined}
-                        pointerEvents={open ? 'none' : 'auto'}
-                        onPress={open ? undefined : toggle}
-                        focusable={!open}
-                        accessibilityRole="button"
-                        accessibilityLabel={accessibilityLabel}
-                        accessibilityHint={accessibilityHint}
-                        accessibilityState={{ expanded: open, disabled: open }}
-                        accessibilityElementsHidden={open}
-                        importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}
-                    >
-                        {props.renderHeaderOverflowVisual()}
-                    </Pressable>
-                )}
-            />
-        </View>
-    );
+    const dragProps = useDesktopWindowDragMouseProps();
+    const isAppWindow = props.desktopWindowControls != null;
+    const tint = theme.colors.text.secondary;
 
     return (
-        <View testID="desktop-sidebar-chrome" style={styles.header}>
-            {hasDesktopWindowControls ? (
-                <View
-                    {...topStripDragProps}
-                    testID="desktop-sidebar-chrome-controls-row"
-                    style={styles.windowControlsRow}
+        <View {...dragProps} testID="desktop-sidebar-chrome" style={[styles.bar, isAppWindow ? styles.appWindowBar : null]}>
+            {isAppWindow ? (
+                <DesktopShellWindowControlsHost>{props.desktopWindowControls}</DesktopShellWindowControlsHost>
+            ) : (
+                <Text testID="desktop-sidebar-title-text" style={styles.title} numberOfLines={1}>{t('sidebar.sessionsTitle')}</Text>
+            )}
+            {/* Only the web and desktop rail can open the sidebar again. */}
+            {Platform.OS === 'web' ? (
+                <IconAction
+                    {...BAR_ICON_ACTION}
+                    testID="sidebar-collapse-button"
+                    accessibilityLabel={t('common.collapse')}
+                    tooltipPlacement="bottom"
+                    onPress={props.onPressCollapse}
                 >
-                    <DesktopShellWindowControlsHost>
-                        {props.desktopWindowControls}
-                    </DesktopShellWindowControlsHost>
-                    <View testID="desktop-sidebar-chrome-utility-row" style={styles.utilityRow}>
-                        {/* The desktop top rail holds window-level utilities; inbox and activity stay
-                            in the sidebar's icon row. Back/forward lead; Updates follows them. */}
-                        {props.onPressBack ? (
-                            <Pressable
-                                testID="sidebar-back-button"
-                                onPress={props.onPressBack}
-                                disabled={!canNavigateBack}
-                                hitSlop={10}
-                                accessibilityRole="button"
-                                accessibilityLabel={t('common.previous')}
-                                accessibilityState={{ disabled: !canNavigateBack }}
-                                style={[styles.topIconButton, !canNavigateBack ? styles.topIconButtonDisabled : null]}
-                            >
-                                <Icon
-                                    name="arrow-left"
-                                    size={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
-                                    color={theme.colors.chrome.header.foreground}
-                                />
-                            </Pressable>
-                        ) : null}
-                        {props.onPressForward ? (
-                            <Pressable
-                                testID="sidebar-forward-button"
-                                onPress={props.onPressForward}
-                                disabled={!canNavigateForward}
-                                hitSlop={10}
-                                accessibilityRole="button"
-                                accessibilityLabel={t('common.next')}
-                                accessibilityState={{ disabled: !canNavigateForward }}
-                                style={[styles.topIconButton, !canNavigateForward ? styles.topIconButtonDisabled : null]}
-                            >
-                                <Icon
-                                    name="arrow-right"
-                                    size={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
-                                    color={theme.colors.chrome.header.foreground}
-                                />
-                            </Pressable>
-                        ) : null}
-                        <UpdatesEntry
-                            variant="icon"
-                            buttonSize={DESKTOP_SIDEBAR_CHROME_TOP_NAV_ICON_BUTTON_SIZE_PX}
-                            iconSize={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
-                            testID="desktop-sidebar-updates-button"
-                        />
-                        {topUtilityActions.map(renderTopUtilityAction)}
-                        {props.onPressCollapse ? (
-                            <Pressable
-                                testID="sidebar-collapse-button"
-                                onPress={props.onPressCollapse}
-                                hitSlop={10}
-                                accessibilityRole="button"
-                                accessibilityLabel={t('common.collapse')}
-                                style={styles.topIconButton}
-                            >
-                                <SidebarCollapseIcon
-                                    size={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
-                                    color={theme.colors.chrome.header.foreground}
-                                />
-                            </Pressable>
-                        ) : null}
-                    </View>
-                </View>
+                    <SidebarCollapseIcon size={GLYPH} color={tint} />
+                </IconAction>
             ) : null}
-
-            <View
-                testID="desktop-sidebar-chrome-content-row"
-                style={[
-                    styles.contentRow,
-                    hasDesktopWindowControls ? styles.compactContentRow : { minHeight: props.headerHeightPx },
-                ]}
-            >
-                <View testID="desktop-sidebar-chrome-brand-group" style={styles.brandGroup}>
-                    <SidebarLogoButton
-                        testID="desktop-sidebar-brand-button"
-                        onPress={props.onPressHome}
-                        style={styles.brandButton}
-                    />
-                    <View testID="desktop-sidebar-title-container" style={styles.titleContainerLeft}>
-                        <View style={styles.titleRow}>
-                            <Text testID="desktop-sidebar-title-text" style={styles.titleText} numberOfLines={1}>
-                                {t('sidebar.sessionsTitle')}
-                            </Text>
-                            {props.environmentBadge ? (
-                                <View style={styles.envBadge}>
-                                    <Text style={styles.envBadgeText}>{props.environmentBadge}</Text>
-                                </View>
-                            ) : null}
-                        </View>
-                        <View style={styles.statusControlWrapper}>
-                            <ConnectionStatusControl
-                                variant="sidebar"
-                                alignSelf="stretch"
-                            />
-                        </View>
-                    </View>
-                </View>
-
-                {actionsRow}
-            </View>
+            {isAppWindow ? (
+                <>
+                    <IconAction
+                        {...BAR_ICON_ACTION}
+                        testID="sidebar-back-button"
+                        accessibilityLabel={t('common.back')}
+                        tooltipPlacement="bottom"
+                        disabled={!props.canNavigateBack}
+                        onPress={props.onPressBack}
+                    >
+                        <Icon name="arrow-left" size={GLYPH} color={tint} />
+                    </IconAction>
+                    <IconAction
+                        {...BAR_ICON_ACTION}
+                        testID="sidebar-forward-button"
+                        accessibilityLabel={t('sidebar.goForward')}
+                        tooltipPlacement="bottom"
+                        disabled={!props.canNavigateForward}
+                        onPress={props.onPressForward}
+                    >
+                        <Icon name="arrow-right" size={GLYPH} color={tint} />
+                    </IconAction>
+                </>
+            ) : null}
+            <View style={styles.space} />
+            <SessionListBarButtons {...BAR_ICON_ACTION} glyphSize={GLYPH} />
+            {props.inboxEnabled && props.inboxSummary ? (
+                <InboxPopoverButton {...BAR_ICON_ACTION} testID="sidebar-inbox-button" summary={props.inboxSummary} iconSize={GLYPH} />
+            ) : null}
         </View>
     );
 });
+
+const styles = StyleSheet.create((theme) => ({
+    bar: {
+        flexShrink: 0,
+        height: WINDOW_BAR_HEIGHT_PX,
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingLeft: 18,
+        paddingRight: 10,
+        zIndex: 100,
+    },
+    appWindowBar: {
+        paddingLeft: DESKTOP_WINDOW_CONTROLS_INSET_PX,
+    },
+    title: {
+        flexShrink: 1,
+        minWidth: 0,
+        marginRight: 4,
+        fontSize: 14,
+        lineHeight: 20,
+        color: theme.colors.text.primary,
+        ...Typography.default('semiBold'),
+    },
+    space: {
+        flex: 1,
+        minWidth: 0,
+    },
+}));

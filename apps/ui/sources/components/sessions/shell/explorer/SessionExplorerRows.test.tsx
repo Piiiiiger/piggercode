@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, standardCleanup } from '@/dev/testkit';
 import { storage } from '@/sync/domains/state/storageStore';
 
-import { recentTestSession } from '../recent/recentSessions.testkit';
+import { overviewTestSession } from '../overview/sessionOverview.testkit';
 
 vi.mock('@/text', async () => {
     const { installTextModuleMock } = await import('@/dev/testkit/mocks/text');
@@ -81,8 +81,8 @@ describe('SessionExplorerFolderRow', () => {
     it('shows the working spinner instead of its dot while a session below it runs a turn, and says so', async () => {
         const { SessionExplorerFolderRow } = await import('./SessionExplorerRows');
         const now = Date.now();
-        const idle = recentTestSession('idle', now);
-        const busy = recentTestSession('busy', now);
+        const idle = overviewTestSession('idle', now);
+        const busy = overviewTestSession('busy', now);
         storage.setState({ sessionListRenderables: { idle, busy } } as never);
         const screen = await renderScreen(
             <SessionExplorerFolderRow
@@ -126,7 +126,7 @@ describe('SessionExplorerFolderRow', () => {
         const now = Date.now();
         storage.setState({
             sessionListRenderables: {
-                asking: recentTestSession('asking', now, {
+                asking: overviewTestSession('asking', now, {
                     latestTurnStatus: 'in_progress',
                     latestTurnStatusObservedAt: now,
                     hasPendingPermissionRequests: true,

@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import type { ActionOperationSnapshotV1 } from '@piggercode/protocol';
 
+import { IconAction, type IconActionProps } from '@/components/ui/buttons/IconAction';
 import { Icon, ICON_SIZE } from '@/components/ui/icons/Icon';
 import { TabBadge } from '@/components/ui/navigation/tabBadge/TabBadge';
 import { FloatingOverlay } from '@/components/ui/overlays/FloatingOverlay';
@@ -17,7 +18,9 @@ import { openActionOperationDetail } from './openActionOperationDetail';
 import { useActionOperationActivityModel } from './useActionOperationActivityModel';
 import { requestActionOperationStop } from './requestActionOperationStop';
 
-export type ActionOperationActivityButtonViewProps = Readonly<{
+type ActivityButtonLook = Pick<IconActionProps, 'size' | 'hitSlop'> & Readonly<{ iconSize?: number; testID?: string }>;
+
+export type ActionOperationActivityButtonViewProps = ActivityButtonLook & Readonly<{
     operations: readonly ActionOperationSnapshotV1[];
     activeCount?: number;
     hasAttention: boolean;
@@ -29,10 +32,6 @@ export type ActionOperationActivityButtonViewProps = Readonly<{
     onClearRecent?: () => void;
     canDismissOperation?: (operation: ActionOperationSnapshotV1) => boolean;
     onDismissOperation?: (operationId: string) => void;
-    tintColor?: string;
-    buttonSize?: number;
-    iconSize?: number;
-    testID?: string;
 }>;
 
 type ActionOperationActivityPopoverPlacement = Readonly<{
@@ -45,14 +44,10 @@ type ActionOperationActivityPopoverPlacement = Readonly<{
     onRequestClose: () => void;
 }>;
 
-type ActionOperationActivityButtonChromeProps = Readonly<{
+type ActionOperationActivityButtonChromeProps = ActivityButtonLook & Readonly<{
     activeCount: number;
     hasAttention: boolean;
     renderDetails: (placement: ActionOperationActivityPopoverPlacement) => React.ReactNode;
-    tintColor?: string;
-    buttonSize?: number;
-    iconSize?: number;
-    testID?: string;
 }>;
 
 const ActionOperationActivityButtonChrome = React.memo(function ActionOperationActivityButtonChrome(
@@ -72,14 +67,15 @@ const ActionOperationActivityButtonChrome = React.memo(function ActionOperationA
 
     if (!visible) return null;
 
-    const tintColor = props.tintColor ?? theme.colors.chrome.header.foreground;
     return (
         <View ref={anchorRef} collapsable={false} style={styles.anchor}>
-            <Pressable
+            <IconAction
                 testID={props.testID ?? 'action-operation-activity-button'}
-                accessibilityRole="button"
                 accessibilityLabel={t('inbox.updates')}
                 accessibilityState={{ expanded: open }}
+                active={open}
+                size={props.size}
+                hitSlop={props.hitSlop}
                 onPress={(event) => {
                     if (!open && Platform.OS === 'web') {
                         const target = event?.currentTarget as unknown as {
@@ -102,25 +98,16 @@ const ActionOperationActivityButtonChrome = React.memo(function ActionOperationA
                     }
                     setOpen((current) => !current);
                 }}
-                style={({ pressed }) => [
-                    styles.button,
-                    props.buttonSize != null ? {
-                        width: props.buttonSize,
-                        height: props.buttonSize,
-                        borderRadius: props.buttonSize / 2,
-                    } : null,
-                    pressed ? styles.buttonPressed : null,
-                ]}
             >
                 <View style={styles.glyph}>
-                    <Icon name="pulse" size={props.iconSize ?? ICON_SIZE.md} color={tintColor} />
+                    <Icon name="pulse" size={props.iconSize ?? ICON_SIZE.md} color={theme.colors.text.secondary} />
                     {props.activeCount > 0 ? (
                         <TabBadge testID="action-operation-activity-count" variant="count" value={props.activeCount} tone="neutral" />
                     ) : (
                         <TabBadge testID="action-operation-activity-attention-dot" variant="dot" />
                     )}
                 </View>
-            </Pressable>
+            </IconAction>
             {open ? props.renderDetails({
                 anchorRef,
                 anchor: webAnchorRect ? {
@@ -174,7 +161,7 @@ const ActionOperationActivityDetailsView = React.memo(function ActionOperationAc
             anchorRef={props.anchorRef}
             anchor={props.anchor}
             boundaryRef={null}
-            placement="bottom"
+            placement="auto-vertical"
             edgePadding={{ horizontal: 12, vertical: 12 }}
             portal={{ web: { target: 'body' }, native: true, matchAnchorWidth: false, anchorAlign: 'end' }}
             maxWidthCap={420}
@@ -249,8 +236,8 @@ export const ActionOperationActivityButtonView = React.memo(function ActionOpera
             activeCount={activeCount}
             hasAttention={props.hasAttention}
             renderDetails={renderDetails}
-            tintColor={props.tintColor}
-            buttonSize={props.buttonSize}
+            size={props.size}
+            hitSlop={props.hitSlop}
             iconSize={props.iconSize}
             testID={props.testID}
         />
@@ -277,12 +264,8 @@ const ActionOperationActivityDetails = React.memo(function ActionOperationActivi
     );
 });
 
-export const ActionOperationActivityButton = React.memo(function ActionOperationActivityButton(props: Readonly<{
+export const ActionOperationActivityButton = React.memo(function ActionOperationActivityButton(props: ActivityButtonLook & Readonly<{
     preferredSessionId?: string | null;
-    tintColor?: string;
-    buttonSize?: number;
-    iconSize?: number;
-    testID?: string;
 }>) {
     const accountId = useActiveServerAccountScope()?.accountId ?? '';
     const summary = useActionOperationActivitySummary(accountId);
@@ -293,8 +276,8 @@ export const ActionOperationActivityButton = React.memo(function ActionOperation
         <ActionOperationActivityButtonChrome
             {...summary}
             renderDetails={renderDetails}
-            tintColor={props.tintColor}
-            buttonSize={props.buttonSize}
+            size={props.size}
+            hitSlop={props.hitSlop}
             iconSize={props.iconSize}
             testID={props.testID}
         />
@@ -305,17 +288,6 @@ const styles = StyleSheet.create((theme) => ({
     anchor: {
         alignItems: 'center',
         justifyContent: 'center',
-    },
-    button: {
-        width: 44,
-        height: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: 22,
-    },
-    buttonPressed: {
-        opacity: 0.68,
-        transform: [{ scale: 0.96 }],
     },
     glyph: {
         position: 'relative',

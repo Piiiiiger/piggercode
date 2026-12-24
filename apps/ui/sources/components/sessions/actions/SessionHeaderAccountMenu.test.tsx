@@ -186,39 +186,28 @@ describe('SessionHeaderAccountMenu', () => {
         }));
     });
 
-    it('renders toolbar and ended variants with custom testIDs', async () => {
+    it('names the account on the page of an ended session, under its own testIDs', async () => {
         mockState.agyAccounts = [
             { accountId: 'a', email: 'alice@x.com', meters: [] },
         ];
-        const base = createSessionFixture({ id: 's-toolbar', active: true });
+        const base = createSessionFixture({ id: 's-ended', active: false });
         mockState.session = {
             ...base,
-            active: true,
+            active: false,
             metadata: { ...base.metadata!, nativeTerminal: true, flavor: 'agy', machineId: 'm1', agyAccountId: 'a' },
         };
 
-        const toolbarScreen = await renderScreen(
-            <SessionHeaderAccountMenu
-                sessionId="s-toolbar"
-                variant="toolbar"
-                testID="session-terminal-account-menu-trigger"
-                labelTestID="session-terminal-account-menu-label"
-            />,
-        );
-        expect(toolbarScreen.findByTestId('session-terminal-account-menu-trigger')).not.toBeNull();
-        expect(toolbarScreen.findByTestId('session-terminal-account-menu-label')?.props.children).toContain('alice@x.com');
-        expect(toolbarScreen.findByTestId('session-terminal-account-menu-label')?.props.children).not.toContain('a · ');
-
-        mockState.session = { ...mockState.session, active: false };
         const endedScreen = await renderScreen(
             <SessionHeaderAccountMenu
-                sessionId="s-toolbar"
+                sessionId="s-ended"
                 variant="ended"
                 testID="session-ended-account-menu-trigger"
                 labelTestID="session-ended-account-menu-label"
             />,
         );
         expect(endedScreen.findByTestId('session-ended-account-menu-trigger')).not.toBeNull();
+        expect(endedScreen.findByTestId('session-ended-account-menu-label')?.props.children).toContain('alice@x.com');
+        expect(endedScreen.findByTestId('session-ended-account-menu-label')?.props.children).not.toContain('a · ');
     });
 
     it('persists stopped codex session assignment and offers only PiggerCode accounts: a fixed one or automatic', async () => {

@@ -218,8 +218,8 @@ vi.mock('@/components/appShell/panes/hooks/useAppPaneScope', () => ({
 vi.mock('@/components/ui/forms/Deferred', () => ({
     Deferred: (props: any) => React.createElement(React.Fragment, null, props.children),
 }));
-vi.mock('@/components/sessions/actions/SessionHeaderActionMenu', () => ({
-    SessionHeaderActionMenu: () => null,
+vi.mock('@/components/sessions/actions/SessionHeaderActions', () => ({
+    SessionHeaderActions: () => null,
 }));
 vi.mock('@/components/sessions/attachments/AttachmentFilePicker', () => ({
     AttachmentFilePicker: () => null,

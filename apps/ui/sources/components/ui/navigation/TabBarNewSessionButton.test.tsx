@@ -117,6 +117,18 @@ describe('TabBarNewSessionButton', () => {
         });
     });
 
+    it('is as big a target as a tab without its label', async () => {
+        const { TabBarNewSessionButton } = await import('./TabBarNewSessionButton');
+        const { resolveTabBarMetrics } = await import('./tabBarMetrics');
+
+        const screen = await renderScreen(<TabBarNewSessionButton />);
+        const resolveStyle = screen.findByTestId('tabbar-start-new-session')?.props.style;
+        const style = Object.assign({}, ...[resolveStyle({ pressed: false, hovered: false })].flat(Infinity));
+
+        const { accessorySize } = resolveTabBarMetrics('regular', true);
+        expect(style).toMatchObject({ width: accessorySize, height: accessorySize });
+    });
+
     it('exposes the new-session action to assistive technology', async () => {
         const { TabBarNewSessionButton } = await import('./TabBarNewSessionButton');
 

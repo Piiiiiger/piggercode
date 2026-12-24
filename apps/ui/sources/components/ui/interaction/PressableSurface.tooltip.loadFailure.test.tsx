@@ -45,14 +45,14 @@ it('contains a tooltip chunk failure, reports it, and retries when focus follows
         expect(screen.findByTestId('action')).toBeTruthy();
         expect(warning.mock.calls.flat().some((value) => value === transportError || (value instanceof Error && value.cause === transportError))).toBe(true);
         expect(loadAnchoredTooltipComponentMock).toHaveBeenCalledTimes(1);
-        await screen.pressByTestIdAsync('action');
-        expect(onPress).toHaveBeenCalledOnce();
         await act(async () => {
             screen.findByTestId('action')?.props.onFocus();
             await vi.dynamicImportSettled();
         });
         expect(loadAnchoredTooltipComponentMock).toHaveBeenCalledTimes(2);
         expect(screen.findByTestId('loaded-tooltip')).toBeTruthy();
+        await screen.pressByTestIdAsync('action');
+        expect(onPress).toHaveBeenCalledOnce();
         expect(screen.findByTestId('action')).toBeTruthy();
     } finally {
         loadAnchoredTooltipComponentMock.mockReset();

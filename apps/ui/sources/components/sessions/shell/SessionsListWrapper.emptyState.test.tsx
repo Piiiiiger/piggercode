@@ -24,9 +24,6 @@ const routeState = vi.hoisted(() => ({
 const emptyStateState = vi.hoisted(() => ({
     hasHiddenInactiveSessions: false,
 }));
-const featureDecisionState = vi.hoisted(() => ({
-    enabled: false,
-}));
 const serverSelectionState = vi.hoisted(() => ({
     selection: {
         activeTarget: { kind: 'server' as const, id: 'server-a', serverId: 'server-a' },
@@ -45,9 +42,6 @@ const focusState = vi.hoisted(() => ({
     listeners: new Set<() => void>(),
 }));
 installSessionShellCommonModuleMocks({
-    featureEnabled: async () => ({
-        useFeatureEnabled: (featureId: string) => featureId === 'sessions.direct' && featureDecisionState.enabled,
-    }),
     reactNative: async () => {
         const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
         return createReactNativeWebMock({
@@ -191,7 +185,6 @@ describe('SessionsListWrapper (empty state)', () => {
         routeState.pathname = '/';
         routeState.listeners.clear();
         emptyStateState.hasHiddenInactiveSessions = false;
-        featureDecisionState.enabled = false;
         serverSelectionState.selection = {
             activeTarget: { kind: 'server', id: 'server-a', serverId: 'server-a' },
             activeServerId: 'server-a',
@@ -229,28 +222,26 @@ describe('SessionsListWrapper (empty state)', () => {
         await screen.unmount();
     });
 
-    it('lists Happier and direct sessions together with the direct browse chrome when direct sessions are enabled', async () => {
-        featureDecisionState.enabled = true;
+    it('lists Happier and direct sessions together, with the agent chrome above them', async () => {
         sessionListState.data = [{ type: 'session', session: { id: 'session-1' } }];
 
         const screen = await renderSessionsListWrapper();
 
         expect(sessionListState.storageKinds.length).toBeGreaterThan(0);
         expect(sessionListState.storageKinds.every((kind) => kind === 'all')).toBe(true);
-        expect(screen.findByType('SessionsListStorageChrome' as any).props.directSessionsEnabled).toBe(true);
+        expect(screen.findByType('SessionsListStorageChrome' as any).props).toMatchObject({ data: sessionListState.data, listShown: true });
         expect(screen.findByType('SessionsListContent' as any).props.storageKind).toBe('all');
         expect(screen.findByType('SessionsListContent' as any).props.data).toBe(sessionListState.data);
 
         await screen.unmount();
     });
 
-    it('keeps the direct browse chrome visible in the empty state', async () => {
-        featureDecisionState.enabled = true;
+    it('tells the agent chrome that no list stands below it in the empty state', async () => {
         sessionListState.data = [];
 
         const screen = await renderSessionsListWrapper();
 
-        expect(screen.findByType('SessionsListStorageChrome' as any).props.directSessionsEnabled).toBe(true);
+        expect(screen.findByType('SessionsListStorageChrome' as any).props.listShown).toBe(false);
 
         await screen.unmount();
     });
@@ -278,20 +269,7 @@ describe('SessionsListWrapper (empty state)', () => {
         await screen.unmount();
     });
 
-    it('keeps the direct browse chrome visible when the list already has sessions', async () => {
-        featureDecisionState.enabled = true;
-        sessionListState.data = [{ type: 'session', session: { id: 'session-1' } }];
-
-        const screen = await renderSessionsListWrapper();
-
-        expect(screen.findByType('SessionsListStorageChrome' as any).props.directSessionsEnabled).toBe(true);
-        expect(screen.findByType('SessionsListContent' as any).props.storageKind).toBe('all');
-
-        await screen.unmount();
-    });
-
     it('passes the precomputed visible list to the rendered sessions list path', async () => {
-        featureDecisionState.enabled = true;
         sessionListState.data = [{ type: 'session', session: { id: 'session-1' } }];
 
         const screen = await renderSessionsListWrapper();

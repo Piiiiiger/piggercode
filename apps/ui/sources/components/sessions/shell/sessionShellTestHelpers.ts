@@ -131,6 +131,7 @@ export function createSessionItemTestRowModel(
         subtitleEllipsizeMode: input.subtitleEllipsizeMode ?? 'head',
         groupKey: 'group-a',
         groupKind: null,
+        overviewGroup: null,
         section: 'active',
         variant: input.variant ?? 'default',
         folder: {

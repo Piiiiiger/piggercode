@@ -58,6 +58,11 @@ export type KeybindingRule = Readonly<{
     platforms?: readonly KeyboardPlatform[];
     blockedSurfaces?: readonly KeyboardSurface[];
     allowInEditable?: boolean;
+    /**
+     * A key every desktop program has, such as Cmd+N. Browsers keep it for themselves, so only the desktop app can use
+     * it, and there it works with the shortcuts switched off, too.
+     */
+    desktopAppOnly?: boolean;
 }>;
 
 export type KeyboardSurface = 'native' | 'web';

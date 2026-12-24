@@ -4,7 +4,7 @@ import type { SessionListViewItem } from '@/sync/domains/session/listing/session
 export const MINUTE = 60_000;
 
 /** A running session as the list holds it, `fields` changing what differs; times count back from `nowMs`. */
-export function recentTestSession(
+export function overviewTestSession(
     id: string,
     nowMs: number,
     fields: Partial<SessionListRenderableSession> = {},
@@ -37,6 +37,6 @@ export function recentTestSession(
 }
 
 /** The session's row as the explorer gets it from the list. */
-export function recentTestRow(session: SessionListRenderableSession): Extract<SessionListViewItem, { type: 'session' }> {
+export function overviewTestRow(session: SessionListRenderableSession): Extract<SessionListViewItem, { type: 'session' }> {
     return { type: 'session', session, serverId: 'server-1', groupKey: 'folder:/home/u/code', treeKey: 'folder:/home/u/code', folderDepth: 2 };
 }

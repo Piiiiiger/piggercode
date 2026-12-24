@@ -1,6 +1,4 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
 import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findTestInstanceByTypeContainingText, pressTestInstanceAsync, renderScreen } from '@/dev/testkit';
@@ -99,68 +97,15 @@ vi.mock('@expo/vector-icons', () => ({
     Octicons: 'Octicons',
 }));
 
-vi.mock('expo-image', () => ({
-    Image: 'Image',
-}));
-
-vi.mock('./MainView', () => ({
-    MainView: () => null,
-}));
-
-vi.mock('@/components/navigation/ConnectionStatusControl', () => ({
-    ConnectionStatusControl: () => null,
-}));
-
 vi.mock('@/sync/sync', () => ({
     sync: {
         retryNow: vi.fn(),
     },
 }));
 
-vi.mock('@/components/ui/lists/ItemRowActions', () => ({
-    ItemRowActions: (props: any) => {
-        const layoutWidthPx = typeof props.layoutWidthPx === 'number' ? props.layoutWidthPx : null;
-        const compactThreshold = typeof props.compactThreshold === 'number' ? props.compactThreshold : null;
-        const pinnedIds = new Set<string>(Array.isArray(props.pinnedActionIds) ? props.pinnedActionIds : []);
-        const isCompact = Boolean(layoutWidthPx !== null && compactThreshold !== null && layoutWidthPx < compactThreshold);
-
-        const actionList = Array.isArray(props.actions) ? props.actions : [];
-        const inlineActions = isCompact ? actionList.filter((action: any) => pinnedIds.has(action.id)) : actionList;
-        const overflowActions = isCompact ? actionList.filter((action: any) => !pinnedIds.has(action.id)) : [];
-
-        return React.createElement(
-            View,
-            null,
-            overflowActions.length > 0
-                ? React.createElement(
-                    Pressable,
-                    {
-                        key: 'overflow',
-                        testID: props.overflowTriggerTestID,
-                        accessibilityLabel: 'sidebar-header-actions-overflow',
-                        onPress: vi.fn(),
-                    },
-                    null,
-                )
-                : null,
-            inlineActions.map((action: any) =>
-                React.createElement(
-                    Pressable,
-                    {
-                        key: action.id,
-                        testID: action.inlineTestID,
-                        accessibilityLabel: action.title,
-                        onPress: action.onPress,
-                    },
-                    action.icon ?? null,
-                ),
-            ),
-        );
-    },
-}));
-
 vi.mock('@/utils/platform/responsive', () => ({
-    useHeaderHeight: () => 56,
+    useIsTablet: () => true,
+    useDeviceType: () => 'tablet',
 }));
 
 vi.mock('@/hooks/server/useFriendsEnabled', () => ({
@@ -196,10 +141,6 @@ vi.mock('@/components/ui/status/StatusDot', () => ({
     StatusDot: 'StatusDot',
 }));
 
-vi.mock('@/components/ui/buttons/FABWide', () => ({
-    FABWide: (props: any) => React.createElement('FABWide', props),
-}));
-
 vi.mock('@/components/ui/popover', () => ({
     PopoverBoundaryProvider: ({ children }: any) => React.createElement('PopoverBoundaryProvider', null, children),
     PopoverScope: ({ children }: any) => React.createElement(React.Fragment, null, children),
@@ -213,33 +154,7 @@ vi.mock('./MainView', () => ({
     MainView: 'MainView',
 }));
 
-function flattenStyle(style: unknown) {
-    if (Array.isArray(style)) {
-        return style.reduce<Record<string, unknown>>((acc, item) => {
-            if (item && typeof item === 'object') {
-                Object.assign(acc, item as Record<string, unknown>);
-            }
-            return acc;
-        }, {});
-    }
-    return style ?? {};
-}
-
-function styleListHasExplicitFallbackDimensions(style: unknown, dimensions: Readonly<{ width: number; height: number }>): boolean {
-    if (!Array.isArray(style)) return false;
-    return style.some((item) => {
-        if (!item || typeof item !== 'object') return false;
-        const record = item as Record<string, unknown>;
-        return record.width === dimensions.width && record.height === dimensions.height;
-    });
-}
-
-function requireTestInstance(node: ReactTestInstance | null, label: string): ReactTestInstance {
-    expect(node, `${label} should be present`).toBeTruthy();
-    return node!;
-}
-
-describe('SidebarView header', () => {
+describe('SidebarView', () => {
     beforeEach(() => {
         routerPushSpy.mockReset();
         friendRequestsState.items = [];
@@ -258,16 +173,6 @@ describe('SidebarView header', () => {
         });
 
         expect(routerPushSpy).toHaveBeenCalledWith('/');
-    });
-
-    it('passes explicit dimensions to the sidebar logo image', async () => {
-        const { SidebarView } = await import('./SidebarView');
-
-        const screen = await renderScreen(<SidebarView />);
-        const logoButton = screen.findByProps({ accessibilityLabel: 'common.home' });
-        const logoImage = logoButton.findByType('Image' as never);
-
-        expect(styleListHasExplicitFallbackDimensions(logoImage.props.style, { width: 24, height: 24 })).toBe(true);
     });
 
     it('blocks shell navigation when an unsaved-changes guard is active and the user keeps editing', async () => {
@@ -293,14 +198,33 @@ describe('SidebarView header', () => {
         clearActiveUnsavedChangesGuard();
     });
 
-    it('does not render the wide FAB button in the sidebar', async () => {
+    it('keeps one bar and the new-session row over the list, and the foot under it', async () => {
         const { SidebarView } = await import('./SidebarView');
         const screen = await renderScreen(<SidebarView />);
-
-        expect(screen.findAllByType('FABWide')).toHaveLength(0);
+        const order = ['desktop-sidebar-chrome', 'nav-new-session', 'list', 'sidebar-foot'];
+        const seen: string[] = [];
+        for (const node of screen.findAll((candidate) => typeof candidate.type === 'string')) {
+            const name = (node.type as unknown) === 'MainView' ? 'list' : node.props.testID;
+            if (order.includes(name) && !seen.includes(name)) seen.push(name);
+        }
+        expect(seen).toEqual(order);
     });
 
-    it('shows friend request counts on the friends header action', async () => {
+    it('starts a session from the row over the list', async () => {
+        const { SidebarView } = await import('./SidebarView');
+        const screen = await renderScreen(<SidebarView />);
+        await screen.pressByTestIdAsync('nav-new-session');
+        expect(routerPushSpy).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/new' }));
+    });
+
+    it('opens the settings from the foot', async () => {
+        const { SidebarView } = await import('./SidebarView');
+        const screen = await renderScreen(<SidebarView />);
+        await screen.pressByTestIdAsync('nav-settings');
+        expect(routerPushSpy).toHaveBeenCalledWith('/settings');
+    });
+
+    it('shows how many people ask to be friends', async () => {
         friendRequestsState.items = [{ id: 'fr-1' }, { id: 'fr-2' }];
         const { SidebarView } = await import('./SidebarView');
         const screen = await renderScreen(<SidebarView />);
@@ -311,28 +235,12 @@ describe('SidebarView header', () => {
         expect(findTestInstanceByTypeContainingText(friendsButton!, 'Text', '2')).toBeTruthy();
     });
 
-    it('constrains the server status row to the shrinking title column before the header icons', async () => {
-        const { SidebarView } = await import('./SidebarView');
-
-        const screen = await renderScreen(<SidebarView />);
-        const control = screen.findByType('ConnectionStatusControl' as any);
-        expect(control.props.variant).toBe('sidebar');
-
-        const wrapper = control.parent;
-        expect(flattenStyle(wrapper?.props.style)).toMatchObject({
-            alignSelf: 'stretch',
-            flexShrink: 1,
-            maxWidth: '100%',
-            minWidth: 0,
-        });
-    });
-
     it('does not surface raw socket errors in a sidebar banner above the session list', async () => {
         socketStatusState.status = 'error';
         socketStatusState.lastError = 'xhr poll error';
 
         const { SidebarView } = await import('./SidebarView');
-        const screen = await renderScreen(<SidebarView sidebarWidthPx={600} />);
+        const screen = await renderScreen(<SidebarView />);
 
         expect(findTestInstanceByTypeContainingText(screen.tree, 'Text', 'xhr poll error')).toBeUndefined();
         expect(findTestInstanceByTypeContainingText(screen.tree, 'Text', 'status.error')).toBeUndefined();
@@ -342,60 +250,8 @@ describe('SidebarView header', () => {
         syncErrorState.value = { message: 'xhr poll error', retryable: true, kind: 'unknown', at: Date.now() };
 
         const { SidebarView } = await import('./SidebarView');
-        const screen = await renderScreen(<SidebarView sidebarWidthPx={600} />);
+        const screen = await renderScreen(<SidebarView />);
 
         expect(findTestInstanceByTypeContainingText(screen.tree, 'Text', 'common.retry')).toBeUndefined();
-    });
-
-    it('shows the header icons inline when the sidebar is wide enough', async () => {
-        const { SidebarView } = await import('./SidebarView');
-
-        const screen = await renderScreen(<SidebarView sidebarWidthPx={600} />);
-
-        expect(screen.findAllByTestId('sidebar-header-actions-overflow')).toHaveLength(0);
-        expect(screen.findAllByTestId('nav-settings').length).toBeGreaterThan(0);
-        expect(screen.findAllByTestId('nav-new-session').length).toBeGreaterThan(0);
-    });
-
-    it('folds header icons into an overflow menu when the sidebar is narrow', async () => {
-        const { SidebarView } = await import('./SidebarView');
-
-        const screen = await renderScreen(<SidebarView sidebarWidthPx={250} />);
-
-        expect(screen.findAllByTestId('sidebar-header-actions-overflow').length).toBeGreaterThan(0);
-        // Compact layout hides inbox/friends into the overflow menu.
-        expect(screen.findAllByTestId('sidebar-inbox-button')).toHaveLength(0);
-        expect(screen.findAllByTestId('nav-new-session').length).toBeGreaterThan(0);
-    });
-
-    it('keeps the overflow trigger left of real header icons in compact mode', async () => {
-        const { SidebarView } = await import('./SidebarView');
-
-        const screen = await renderScreen(<SidebarView sidebarWidthPx={250} />);
-
-        const overflow = requireTestInstance(
-            screen.findByTestId('sidebar-header-actions-overflow'),
-            'overflow trigger',
-        );
-        const settings = requireTestInstance(
-            screen.findByTestId('nav-settings'),
-            'settings button',
-        );
-        const newSession = requireTestInstance(
-            screen.findByTestId('nav-new-session'),
-            'new session button',
-        );
-
-        expect(overflow.parent).toBe(settings.parent);
-        expect(overflow.parent).toBe(newSession.parent);
-
-        const parent = requireTestInstance(overflow.parent, 'header action parent');
-        const order = parent.children
-            .filter((child): child is ReactTestInstance => typeof child === 'object' && child !== null && 'props' in (child as any))
-            .map((child) => child.props?.testID ?? child.props?.accessibilityLabel)
-            .filter(Boolean) as string[];
-
-        expect(order.indexOf('sidebar-header-actions-overflow')).toBeLessThan(order.indexOf('nav-settings'));
-        expect(order.indexOf('sidebar-header-actions-overflow')).toBeLessThan(order.indexOf('nav-new-session'));
     });
 });

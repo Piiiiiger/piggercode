@@ -1,347 +1,172 @@
 import * as React from 'react';
-import { View, Platform, Pressable, type LayoutChangeEvent } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-import { Avatar } from '@/components/ui/avatar/Avatar';
+import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+
 import { AgentIcon } from '@/agents/registry/AgentIcon';
 import type { AgentId } from '@/agents/registry/registryCore';
-import { useSetting } from '@/sync/domains/state/storage';
-import { Typography } from '@/constants/Typography';
-import { useHeaderHeight } from '@/utils/platform/responsive';
-import { useLayoutMaxWidth } from '@/components/ui/layout/layout';
-import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { useDesktopWindowDragMouseProps } from '@/components/navigation/desktopWindowChrome/DesktopWindowDragRegion';
+import { PHONE_BAR_ICON_ACTION } from '@/components/navigation/shell/barIconAction';
+import { WINDOW_BAR_HEIGHT_PX } from '@/components/navigation/shell/desktopChrome/desktopChromeMetrics';
+import { useNarrowWindowControlsInsetPx } from '@/components/navigation/shell/desktopChrome/useNarrowWindowControlsInsetPx';
+import { Avatar } from '@/components/ui/avatar/Avatar';
+import { IconAction } from '@/components/ui/buttons/IconAction';
+import { Icon, ICON_SIZE } from '@/components/ui/icons/Icon';
 import { Text } from '@/components/ui/text/Text';
+import { Typography } from '@/constants/Typography';
+import { useSetting } from '@/sync/domains/state/storage';
 import { t } from '@/text';
+import { useIsTablet } from '@/utils/platform/responsive';
+
 import { resolveOptionalSessionScreenTestId, useSessionScreenTestIdsEnabled } from './sessionScreenTestIds';
-import { resolveSessionHeaderContentInsets } from './sessionHeaderLayout';
-import { Icon } from '@/components/ui/icons/Icon';
-import { resolveSessionHeaderActionTargetPx } from '@/components/sessions/actions/sessionHeaderIconMetrics';
 
+const PHONE_BAR_HEIGHT_PX = 46;
+const LEADING_INSET_PX = 20;
+const PHONE_LEADING_INSET_PX = 16;
+/** The back arrow brings its own room. */
+const BACK_LEADING_INSET_PX = 4;
 
-/** The gutter control's tap target, matching every other header action. */
-const GUTTER_TAP_TARGET_PX = 44;
-
-/** That tap target plus breathing room on both sides. */
-const GUTTER_MIN_WIDTH_PX = 60;
-
-/** The header's own horizontal inset — the margin every other control in it is measured from. */
-const HEADER_HORIZONTAL_PADDING_PX = Platform.OS === 'ios' ? 8 : 16;
-
-interface SessionHeaderViewProps {
+export type SessionHeaderViewProps = Readonly<{
     title: string;
+    /** The project it works in; a phone's bar has no room for it. */
     subtitle?: string;
     subtitleEllipsizeMode?: 'head' | 'tail';
     badges?: ReadonlyArray<string>;
-    titleRowAccessory?: React.ReactNode;
+    /** Only where there is a page to go back to: beside a sidebar there is none. */
     onBackPress?: () => void;
     avatarId?: string;
-    /** Resolved agent for this session, when there is one. Shown in place of the avatar on request. */
     agentId?: AgentId | null;
-    rightElement?: React.ReactNode;
-    backgroundColor?: string;
-    tintColor?: string;
-    isConnected?: boolean;
     flavor?: string | null;
-    constrainWidth?: boolean;
-    /** Space reserved beside the transcript, without moving the trailing header actions. */
-    contentTrailingInsetPx?: number;
-    includeTopInset?: boolean;
-    /**
-     * Defaults to shown. Suppressed where a permanent sidebar is on screen: there is no stack to
-     * pop back to, so the chevron is a control that does nothing but take the first slot in the
-     * header. The share viewer has no sidebar and keeps it.
-     */
-    showBackButton?: boolean;
-    /**
-     * Rendered in the empty margin beside the width-constrained content when that margin is wide
-     * enough to hold it, and appended to the trailing icons when it is not. For a control that acts
-     * on something at the screen's edge — the right sidebar — sitting at that edge is what says so.
-     */
-    gutterElement?: React.ReactNode;
-}
+    isConnected?: boolean;
+    rightElement?: React.ReactNode;
+}>;
 
-export const SessionHeaderView = React.memo(function SessionHeaderView({
-    title,
-    subtitle,
-    subtitleEllipsizeMode = 'tail',
-    badges,
-    titleRowAccessory,
-    onBackPress,
-    avatarId,
-    agentId,
-    rightElement,
-    isConnected = true,
-    flavor,
-    constrainWidth = true,
-    contentTrailingInsetPx = 0,
-    includeTopInset = true,
-    showBackButton = true,
-    gutterElement,
-}: SessionHeaderViewProps): React.ReactElement {
+/** The one bar over a session: what it is and where it works, then what can be done with it. */
+export const SessionHeaderView = React.memo(function SessionHeaderView(props: SessionHeaderViewProps): React.ReactElement {
     const { theme } = useUnistyles();
-    const navigation = useNavigation();
     const insets = useSafeAreaInsets();
-    const headerHeight = useHeaderHeight();
-    const maxWidth = useLayoutMaxWidth();
-    const sessionScreenTestIdsEnabled = useSessionScreenTestIdsEnabled();
-    const backButtonTestId = resolveOptionalSessionScreenTestId(sessionScreenTestIdsEnabled, 'session-header-back');
-    const avatarButtonTestId = resolveOptionalSessionScreenTestId(sessionScreenTestIdsEnabled, 'session-header-avatar');
-    const shouldUseWebSubtitleStartEllipsis = subtitleEllipsizeMode === 'head' && Platform.OS === 'web';
-    const identityMode = useSetting('sessionHeaderIdentityDisplay');
+    const phone = !useIsTablet();
+    const dragProps = useDesktopWindowDragMouseProps();
+    const windowControlsInsetPx = useNarrowWindowControlsInsetPx();
+    const testIdsEnabled = useSessionScreenTestIdsEnabled();
+    const testId = (id: string) => resolveOptionalSessionScreenTestId(testIdsEnabled, id);
+    const identity = useSessionHeaderIdentity(props);
 
-    // The header content is centred and width-capped, so on a wide window there is an empty margin
-    // on each side. Measure the trailing one: if it can hold a 44pt control with air around it, the
-    // gutter element goes there; otherwise it falls back into the icon row.
-    const [wrapperWidth, setWrapperWidth] = React.useState(0);
-    const handleWrapperLayout = React.useCallback((event: LayoutChangeEvent) => {
-        setWrapperWidth(event.nativeEvent.layout.width);
-    }, []);
-    const contentInsets = resolveSessionHeaderContentInsets({
-        containerWidth: wrapperWidth,
-        maxWidth,
-        contentTrailingInsetPx,
-        constrainWidth,
-    });
-    const trailingGutterWidth = contentInsets.trailing;
-    const gutterHoldsElement = gutterElement != null && trailingGutterWidth >= GUTTER_MIN_WIDTH_PX;
-    // Half the leftover once the tap target is centred in `headerHeight` — which is also the gap the
-    // control leaves above itself. Using it horizontally makes the icon's distance to the window's
-    // top and right edges identical (this inset plus the icon's own centring inside the tap target),
-    // so the control reads as sitting in the corner rather than pinned to one side of it. Raising it
-    // to the header's content padding looks like more breathing room but breaks that symmetry.
-    const cornerInset = Math.max(0, (headerHeight - GUTTER_TAP_TARGET_PX) / 2);
-    // Which identity leads the header is the user's call. `agent` with no resolvable agent renders
-    // nothing rather than silently falling back to the avatar — that would answer a question the
-    // user already answered.
-    const leadingIdentity = React.useMemo(() => {
-        if (identityMode === 'none') return null;
-        if (identityMode === 'agentLogo') {
-            return agentId ? <AgentIcon agentId={agentId} size={26} /> : null;
-        }
-        return avatarId
-            ? <Avatar id={avatarId} size={32} monochrome={!isConnected} flavor={agentId ?? flavor} />
-            : null;
-    }, [agentId, avatarId, flavor, identityMode, isConnected]);
-
-    const handleBackPress = () => {
-        if (onBackPress) {
-            onBackPress();
-        } else {
-            navigation.goBack();
-        }
-    };
-
+    const leadingInsetPx = Math.max(
+        windowControlsInsetPx,
+        props.onBackPress ? BACK_LEADING_INSET_PX : phone ? PHONE_LEADING_INSET_PX : LEADING_INSET_PX,
+    );
     return (
-        <View style={[styles.container, { paddingTop: includeTopInset ? insets.top : 0, backgroundColor: theme.colors.surface.base }]}>
-            <View
-                onLayout={handleWrapperLayout}
-                style={[styles.contentWrapper, constrainWidth ? null : { alignItems: 'stretch' }]}
-            >
-                <View style={[
-                    styles.content,
-                    { height: headerHeight, maxWidth },
-                    constrainWidth ? null : { maxWidth: '100%' },
-                    wrapperWidth > 0 && contentTrailingInsetPx > 0 && constrainWidth ? {
-                        alignSelf: 'flex-start',
-                        marginLeft: contentInsets.leading,
-                        width: wrapperWidth - contentInsets.leading - contentInsets.trailing,
-                        maxWidth: '100%',
-                    } : null,
-                ]}>
-                {showBackButton ? (
-                    <Pressable
-                        onPress={handleBackPress}
-                        testID={backButtonTestId}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('common.back')}
-                        style={[styles.backButton, {
-                            width: resolveSessionHeaderActionTargetPx(),
-                            height: resolveSessionHeaderActionTargetPx(),
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                        }]}
-                    >
-                        <Icon
-                            name={Platform.OS === 'ios' ? 'caret-left' : 'arrow-left'}
-                            size={Platform.select({ ios: 28, default: 24 })}
-                            color={theme.colors.chrome.header.foreground}
-                        />
-                    </Pressable>
-                ) : null}
-
-                {leadingIdentity ? (
-                    <View style={styles.avatarLeading} testID={avatarButtonTestId}>
-                        {leadingIdentity}
+        <View
+            {...dragProps}
+            testID={testId('session-header')}
+            style={[
+                styles.bar,
+                { height: insets.top + (phone ? PHONE_BAR_HEIGHT_PX : WINDOW_BAR_HEIGHT_PX), paddingTop: insets.top, paddingLeft: leadingInsetPx },
+                phone ? styles.barPhone : null,
+            ]}
+        >
+            {props.onBackPress ? (
+                <IconAction
+                    {...PHONE_BAR_ICON_ACTION}
+                    testID={testId('session-header-back')}
+                    accessibilityLabel={t('common.back')}
+                    onPress={props.onBackPress}
+                >
+                    <Icon
+                        name={Platform.OS === 'ios' ? 'caret-left' : 'arrow-left'}
+                        size={ICON_SIZE.md}
+                        color={theme.colors.text.primary}
+                    />
+                </IconAction>
+            ) : null}
+            {identity ? <View style={styles.identity} testID={testId('session-header-avatar')}>{identity}</View> : null}
+            <View style={styles.name}>
+                <Text
+                    accessibilityRole="header"
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                    style={[styles.title, phone ? styles.titlePhone : null]}
+                >
+                    {props.title}
+                </Text>
+                {props.subtitle && !phone ? <SessionHeaderSubtitle text={props.subtitle} ellipsizeMode={props.subtitleEllipsizeMode ?? 'tail'} /> : null}
+                {props.badges?.map((badge, index) => (
+                    <View key={`${badge}:${index}`} style={styles.badge} testID={testId(`session-header-badge:${index}`)}>
+                        <Text numberOfLines={1} style={styles.badgeText}>{badge}</Text>
                     </View>
-                ) : null}
-
-                <View style={styles.titleContainer}>
-                    <View style={styles.titleRow}>
-                        <Text
-                            numberOfLines={1}
-                            ellipsizeMode="tail"
-                            style={[
-                                styles.title,
-                                {
-                                    color: theme.colors.chrome.header.foreground,
-                                    ...Typography.default('semiBold')
-                                }
-                            ]}
-                        >
-                            {title}
-                        </Text>
-                        {badges && badges.length > 0 ? (
-                            badges.map((badge, index) => (
-                                <View
-                                    key={`${badge}:${index}`}
-                                    style={[
-                                        styles.badge,
-                                        { backgroundColor: theme.colors.state.neutral.background },
-                                    ]}
-                                    testID={resolveOptionalSessionScreenTestId(sessionScreenTestIdsEnabled, `session-header-badge:${index}`)}
-                                >
-                                    <Text
-                                        numberOfLines={1}
-                                        style={[
-                                            styles.badgeText,
-                                            {
-                                                color: theme.colors.state.neutral.foreground,
-                                                ...Typography.default('semiBold'),
-                                            },
-                                        ]}
-                                    >
-                                        {badge}
-                                    </Text>
-                                </View>
-                            ))
-                        ) : null}
-                        {titleRowAccessory ? (
-                            <View style={styles.titleRowAccessory}>
-                                {titleRowAccessory}
-                            </View>
-                        ) : null}
-                    </View>
-                    {subtitle && (
-                        <Text
-                            numberOfLines={1}
-                            ellipsizeMode={shouldUseWebSubtitleStartEllipsis ? undefined : subtitleEllipsizeMode}
-                            style={[
-                                styles.subtitle,
-                                shouldUseWebSubtitleStartEllipsis ? styles.subtitleHeadWeb : null,
-                                {
-                                    color: theme.colors.chrome.header.foreground,
-                                    opacity: 0.7,
-                                    ...Typography.default()
-                                }
-                            ]}
-                        >
-                            {shouldUseWebSubtitleStartEllipsis ? (
-                                <Text style={styles.subtitleHeadTextWeb}>
-                                    {subtitle}
-                                </Text>
-                            ) : subtitle}
-                        </Text>
-                    )}
-                </View>
-
-                {rightElement ? (
-                    <View style={styles.rightElementContainer}>
-                        {rightElement}
-                    </View>
-                ) : null}
-
-                {gutterHoldsElement ? null : gutterElement}
-                </View>
-                {gutterHoldsElement ? (
-                    <View
-                        pointerEvents="box-none"
-                        // `top: 0` is the wrapper's own origin, which already sits below the
-                        // container's safe-area padding — adding the inset here would count it twice.
-                        style={[
-                            styles.trailingGutter,
-                            {
-                                width: trailingGutterWidth,
-                                height: headerHeight,
-                                top: 0,
-                                // Equal to the gap the centred tap target already leaves above
-                                // itself, so the corner reads as a corner.
-                                paddingRight: cornerInset,
-                            },
-                        ]}
-                    >
-                        {gutterElement}
-                    </View>
-                ) : null}
+                ))}
             </View>
+            {props.rightElement}
         </View>
     );
 });
 
-const styles = StyleSheet.create(() => ({
-    container: {
-        position: 'relative',
-        zIndex: 100,
-        elevation: 10,
-    },
-    contentWrapper: {
-        width: '100%',
-        alignItems: 'center',
-    },
-    content: {
+/** What leads the title is the user's choice. A logo without a known agent shows nothing rather than another mark. */
+function useSessionHeaderIdentity(props: Pick<SessionHeaderViewProps, 'avatarId' | 'agentId' | 'flavor' | 'isConnected'>): React.ReactElement | null {
+    const mode = useSetting('sessionHeaderIdentityDisplay');
+    if (mode === 'agentLogo') return props.agentId ? <AgentIcon agentId={props.agentId} size={ICON_SIZE.sm} /> : null;
+    if (mode !== 'avatar' || !props.avatarId) return null;
+    return <Avatar id={props.avatarId} size={22} monochrome={props.isConnected === false} flavor={props.agentId ?? props.flavor} />;
+}
+
+/** A path loses its start, not its last folder. The web cuts at the start only of text that runs right to left. */
+function SessionHeaderSubtitle(props: Readonly<{ text: string; ellipsizeMode: 'head' | 'tail' }>) {
+    if (props.ellipsizeMode === 'head' && Platform.OS === 'web') {
+        return (
+            <Text numberOfLines={1} style={[styles.subtitle, styles.subtitleHeadWeb]}>
+                <Text style={styles.subtitleHeadTextWeb}>{props.text}</Text>
+            </Text>
+        );
+    }
+    return <Text numberOfLines={1} ellipsizeMode={props.ellipsizeMode} style={styles.subtitle}>{props.text}</Text>;
+}
+
+const styles = StyleSheet.create((theme) => ({
+    bar: {
+        flexShrink: 0,
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: HEADER_HORIZONTAL_PADDING_PX,
-        width: '100%',
+        // The last button's own room makes up the rest; its glyph stands over the icon rail's.
+        paddingRight: 8,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.colors.border.default,
+        backgroundColor: theme.colors.surface.base,
     },
-    backButton: {
+    barPhone: {
+        paddingRight: 7,
+    },
+    identity: {
+        flexShrink: 0,
         marginRight: 8,
     },
-    avatarLeading: {
-        marginRight: 10,
-    },
-    trailingGutter: {
-        position: 'absolute',
-        right: 0,
-        // Right-aligned so the control sits in the window corner instead of floating mid-margin,
-        // and vertically centred so it lands on the same line as the header icons — both are
-        // centred in the same `headerHeight`, so they agree without a hand-tuned offset.
-        alignItems: 'flex-end',
-        justifyContent: 'center',
-    },
-    titleContainer: {
+    name: {
         flex: 1,
-        justifyContent: 'center',
-        alignItems: 'flex-start',
         minWidth: 0,
-    },
-    titleRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        width: '100%',
-        minWidth: 0,
-        overflow: 'hidden',
-    },
-    titleRowAccessory: {
-        flexShrink: 0,
-        maxWidth: '50%',
-        minWidth: 0,
+        gap: 10,
+        marginRight: 10,
     },
     title: {
-        fontSize: Platform.select({
-            ios: 15,
-            android: 15,
-            default: 16
-        }),
-        fontWeight: '600',
         flexShrink: 1,
         minWidth: 0,
+        fontSize: 14,
+        lineHeight: 20,
+        color: theme.colors.text.primary,
+        ...Typography.default('semiBold'),
+    },
+    titlePhone: {
+        fontSize: 15,
+        lineHeight: 22,
     },
     subtitle: {
-        fontSize: 12,
-        fontWeight: '400',
-        lineHeight: 14,
-        marginTop: 1,
+        flexShrink: 0,
+        maxWidth: '45%',
+        fontSize: 13,
+        lineHeight: 20,
+        color: theme.colors.text.tertiary,
+        ...Typography.default(),
     },
     subtitleHeadWeb: {
         writingDirection: 'rtl' as const,
@@ -351,22 +176,17 @@ const styles = StyleSheet.create(() => ({
         writingDirection: 'ltr' as const,
         unicodeBidi: 'isolate' as const,
     },
-    // Matches the canonical badge (components/ui/status/StatusPill): background-only, no border
-    // chrome, 8px radius. A bordered capsule in the header read as a different species from every
-    // other badge in the product.
     badge: {
-        borderWidth: 0,
+        flexShrink: 0,
         borderRadius: 8,
         paddingHorizontal: 8,
         paddingVertical: 2,
-        flexShrink: 0,
+        backgroundColor: theme.colors.state.neutral.background,
     },
     badgeText: {
         fontSize: 10,
         lineHeight: 14,
-    },
-    rightElementContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
+        color: theme.colors.state.neutral.foreground,
+        ...Typography.default('semiBold'),
     },
 }));

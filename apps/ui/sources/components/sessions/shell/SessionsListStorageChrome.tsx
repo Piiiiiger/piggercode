@@ -1,26 +1,14 @@
 import * as React from 'react';
-import { useRouter } from 'expo-router';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
+import { Icon } from '@/components/ui/icons/Icon';
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
+import { useSetting, type SessionListViewItem } from '@/sync/domains/state/storage';
 import { t } from '@/text';
-import { Icon } from '@/components/ui/icons/Icon';
-import {
-    useLocalSettingMutable,
-    useSessionExplorerMachines,
-    useSetting,
-    type SessionListViewItem,
-} from '@/sync/domains/state/storage';
-import {
-    countSessionListSessionsByAgent,
-    listSessionListAgentOptions,
-    resolveSessionListAgentSelection,
-} from '@/sync/domains/session/listing/sessionListAgentFilter';
 
 import { SessionListAgentPicker } from './explorer/SessionListAgentPicker';
-import { SessionExplorerModeSwitch } from './explorer/SessionExplorerModeSwitch';
-import { useInstalledAgentClis } from './explorer/useInstalledAgentClis';
+import { useSessionListAgentPicker } from './explorer/useSessionListAgentPicker';
 
 const stylesheet = StyleSheet.create(() => ({
     browseActionContainer: {
@@ -35,71 +23,31 @@ const stylesheet = StyleSheet.create(() => ({
     },
 }));
 
-const EMPTY_ITEMS: ReadonlyArray<SessionListViewItem> = Object.freeze([]);
-
 export type SessionsListStorageChromeProps = Readonly<{
-    directSessionsEnabled: boolean;
     /** The list's sessions, for the agent picker; null while the list loads. */
-    data?: ReadonlyArray<SessionListViewItem> | null;
+    data: ReadonlyArray<SessionListViewItem> | null;
+    /** Whether the list itself stands below, and not a note that it is empty. */
+    listShown: boolean;
 }>;
 
 /**
- * The bar above the session list: a select box for the agent (CLI) whose sessions the list shows,
- * with the entry for opening provider sessions that are not in the list yet. With no agent to offer
- * (no sessions and no machine online), that entry is a full row so a new list still points somewhere useful.
+ * What stands above the session list. The folder explorer has its agent picker in its own title row, so there it is
+ * only for a list that is empty; the grouped list has its select box here. With no agent to offer (no sessions and no
+ * machine online), the entry for opening provider sessions is a full row, so a new list still points somewhere useful.
  */
-export const SessionsListStorageChrome = React.memo((props: SessionsListStorageChromeProps) => {
-    const router = useRouter();
+export const SessionsListStorageChrome = React.memo(function SessionsListStorageChrome(props: SessionsListStorageChromeProps) {
+    const explorerLayout = useSetting('sessionListLayoutV1') !== 'list';
+    if (explorerLayout && (props.listShown || props.data === null)) return null;
+    return <SessionsListAgentBar data={props.data} />;
+});
+
+const SessionsListAgentBar = React.memo(function SessionsListAgentBar(props: Pick<SessionsListStorageChromeProps, 'data'>) {
     const { theme } = useUnistyles();
     const styles = stylesheet;
-    const items = props.data ?? EMPTY_ITEMS;
-    const [picked, setPicked] = useLocalSettingMutable('sessionListAgentFilterV1');
-    const explorerMachines = useSessionExplorerMachines();
-    // Only machines that run agents are probed for them or browsed for their provider history.
-    const machines = React.useMemo(() => explorerMachines.filter((machine) => machine.agentsHosted), [explorerMachines]);
-    // The machines are the active server's, which is also where a null server id points the capability cache.
-    const { installed, detect } = useInstalledAgentClis({ serverId: null, machines });
-    const counts = React.useMemo(() => countSessionListSessionsByAgent(items), [items]);
-    const selected = React.useMemo(() => resolveSessionListAgentSelection(picked, items), [items, picked]);
-    const options = React.useMemo(
-        () => listSessionListAgentOptions({ counts, installed, selected }),
-        [counts, installed, selected],
-    );
-    const anyMachineOnline = machines.some((machine) => machine.online);
-    const openBrowse = React.useCallback(() => {
-        router.push('/direct/browse');
-    }, [router]);
-    // The explorer switches between its Sessions and Files views; the Files view needs no agent picker.
-    const explorerLayout = useSetting('sessionListLayoutV1') !== 'list';
-    const [explorerModeSetting, setExplorerMode] = useLocalSettingMutable('sessionListExplorerModeV1');
-    const filesView = explorerLayout && explorerModeSetting === 'files';
-    const modeSwitch = explorerLayout
-        ? <SessionExplorerModeSwitch mode={filesView ? 'files' : 'sessions'} onChange={setExplorerMode} />
-        : null;
-
-    if (filesView) return modeSwitch;
-
-    if (options.length > 0 || anyMachineOnline) {
-        return (
-            <>
-                {modeSwitch}
-                <SessionListAgentPicker
-                    options={options}
-                    selected={selected}
-                    counts={counts}
-                    onSelect={setPicked}
-                    onOpen={detect}
-                    onBrowse={props.directSessionsEnabled ? openBrowse : null}
-                />
-            </>
-        );
-    }
-
-    if (!props.directSessionsEnabled) return modeSwitch;
-
+    const { onBrowse, picker } = useSessionListAgentPicker(props.data);
+    if (picker) return <SessionListAgentPicker {...picker} />;
+    if (!onBrowse) return null;
     return (
-        <>
-        {modeSwitch}
         <ItemGroup
             style={styles.browseActionContainer}
             containerStyle={styles.browseActionGroupSurface}
@@ -110,9 +58,8 @@ export const SessionsListStorageChrome = React.memo((props: SessionsListStorageC
                 title={t('directSessions.browseOpenExisting')}
                 subtitle={t('directSessions.browseActionSubtitle')}
                 icon={<Icon name="folder-open" size={20} color={theme.colors.text.secondary} />}
-                onPress={openBrowse}
+                onPress={onBrowse}
             />
         </ItemGroup>
-        </>
     );
 });

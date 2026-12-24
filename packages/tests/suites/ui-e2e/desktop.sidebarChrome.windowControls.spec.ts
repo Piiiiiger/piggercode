@@ -127,10 +127,8 @@ test.describe('ui e2e: desktop sidebar chrome window controls', () => {
     await expect(page.getByTestId('desktop-window-controls-minimize')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('desktop-window-controls-toggle-maximize')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('desktop-window-controls-close')).toBeVisible({ timeout: 60_000 });
-    // Updates lives in the desktop top rail. This fresh account has no activity needing attention.
-    const utilityRow = page.getByTestId('desktop-sidebar-chrome-utility-row');
-    await expect(utilityRow.getByTestId('desktop-sidebar-updates-button')).toHaveCount(1, { timeout: 60_000 });
-    await expect(utilityRow.getByTestId('desktop-sidebar-action-operations')).toHaveCount(0);
+    // Updates are in the sidebar's foot. This fresh account has no activity needing attention.
+    await expect(page.getByTestId('sidebar-foot').getByTestId('desktop-sidebar-updates-button')).toHaveCount(1, { timeout: 60_000 });
     await expect(page.getByTestId('desktop-sidebar-action-operations')).toHaveCount(0);
 
     await dragFromMainContentTitlebar(page);
@@ -169,8 +167,6 @@ test.describe('ui e2e: desktop sidebar chrome window controls', () => {
 
     await expect(page.getByTestId('desktop-window-controls-host')).toHaveCount(0);
     await expect(page.getByTestId('desktop-window-controls-minimize')).toHaveCount(0);
-    await expect(page.getByTestId('desktop-sidebar-chrome-controls-row')).toHaveCount(0);
-    await expect(page.getByTestId('desktop-sidebar-chrome-utility-row')).toHaveCount(0);
   });
 
   test('excludes global desktop chrome from the desktop pet overlay route', async ({ page }) => {

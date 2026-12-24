@@ -60,6 +60,7 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
       this.reports = [];
       this.inputs = [];
       this.screenCalls = [];
+      this.pastes = [];
       globalThis.__term = this;
     }
     loadAddon(addon) { this.addons.push(addon.constructor.name); }
@@ -86,6 +87,7 @@ globalThis.PIGGERCODE_XTERM_WEBVIEW = (() => {
     write(data, done) { this.screenCalls.push('write ' + data); if (done) done(); }
     reset() { this.screenCalls.push('reset'); }
     clear() { this.screenCalls.push('clear'); }
+    paste(data) { this.pastes.push(data); }
     scrollLines(lines) { this.screenCalls.push('scroll ' + lines); }
     scrollToBottom() { this.screenCalls.push('scroll to bottom'); }
     resize() {}
@@ -117,6 +119,7 @@ type FakeTerminal = {
     inputs: Array<{ data: string; wasUserInput: boolean }>;
     /** What the page did to the screen: its text and where it is scrolled. */
     screenCalls: string[];
+    pastes: string[];
     textarea: HTMLTextAreaElement;
     keyHandler?: (event: KeyboardEvent) => boolean;
 };
@@ -259,6 +262,13 @@ describe('the phone terminal page', () => {
 
         expect(term.wheelEvents).toBe(0);
         expect(move.defaultPrevented).toBe(false);
+    });
+
+    it("pastes a text from the app whole, as xterm's own paste", async () => {
+        const { dom, term } = await openTerminalPage();
+        sendFromApp(dom, 'paste', { data: '  indented\n\tsecond line \n' });
+        expect(term.pastes).toEqual(['  indented\n\tsecond line \n']);
+        expect(term.screenCalls).toEqual([]);
     });
 
     it('opens the keyboard on a tap, and not on a swipe', async () => {

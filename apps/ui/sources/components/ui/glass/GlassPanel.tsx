@@ -9,6 +9,8 @@ import { useGlassBlurSetting } from './useGlassBlurSetting';
 
 /** Full-capsule radius — the default iOS-26 floating-chrome shape. */
 const CAPSULE_RADIUS = 999;
+/** The bright rim around the glass, on every side of what the panel holds. */
+export const GLASS_PANEL_RIM_WIDTH = 1.5;
 /** Cast-shadow elevation tuned for the large floating bars. */
 const DEFAULT_SHADOW_LEVEL: ShadowLevel = 4;
 
@@ -88,7 +90,7 @@ export const GlassPanel = React.memo(function GlassPanel(props: GlassPanelProps)
                         borderRadius: radius,
                         overflow: 'hidden',
                         // Reddit-style glass rim + (optional) subtle top inner-shadow for inset depth.
-                        borderWidth: 1.5,
+                        borderWidth: GLASS_PANEL_RIM_WIDTH,
                         borderColor: theme.colors.glass.border,
                         boxShadow: props.innerShadow === false ? undefined : theme.colors.glass.innerShadow,
                     },

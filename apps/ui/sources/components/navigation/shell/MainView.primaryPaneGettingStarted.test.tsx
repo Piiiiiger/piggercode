@@ -126,10 +126,6 @@ vi.mock('@/components/sessions/shell/SessionsList', () => ({
     SessionsList: 'SessionsList',
 }));
 
-vi.mock('@/components/ui/buttons/FABWide', () => ({
-    FABWide: 'FABWide',
-}));
-
 vi.mock('@/components/ui/navigation/TabBar', () => ({
     TabBar: 'TabBar',
 }));
@@ -140,14 +136,6 @@ vi.mock('@/components/navigation/shell/InboxView', () => ({
 
 vi.mock('@/components/sessions/shell/SessionsListWrapper', () => ({
     SessionsListWrapper: 'SessionsListWrapper',
-}));
-
-vi.mock('@/components/navigation/Header', () => ({
-    Header: 'Header',
-}));
-
-vi.mock('@/components/ui/navigation/HeaderLogo', () => ({
-    HeaderLogo: 'HeaderLogo',
 }));
 
 vi.mock('@/components/ui/status/StatusDot', () => ({

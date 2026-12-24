@@ -1,12 +1,12 @@
 import * as React from 'react';
-import { View, Pressable } from 'react-native';
+import { View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { ActivitySpinner, HERO_SPINNER_SIZE } from '@/components/ui/feedback/ActivitySpinner';
 import {
     useVisibleSessionListPaneState,
 } from '@/hooks/session/useVisibleSessionListViewData';
 import { useIsTablet } from '@/utils/platform/responsive';
-import { usePathname, useRouter } from 'expo-router';
+import { usePathname } from 'expo-router';
 import { SessionGettingStartedGuidance } from '@/components/sessions/guidance/SessionGettingStartedGuidance';
 import { HiddenInactiveSessionsEmptyState } from '@/components/sessions/guidance/HiddenInactiveSessionsEmptyState';
 import { SessionsListContent } from '@/components/sessions/shell/SessionsList';
@@ -18,32 +18,18 @@ import {
     resolveSidebarSessionListSurfaceInteractive,
     SESSION_LIST_SURFACE_OWNER_SIDEBAR,
 } from '@/components/sessions/shell/surface/sessionListSurfaceOwnership';
-import { FABWide } from '@/components/ui/buttons/FABWide';
 import { InboxView } from '@/components/navigation/shell/InboxView';
 import { FriendsView } from '@/components/navigation/shell/FriendsView';
 import { SessionsListWrapper } from '@/components/sessions/shell/SessionsListWrapper';
-import { Header } from '@/components/navigation/Header';
-import { HeaderLogo } from '@/components/ui/navigation/HeaderLogo';
+import { PhoneMainBar, type PhoneMainTab } from './PhoneMainBar';
 import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
-import { isUsingCustomServer } from '@/sync/domains/server/serverConfig';
-import { trackFriendsSearch } from '@/track';
-import { ConnectionStatusControl } from '@/components/navigation/ConnectionStatusControl';
-import { ActionOperationActivityButton } from '@/components/inbox/actionOperations/ActionOperationActivityButton';
 import { useFriendsEnabled } from '@/hooks/server/useFriendsEnabled';
-import { useFriendsIdentityReadiness } from '@/hooks/server/useFriendsIdentityReadiness';
-import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { useInboxAvailable } from '@/hooks/inbox/useInboxAvailable';
 import { useTabState } from '@/hooks/ui/useTabState';
 import { Text } from '@/components/ui/text/Text';
 import { getFeatureBuildPolicyDecision } from '@/sync/domains/features/featureBuildPolicy';
 import type { FeatureId } from '@piggercode/protocol';
-import { Icon } from '@/components/ui/icons/Icon';
-import {
-    shouldForceFreshNewSessionEntryFromPressEvent,
-    useResolveNewSessionOrdinaryEntryRoute,
-} from '@/components/sessions/new/navigation/newSessionOrdinaryEntryRoute';
-
 
 interface MainViewProps {
     variant: 'phone' | 'sidebar';
@@ -65,9 +51,6 @@ const styles = StyleSheet.create((theme) => ({
     },
     phoneContainer: {
         flex: 1,
-    },
-    phoneHeaderContent: {
-        paddingHorizontal: 16,
     },
     sidebarContentContainer: {
         flex: 1,
@@ -124,37 +107,6 @@ const styles = StyleSheet.create((theme) => ({
         textAlign: 'center',
         ...Typography.default(),
     },
-    titleContainer: {
-        flex: 1,
-        alignItems: 'flex-start',
-        marginLeft: -4,
-    },
-    titleText: {
-        fontSize: 16,
-        color: theme.colors.chrome.header.foreground,
-        ...Typography.default('semiBold'),
-    },
-    statusContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginTop: -2,
-    },
-    statusText: {
-        fontSize: 11,
-        lineHeight: 16,
-        ...Typography.default(),
-    },
-    headerButton: {
-        width: 32,
-        height: 32,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    headerButtonsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 2,
-    },
     primaryPaneFallback: {
         flex: 1,
         flexBasis: 0,
@@ -175,108 +127,6 @@ const styles = StyleSheet.create((theme) => ({
 
 const SESSION_GETTING_STARTED_GUIDANCE_FEATURE_ID = 'app.ui.sessionGettingStartedGuidance' as const satisfies FeatureId;
 
-// Tab header configuration (zen excluded as that tab is disabled)
-const TAB_TITLES = {
-    sessions: 'tabs.sessions',
-    inbox: 'tabs.inbox',
-    friends: 'tabs.friends',
-    settings: 'tabs.settings',
-} as const;
-
-// Active tabs (excludes zen which is disabled)
-type ActiveTabType = 'sessions' | 'inbox' | 'friends' | 'settings';
-
-// Header title component with connection status
-const HeaderTitle = React.memo(({ activeTab }: { activeTab: ActiveTabType }) => {
-    const { theme } = useUnistyles();
-
-    return (
-        <View style={styles.titleContainer}>
-            <Text style={styles.titleText}>
-                {t(TAB_TITLES[activeTab])}
-            </Text>
-            <ConnectionStatusControl variant="header" />
-        </View>
-    );
-});
-
-// Header right button - varies by tab
-const HeaderRight = React.memo(({ activeTab }: { activeTab: ActiveTabType }) => {
-    const router = useRouter();
-    const resolveNewSessionOrdinaryEntryRoute = useResolveNewSessionOrdinaryEntryRoute();
-    const { theme } = useUnistyles();
-    const isCustomServer = isUsingCustomServer();
-    const friendsIdentityReadiness = useFriendsIdentityReadiness();
-    const friendsIdentityReady = friendsIdentityReadiness.isReady;
-    const handleNewSession = React.useCallback((event?: unknown) => {
-        const { draftId, draftOrigin } = resolveNewSessionOrdinaryEntryRoute({
-            forceFresh: shouldForceFreshNewSessionEntryFromPressEvent(event),
-        });
-        router.push({ pathname: '/new', params: { draftId, draftOrigin } });
-    }, [resolveNewSessionOrdinaryEntryRoute, router]);
-
-    if (activeTab === 'sessions') {
-        return (
-            <View style={styles.headerButtonsRow}>
-                <ActionOperationActivityButton testID="main-header-action-operations" />
-                <Pressable
-                    testID="main-header-start-new-session"
-                    onPress={handleNewSession}
-                    hitSlop={15}
-                    style={styles.headerButton}
-                >
-                    <Icon name="plus" size={29} color={theme.colors.chrome.header.foreground} />
-                </Pressable>
-            </View>
-        );
-    }
-
-    if (activeTab === 'friends') {
-        return (
-            <View style={styles.headerButtonsRow}>
-                <ActionOperationActivityButton testID="main-header-action-operations" />
-                <Pressable
-                    onPress={() => {
-                        trackFriendsSearch();
-                        router.push('/friends/search');
-                    }}
-                    hitSlop={15}
-                    style={[styles.headerButton, { opacity: friendsIdentityReady ? 1 : 0.5 }]}
-                    disabled={!friendsIdentityReady}
-                    accessibilityState={{ disabled: !friendsIdentityReady }}
-                >
-                    <Icon name="user-plus" size={24} color={theme.colors.chrome.header.foreground} />
-                </Pressable>
-            </View>
-        );
-    }
-
-    if (activeTab === 'inbox') {
-        return <ActionOperationActivityButton testID="main-header-action-operations" />;
-    }
-
-    if (activeTab === 'settings') {
-        if (!isCustomServer) {
-            // Empty view to maintain header centering
-            return <ActionOperationActivityButton testID="main-header-action-operations" />;
-        }
-        return (
-            <View style={styles.headerButtonsRow}>
-                <ActionOperationActivityButton testID="main-header-action-operations" />
-                <Pressable
-                    onPress={() => router.push('/settings/server')}
-                    hitSlop={15}
-                    style={styles.headerButton}
-                >
-                    <Icon name="hard-drives" size={24} color={theme.colors.chrome.header.foreground} />
-                </Pressable>
-            </View>
-        );
-    }
-
-    return null;
-});
-
 const SidebarMainViewContent = React.memo(function SidebarMainViewContent({
     isTablet,
     pathname,
@@ -285,11 +135,8 @@ const SidebarMainViewContent = React.memo(function SidebarMainViewContent({
     pathname: string;
 }>) {
     const { theme } = useUnistyles();
-    const directSessionsEnabled = useFeatureEnabled('sessions.direct');
     // Happier and direct sessions share one list.
     const storageKind: SessionListStorageFilter = 'all';
-    const router = useRouter();
-    const resolveNewSessionOrdinaryEntryRoute = useResolveNewSessionOrdinaryEntryRoute();
     const activeSessionId = React.useMemo(() => readSessionIdFromPathname(pathname), [pathname]);
     const surfaceOwnership = React.useMemo(
         () => resolveSessionListSurfaceOwnership({
@@ -309,15 +156,8 @@ const SidebarMainViewContent = React.memo(function SidebarMainViewContent({
         sessionListSurfaceDataActive: surfaceOwnership.dataActive,
     });
 
-    const handleNewSession = React.useCallback((event?: unknown) => {
-        const { draftId, draftOrigin } = resolveNewSessionOrdinaryEntryRoute({
-            forceFresh: shouldForceFreshNewSessionEntryFromPressEvent(event),
-        });
-        router.push({ pathname: '/new', params: { draftId, draftOrigin } });
-    }, [resolveNewSessionOrdinaryEntryRoute, router]);
-
     const storageChrome = (
-        <SessionsListStorageChrome directSessionsEnabled={directSessionsEnabled} data={sessionListViewData} />
+        <SessionsListStorageChrome data={sessionListViewData} listShown={visibleSessionCount > 0} />
     );
 
     let content: React.ReactNode;
@@ -369,12 +209,7 @@ const SidebarMainViewContent = React.memo(function SidebarMainViewContent({
         );
     }
 
-    return (
-        <>
-            {content}
-            <FABWide onPress={handleNewSession} />
-        </>
-    );
+    return content;
 });
 
 const PhoneMainViewContent = React.memo(function PhoneMainViewContent({
@@ -394,13 +229,12 @@ const PhoneTabbedMainViewContent = React.memo(function PhoneTabbedMainViewConten
     isTablet: boolean;
     pathname: string;
 }>) {
-    const { theme } = useUnistyles();
     const friendsEnabled = useFriendsEnabled();
     const inboxEnabled = useInboxAvailable();
     // Tab state management
     // NOTE: Zen tab removed - the feature never got to a useful state
     const { activeTab, setActiveTab } = useTabState();
-    const routePinnedPhoneTab: ActiveTabType | null = pathname === '/' ? 'sessions' : null;
+    const routePinnedPhoneTab: PhoneMainTab | null = pathname === '/' ? 'sessions' : null;
     const effectiveActiveTab = routePinnedPhoneTab ?? activeTab;
 
     React.useEffect(() => {
@@ -415,7 +249,7 @@ const PhoneTabbedMainViewContent = React.memo(function PhoneTabbedMainViewConten
         void setActiveTab('sessions');
     }, [activeTab, friendsEnabled, inboxEnabled, routePinnedPhoneTab, setActiveTab]);
 
-    const headerTab: ActiveTabType = React.useMemo(() => {
+    const headerTab: PhoneMainTab = React.useMemo(() => {
         const normalized = (effectiveActiveTab === 'inbox' || effectiveActiveTab === 'friends' || effectiveActiveTab === 'sessions' || effectiveActiveTab === 'settings')
             ? effectiveActiveTab
             : 'sessions';
@@ -452,16 +286,7 @@ const PhoneTabbedMainViewContent = React.memo(function PhoneTabbedMainViewConten
 
     return (
         <View style={styles.phoneContainer}>
-            <View style={{ backgroundColor: theme.colors.background.canvas }}>
-                <Header
-                    title={<HeaderTitle activeTab={headerTab} />}
-                    headerRight={() => <HeaderRight activeTab={headerTab} />}
-                    headerLeft={() => <HeaderLogo />}
-                    headerContentStyle={styles.phoneHeaderContent}
-                    headerShadowVisible={false}
-                    headerTransparent={true}
-                />
-            </View>
+            <PhoneMainBar activeTab={headerTab} />
             {renderTabContent()}
         </View>
     );

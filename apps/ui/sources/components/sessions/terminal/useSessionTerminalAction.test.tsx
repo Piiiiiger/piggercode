@@ -1,10 +1,12 @@
+import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen } from '@/dev/testkit';
+
+// Before the helpers: they replace react-native for what is imported after them.
+import { renderHook, renderScreen } from '@/dev/testkit';
 import {
     installSessionActionsCommonModuleMocks,
     resetSessionActionsCommonModuleMockState,
-} from './sessionActionsTestHelpers';
-
+} from '@/components/sessions/actions/sessionActionsTestHelpers';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -94,7 +96,16 @@ vi.mock('@/utils/platform/responsive', () => ({
     useDeviceType: () => layoutState.deviceType,
 }));
 
-describe('SessionHeaderTerminalButton', () => {
+async function renderAction() {
+    const { useSessionTerminalAction } = await import('./useSessionTerminalAction');
+    const hook = await renderHook(() => useSessionTerminalAction({ sessionId: 's1', scopeId: 'session:s1', serverId: 'server-session' }));
+    return {
+        read: hook.getCurrent,
+        press: () => act(async () => { hook.getCurrent().onPress(); }),
+    };
+}
+
+describe('useSessionTerminalAction', () => {
     beforeEach(() => {
         layoutState.useRealPane = false;
         resetSessionActionsCommonModuleMockState();
@@ -117,15 +128,14 @@ describe('SessionHeaderTerminalButton', () => {
     });
 
     it('switches an open attached terminal back to the workspace shell instead of closing the pane', async () => {
-        const { setSessionTerminalMode, readSessionTerminalMode } = await import('../terminal/sessionTerminalMode');
+        const { setSessionTerminalMode, readSessionTerminalMode } = await import('./sessionTerminalMode');
         setSessionTerminalMode('s1', 'session_attach');
         pane.scopeState.bottom.isOpen = true;
         pane.scopeState.bottom.activeTabId = 'terminal';
 
-        const { SessionHeaderTerminalButton } = await import('./SessionHeaderTerminalButton');
-        const screen = await renderScreen(<SessionHeaderTerminalButton sessionId="s1" scopeId="session:s1" serverId="server-session" />);
+        const action = await renderAction();
 
-        await screen.pressByTestIdAsync('session-header-terminal-button');
+        await action.press();
 
         expect(readSessionTerminalMode('s1')).toBe('workspace_shell');
         expect(closeBottomSpy).not.toHaveBeenCalled();
@@ -133,11 +143,10 @@ describe('SessionHeaderTerminalButton', () => {
     });
 
     it('reveals a sidebar terminal hidden by details and preserves the details tabs', async () => {
-        const { act } = await import('react-test-renderer');
         const { AppPaneProvider } = await import('@/components/appShell/panes/AppPaneProvider');
         const { PaneActionRailContext } = await import('@/components/appShell/panes/PaneActionRailContext');
         const { useAppPaneScope } = await import('@/components/appShell/panes/hooks/useAppPaneScope');
-        const { useSessionTerminalAction } = await import('../terminal/useSessionTerminalAction');
+        const { useSessionTerminalAction } = await import('./useSessionTerminalAction');
         layoutState.useRealPane = true;
         layoutState.dockLocation = 'sidebar';
         let currentPane!: ReturnType<typeof useAppPaneScope>;
@@ -168,65 +177,39 @@ describe('SessionHeaderTerminalButton', () => {
     });
 
     it('opens terminal in the bottom pane when docked to bottom', async () => {
-        const { SessionHeaderTerminalButton } = await import('./SessionHeaderTerminalButton');
+        const action = await renderAction();
+        expect(action.read().available).toBe(true);
 
-        const screen = await renderScreen(<SessionHeaderTerminalButton sessionId="s1" scopeId="session:s1" serverId="server-session" />);
-        expect(screen.findByTestId('session-header-terminal-button')).toBeTruthy();
-
-        await screen.pressByTestIdAsync('session-header-terminal-button');
+        await action.press();
 
         expect(openBottomSpy).toHaveBeenCalledWith({ tabId: 'terminal' });
         expect(setBottomTabSpy).toHaveBeenCalledWith('terminal');
         expect(closeBottomSpy).not.toHaveBeenCalled();
     });
 
-    it('uses an Android-native 48dp interactive box', async () => {
-        layoutState.platformOS = 'android';
-        layoutState.deviceType = 'phone';
-        layoutState.windowWidthPx = 390;
-
-        const { SessionHeaderTerminalButton } = await import('./SessionHeaderTerminalButton');
-        const screen = await renderScreen(<SessionHeaderTerminalButton sessionId="s1" scopeId="session:s1" serverId="server-session" />);
-        const button = screen.findByTestId('session-header-terminal-button');
-        if (!button || typeof button.props.style !== 'function') {
-            throw new Error('Expected the terminal Pressable style callback');
-        }
-
-        expect(button.props.style({ pressed: false })).toMatchObject({ width: 48, height: 48 });
-        expect(button.props.hitSlop).toBeUndefined();
-    });
-
     it('closes the bottom pane when terminal is already open there', async () => {
         pane.scopeState.bottom.isOpen = true;
         pane.scopeState.bottom.activeTabId = 'terminal';
 
-        const { SessionHeaderTerminalButton } = await import('./SessionHeaderTerminalButton');
+        const action = await renderAction();
+        expect(action.read().available).toBe(true);
 
-        const screen = await renderScreen(<SessionHeaderTerminalButton sessionId="s1" scopeId="session:s1" serverId="server-session" />);
-        expect(screen.findByTestId('session-header-terminal-button')).toBeTruthy();
-
-        await screen.pressByTestIdAsync('session-header-terminal-button');
+        await action.press();
 
         expect(closeBottomSpy).toHaveBeenCalledTimes(1);
         expect(openBottomSpy).not.toHaveBeenCalled();
     });
 
-    /**
-     * The sidebar IS the right pane, and `resolvePaneLayout` hides the right pane on every phone —
-     * where this button is also the one header icon rendered OUTSIDE the fold guard, so it is always
-     * visible. Pressing it used to call `openRight` into a pane that is never drawn: visible, always,
-     * and dead. Same defect the agents glyph had, one button over.
-     */
+    /** The sidebar IS the right pane, and `resolvePaneLayout` hides the right pane on every phone. */
     it('opens the terminal screen instead of a hidden right pane on a phone layout', async () => {
         layoutState.dockLocation = 'sidebar';
         layoutState.deviceType = 'phone';
         layoutState.platformOS = 'ios';
         layoutState.windowWidthPx = 390;
 
-        const { SessionHeaderTerminalButton } = await import('./SessionHeaderTerminalButton');
-        const screen = await renderScreen(<SessionHeaderTerminalButton sessionId="s1" scopeId="session:s1" serverId="server-session" />);
+        const action = await renderAction();
 
-        await screen.pressByTestIdAsync('session-header-terminal-button');
+        await action.press();
 
         expect(routerPushSpy).toHaveBeenCalledWith('/session/s1/terminal?serverId=server-session');
         expect(openRightSpy).not.toHaveBeenCalled();
@@ -235,42 +218,23 @@ describe('SessionHeaderTerminalButton', () => {
     it('still opens the sidebar terminal in the right pane where the layout has one', async () => {
         layoutState.dockLocation = 'sidebar';
 
-        const { SessionHeaderTerminalButton } = await import('./SessionHeaderTerminalButton');
-        const screen = await renderScreen(<SessionHeaderTerminalButton sessionId="s1" scopeId="session:s1" serverId="server-session" />);
+        const action = await renderAction();
 
-        await screen.pressByTestIdAsync('session-header-terminal-button');
+        await action.press();
 
         expect(openRightSpy).toHaveBeenCalledWith({ tabId: 'terminal' });
         expect(setRightTabSpy).toHaveBeenCalledWith('terminal');
         expect(routerPushSpy).not.toHaveBeenCalled();
     });
 
-    it('suppresses the header terminal button testID when the session screen is hidden', async () => {
-        const { SessionScreenTestIdsProvider } = await import('../shell/sessionScreenTestIds');
-        const { SessionHeaderTerminalButton } = await import('./SessionHeaderTerminalButton');
-
-        const screen = await renderScreen(
-            <SessionScreenTestIdsProvider enabled={false}>
-                <SessionHeaderTerminalButton sessionId="s1" scopeId="session:s1" serverId="server-session" />
-            </SessionScreenTestIdsProvider>,
-        );
-
-        expect(screen.findByTestId('session-header-terminal-button')).toBeNull();
-    });
-
-    it('uses the viewed session server scope for terminal visibility', async () => {
+    it('is there only when the server of the viewed session offers a terminal', async () => {
         terminalFeatureScopeState.enabledForServerId = 'server-session';
-        const { SessionHeaderTerminalButton } = await import('./SessionHeaderTerminalButton');
-        const ScreenScopedTerminalButton = SessionHeaderTerminalButton as any;
+        expect((await renderAction()).read().available).toBe(true);
 
-        const screen = await renderScreen(
-            <ScreenScopedTerminalButton
-                sessionId="s1"
-                scopeId="session:s1"
-                serverId="server-session"
-            />,
-        );
-
-        expect(screen.findByTestId('session-header-terminal-button')).toBeTruthy();
+        terminalFeatureScopeState.enabledForServerId = 'another-server';
+        const action = await renderAction();
+        expect(action.read().available).toBe(false);
+        await action.press();
+        expect(openBottomSpy).not.toHaveBeenCalled();
     });
 });

@@ -36,6 +36,16 @@ describe('resolveTabBarMetrics', () => {
         expect(resolveTabBarMetrics('large', true).tabPaddingHorizontal).toBe(7);
     });
 
+    it('makes a round button beside the bar as big as a tab without its label, so it never makes the bar higher', () => {
+        for (const size of ['compact', 'regular', 'large'] as const) {
+            const iconOnly = resolveTabBarMetrics(size, false);
+            const tabHeight = iconOnly.iconSize + 2 * iconOnly.tabPaddingVertical;
+
+            expect(iconOnly.accessorySize).toBe(tabHeight);
+            expect(resolveTabBarMetrics(size, true).accessorySize).toBe(tabHeight);
+        }
+    });
+
     it('rounds the active pill more when labels are shown (taller tab)', () => {
         expect(resolveTabBarMetrics('regular', true).activePillRadius)
             .toBeGreaterThan(resolveTabBarMetrics('regular', false).activePillRadius);

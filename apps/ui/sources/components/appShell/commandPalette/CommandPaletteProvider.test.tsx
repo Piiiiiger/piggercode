@@ -6,6 +6,8 @@ import type { Settings } from '@/sync/domains/settings/settings';
 
 const testState = vi.hoisted(() => ({
     routerPush: vi.fn(),
+    segments: [] as string[],
+    desktopApp: false,
     sessions: {} as Record<string, any>,
     settings: {
         commandPaletteEnabled: true,
@@ -25,7 +27,7 @@ vi.mock('react-native', async () => {
 
 vi.mock('expo-router', async () => {
     const { createExpoRouterMock } = await import('@/dev/testkit/mocks/router');
-    return createExpoRouterMock({ segments: [], router: { push: testState.routerPush } }).module;
+    return createExpoRouterMock({ segments: () => testState.segments, router: { push: testState.routerPush } }).module;
 });
 
 vi.mock('@/modal', async () => {
@@ -95,7 +97,7 @@ vi.mock('@/sync/store/settingsWriters', () => ({
 }));
 
 vi.mock('@/utils/platform/tauri', () => ({
-    isTauriDesktop: () => false,
+    isTauriDesktop: () => testState.desktopApp,
 }));
 
 vi.mock('./buildCommandPaletteCommands', async () => {
@@ -114,6 +116,8 @@ describe('CommandPaletteProvider', () => {
         vi.resetModules();
         vi.clearAllMocks();
         testState.routerPush.mockClear();
+        testState.segments = [];
+        testState.desktopApp = false;
         testState.sessions = {};
         testState.settings = {
             commandPaletteEnabled: true,
@@ -310,6 +314,45 @@ describe('CommandPaletteProvider', () => {
                 draftOrigin: 'ordinary',
             },
         });
+    });
+
+    it('opens a new session in the desktop app by its own key alone while the shortcuts are switched off', async () => {
+        testState.desktopApp = true;
+        vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'Mac', maxTouchPoints: 0 });
+        try {
+            const { renderScreen } = await import('@/dev/testkit');
+            const { CommandPaletteProvider } = await import('./CommandPaletteProvider');
+            await renderScreen(<CommandPaletteProvider><Child /></CommandPaletteProvider>);
+            const press = async (keys: Partial<KeyboardEvent>) => {
+                await act(async () => { window.dispatchEvent(createKeyboardEvent({ key: 'n', code: 'KeyN', ...keys })); });
+            };
+
+            await press({ altKey: true });
+            expect(testState.routerPush).not.toHaveBeenCalled();
+            await press({ metaKey: true });
+            expect(testState.routerPush).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('does not open a second new-session page over the one that is open', async () => {
+        testState.segments = ['(app)', 'new', 'pick', 'machine'];
+        testState.settings = {
+            commandPaletteEnabled: true,
+            keyboardShortcutsV2Enabled: true,
+            keyboardSingleKeyShortcutsEnabled: false,
+            keyboardShortcutOverridesV1: { 'session.new': [{ binding: 'Alt+N' }] },
+            keyboardShortcutDisabledCommandIdsV1: [],
+        };
+        const { renderScreen } = await import('@/dev/testkit');
+        const { CommandPaletteProvider } = await import('./CommandPaletteProvider');
+        await renderScreen(<CommandPaletteProvider><Child /></CommandPaletteProvider>);
+
+        await act(async () => {
+            window.dispatchEvent(createKeyboardEvent({ key: 'n', code: 'KeyN', altKey: true }));
+        });
+        expect(testState.routerPush).not.toHaveBeenCalled();
     });
 
     it('shares the ordinary-entry callback between the palette item and keyboard shortcut', async () => {

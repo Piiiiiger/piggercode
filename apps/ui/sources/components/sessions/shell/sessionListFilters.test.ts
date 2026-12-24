@@ -77,6 +77,25 @@ describe('filterSessionListItemsForHeaderControls', () => {
         ]);
     });
 
+    it('looks a word up in the path the list shows, not in the home folder every path starts with', () => {
+        const items = [
+            activeHeader,
+            sessionItem('app', { name: 'Usage card', path: '/home/dev/code/devtools', homeDir: '/home/dev', host: 'vm' }),
+            sessionItem('notes', { name: 'Exam notes', path: '/home/dev/code/exams', homeDir: '/home/dev', host: 'vm' }),
+        ];
+        const found = (searchQuery: string) => filterSessionListItemsForHeaderControls(items, {
+            searchQuery,
+            selectedTags: [],
+            sessionTags: {},
+            searchableTextBySessionKey: {},
+        }).flatMap((item) => item.type === 'session' ? [item.session.id] : []);
+
+        expect(found('dev')).toEqual(['app']);
+        expect(found('code/exams')).toEqual(['notes']);
+        // A whole path, as copied from a terminal.
+        expect(found('/home/dev/code/exams')).toEqual(['notes']);
+    });
+
     it('keeps only the folders above a match in the path tree', () => {
         const folder = (title: string, treeKey: string, depth: number): SessionListViewItem => ({
             type: 'header', headerKind: 'pathFolder', title, groupKey: treeKey, treeKey, depth, serverId: 'server-a',
@@ -295,13 +314,12 @@ describe('filterSessionListItemsForHeaderControls', () => {
         });
 
         expect(result.map((item) => item.type === 'session' ? item.session.id : item.title)).toEqual([
-            'Active',
             'Inactive',
             'beta',
         ]);
     });
 
-    it('preserves the active controls anchor header instead of the first primary header', () => {
+    it('keeps the first section header, with its controls, when nothing matches', () => {
         const pinnedHeader: Extract<SessionListViewItem, { type: 'header' }> = {
             type: 'header',
             title: 'Pinned',
@@ -332,11 +350,10 @@ describe('filterSessionListItemsForHeaderControls', () => {
             selectedTags: [],
             sessionTags: {},
             searchableTextBySessionKey: {},
-            controlsAnchorKey: 'active',
         });
 
         expect(result.map((item) => item.type === 'session' ? item.session.id : item.title)).toEqual([
-            'Active',
+            'Pinned',
         ]);
     });
 });

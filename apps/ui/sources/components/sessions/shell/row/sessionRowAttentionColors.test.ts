@@ -17,4 +17,14 @@ describe('resolveSessionRowAttentionIndicatorColor', () => {
         expect(standing).not.toBe(resolveSessionRowAttentionIndicatorColor({ indicator: 'unread', theme: lightTheme }));
         expect(standing).not.toBe(resolveSessionRowAttentionIndicatorColor({ indicator: 'action', theme: lightTheme }));
     });
+
+    it('gives everything that waits for the user one colour, and a failure its own', () => {
+        for (const indicator of ['permission', 'action', 'ready', 'unread'] as const) {
+            expect(resolveSessionRowAttentionIndicatorColor({ indicator, theme: lightTheme })).toBe(lightTheme.colors.text.link);
+        }
+        for (const state of ['permission_required', 'action_required', 'ready', 'unread'] as const) {
+            expect(resolveSessionRowAttentionStateColor(state, lightTheme)).toBe(lightTheme.colors.text.link);
+        }
+        expect(resolveSessionRowAttentionIndicatorColor({ indicator: 'failed', theme: lightTheme })).toBe(lightTheme.colors.state.danger.foreground);
+    });
 });

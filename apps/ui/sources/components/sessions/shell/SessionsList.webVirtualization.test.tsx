@@ -624,9 +624,14 @@ describe('SessionsList web virtualization', () => {
             ? { ...item, headerKind: 'active' }
             : item);
         const screen = await renderSessionsList();
-        await act(async () => {
-            screen.findByTestId('session-list-search-trigger')?.props.onPress?.({ stopPropagation: vi.fn() });
-        });
+        const { useSessionListSearch } = await import('./sessionListSearchHost');
+        let openSearch: ReturnType<typeof useSessionListSearch> = null;
+        const Bar = () => {
+            openSearch = useSessionListSearch();
+            return null;
+        };
+        await renderScreen(<Bar />);
+        await act(async () => { (openSearch as (() => void) | null)?.(); });
         const input = screen.findByTestId('session-list-search-input');
         expect(input).toBeTruthy();
         await act(async () => { input?.props.onChangeText?.('no-matching-session'); });

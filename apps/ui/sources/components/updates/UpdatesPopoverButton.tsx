@@ -3,6 +3,7 @@ import { Platform, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
+import { IconAction, type IconActionProps } from '@/components/ui/buttons/IconAction';
 import { ActivitySpinner, iconMatchedSpinnerSize } from '@/components/ui/feedback/ActivitySpinner';
 import { Icon, ICON_SIZE, type IconName } from '@/components/ui/icons/Icon';
 import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
@@ -89,6 +90,12 @@ function readWebRect(event: unknown): WebRect | null {
     return target?.getBoundingClientRect?.() ?? null;
 }
 
+type UpdatesEntryProps = Pick<IconActionProps, 'size' | 'hitSlop' | 'tooltipPlacement'> & Readonly<{
+    variant: 'icon' | 'header';
+    iconSize?: number;
+    testID?: string;
+}>;
+
 /**
  * The Updates entry in chrome. It reads only the stable summary; the detail model mounts inside the
  * open popover. `icon` is the compact mark with a count that sits among the chrome's other icons (the
@@ -97,13 +104,7 @@ function readWebRect(event: unknown): WebRect | null {
  * tooltip. `header` is the phone Home header's entry and pushes Settings › Updates instead of opening
  * a popover. Hidden when there is nothing to act on.
  */
-export const UpdatesPopoverButton = React.memo(function UpdatesPopoverButton(props: Readonly<{
-    summary: UpdatesSummary;
-    variant: 'icon' | 'header';
-    buttonSize?: number;
-    iconSize?: number;
-    testID?: string;
-}>) {
+export const UpdatesPopoverButton = React.memo(function UpdatesPopoverButton(props: UpdatesEntryProps & Readonly<{ summary: UpdatesSummary }>) {
     const { theme } = useUnistyles();
     const router = useRouter();
     const anchorRef = React.useRef<View>(null);
@@ -126,19 +127,16 @@ export const UpdatesPopoverButton = React.memo(function UpdatesPopoverButton(pro
         ? <ActivitySpinner size={iconMatchedSpinnerSize(size)} color={color} />
         : <Icon name={(copy?.icon ?? 'hard-drive-download') as IconName} size={size} color={color} />;
 
-    const buttonSize = props.buttonSize ?? 28;
     const trigger = props.variant === 'icon' ? (
-        <PressableSurface
+        <IconAction
             testID={props.testID ?? `updates.entry.${props.variant}`}
-            accessibilityRole="button"
             accessibilityLabel={copy?.a11y ?? t('updates.title')}
             accessibilityState={{ expanded: open }}
-            webTooltip={copy?.label}
-            tooltipPlacement="bottom"
-            hitSlop={8}
-            focusRingRadius={buttonSize / 2}
+            active={open}
+            size={props.size ?? 'sm'}
+            hitSlop={props.hitSlop ?? 8}
+            tooltipPlacement={props.tooltipPlacement ?? 'bottom'}
             onPress={onPress}
-            style={[styles.railButton, { width: buttonSize, height: buttonSize, borderRadius: buttonSize / 2 }]}
         >
             <View style={styles.railGlyph}>
                 {mark(props.iconSize ?? ICON_SIZE.sm, copy?.warning ? theme.colors.state.warning.foreground : theme.colors.state.info.foreground)}
@@ -146,7 +144,7 @@ export const UpdatesPopoverButton = React.memo(function UpdatesPopoverButton(pro
                     <TabBadge variant="count" tone={copy.warning ? 'alert' : 'neutral'} value={copy.count} style={styles.railBadge} />
                 ) : null}
             </View>
-        </PressableSurface>
+        </IconAction>
     ) : (
         <PressableSurface
             testID={props.testID ?? `updates.entry.${props.variant}`}
@@ -180,7 +178,7 @@ export const UpdatesPopoverButton = React.memo(function UpdatesPopoverButton(pro
                     anchorRef={anchorRef}
                     anchor={webAnchorRect ? { kind: 'rect', rect: webAnchorRect, coordinateSpace: 'window' } : undefined}
                     boundaryRef={null}
-                    placement="bottom"
+                    placement="auto-vertical"
                     edgePadding={{ horizontal: 12, vertical: 12 }}
                     portal={{ web: { target: 'body' }, native: true, matchAnchorWidth: false, anchorAlign: 'end' }}
                     maxWidthCap={420}
@@ -213,10 +211,6 @@ const styles = StyleSheet.create((theme) => ({
     pillPressable: {
         borderRadius: 8,
     },
-    railButton: {
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
     railGlyph: {
         position: 'relative',
         alignItems: 'center',
@@ -247,12 +241,7 @@ const styles = StyleSheet.create((theme) => ({
 }));
 
 /** Chrome mount point: reads the summary itself, so hosts pass no update plumbing. */
-export const UpdatesEntry = React.memo(function UpdatesEntry(props: Readonly<{
-    variant: 'icon' | 'header';
-    buttonSize?: number;
-    iconSize?: number;
-    testID?: string;
-}>) {
+export const UpdatesEntry = React.memo(function UpdatesEntry(props: UpdatesEntryProps) {
     const summary = useSharedUpdatesSummary();
     return <UpdatesPopoverButton summary={summary} {...props} />;
 });

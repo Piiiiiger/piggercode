@@ -5,7 +5,7 @@ import type { SessionListRenderableSession } from './sessionListRenderable';
 import type { SessionListViewItem } from './sessionListViewData';
 
 /** The agent (CLI) a session runs, as the list's agent picker groups it. */
-export function resolveSessionListAgentId(session: SessionListRenderableSession): AgentId {
+export function resolveSessionListAgentId(session: Pick<SessionListRenderableSession, 'metadata'>): AgentId {
     return inferAgentIdFromSessionMetadata(session.metadata);
 }
 

@@ -54,6 +54,11 @@ import { resolveBootCredentials } from '@/boot/resolveBootCredentials';
 import { runAppBootSequence, type AppBootReadyState } from '@/boot/runAppBootSequence';
 import { installTauriMcpBridgeOnce } from '@/desktop/mcp/maybeInstallTauriMcpBridge';
 import { DesktopShellUpdateIndicatorHost } from '@/components/navigation/shell/desktopChrome/DesktopShellUpdateIndicatorHost';
+import {
+    DESKTOP_WINDOW_CONTROLS_INSET_PX,
+    DESKTOP_WINDOW_CONTROLS_SLOT_MIN_HEIGHT_PX,
+    WINDOW_BAR_HEIGHT_PX,
+} from '@/components/navigation/shell/desktopChrome/desktopChromeMetrics';
 import { DesktopShellWindowControlsHost } from '@/components/navigation/shell/desktopChrome/DesktopShellWindowControlsHost';
 import { useResolvedDesktopWindowControls } from '@/components/navigation/shell/desktopChrome/useResolvedDesktopWindowControls';
 import { resolveAppShellChromeHost } from '@/components/appShell/resolveAppShellChromeHost';
@@ -851,12 +856,12 @@ function DesktopFallbackShellChrome(props: Readonly<{
             pointerEvents="box-none"
             style={{
                 position: 'absolute',
-                top: props.safeArea.top + 12,
-                left: props.safeArea.left + 16,
+                top: props.safeArea.top + (WINDOW_BAR_HEIGHT_PX - DESKTOP_WINDOW_CONTROLS_SLOT_MIN_HEIGHT_PX) / 2,
+                left: props.safeArea.left + DESKTOP_WINDOW_CONTROLS_INSET_PX,
                 zIndex: 10,
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 10,
+                gap: 8,
             }}
             testID="desktop-fallback-shell-chrome"
         >

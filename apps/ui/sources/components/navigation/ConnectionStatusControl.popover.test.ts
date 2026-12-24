@@ -599,13 +599,8 @@ describe('ConnectionStatusControl (native popover config)', () => {
             const screen = await renderScreen(React.createElement(ConnectionStatusControl, { variant: 'sidebar' }));
             tree = screen.tree;
 
-            const textNodes = tree!.findAllByType('Text' as any);
-            const allText = textNodes
-                .map((node: any) => String(node.props.children ?? ''))
-                .join('\n');
-
             expect(profiles.getActiveServerId()).toBe('srv_identity_active');
-            expect(allText).toContain('Identity Server');
+            expect(screen.findByTestId('connection-status-button')!.props.accessibilityLabel).toContain('Identity Server');
 
             await act(async () => {
                 tree?.unmount();

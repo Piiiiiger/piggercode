@@ -88,6 +88,8 @@ import {
     SESSION_COPY_DEBUG_INFORMATION_MENU_ITEM_ID,
 } from '@/components/sessions/debug/sessionDebugMenuItem';
 import { sessionExplorerIconInset } from './explorer/sessionExplorerLayout';
+import { SessionOverviewRowContent } from './overview/SessionOverviewRowContent';
+import type { SessionOverviewGroup } from './overview/sessionOverviewGroupIds';
 
 const SESSION_LIST_MINIMAL_IDENTITY_GAP = 8;
 const CONTEXT_MENU_PRESS_SUPPRESSION_TIMEOUT_MS = 600;
@@ -154,6 +156,7 @@ export type SessionItemProps = SessionItemBaseProps & Readonly<{
 }>;
 
 type SessionItemRenderProps = Omit<SessionItemBaseProps, 'activityTimeMode' | 'subtitleOverride'> & Readonly<{
+    overviewGroup: SessionOverviewGroup | null;
     sessionStatus: SessionStatus;
     sessionNameResolved: string;
     sessionSubtitle: string;
@@ -261,6 +264,30 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
     sessionItemTreeSelected: {
         borderColor: theme.colors.surface.selected,
+    },
+    // A row of the groups above the explorer: two lines of its own type where it has them, no card around it.
+    overviewItemContainer: {
+        marginHorizontal: 8,
+        borderRadius: 6,
+        overflow: 'hidden',
+    },
+    overviewItem: {
+        minHeight: 30,
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 10,
+        paddingVertical: 3,
+        borderRadius: 6,
+    },
+    overviewItemTwoLines: {
+        paddingVertical: 5,
+    },
+    overviewItemPhone: {
+        minHeight: 52,
+        paddingVertical: 7,
+    },
+    rowHovered: {
+        backgroundColor: theme.colors.surface.pressed,
     },
     sessionItemSelected: {
         backgroundColor: theme.colors.surface.selected,
@@ -501,7 +528,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'flex-end',
-        gap: 2,
+        gap: 6,
         flexShrink: 1,
         minWidth: 0,
     },
@@ -823,6 +850,7 @@ const SessionItemContent = React.memo(
         onNativeContextMenuOpenChange,
         folderDepth,
         treeRow = false,
+        overviewGroup,
         onMoveDown,
         onMoveToFolder,
         onMoveToWorkspaceRoot,
@@ -1354,6 +1382,7 @@ const SessionItemContent = React.memo(
             isSessionActive: resolvedSession.active === true,
             attentionState: rowAttentionState,
             titleTone: rowPresentation.titleTone,
+            needsUser: overviewGroup === 'needsYou',
         });
         const sessionTitleColor = theme.colors.text[sessionTitleColorRole];
         const sessionTitleStyle = [
@@ -1401,14 +1430,206 @@ const SessionItemContent = React.memo(
             </View>
         );
 
+        /** The row's own marks beside its title: where it runs, a draft, a reminder. */
+        const titleMarks = (
+            <>
+                {showServerBadge && serverName ? (
+                    <View style={styles.serverBadgeContainer}>
+                        <Text style={styles.serverBadgeText} numberOfLines={1}>
+                            {serverName}
+                        </Text>
+                    </View>
+                ) : null}
+                {draft ? (
+                    <View
+                        testID={`session-list-draft-indicator:${resolvedSession.id}`}
+                        accessible={true}
+                        accessibilityRole="text"
+                        accessibilityLabel={draft.preview ? `${t('sessionDrafts.badge')}, ${draft.preview}` : t('sessionDrafts.badge')}
+                        accessibilityHint={t('sessionDrafts.continueEditing')}
+                        style={[
+                            styles.draftBadge,
+                            compact ? styles.draftBadgeCompact : null,
+                            isMinimal ? styles.draftBadgeMinimal : null,
+                        ]}
+                    >
+                        <Icon name="pencil-simple" size={compact ? 10 : 11} color={theme.colors.text.secondary} />
+                        {!isMinimal ? (
+                            <Text style={styles.draftBadgeText} numberOfLines={1}>
+                                {t('sessionDrafts.badge')}
+                            </Text>
+                        ) : null}
+                    </View>
+                ) : null}
+                {reminder ? (
+                    <View
+                        testID={`session-list-reminder-indicator:${resolvedSession.id}`}
+                        accessible={true}
+                        accessibilityRole="text"
+                        accessibilityLabel={`${t(reminder.state === 'due' ? 'sessionsList.reminders.due' : 'sessionsList.reminders.title')}, ${formatSessionAttentionReminderDateTime(reminder.remindAt, Date.now())}`}
+                        style={[
+                            styles.reminderIndicator,
+                            compact ? styles.reminderIndicatorCompact : null,
+                        ]}
+                    >
+                        <Icon
+                            name="clock"
+                            size={compact ? 11 : 12}
+                            color={reminder.state === 'due' ? theme.colors.accent.orange : theme.colors.text.secondary}
+                        />
+                    </View>
+                ) : null}
+            </>
+        );
+        const rowActions = showRowActions ? (
+            <View style={styles.rowActionsRow}>
+                {showReorderHandle && reorderHandleGesture ? (
+                    <GestureDetector gesture={reorderHandleGesture}>
+                        <View
+                            testID="session-item-reorder-handle"
+                            style={styles.rowActionButton}
+                            onPointerDown={isWeb ? suppressNextRowPressTemporarily : undefined}
+                            onPointerUp={isWeb ? suppressNextRowPressTemporarily : undefined}
+                            onPointerCancel={isWeb ? suppressNextRowPressTemporarily : undefined}
+                        >
+                            <Icon name="list" size={16} color={rowActionIconColor} />
+                        </View>
+                    </GestureDetector>
+                ) : null}
+                {showTagAction ? (
+                    tagMenuEverOpened || Platform.OS === 'web' ? (
+                        <DropdownMenu
+                            open={tagMenuOpen}
+                            onOpenChange={(next) => {
+                                setTagMenuOpen(next);
+                                if (next) setTagMenuEverOpened(true);
+                            }}
+                            items={tagMenuItems}
+                            onSelect={handleTagMenuSelect}
+                            onCreateItem={handleTagMenuCreate}
+                            createItemDisplay={(query) => ({
+                                title: `${t('dropdown.createItem.prefix')} ${query}`,
+                                leftGap: 8,
+                                rowContainerStyle: { paddingVertical: 6 },
+                                titleStyle: { fontSize: 14, lineHeight: 20 },
+                                titleNode: (
+                                    <>
+                                        {t('dropdown.createItem.prefix')}
+                                        <RNText style={styles.tagChipInlineText} numberOfLines={1}>
+                                            {query}
+                                        </RNText>
+                                    </>
+                                ),
+                                icon: <Icon name="plus" size={16} color={rowActionIconColor} />,
+                            })}
+                            placement="left"
+                            variant="slim"
+                            search={true}
+                            searchPlaceholder={t('sessionTags.searchOrAddPlaceholder')}
+                            emptyLabel={null}
+                            showCategoryTitles={false}
+                            matchTriggerWidth={false}
+                            maxWidthCap={220}
+                            popoverPortalWebTarget="body"
+                            trigger={({ toggle }) => (
+                                <Pressable
+                                    testID="session-item-tag-action"
+                                    style={styles.rowActionButton}
+                                    onPress={(e) => {
+                                        stopRowPressPropagation(e);
+                                        setTagMenuEverOpened(true);
+                                        toggle();
+                                    }}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={t('sessionTags.editTagsLabel')}
+                                    hitSlop={8}
+                                >
+                                    <TagIcon size={14} color={rowActionIconColor} />
+                                </Pressable>
+                            )}
+                        />
+                    ) : (
+                        <Pressable
+                            testID="session-item-tag-action"
+                            style={styles.rowActionButton}
+                            onPress={(e) => {
+                                stopRowPressPropagation(e);
+                                setTagMenuEverOpened(true);
+                                setTagMenuOpen(true);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={t('sessionTags.editTagsLabel')}
+                            hitSlop={8}
+                        >
+                            <TagIcon size={14} color={rowActionIconColor} />
+                        </Pressable>
+                    )
+                ) : null}
+                {supportsPin ? (
+                    <Pressable
+                        style={styles.rowActionButton}
+                        onPress={(e) => {
+                            stopRowPressPropagation(e);
+                            handleTogglePinnedAction();
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={pinned ? t('sessionInfo.unpinSession') : t('sessionInfo.pinSession')}
+                        hitSlop={8}
+                    >
+                        {pinned ? (
+                            <PinSlashIcon size={14} color={rowActionIconColor} />
+                        ) : (
+                            <PinIcon size={14} color={rowActionIconColor} />
+                        )}
+                    </Pressable>
+                ) : null}
+                {moreMenuItems.length > 0 ? (
+                    <SessionRowMoreDropdownMenu
+                        sessionId={resolvedSession.id}
+                        session={resolvedSession}
+                        serverId={serverId ?? null}
+                        open={moreMenuOpen}
+                        onOpenChange={setMoreMenuOpen}
+                        baseItems={moreMenuItems}
+                        onSelect={handleMoreMenuSelect}
+                        iconColor={rowActionIconColor}
+                        stopRowPressPropagation={stopRowPressPropagation}
+                    />
+                ) : null}
+            </View>
+        ) : null;
+
+        const titleLoadingPlaceholder = isSessionIdentityLoading ? (
+            <Animated.View
+                testID={`session-list-title-loading-${resolvedSession.id}`}
+                style={[
+                    identityTitleLoadingStyle,
+                    { opacity: identitySkeletonOpacity },
+                ]}
+            />
+        ) : null;
+        const copiedPill = (
+            <CopiedPill
+                visible={copyFeedback.isCopied(resolvedSession.id)}
+                testID={`session-item-copy-debug-feedback:${resolvedSession.id}`}
+            />
+        );
+        const isRowSelected = selected === true || rowSelection.isSelected;
+
         const itemContent = (
             <Pressable
                 testID={`session-list-item-${resolvedSession.id}`}
                 accessibilityActions={accessibilityActions}
-                accessibilityState={{ selected: Boolean(selected || rowSelection.isSelected) }}
+                accessibilityState={{ selected: isRowSelected }}
                 onAccessibilityAction={accessibilityActions.length > 0 ? handleAccessibilityAction : undefined}
                 onLayout={sourceTagChips.length > 0 ? handleRowLayout : undefined}
-                style={[
+                style={overviewGroup ? [
+                    styles.overviewItem,
+                    overviewGroup === 'needsYou' ? styles.overviewItemTwoLines : null,
+                    isTablet ? null : styles.overviewItemPhone,
+                    isRowHovered ? styles.rowHovered : null,
+                    isRowSelected ? styles.sessionItemSelected : null,
+                ] : [
                     styles.sessionItem,
                     isFirst && !treeRow ? styles.sessionItemFirst : null,
                     isLast && !treeRow ? styles.sessionItemLast : null,
@@ -1416,8 +1637,9 @@ const SessionItemContent = React.memo(
                     isMinimal ? styles.sessionItemMinimal : null,
                     useReadableNativePhoneMinimalRow ? styles.sessionItemMinimalNativePhone : null,
                     treeRow ? styles.sessionItemTree : null,
-                    selected || rowSelection.isSelected ? styles.sessionItemSelected : null,
-                    treeRow && (selected || rowSelection.isSelected) ? styles.sessionItemTreeSelected : null,
+                    treeRow && isRowHovered ? styles.rowHovered : null,
+                    isRowSelected ? styles.sessionItemSelected : null,
+                    treeRow && isRowSelected ? styles.sessionItemTreeSelected : null,
                     embedded && !embeddedIsLast ? styles.embeddedSeparator : null,
                 ]}
                 onPress={handleRowPress}
@@ -1431,6 +1653,29 @@ const SessionItemContent = React.memo(
                 onPressOut={enableLongPressContextMenu ? clearContextMenuPressInTimer : undefined}
                 onLongPress={enableLongPressContextMenu ? openContextMenuFromLongPress : undefined}
             >
+                {overviewGroup ? (
+                    <SessionOverviewRowContent
+                        group={overviewGroup}
+                        session={resolvedSession}
+                        phone={!isTablet}
+                        title={sessionNameResolved}
+                        titleColor={sessionTitleColor}
+                        titlePlaceholder={titleLoadingPlaceholder}
+                        titleMarks={titleMarks}
+                        selected={isRowSelected}
+                        presentation={rowPresentation}
+                        status={sessionStatus}
+                        reminderDue={reminder?.state === 'due'}
+                        projectName={sessionSubtitle}
+                        timeLabel={activityTimeLabel}
+                        runningSince={activityRunningSince}
+                        identityDisplay={resolvedSessionListIdentityDisplay}
+                        identityMonochrome={shouldRenderAvatarMonochrome}
+                        animationEnabled={attentionIndicatorAnimationEnabled}
+                        actions={rowActions}
+                        note={copiedPill}
+                    />
+                ) : (<>
                 {shouldRenderSessionListIdentity || shouldRenderSelectionCheckbox ? (
                     <View
                         style={[
@@ -1500,15 +1745,7 @@ const SessionItemContent = React.memo(
                     ]}
                 >
                     <View style={styles.sessionTitleRow}>
-                        {isSessionIdentityLoading ? (
-                            <Animated.View
-                                testID={`session-list-title-loading-${resolvedSession.id}`}
-                                style={[
-                                    identityTitleLoadingStyle,
-                                    { opacity: identitySkeletonOpacity },
-                                ]}
-                            />
-                        ) : (
+                        {titleLoadingPlaceholder ?? (
                             <Text
                                 style={sessionTitleStyle}
                                 numberOfLines={1}
@@ -1516,52 +1753,7 @@ const SessionItemContent = React.memo(
                                 {sessionNameResolved}
                             </Text>
                         )}
-                        {showServerBadge && serverName ? (
-                            <View style={styles.serverBadgeContainer}>
-                                <Text style={styles.serverBadgeText} numberOfLines={1}>
-                                    {serverName}
-                                </Text>
-                            </View>
-                        ) : null}
-                        {draft ? (
-                            <View
-                                testID={`session-list-draft-indicator:${resolvedSession.id}`}
-                                accessible={true}
-                                accessibilityRole="text"
-                                accessibilityLabel={draft.preview ? `${t('sessionDrafts.badge')}, ${draft.preview}` : t('sessionDrafts.badge')}
-                                accessibilityHint={t('sessionDrafts.continueEditing')}
-                                style={[
-                                    styles.draftBadge,
-                                    compact ? styles.draftBadgeCompact : null,
-                                    isMinimal ? styles.draftBadgeMinimal : null,
-                                ]}
-                            >
-                                <Icon name="pencil-simple" size={compact ? 10 : 11} color={theme.colors.text.secondary} />
-                                {!isMinimal ? (
-                                    <Text style={styles.draftBadgeText} numberOfLines={1}>
-                                        {t('sessionDrafts.badge')}
-                                    </Text>
-                                ) : null}
-                            </View>
-                        ) : null}
-                        {reminder ? (
-                            <View
-                                testID={`session-list-reminder-indicator:${resolvedSession.id}`}
-                                accessible={true}
-                                accessibilityRole="text"
-                                accessibilityLabel={`${t(reminder.state === 'due' ? 'sessionsList.reminders.due' : 'sessionsList.reminders.title')}, ${formatSessionAttentionReminderDateTime(reminder.remindAt, Date.now())}`}
-                                style={[
-                                    styles.reminderIndicator,
-                                    compact ? styles.reminderIndicatorCompact : null,
-                                ]}
-                            >
-                                <Icon
-                                    name="clock"
-                                    size={compact ? 11 : 12}
-                                    color={reminder.state === 'due' ? theme.colors.accent.orange : theme.colors.text.secondary}
-                                />
-                            </View>
-                        ) : null}
+                        {titleMarks}
                     </View>
 
                     {draft && !compact && draft.preview ? (
@@ -1652,127 +1844,8 @@ const SessionItemContent = React.memo(
                     onPointerLeave={isWeb ? handleActionsHoverOut : undefined}
                 >
                     {showInlineTagChips ? renderTagChipRow('inline') : null}
-                    <CopiedPill
-                        visible={copyFeedback.isCopied(resolvedSession.id)}
-                        testID={`session-item-copy-debug-feedback:${resolvedSession.id}`}
-                    />
-                    {showRowActions ? (
-                        <View style={styles.rowActionsRow}>
-                            {showReorderHandle && reorderHandleGesture ? (
-                                <GestureDetector gesture={reorderHandleGesture}>
-                                    <View
-                                        testID="session-item-reorder-handle"
-                                        style={styles.rowActionButton}
-                                        onPointerDown={isWeb ? suppressNextRowPressTemporarily : undefined}
-                                        onPointerUp={isWeb ? suppressNextRowPressTemporarily : undefined}
-                                        onPointerCancel={isWeb ? suppressNextRowPressTemporarily : undefined}
-                                    >
-                                        <Icon name="list" size={16} color={rowActionIconColor} />
-                                    </View>
-                                </GestureDetector>
-                            ) : null}
-                            {showTagAction ? (
-                                tagMenuEverOpened || Platform.OS === 'web' ? (
-                                    <DropdownMenu
-                                        open={tagMenuOpen}
-                                        onOpenChange={(next) => {
-                                            setTagMenuOpen(next);
-                                            if (next) setTagMenuEverOpened(true);
-                                        }}
-                                        items={tagMenuItems}
-                                        onSelect={handleTagMenuSelect}
-                                        onCreateItem={handleTagMenuCreate}
-                                        createItemDisplay={(query) => ({
-                                            title: `${t('dropdown.createItem.prefix')} ${query}`,
-                                            leftGap: 8,
-                                            rowContainerStyle: { paddingVertical: 6 },
-                                            titleStyle: { fontSize: 14, lineHeight: 20 },
-                                            titleNode: (
-                                                <>
-                                                    {t('dropdown.createItem.prefix')}
-                                                    <RNText style={styles.tagChipInlineText} numberOfLines={1}>
-                                                        {query}
-                                                    </RNText>
-                                                </>
-                                            ),
-                                            icon: <Icon name="plus" size={16} color={rowActionIconColor} />,
-                                        })}
-                                        placement="left"
-                                        variant="slim"
-                                        search={true}
-                                        searchPlaceholder={t('sessionTags.searchOrAddPlaceholder')}
-                                        emptyLabel={null}
-                                        showCategoryTitles={false}
-                                        matchTriggerWidth={false}
-                                        maxWidthCap={220}
-                                        popoverPortalWebTarget="body"
-                                        trigger={({ toggle }) => (
-                                            <Pressable
-                                                testID="session-item-tag-action"
-                                                style={styles.rowActionButton}
-                                                onPress={(e) => {
-                                                    stopRowPressPropagation(e);
-                                                    setTagMenuEverOpened(true);
-                                                    toggle();
-                                                }}
-                                                accessibilityRole="button"
-                                                accessibilityLabel={t('sessionTags.editTagsLabel')}
-                                                hitSlop={8}
-                                            >
-                                                <TagIcon size={14} color={rowActionIconColor} />
-                                            </Pressable>
-                                        )}
-                                    />
-                                ) : (
-                                    <Pressable
-                                        testID="session-item-tag-action"
-                                        style={styles.rowActionButton}
-                                        onPress={(e) => {
-                                            stopRowPressPropagation(e);
-                                            setTagMenuEverOpened(true);
-                                            setTagMenuOpen(true);
-                                        }}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={t('sessionTags.editTagsLabel')}
-                                        hitSlop={8}
-                                    >
-                                        <TagIcon size={14} color={rowActionIconColor} />
-                                    </Pressable>
-                                )
-                            ) : null}
-                            {supportsPin ? (
-                                <Pressable
-                                    style={styles.rowActionButton}
-                                    onPress={(e) => {
-                                        stopRowPressPropagation(e);
-                                        handleTogglePinnedAction();
-                                    }}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={pinned ? t('sessionInfo.unpinSession') : t('sessionInfo.pinSession')}
-                                    hitSlop={8}
-                                >
-                                    {pinned ? (
-                                        <PinSlashIcon size={14} color={rowActionIconColor} />
-                                    ) : (
-                                        <PinIcon size={14} color={rowActionIconColor} />
-                                    )}
-                                </Pressable>
-                            ) : null}
-                            {moreMenuItems.length > 0 ? (
-                                <SessionRowMoreDropdownMenu
-                                    sessionId={resolvedSession.id}
-                                    session={resolvedSession}
-                                    serverId={serverId ?? null}
-                                    open={moreMenuOpen}
-                                    onOpenChange={setMoreMenuOpen}
-                                    baseItems={moreMenuItems}
-                                    onSelect={handleMoreMenuSelect}
-                                    iconColor={rowActionIconColor}
-                                    stopRowPressPropagation={stopRowPressPropagation}
-                                />
-                            ) : null}
-                        </View>
-                    ) : showTrailingAttentionIndicator || showTrailingActivityTime ? (
+                    {copiedPill}
+                    {rowActions ?? (showTrailingAttentionIndicator || showTrailingActivityTime ? (
                         <View style={styles.trailingMetaRow}>
                             {showTrailingAttentionIndicator ? (
                                 <SessionRowAttentionIndicator
@@ -1801,19 +1874,20 @@ const SessionItemContent = React.memo(
                                 </Text>
                             ) : null}
                         </View>
-                    ) : null}
+                    ) : null)}
                 </View>
+                </>)}
             </Pressable>
         );
 
         const containerStyles = [
-            embedded ? styles.sessionItemContainerEmbedded : styles.sessionItemContainer,
+            embedded ? styles.sessionItemContainerEmbedded : overviewGroup ? styles.overviewItemContainer : styles.sessionItemContainer,
             !embedded && treeRow
                 ? [styles.sessionItemContainerTree, { marginLeft: sessionExplorerIconInset(folderDepth ?? 0) - SESSION_TREE_ROW_LEADING_INSET }]
                 : !embedded && normalizedFolderDepth > 0
                     ? { marginLeft: SESSION_FOLDER_ROW_CHROME_INDENT_BASE + normalizedFolderDepth * SESSION_FOLDER_ROW_CHROME_INDENT_STEP }
                     : null,
-            embedded || treeRow
+            embedded || treeRow || overviewGroup
                 ? null
                 : isSingle
                     ? styles.sessionItemContainerSingle
@@ -1957,6 +2031,7 @@ function SessionItemFromRowModel(props: SessionItemProps & { rowModel: SessionLi
             compactMinimal={itemProps.compactMinimal ?? rowModel.compactMinimal}
             folderDepth={itemProps.folderDepth ?? rowModel.folder.depth}
             treeRow={itemProps.treeRow ?? rowModel.folder.tree}
+            overviewGroup={rowModel.overviewGroup}
             sessionStatus={rowModel.status}
             sessionNameResolved={rowModel.title}
             sessionSubtitle={itemProps.subtitleOverride ?? rowModel.subtitle}

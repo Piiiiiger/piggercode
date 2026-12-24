@@ -3,7 +3,9 @@ import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useUnistyles } from 'react-native-unistyles';
 
+import type { TerminalPasteOutcome } from '@/components/sessions/terminal/embeddedTerminalRendererHandle';
 import { encodeChunkedEnvelope, decodeChunkedEnvelope } from '@/components/ui/webview/bridge/chunkedBridge';
+import { readClipboardText } from '@/utils/ui/clipboard';
 
 import { buildXtermTheme } from '../xtermTheme';
 import { buildXtermWebViewHtml } from './xtermWebViewHtml';
@@ -19,6 +21,7 @@ export type XtermWebViewSurfaceHandle = Readonly<{
     clear: () => void;
     reset: () => void;
     focus: () => void;
+    pasteFromClipboard: () => Promise<TerminalPasteOutcome>;
 }>;
 
 export type XtermWebViewSurfaceProps = Readonly<{
@@ -29,6 +32,8 @@ export type XtermWebViewSurfaceProps = Readonly<{
     fontSize: number;
     lineHeightPx: number;
     bridgeMaxChunkBytes?: number;
+    /** A thin frame around the terminal; not where the terminal is the page. */
+    framed?: boolean;
     testID?: string;
 }>;
 
@@ -109,6 +114,17 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
                     if (!readyRef.current) return;
                     postEnvelope({ v: 1, type: 'focus', payload: {} });
                 },
+                pasteFromClipboard: async () => {
+                    const connected = () => readyRef.current && inputEnabledRef.current;
+                    if (!connected()) return 'not_connected';
+                    const text = await readClipboardText();
+                    if (text === null) return 'refused';
+                    if (!text) return 'empty';
+                    if (!connected()) return 'not_connected';
+                    // xterm pastes it: line ends as a terminal types them, and marked as a paste for a program that asks.
+                    postEnvelope({ v: 1, type: 'paste', payload: { data: text } });
+                    return 'pasted';
+                },
             }),
             [flushPendingWrite, postEnvelope, requestNativeFocus],
         );
@@ -148,7 +164,10 @@ export const XtermWebViewSurface = React.forwardRef<XtermWebViewSurfaceHandle, X
         return (
             <View
                 testID={props.testID}
-                style={{ flex: 1, minHeight: 0, minWidth: 0, borderWidth: 1, borderColor: theme.colors.border.default, borderRadius: 10, overflow: 'hidden' }}
+                style={[
+                    { flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' },
+                    props.framed === false ? null : { borderWidth: 1, borderColor: theme.colors.border.default, borderRadius: 10 },
+                ]}
             >
                 <WebView
                     ref={webViewRef}

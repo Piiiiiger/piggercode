@@ -76,7 +76,7 @@ describe('InboxPopoverButton', () => {
         const screen = await renderScreen(
             <InboxPopoverButton
                 summary={{ hasContent: true }}
-                buttonSize={32}
+                size="sm"
                 iconSize={18}
                 testID="test-inbox-trigger"
             />,
@@ -84,7 +84,7 @@ describe('InboxPopoverButton', () => {
 
         expect(capture.contentModelMounts).toBe(0);
         expect(capture.activeContentModels).toBe(0);
-        expect(screen.findByTestId('test-inbox-trigger')?.props.accessibilityState).toEqual({ expanded: false });
+        expect(screen.findByTestId('test-inbox-trigger')?.props.accessibilityState).toMatchObject({ expanded: false });
         await act(async () => {
             await screen.findByTestId('test-inbox-trigger')?.props.onPress({
                 currentTarget: {
@@ -93,12 +93,12 @@ describe('InboxPopoverButton', () => {
             });
         });
 
-        expect(screen.findByTestId('test-inbox-trigger')?.props.accessibilityState).toEqual({ expanded: true });
+        expect(screen.findByTestId('test-inbox-trigger')?.props.accessibilityState).toMatchObject({ expanded: true });
         expect(capture.contentModelMounts).toBeGreaterThan(0);
         expect(capture.activeContentModels).toBe(1);
         expect(capture.popoverProps).toMatchObject({
             open: true,
-            placement: 'bottom',
+            placement: 'auto-vertical',
             boundaryRef: null,
             maxWidthCap: 420,
             maxHeightCap: 560,
@@ -112,7 +112,7 @@ describe('InboxPopoverButton', () => {
         expect(openInbox).toHaveBeenCalledTimes(1);
         expect(screen.findAllByType('Popover' as never)).toHaveLength(0);
         expect(capture.activeContentModels).toBe(0);
-        expect(screen.findByTestId('test-inbox-trigger')?.props.accessibilityState).toEqual({ expanded: false });
+        expect(screen.findByTestId('test-inbox-trigger')?.props.accessibilityState).toMatchObject({ expanded: false });
     });
 
     it('lets Inbox item navigation dismiss the popover without changing the model owner', async () => {
@@ -124,7 +124,7 @@ describe('InboxPopoverButton', () => {
         const screen = await renderScreen(
             <InboxPopoverButton
                 summary={{ hasContent: false }}
-                buttonSize={32}
+                size="sm"
                 iconSize={18}
             />,
         );

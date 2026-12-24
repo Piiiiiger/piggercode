@@ -571,6 +571,25 @@ describe('/session/[id]/info', () => {
         expect(screen.root.findAll((node) => node.props?.copy === 'piggercode self update').length).toBe(0);
     });
 
+    it('explains what this app does with a session that runs in its own terminal', async () => {
+        const footers = async (metadata: Record<string, unknown>) => {
+            mockSession = {
+                id: 'session-1234567890abcdef',
+                active: true,
+                accessLevel: null,
+                createdAt: 100,
+                updatedAt: 200,
+                seq: 1,
+                metadata,
+            };
+            const screen = await renderInfoScreen();
+            return screen.findAllByType('ItemGroup' as never).map((group) => group.props.footer);
+        };
+
+        expect(await footers({ nativeTerminal: true })).toContain('sessionNativeTerminal.aboutBody');
+        expect(await footers({})).not.toContain('sessionNativeTerminal.aboutBody');
+    });
+
     it('normalizes the route id before looking up the session', async () => {
         mockSessionId = ['session-2 '] as any;
         await renderInfoScreen();

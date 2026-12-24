@@ -5,7 +5,6 @@ import { useIsFocused } from '@react-navigation/native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { SessionGettingStartedGuidance } from '@/components/sessions/guidance/SessionGettingStartedGuidance';
 import { SessionsListStorageChrome } from '@/components/sessions/shell/SessionsListStorageChrome';
-import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import type { SessionListStorageFilter } from '@/sync/domains/session/sessionStorageKind';
 import {
     useVisibleSessionListPaneState,
@@ -114,7 +113,6 @@ const ActiveSessionsListPaneStateSubscriber = React.memo((props: Readonly<{
 const SessionsListWrapperContent = React.memo((props: { pathname: string; surfaceRoutePathname: string }) => {
     const { theme } = useUnistyles();
     const isFocused = useIsFocused();
-    const directSessionsEnabled = useFeatureEnabled('sessions.direct');
     // Happier and direct sessions share one list.
     const storageKind: SessionListStorageFilter = 'all';
     const pathname = props.pathname;
@@ -219,7 +217,7 @@ const SessionsListWrapperContent = React.memo((props: { pathname: string; surfac
     const { sessionListViewData, visibleSessionCount, hasHiddenInactiveSessions } = displayPaneState;
     const styles = stylesheet;
     const storageChrome = (
-        <SessionsListStorageChrome directSessionsEnabled={directSessionsEnabled} data={sessionListViewData} />
+        <SessionsListStorageChrome data={sessionListViewData} listShown={visibleSessionCount > 0} />
     );
     const sessionListContent = React.useMemo(
         () => (

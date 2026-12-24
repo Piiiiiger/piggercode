@@ -56,10 +56,10 @@ function createDeferred(): Deferred {
   return { promise, resolve };
 }
 
-/** A session's row in the list itself: the 「最近」 box above the list shows some of the same rows again. */
+/** A session's row in the list itself: the groups above the tree show some of the same rows again. */
 function listRow(page: Page, sessionId: string): Locator {
   return page.locator(
-    `xpath=//*[@data-testid="${testIds.row(sessionId)}"][not(ancestor::*[@data-testid="session-list-recent-box"])]`,
+    `xpath=//*[@data-testid="${testIds.row(sessionId)}"][not(ancestor::*[@data-testid="session-list-overview"])]`,
   );
 }
 

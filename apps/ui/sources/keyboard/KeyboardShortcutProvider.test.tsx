@@ -200,6 +200,35 @@ describe('KeyboardShortcutProvider', () => {
         expect(String(body)).not.toContain('New session');
     });
 
+    it('hints a key only where it runs the command', async () => {
+        vi.stubGlobal('__TAURI_INTERNALS__', { invoke: () => undefined });
+        vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'Mac', maxTouchPoints: 0 });
+        try {
+            const { renderScreen } = await import('@/dev/testkit');
+            const { KeyboardShortcutProvider, useKeyboardShortcutHint } = await import('./KeyboardShortcutProvider');
+            let hint: string | null = null;
+            const Row = () => {
+                hint = useKeyboardShortcutHint('session.new');
+                return <Child />;
+            };
+            const show = async (settings: Partial<typeof testState.settings>) => {
+                testState.settings = { ...testState.settings, ...settings };
+                hint = null;
+                await renderScreen(<KeyboardShortcutProvider handlers={{}}><Row /></KeyboardShortcutProvider>);
+                return hint;
+            };
+
+            expect(await show({})).toBe('⌘N');
+            // With the shortcuts switched off the desktop app keeps its own key, and no other works.
+            expect(await show({ keyboardShortcutsV2Enabled: false })).toBe('⌘N');
+            expect(await show({ keyboardShortcutOverridesV1: { 'session.new': [{ binding: 'Alt+N' }] } })).toBeNull();
+            expect(await show({ keyboardShortcutsV2Enabled: true })).toBe('⌥N');
+            expect(await show({ keyboardShortcutDisabledCommandIdsV1: ['session.new'] })).toBeNull();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('does not consume web events that another focused surface already handled', async () => {
         const openCommandPalette = vi.fn();
         const { renderScreen } = await import('@/dev/testkit');

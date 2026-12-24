@@ -61,7 +61,7 @@ async function renderRow(extra: Readonly<{ selectionKey?: string }> = {}) {
 }
 
 describe('SessionListRow selection key', () => {
-    it('selects a list row by its session key, and keeps a row that opts out (the 「最近」 box) out of selections', async () => {
+    it('selects a list row by its session key, and keeps a row that opts out (the groups above the folders) out of selections', async () => {
         expect((await renderRow())?.selectionKey).toBe('server_a:sess_a');
         expect((await renderRow({ selectionKey: '' }))?.selectionKey).toBe('');
     });

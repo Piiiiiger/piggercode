@@ -30,6 +30,7 @@
         "decorations": true,
         "hiddenTitle": true,
         "titleBarStyle": "Overlay",
+        "trafficLightPosition": { "x": 10, "y": 20 },
         "backgroundColor": "#F5F5F5",
         "dragDropEnabled": false,
       "backgroundThrottling": "disabled",

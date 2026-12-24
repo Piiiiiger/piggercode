@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     buildKeyboardShortcutLabels,
@@ -347,5 +347,74 @@ describe('readKeyboardContextFromEventTarget', () => {
         expect(readKeyboardContextFromEventTarget(textbox).isEditableTarget).toBe(true);
         expect(readKeyboardContextFromEventTarget(insideTextbox).isEditableTarget).toBe(true);
         expect(readKeyboardContextFromEventTarget({ tagName: 'DIV', getAttribute: () => null }).isEditableTarget).toBe(false);
+    });
+});
+
+describe('the new-session shortcut of the desktop app', () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    const inDesktopApp = () => vi.stubGlobal('__TAURI_INTERNALS__', { invoke: () => undefined });
+    const press = (platform: 'macos' | 'windows', event: Partial<NormalizedKeyboardEvent>, options: Readonly<{
+        shortcutsOn?: boolean;
+        editable?: boolean;
+        overrides?: Record<string, readonly { binding: string }[]>;
+    }> = {}) => {
+        const newSession = vi.fn();
+        createKeyboardShortcutDispatcher({
+            enabled: options.shortcutsOn === true,
+            platform,
+            surface: 'web',
+            singleKeyShortcutsEnabled: true,
+            disabledCommandIds: [],
+            overrides: options.overrides ?? {},
+            handlers: { 'session.new': newSession },
+            getContext: () => ({ isEditableTarget: options.editable === true, isComposing: false }),
+        })(keyEvent({ key: 'n', code: 'KeyN', ...event }));
+        return newSession.mock.calls.length;
+    };
+
+    it('takes Cmd+N on a Mac, also from inside the terminal', () => {
+        expect(press('macos', { metaKey: true })).toBe(0);
+        inDesktopApp();
+        expect(press('macos', { metaKey: true })).toBe(1);
+        expect(press('macos', { metaKey: true }, { editable: true })).toBe(1);
+        expect(press('macos', { ctrlKey: true }, { editable: true })).toBe(0);
+    });
+
+    it('takes Ctrl+N elsewhere, but leaves it to the terminal that has the focus', () => {
+        expect(press('windows', { ctrlKey: true })).toBe(0);
+        inDesktopApp();
+        expect(press('windows', { ctrlKey: true })).toBe(1);
+        expect(press('windows', { ctrlKey: true }, { editable: true })).toBe(0);
+    });
+
+    it('is the only key left for it while the shortcuts are switched off', () => {
+        inDesktopApp();
+        const overrides = { 'session.new': [{ binding: 'N' }] };
+        expect(press('macos', { altKey: true }, { shortcutsOn: true })).toBe(1);
+        expect(press('macos', { altKey: true })).toBe(0);
+        expect(press('macos', {}, { overrides, shortcutsOn: true })).toBe(1);
+        expect(press('macos', {}, { overrides })).toBe(0);
+        // The user gave the command another key, so this one is no longer its key.
+        expect(press('macos', { metaKey: true }, { overrides })).toBe(0);
+    });
+
+    it('keeps a key the user chose for it out of text fields', () => {
+        inDesktopApp();
+        const overrides = { 'session.new': [{ binding: 'N' }] };
+        expect(press('macos', {}, { overrides, shortcutsOn: true })).toBe(1);
+        expect(press('macos', {}, { overrides, shortcutsOn: true, editable: true })).toBe(0);
+    });
+
+    it('is written the way the system writes shortcuts, and only where it works', () => {
+        const hint = (platform: 'macos' | 'windows', enabled = true) => (
+            buildKeyboardShortcutLabels(platform, 'web', { style: 'keycaps', enabled })['session.new']
+        );
+        expect(hint('macos')).toBe('⌥N');
+        expect(hint('macos', false)).toBeUndefined();
+        inDesktopApp();
+        expect(hint('macos')).toBe('⌘N');
+        expect(hint('windows')).toBe('Ctrl+N');
+        expect(hint('macos', false)).toBe('⌘N');
     });
 });

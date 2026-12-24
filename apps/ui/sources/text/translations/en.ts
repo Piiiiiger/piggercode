@@ -1137,8 +1137,10 @@ export const en = {
         error: 'error',
         online: 'online',
         working: 'working...',
+        running: 'running',
         workingRetained: 'working, awaiting updates…',
         keptInAttention: 'Kept in attention',
+        unread: 'unread',
         archiving: 'archiving…',
         backgroundActive: ({ count }: { count: number }) => `${count} running in background`,
         activityUnknown: 'activity status unavailable',
@@ -1160,6 +1162,17 @@ export const en = {
         thisComputerRelayOffline: 'Offline',
         thisComputerRelayNeedsAttention: 'Needs attention',
         thisComputerSetUpFor: ({ relay }: { relay: string }) => `Set up for ${relay}`,
+        summary: {
+            connectedMachines: ({ count }: { count: number }) => `Connected, ${count} ${count === 1 ? 'computer' : 'computers'}`,
+            connected: 'Connected',
+            connecting: 'Connecting…',
+            unreachable: 'Server unreachable',
+            serverError: 'Server error',
+            signInNeeded: 'Sign in again',
+            noMachines: 'No computers yet',
+            machinesOffline: 'Computers offline',
+            machinesNotReady: 'A computer is not ready',
+        },
         labels: {
             server: 'Server',
             socket: 'Socket',
@@ -1181,6 +1194,14 @@ export const en = {
         minutesAgoShort: ({ count }: { count: number }) => `${count}m ago`,
         hoursAgoShort: ({ count }: { count: number }) => `${count}h ago`,
         daysAgoShort: ({ count }: { count: number }) => `${count}d ago`,
+        // How long ago in a narrow column of times (session rows), where the column itself says "ago".
+        minutesShort: ({ count }: { count: number }) => `${count}m`,
+        hoursShort: ({ count }: { count: number }) => `${count}h`,
+        daysShort: ({ count }: { count: number }) => `${count}d`,
+        weeksShort: ({ count }: { count: number }) => `${count}w`,
+        monthsShort: ({ count }: { count: number }) => `${count}mo`,
+        yearsShort: ({ count }: { count: number }) => `${count}y`,
+        shortAgo: ({ time }: { time: string }) => `${time} ago`,
     },
 
     commandMenu: {
@@ -5989,7 +6010,7 @@ export const en = {
         },
     },
     sessionsList: {
-        explorerTitle: 'Explorer',
+        explorerTitle: 'Projects',
         explorerOpenFolder: 'Open folder…',
         explorerCloseFolder: 'Back to home folder',
         explorerOtherLocations: 'Other locations',
@@ -6006,7 +6027,6 @@ export const en = {
         explorerDeleteFolderBlocked: ({ count }: { count: number }) => count === 1 ? 'A session in this folder runs where it cannot be stopped from here (someone else\'s session, or a terminal that cannot be asked to stop), so the folder is left as it is.' : `${count} sessions in this folder run where they cannot be stopped from here (someone else's sessions, or terminals that cannot be asked to stop), so the folder is left as it is.`,
         explorerMissingFolderA11y: ({ name, count }: { name: string; count: number }) => `Folder ${name}, no longer on this machine, ${count} sessions`,
         explorerOpenAsTop: 'Open as top folder',
-        explorerModeSessions: 'Sessions',
         explorerModeFiles: 'Files',
         explorerRenameFolderHasSessions: ({ count }: { count: number }) => count === 1 ? 'A session was started in this folder. Renamed, the session would lose its folder, so the name stays.' : `${count} sessions were started in this folder. Renamed, they would lose their folder, so the name stays.`,
         explorerRenameFolderInvalid: 'Use a name without “/”, other than “.” and “..”.',
@@ -6040,6 +6060,7 @@ export const en = {
         viewOptions: 'View options',
         searchSessions: 'Search sessions',
         searchSessionsPlaceholder: 'Search sessions...',
+        searchNoMatch: 'No matching sessions',
         filterByTags: 'Filter by tags',
         folders: 'Folders',
         addFolder: 'Add folder',
@@ -6165,6 +6186,7 @@ export const en = {
         },
         workingSectionTitle: 'Working',
         recentSectionTitle: 'Recent',
+        overviewShowMore: ({ count }: { count: number }) => `Show ${count} more`,
         hideInactiveSessions: 'Hide inactive sessions',
         showInactiveSessions: 'Show inactive sessions',
     },
@@ -6571,6 +6593,8 @@ export const en = {
 
     sidebar: {
         sessionsTitle: 'Happier',
+        newSession: 'New session',
+        goForward: 'Forward',
     },
 
     toolView: {
@@ -9544,8 +9568,8 @@ settingsSession: {
     },
 
     sessionNativeTerminal: {
-        title: ({ agent }: { agent: string }) => `${agent} · Terminal`,
-        aboutTitle: 'A terminal session',
+        clearScreen: 'Clear the screen',
+        openShell: 'Open the terminal panel',
         aboutBody: ({ agent }: { agent: string }) => `This session runs ${agent} itself on the machine, as if you started it in a shell: you type into it, and its own updates, settings and commands apply. PiggerCode adds no prompt, tools or hooks, so its message queue, done notifications, stuck-turn check and subagent limit don't apply here.`,
         starting: ({ agent }: { agent: string }) => `Starting ${agent}…`,
         endedTitle: 'The terminal has closed',
@@ -9558,6 +9582,10 @@ settingsSession: {
     },
     terminalEmbedded: {
         dockMenuA11y: 'Dock terminal',
+        pasteRefusedTitle: 'The clipboard could not be read',
+        pasteRefusedBody: 'Press Paste again and allow it when asked. If nothing asks, allow the clipboard in the settings of the browser or the phone.',
+        pasteEmptyTitle: 'Nothing to paste',
+        pasteEmptyBody: 'The clipboard is empty, or holds something a terminal cannot take.',
         pasteImageFailed: 'Could not paste the image',
         reconnecting: 'Reconnecting…',
         attachedSessionTitle: 'Agent CLI',

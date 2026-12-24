@@ -372,7 +372,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     expect(resumeParams.auditDiscussionMode).toBe('on');
   });
 
-  it('toggles ON/OFF under StrictMode via toolbar pill (even on legacy pendingUserDecisionCount > 0), clears busy state, and reconnects legacy runners on METHOD_NOT_AVAILABLE', async () => {
+  it('toggles ON/OFF under StrictMode from the session\'s bar (even on legacy pendingUserDecisionCount > 0), clears busy state, and reconnects legacy runners on METHOD_NOT_AVAILABLE', async () => {
     setSessionInStore(
       'sess-1',
       buildSummary({
@@ -384,6 +384,19 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     );
 
     const { SessionAuditToolbarControl } = await import('./SessionAuditToolbarControl');
+    const { useSessionAuditSwitch } = await import('./useSessionAuditSwitch');
+    const openPanelSpy = vi.fn();
+    function BarAudit(props: Readonly<{ sessionId: string; serverId?: string }>) {
+      return (
+        <SessionAuditToolbarControl
+          size="sm"
+          glyphSize={16}
+          iconOnly={false}
+          audit={useSessionAuditSwitch(props)}
+          onOpenAuditPanel={openPanelSpy}
+        />
+      );
+    }
 
     sessionRpcSpy.mockResolvedValueOnce({
       ok: true,
@@ -403,20 +416,15 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       }),
     });
 
-    const openPanelSpy = vi.fn();
-    const toolbarScreen = await renderScreen(
-      <React.StrictMode>
-        <SessionAuditToolbarControl sessionId="sess-1" onOpenAuditPanel={openPanelSpy} />
-      </React.StrictMode>,
-    );
+    const toolbarScreen = await renderScreen(<React.StrictMode><BarAudit sessionId="sess-1" /></React.StrictMode>);
 
     expect(toolbarScreen.root.findAllByType('DropdownMenu' as any)).toHaveLength(0);
 
-    const togglePill = toolbarScreen.findByTestId('session-native-terminal-audit-toggle');
-    expect(togglePill).toBeTruthy();
+    const auditToggle = toolbarScreen.findByTestId('session-native-terminal-audit-toggle');
+    expect(auditToggle).toBeTruthy();
 
     await act(async () => {
-      togglePill!.props.onPress();
+      auditToggle!.props.onPress();
       await flushHookEffects();
     });
 
@@ -441,11 +449,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
     });
 
-    const legacyScreen = await renderScreen(
-      <React.StrictMode>
-        <SessionAuditToolbarControl sessionId="sess-legacy" serverId="srv-1" />
-      </React.StrictMode>,
-    );
+    const legacyScreen = await renderScreen(<React.StrictMode><BarAudit sessionId="sess-legacy" serverId="srv-1" /></React.StrictMode>);
     const legacyToggle = legacyScreen.findByTestId('session-native-terminal-audit-toggle');
     await act(async () => {
       legacyToggle!.props.onPress();

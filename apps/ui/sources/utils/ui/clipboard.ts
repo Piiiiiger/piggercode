@@ -1,11 +1,16 @@
 import * as Clipboard from 'expo-clipboard';
 
-export async function getClipboardStringTrimmedSafe(): Promise<string> {
+/** The text on the clipboard, unchanged; null when it may not be read. */
+export async function readClipboardText(): Promise<string | null> {
     try {
-        return (await Clipboard.getStringAsync()).trim();
+        return await Clipboard.getStringAsync();
     } catch {
-        return '';
+        return null;
     }
+}
+
+export async function getClipboardStringTrimmedSafe(): Promise<string> {
+    return ((await readClipboardText()) ?? '').trim();
 }
 
 export async function setClipboardStringSafe(value: string): Promise<boolean> {

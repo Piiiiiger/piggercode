@@ -1,11 +1,11 @@
 import * as React from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { useLocalSettingMutable } from '@/sync/domains/state/storage';
 import { useChromeSafeAreaInsets } from '@/components/ui/layout/useChromeSafeAreaInsets';
-import { useHeaderHeight } from '@/utils/platform/responsive';
 import { t } from '@/text';
+import { IconAction } from '@/components/ui/buttons/IconAction';
 import { SidebarExpandIcon } from './SidebarIcons';
 import { SidebarLogoButton } from './SidebarLogoButton';
 import {
@@ -35,8 +35,6 @@ const styles = StyleSheet.create((theme) => ({
     container: {
         flex: 1,
         backgroundColor: theme.colors.background.canvas,
-        borderRightWidth: StyleSheet.hairlineWidth,
-        borderRightColor: theme.colors.border.default,
         paddingHorizontal: DESKTOP_SIDEBAR_CHROME_COLLAPSED_HORIZONTAL_PADDING_PX,
         gap: DESKTOP_SIDEBAR_CHROME_COLLAPSED_VERTICAL_GAP_PX,
     },
@@ -57,18 +55,6 @@ const styles = StyleSheet.create((theme) => ({
     controlsContent: {
         justifyContent: 'center',
     },
-    button: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        width: 40,
-        height: 32,
-    },
-    logoButton: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        width: 40,
-        height: 32,
-    },
 }));
 
 export const CollapsedSidebarView = React.memo((props: CollapsedSidebarViewProps) => {
@@ -76,7 +62,6 @@ export const CollapsedSidebarView = React.memo((props: CollapsedSidebarViewProps
     const [, setSidebarCollapsed] = useLocalSettingMutable('sidebarCollapsed');
     const router = useRouter();
     const safeArea = useChromeSafeAreaInsets();
-    const headerHeight = useHeaderHeight();
     const { theme } = useUnistyles();
     const resolvedDesktopWindowControls = useResolvedDesktopWindowControls({
         variant: 'collapsed',
@@ -104,7 +89,7 @@ export const CollapsedSidebarView = React.memo((props: CollapsedSidebarViewProps
 
     return (
         <View style={[styles.container, { paddingTop: safeArea.top }]}>
-            <View testID="desktop-collapsed-shell-chrome" style={[styles.chrome, { minHeight: headerHeight }]}>
+            <View testID="desktop-collapsed-shell-chrome" style={styles.chrome}>
                 <DesktopShellWindowControlsHost
                     style={styles.controlsHost}
                     slotStyle={styles.controlsSlot}
@@ -114,29 +99,30 @@ export const CollapsedSidebarView = React.memo((props: CollapsedSidebarViewProps
                 </DesktopShellWindowControlsHost>
                 <SidebarLogoButton
                     testID="collapsed-sidebar-home-button"
+                    size="md"
+                    tooltipPlacement="right"
                     onPress={handleHome}
-                    style={styles.logoButton}
                 />
                 {props.inboxEnabled && props.inboxSummary ? (
                     <InboxPopoverButton
                         summary={props.inboxSummary}
-                        buttonSize={32}
+                        size="md"
                         iconSize={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
                         testID="collapsed-sidebar-inbox-button"
                     />
                 ) : null}
-                <UpdatesEntry variant="icon" buttonSize={32} iconSize={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX} testID="collapsed-sidebar-updates-button" />
+                <UpdatesEntry variant="icon" size="md" tooltipPlacement="right" iconSize={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX} testID="collapsed-sidebar-updates-button" />
                 <ActionOperationActivityButton
                     testID="collapsed-sidebar-action-operations"
-                    buttonSize={32}
+                    size="md"
                     iconSize={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
                 />
                 {Platform.OS === 'web' ? (
-                    <Pressable
+                    <IconAction
                         testID="sidebar-expand-button"
+                        size="md"
+                        tooltipPlacement="right"
                         onPress={handleExpand}
-                        style={styles.button}
-                        accessibilityRole="button"
                         accessibilityLabel={t('common.expand')}
                     >
                         {/* The rail IS the collapsed state, so this button expands. It used to
@@ -145,9 +131,9 @@ export const CollapsedSidebarView = React.memo((props: CollapsedSidebarViewProps
                             expanded chrome. */}
                         <SidebarExpandIcon
                             size={DESKTOP_SIDEBAR_CHROME_ICON_GLYPH_SIZE_PX}
-                            color={theme.colors.chrome.header.foreground}
+                            color={theme.colors.text.secondary}
                         />
-                    </Pressable>
+                    </IconAction>
                 ) : null}
             </View>
         </View>

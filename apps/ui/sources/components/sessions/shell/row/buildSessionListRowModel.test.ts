@@ -15,6 +15,7 @@ import { createReducer } from '@/sync/reducer/reducer';
 import { SESSION_RUNTIME_STATUS_STALE_SIGNAL_MS } from '@/sync/domains/session/attention/deriveSessionRuntimePresentationState';
 import { sessionTagKey } from '../sessionTagUtils';
 import { treeRowId } from '../drop-resolution/treeRowId';
+import { toSessionOverviewRow } from '../overview/sessionOverviewGroups';
 import { buildSessionListRowModel } from './buildSessionListRowModel';
 import type { SessionListRowPresentationSettings } from './sessionListRowModelTypes';
 
@@ -729,6 +730,37 @@ describe('buildSessionListRowModel', () => {
 
         expect(model.status.state).toBe('disconnected');
         expect(model.presentation.secondaryLine).toBe('none');
+    });
+
+    it('gives a row of a group above the explorer its group and its state in words, whatever the density of the list', () => {
+        const build = (group: 'needsYou' | 'recent', settings: Partial<SessionListRowPresentationSettings> = {}) => buildSessionListRowModel({
+            item: toSessionOverviewRow(createSessionItem(createRenderable('s1', {
+                presence: 'online',
+                seq: 4,
+                latestReadyEventSeq: 4,
+                lastViewedSessionSeq: group === 'recent' ? 4 : 1,
+            }), { attentionPromotionReason: 'standing' }), group),
+            state: {},
+            isFirst: true,
+            isLast: true,
+            isSingle: true,
+            settings: createSettings(settings),
+        });
+
+        expect(build('needsYou')).toMatchObject({
+            overviewGroup: 'needsYou',
+            folder: { depth: 0, tree: false },
+            presentation: { attentionIndicator: 'ready', statusTextKey: 'status.readyForReview' },
+        });
+        // Looked at: the list's default density leaves that to the path line, a group's row says it. What the list
+        // kept it for does not count, only what the user asked for.
+        expect(build('recent').presentation).toMatchObject({ attentionIndicator: 'reviewed', statusTextKey: 'status.reviewed' });
+        expect(build('recent', {
+            attentionStandingPolicy: { defaultStanding: true, overridesBySessionKey: {} },
+        }).presentation.attentionIndicator).toBe('reviewed');
+        expect(build('recent', {
+            attentionStandingPolicy: { defaultStanding: false, overridesBySessionKey: { 'server-a:s1': true } },
+        }).presentation).toMatchObject({ attentionIndicator: 'standing', statusTextKey: 'status.keptInAttention' });
     });
 
     it('does not present standing for a row promoted for any other reason', () => {

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -33,6 +33,13 @@ const testIds = {
   tagFilterTrigger: 'session-list-tag-filter-trigger',
   tagFilterOption: (tagLabel: string) => `dropdown-option-session-list-tag-filter_${safeDropdownItemId(tagLabel)}`,
 } as const;
+
+/** A session's row in the list itself: the groups above the tree show some of the same rows again. */
+function listRow(page: Page, sessionId: string): Locator {
+  return page.locator(
+    `xpath=//*[@data-testid="${testIds.row(sessionId)}"][not(ancestor::*[@data-testid="session-list-overview"])]`,
+  );
+}
 
 function safeDropdownItemId(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -77,12 +84,12 @@ async function expectAssignedTagLabels(params: Readonly<{
 
 async function expectRowsVisible(page: Page, sessionIds: readonly string[]): Promise<void> {
   for (const sessionId of sessionIds) {
-    await expect(page.getByTestId(testIds.row(sessionId))).toHaveCount(1, { timeout: 120_000 });
+    await expect(listRow(page, sessionId)).toHaveCount(1, { timeout: 120_000 });
   }
 }
 
 async function openSessionTagMenu(page: Page, sessionId: string): Promise<void> {
-  const row = page.getByTestId(testIds.row(sessionId));
+  const row = listRow(page, sessionId);
   await expect(row).toHaveCount(1, { timeout: 120_000 });
   await row.hover();
   const tagAction = row.getByTestId(testIds.rowTagAction);
@@ -225,8 +232,8 @@ test.describe('ui e2e: session organization tags', () => {
     await page.getByTestId(testIds.tagFilterTrigger).click();
     await expect(page.getByTestId(testIds.tagFilterOption(tagLabel))).toBeVisible({ timeout: 60_000 });
     await page.getByTestId(testIds.tagFilterOption(tagLabel)).click();
-    await expect(page.getByTestId(testIds.row(taggedSessionId))).toHaveCount(1, { timeout: 60_000 });
-    await expect(page.getByTestId(testIds.row(untaggedSessionId))).toHaveCount(0, { timeout: 60_000 });
+    await expect(listRow(page, taggedSessionId)).toHaveCount(1, { timeout: 60_000 });
+    await expect(listRow(page, untaggedSessionId)).toHaveCount(0, { timeout: 60_000 });
 
     await page.getByTestId(testIds.tagFilterOption(tagLabel)).click();
     await page.keyboard.press('Escape');

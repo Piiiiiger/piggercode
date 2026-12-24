@@ -77,3 +77,21 @@ describe('SessionListAgentPicker', () => {
         expect(onBrowse).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('SessionListAgentPicker as a word in a title row', () => {
+    it('ends its menu with opening provider sessions, which picks no agent', async () => {
+        const { SessionListAgentPicker } = await import('./SessionListAgentPicker');
+        const onSelect = vi.fn();
+        const onBrowse = vi.fn();
+        const props = { options: ['claude', 'codex'] as const, selected: 'codex' as const, counts: new Map(), onSelect };
+        const screen = await renderScreen(<SessionListAgentPicker look="quiet" {...props} onBrowse={onBrowse} />);
+
+        expect(menuState.current?.items.map((item) => item.id)).toEqual(['claude', 'codex', 'browse-provider-sessions']);
+        menuState.current!.onSelect('browse-provider-sessions');
+        expect(onBrowse).toHaveBeenCalledTimes(1);
+        expect(onSelect).not.toHaveBeenCalled();
+
+        await screen.update(<SessionListAgentPicker look="quiet" {...props} onBrowse={null} />);
+        expect(menuState.current?.items.map((item) => item.id)).toEqual(['claude', 'codex']);
+    });
+});

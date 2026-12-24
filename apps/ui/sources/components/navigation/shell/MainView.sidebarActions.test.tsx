@@ -90,6 +90,7 @@ installNavigationShellCommonModuleMocks({
                     return [localSettingsState.sessionsListStorageTab, setSessionsListStorageTabSpy] as const;
                 }
                 if (name === 'sessionListAgentFilterV1') return [null, vi.fn()] as const;
+                if (name === 'sessionListExplorerModeV1') return ['sessions', vi.fn()] as const;
                 throw new Error(`Unexpected local setting: ${name}`);
             },
         });
@@ -137,6 +138,11 @@ vi.mock('@/hooks/session/useVisibleSessionListViewData', () => ({
 
 vi.mock('@/utils/platform/responsive', () => ({
     useIsTablet: () => platformState.isTablet,
+    useDeviceType: () => (platformState.isTablet ? 'tablet' : 'phone'),
+}));
+
+vi.mock('react-native-safe-area-context', () => ({
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
 vi.mock('@/hooks/server/useFriendsEnabled', () => ({
@@ -202,10 +208,6 @@ vi.mock('@/components/ui/buttons/RoundButton', () => ({
     RoundButton: 'RoundButton',
 }));
 
-vi.mock('@/components/ui/buttons/FABWide', () => ({
-    FABWide: 'FABWide',
-}));
-
 vi.mock('@/components/ui/navigation/TabBar', () => ({
     TabBar: 'TabBar',
 }));
@@ -230,14 +232,6 @@ vi.mock('@/components/sessions/shell/SessionsListWrapper', async () => {
     };
 });
 
-vi.mock('@/components/navigation/Header', () => ({
-    Header: 'Header',
-}));
-
-vi.mock('@/components/ui/navigation/HeaderLogo', () => ({
-    HeaderLogo: 'HeaderLogo',
-}));
-
 vi.mock('@/components/ui/status/StatusDot', () => ({
     StatusDot: 'StatusDot',
 }));
@@ -253,10 +247,6 @@ vi.mock('@/track', () => ({
 vi.mock('@/components/navigation/ConnectionStatusControl', () => ({
     ConnectionStatusControl: 'ConnectionStatusControl',
 }));
-
-function findPressableByLabel(tree: renderer.ReactTestRenderer, label: string) {
-    return tree.find((node) => (node.type as unknown) === 'Pressable' && node.props.accessibilityLabel === label);
-}
 
 describe('MainView sidebar actions', () => {
     let MainView: React.ComponentType<{ variant: 'phone' | 'sidebar' }>;
@@ -289,35 +279,12 @@ describe('MainView sidebar actions', () => {
         MainView = mainViewModule.MainView;
     }, 120_000);
 
-    it('renders the wide start-new-session CTA in the sidebar instead of header action buttons', async () => {
-        let tree: renderer.ReactTestRenderer | null = null;
-        tree = (await renderScreen(<MainView variant="sidebar" />)).tree;
-
-        const fab = tree!.findByType('FABWide');
-        fab.props.onPress({ nativeEvent: { ctrlKey: true } });
-
-        expect(routerPushSpy).toHaveBeenCalledWith({
-            pathname: '/new',
-            params: {
-                draftId: expect.any(String),
-                draftOrigin: 'ordinary',
-            },
-        });
-        expect(() => findPressableByLabel(tree!, 'New session')).toThrow();
-        expect(() => findPressableByLabel(tree!, 'Open automations')).toThrow();
-    });
-
-    it('keeps the phone sessions header new-session action', async () => {
+    it('starts a session from the bar over the phone\'s list', async () => {
         platformState.isTablet = false;
-        let tree: renderer.ReactTestRenderer | null = null;
-        tree = (await renderScreen(<MainView variant="phone" />)).tree;
+        const screen = await renderScreen(<MainView variant="phone" />);
 
-        const header = tree!.findByType('Header');
-        const headerRight = header.props.headerRight();
-        expect(headerRight).toBeTruthy();
-
-        const renderedHeaderRight = await renderScreen(headerRight);
-        renderedHeaderRight.findByProps({ testID: 'main-header-start-new-session' }).props.onPress({ nativeEvent: { ctrlKey: true } });
+        expect(screen.findByTestId('phone-main-bar')).toBeTruthy();
+        screen.findByTestId('main-header-start-new-session')!.props.onPress({ nativeEvent: { ctrlKey: true } });
         expect(routerPushSpy).toHaveBeenCalledWith({
             pathname: '/new',
             params: {
@@ -325,8 +292,10 @@ describe('MainView sidebar actions', () => {
                 draftOrigin: 'ordinary',
             },
         });
-        expect(renderedHeaderRight.findAllByType('FABWide')).toHaveLength(0);
-        expect(tree!.findAllByType('TabBar')).toHaveLength(0);
+        // No list is on screen in this test, so there is nothing yet to search or to switch to files.
+        expect(screen.findByTestId('session-list-search-open')!.props.disabled).toBe(true);
+        expect(screen.findByTestId('session-list-files-toggle')!.props.disabled).toBe(true);
+        expect(screen.tree.findAllByType('TabBar')).toHaveLength(0);
     });
 
     it('does not subscribe to sidebar session-list derivations in phone mode', async () => {
@@ -476,12 +445,9 @@ describe('MainView sidebar actions', () => {
         tabState.activeTab = 'settings';
 
         const screen = await renderScreen(<MainView variant="phone" />);
-        const header = screen.tree.findByType('Header');
-        const renderedHeaderRight = await renderScreen(header.props.headerRight());
-
         expect(tabState.setActiveTab).not.toHaveBeenCalled();
         expect(routerReplaceSpy).not.toHaveBeenCalledWith('/settings');
-        expect(() => renderedHeaderRight.findByProps({ testID: 'main-header-start-new-session' })).not.toThrow();
+        expect(screen.findByTestId('main-header-start-new-session')).toBeTruthy();
     });
 
     it('renders no storage tabs in the sidebar when direct sessions are enabled', async () => {

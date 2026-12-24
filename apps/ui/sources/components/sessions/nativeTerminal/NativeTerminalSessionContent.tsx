@@ -1,28 +1,28 @@
 import * as React from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 
 import { getAgentCore } from '@/agents/catalog/catalog';
-import { useOptionalAppPaneContext } from '@/components/appShell/panes/AppPaneProvider';
 import { SessionHeaderAccountMenu } from '@/components/sessions/actions/SessionHeaderAccountMenu';
-import { SessionAuditToolbarControl } from '@/components/sessions/auditDiscussion/SessionAuditToolbarControl';
-import { resolveSessionPaneScopeId } from '@/components/sessions/panes/sessionPaneScopeId';
 import { AgyAccountSwitchBanner } from '@/components/sessions/terminal/AgyAccountSwitchBanner';
 import type { EmbeddedTerminalRendererHandle } from '@/components/sessions/terminal/embeddedTerminalRendererHandle';
 import { useSessionEmbeddedTerminalPty } from '@/components/sessions/terminal/useSessionEmbeddedTerminalPty';
 import { EmbeddedTerminalPane } from '@/components/terminal/embedded/EmbeddedTerminalPane';
-import { EmbeddedTerminalToolbarIconButton } from '@/components/terminal/embedded/EmbeddedTerminalToolbarIconButton';
 import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { Text } from '@/components/ui/text/Text';
+import { useSessionCockpitBottomChromeHeight } from '@/components/workspaceCockpit/session/SessionCockpitChromeRegistry';
 import { Typography } from '@/constants/Typography';
-import { Modal } from '@/modal';
+import { useHasHardwareKeyboard } from '@/hooks/ui/useHasHardwareKeyboard';
 import { getStorage } from '@/sync/domains/state/storage';
 import { t } from '@/text';
+import { useIsTablet } from '@/utils/platform/responsive';
 
 import { reopenSessionAsTerminal, switchChatSessionToTerminal } from './openSessionAsTerminal';
+import { useOfferSessionTerminalActions } from './sessionTerminalActions';
 
 type NativeTerminalSessionContentProps = Readonly<{
     sessionId: string;
@@ -48,7 +48,7 @@ export const NativeTerminalSessionContent = React.memo(function NativeTerminalSe
         const agentId = resolveAgentIdFromSessionMetadata(storeState.sessions[props.sessionId]?.metadata);
         return agentId ? t(getAgentCore(agentId).displayNameKey) : 'CLI';
     });
-    if (state === 'running') return <NativeTerminalSessionPane sessionId={props.sessionId} serverId={props.serverId} agentName={agentName} viewFocused={props.viewFocused} />;
+    if (state === 'running') return <NativeTerminalSessionPane sessionId={props.sessionId} viewFocused={props.viewFocused} />;
     if (state === 'chat') return <NativeTerminalSessionChatRunning sessionId={props.sessionId} serverId={props.serverId} agentName={agentName} />;
     if (state === 'starting') return <NativeTerminalSessionStarting agentName={agentName} />;
     return <NativeTerminalSessionEnded sessionId={props.sessionId} serverId={props.serverId} />;
@@ -64,10 +64,9 @@ const NativeTerminalSessionStarting = React.memo(function NativeTerminalSessionS
     );
 });
 
-const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(props: Readonly<{ sessionId: string; serverId: string | null; agentName: string; viewFocused?: boolean }>) {
+/** The terminal itself, edge to edge: what can be done with it is in the session's bar (SessionHeaderActions). */
+const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(props: Readonly<{ sessionId: string; viewFocused?: boolean }>) {
     const terminalRef = React.useRef<EmbeddedTerminalRendererHandle | null>(null);
-    const paneContext = useOptionalAppPaneContext();
-    const scopeId = resolveSessionPaneScopeId(props.sessionId);
     const controller = useSessionEmbeddedTerminalPty({
         sessionId: props.sessionId,
         terminalKey: `session-attach:${props.sessionId}`,
@@ -75,48 +74,30 @@ const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(
         terminalRef,
         viewFocused: props.viewFocused,
     });
-    const { agentName } = props;
-    const explain = React.useCallback(() => {
-        Modal.alert(t('sessionNativeTerminal.aboutTitle'), t('sessionNativeTerminal.aboutBody', { agent: agentName }));
-    }, [agentName]);
-    const paneDispatch = paneContext?.dispatch ?? null;
-    const openAuditPanel = React.useMemo(() => {
-        if (!paneDispatch) return undefined;
-        return () => {
-            paneDispatch({ type: 'openRight', scopeId, tabId: 'audit' });
-            paneDispatch({ type: 'setRightTab', scopeId, tabId: 'audit' });
-        };
-    }, [paneDispatch, scopeId]);
+    const controllerRef = React.useRef(controller);
+    controllerRef.current = controller;
+    const [actions] = React.useState(() => ({
+        refresh: () => controllerRef.current.requestRestart(),
+        clear: () => controllerRef.current.clearTerminal(),
+    }));
+    useOfferSessionTerminalActions(actions);
+
+    // The keys a touch keyboard lacks: in the app, and in the browser of a phone.
+    const phone = !useIsTablet();
+    const hasHardwareKeyboard = useHasHardwareKeyboard();
+    const showQuickKeys = Platform.OS !== 'web' || (phone && !hasHardwareKeyboard);
+    const tabBarHeight = useSessionCockpitBottomChromeHeight();
+    const safeArea = useSafeAreaInsets();
 
     return (
         <View style={styles.fill}>
             <AgyAccountSwitchBanner sessionId={props.sessionId} testIdPrefix="session-native-terminal" />
             <EmbeddedTerminalPane
-                title={t('sessionNativeTerminal.title', { agent: agentName })}
                 controller={controller}
                 terminalRef={terminalRef}
                 testIdPrefix="session-native-terminal"
-                toolbarActionsStart={(
-                    <View style={styles.toolbarActionsRow}>
-                        <SessionHeaderAccountMenu
-                            sessionId={props.sessionId}
-                            variant="toolbar"
-                            testID="session-terminal-account-menu-trigger"
-                            labelTestID="session-terminal-account-menu-label"
-                        />
-                        <SessionAuditToolbarControl
-                            sessionId={props.sessionId}
-                            serverId={props.serverId}
-                            onOpenAuditPanel={openAuditPanel}
-                        />
-                        <EmbeddedTerminalToolbarIconButton
-                            icon="info"
-                            testID="session-native-terminal-about"
-                            accessibilityLabel={t('sessionNativeTerminal.aboutTitle')}
-                            onPress={explain}
-                        />
-                    </View>
-                )}
+                showQuickKeys={showQuickKeys}
+                bottomInset={Math.max(tabBarHeight, safeArea.bottom)}
             />
         </View>
     );
@@ -203,12 +184,6 @@ const styles = StyleSheet.create((theme) => ({
     fill: {
         flex: 1,
         minHeight: 0,
-        minWidth: 0,
-    },
-    toolbarActionsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
         minWidth: 0,
     },
     ended: {

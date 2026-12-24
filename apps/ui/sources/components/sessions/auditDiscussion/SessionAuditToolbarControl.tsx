@@ -1,134 +1,87 @@
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
-import { isSessionAuditEnabled } from '@piggercode/protocol';
 
-import { EmbeddedTerminalToolbarIconButton } from '@/components/terminal/embedded/EmbeddedTerminalToolbarIconButton';
+import { IconAction, type IconActionProps } from '@/components/ui/buttons/IconAction';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { Icon } from '@/components/ui/icons/Icon';
+import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
-import { t } from '@/text';
 
-import { toggleSessionAuditEnabled } from './toggleSessionAuditEnabled';
-import { useSessionAuditSummary } from './useSessionAuditSummary';
+import type { SessionAuditSwitch } from './useSessionAuditSwitch';
 
+const ACTIVITY_RADIUS_PX = 8;
+
+/** The audit discussion in a session's bar: its switch, and in words what it is at while one runs or waits for the user. */
 export const SessionAuditToolbarControl = React.memo(function SessionAuditToolbarControl(
-  props: Readonly<{
-    sessionId: string;
-    serverId?: string | null;
-    onOpenAuditPanel?: () => void;
-  }>,
+    props: Pick<IconActionProps, 'size' | 'hitSlop'> & Readonly<{
+        audit: SessionAuditSwitch;
+        glyphSize: number;
+        /** A phone's bar has room for the shield alone. */
+        iconOnly: boolean;
+        onOpenAuditPanel: (() => void) | null;
+    }>,
 ) {
-  const { theme } = useUnistyles();
-  const [switching, setSwitching] = React.useState(false);
-  const summary = useSessionAuditSummary(props.sessionId);
+    const { theme } = useUnistyles();
+    const { audit, onOpenAuditPanel } = props;
+    const waitsForUser = audit.activity === 'awaitingUser';
+    const color = waitsForUser
+        ? theme.colors.text.link
+        : audit.enabled ? theme.colors.text.primary : theme.colors.text.secondary;
 
-  const enabled = isSessionAuditEnabled(summary?.mode);
-  const isRunningRound = summary?.status === 'running' || summary?.status === 'awaiting_primary';
-
-  const pillLabel = React.useMemo(() => {
-    if (switching) {
-      return t('auditDiscussion.toolbar.reconnecting');
-    }
-    if (enabled && isRunningRound) {
-      return t('auditDiscussion.toolbar.discussing', {
-        round: Math.max(1, summary?.round ?? 1),
-        maxRounds: Math.max(2, summary?.maxRounds ?? 2),
-      });
-    }
-    return enabled ? t('auditDiscussion.toolbar.enabled') : t('auditDiscussion.toolbar.disabled');
-  }, [enabled, isRunningRound, summary?.maxRounds, summary?.round, switching]);
-
-  const { serverId, sessionId } = props;
-
-  const handleTogglePress = React.useCallback(() => {
-    if (switching) return;
-    setSwitching(true);
-    void toggleSessionAuditEnabled({
-      sessionId,
-      enabled: !enabled,
-      serverId,
-    }).finally(() => {
-      setSwitching(false);
-    });
-  }, [enabled, serverId, sessionId, switching]);
-
-  const iconColor = enabled ? theme.colors.accent.indigo : theme.colors.text.secondary;
-  const pillBackground = enabled ? theme.colors.surface.elevated : 'transparent';
-  const pillBorder = enabled ? theme.colors.accent.indigo : theme.colors.border.default;
-  const textColor = enabled ? theme.colors.text.primary : theme.colors.text.secondary;
-
-  return (
-    <View style={styles.row}>
-      <Pressable
-        testID="session-native-terminal-audit-toggle"
-        accessibilityRole="button"
-        accessibilityState={{ selected: enabled, busy: switching }}
-        accessibilityLabel={pillLabel}
-        onPress={handleTogglePress}
-        style={({ pressed }) => [
-          styles.toolbarPill,
-          {
-            backgroundColor: pillBackground,
-            borderColor: pillBorder,
-            opacity: pressed ? 0.72 : 1,
-          },
-        ]}
-      >
-        <View style={styles.pillInner}>
-          {switching ? (
-            <ActivitySpinner size="small" color={iconColor} />
-          ) : (
-            <Icon
-              name="shield-check"
-              size={14}
-              weight={enabled ? 'fill' : 'regular'}
-              color={iconColor}
-            />
-          )}
-          <Text numberOfLines={1} style={[styles.toolbarPillText, { color: textColor }]}>
-            {pillLabel}
-          </Text>
+    return (
+        <View style={styles.row}>
+            {audit.activity && !props.iconOnly ? (
+                <PressableSurface
+                    testID="session-native-terminal-audit-activity"
+                    accessibilityLabel={audit.label}
+                    disabled={!onOpenAuditPanel}
+                    onPress={onOpenAuditPanel ?? undefined}
+                    focusRingRadius={ACTIVITY_RADIUS_PX}
+                    style={styles.activity}
+                >
+                    <Text numberOfLines={1} style={[styles.activityText, waitsForUser ? styles.activityWaiting : null]}>
+                        {audit.label}
+                    </Text>
+                </PressableSurface>
+            ) : null}
+            <IconAction
+                size={props.size}
+                hitSlop={props.hitSlop}
+                testID="session-native-terminal-audit-toggle"
+                accessibilityLabel={audit.label}
+                accessibilityState={{ selected: audit.enabled, busy: audit.switching }}
+                onPress={audit.toggle}
+            >
+                {audit.switching
+                    ? <ActivitySpinner size="small" color={color} />
+                    : <Icon name="shield-check" size={props.glyphSize} weight={audit.enabled ? 'fill' : 'regular'} color={color} />}
+            </IconAction>
         </View>
-      </Pressable>
-      {props.onOpenAuditPanel ? (
-        <EmbeddedTerminalToolbarIconButton
-          icon="sliders-horizontal"
-          testID="session-native-terminal-audit-open-panel"
-          accessibilityLabel={t('auditDiscussion.toolbar.openSettings')}
-          onPress={props.onOpenAuditPanel}
-        />
-      ) : null}
-    </View>
-  );
+    );
 });
 
-const styles = StyleSheet.create(() => ({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 1,
-  },
-  toolbarPill: {
-    borderRadius: 8,
-    borderWidth: 1,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    flexShrink: 1,
-  },
-  pillInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minWidth: 0,
-  },
-  toolbarPillText: {
-    fontSize: 12,
-    lineHeight: 16,
-    flexShrink: 1,
-    minWidth: 0,
-    ...Typography.default('semiBold'),
-  },
+const styles = StyleSheet.create((theme) => ({
+    row: {
+        flexShrink: 0,
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    activity: {
+        height: 28,
+        justifyContent: 'center',
+        paddingHorizontal: 8,
+        borderRadius: ACTIVITY_RADIUS_PX,
+    },
+    activityText: {
+        fontSize: 12,
+        lineHeight: 18,
+        color: theme.colors.text.secondary,
+        ...Typography.default(),
+    },
+    activityWaiting: {
+        color: theme.colors.text.link,
+        ...Typography.default('semiBold'),
+    },
 }));

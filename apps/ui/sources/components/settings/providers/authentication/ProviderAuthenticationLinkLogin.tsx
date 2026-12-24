@@ -76,6 +76,8 @@ export const ProviderAuthenticationLinkLogin = React.memo(function ProviderAuthe
                 outputRef.current = '';
                 setOutput('');
             },
+            // Shows a link, not a terminal: there is nothing to paste into.
+            pasteFromClipboard: async () => 'not_connected',
         };
     }
 

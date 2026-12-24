@@ -193,6 +193,7 @@ function createMetadataPendingRowModel(id: string): SessionListRowModel {
         groupKind: 'project',
         section: 'active',
         variant: 'default',
+        overviewGroup: null,
         folder: {
             id: null,
             depth: 0,

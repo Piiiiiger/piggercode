@@ -5,6 +5,7 @@ import { useUnistyles } from 'react-native-unistyles';
 import { PrimaryCircleIconButton } from '@/components/ui/buttons/PrimaryCircleIconButton';
 import { Text } from '@/components/ui/text/Text';
 import { t } from '@/text';
+import { useDeviceType } from '@/utils/platform/responsive';
 import { setClipboardStringSafe } from '@/utils/ui/clipboard';
 import { openExternalUrl } from '@/utils/url/openExternalUrl';
 import { resolveTerminalErrorCopy } from '@/components/sessions/terminal/terminalErrorCopy';
@@ -14,11 +15,15 @@ import type { EmbeddedTerminalPaneController } from './types';
 import { Icon } from '@/components/ui/icons/Icon';
 
 export type EmbeddedTerminalPaneFrameProps = Readonly<{
-    title: string;
+    /** Names the terminal in its own toolbar. Without it the terminal is the page: no toolbar, no frame. */
+    title?: string;
     controller: EmbeddedTerminalPaneController;
     surface: React.ReactNode;
+    /** Below the terminal, above the keyboard. */
     footer?: React.ReactNode;
     keyboardBottomInset?: number;
+    /** What covers the bottom of the pane while no keyboard does: a phone's tab bar, or its gesture area. */
+    bottomInset?: number;
     onRequestClose?: (() => void) | null;
     onPaste?: (() => void) | null;
     toolbarActionsStart?: React.ReactNode;
@@ -26,7 +31,7 @@ export type EmbeddedTerminalPaneFrameProps = Readonly<{
     platformOS?: 'web' | 'ios' | 'android';
 }>;
 
-function resolveKeyboardBottomInset(value: unknown): number {
+function resolveInset(value: unknown): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
     return Math.max(0, value);
 }
@@ -34,9 +39,10 @@ function resolveKeyboardBottomInset(value: unknown): number {
 export const EmbeddedTerminalPaneFrame = React.memo(function EmbeddedTerminalPaneFrame(props: EmbeddedTerminalPaneFrameProps) {
     const { theme } = useUnistyles();
     const styles = embeddedTerminalPaneStyles;
-    const keyboardBottomInset = resolveKeyboardBottomInset(props.keyboardBottomInset);
-    const terminalSurfaceStyle = keyboardBottomInset > 0
-        ? [styles.terminalSurface, { marginBottom: keyboardBottomInset }]
+    const phone = useDeviceType() === 'phone';
+    const bottomInset = Math.max(resolveInset(props.keyboardBottomInset), resolveInset(props.bottomInset));
+    const terminalSurfaceStyle = props.title === undefined
+        ? [styles.terminalSurface, styles.terminalPage, phone ? styles.terminalPagePhone : null]
         : styles.terminalSurface;
 
     const testId = React.useCallback(
@@ -90,46 +96,48 @@ export const EmbeddedTerminalPaneFrame = React.memo(function EmbeddedTerminalPan
     }, [props.controller.error]);
 
     return (
-        <View testID={testId('root')} style={styles.container}>
-            <View style={styles.toolbar}>
-                <View style={styles.toolbarLeft}>
-                    <Icon name="terminal" size={16} color={theme.colors.text.secondary} />
-                    <Text style={styles.toolbarTitle} numberOfLines={1}>
-                        {props.title}
-                    </Text>
-                </View>
-                <View style={styles.toolbarRight}>
-                    {props.toolbarActionsStart}
-                    {props.onPaste ? (
+        <View testID={testId('root')} style={bottomInset > 0 ? [styles.container, { paddingBottom: bottomInset }] : styles.container}>
+            {props.title === undefined ? null : (
+                <View style={styles.toolbar}>
+                    <View style={styles.toolbarLeft}>
+                        <Icon name="terminal" size={16} color={theme.colors.text.secondary} />
+                        <Text style={styles.toolbarTitle} numberOfLines={1}>
+                            {props.title}
+                        </Text>
+                    </View>
+                    <View style={styles.toolbarRight}>
+                        {props.toolbarActionsStart}
+                        {props.onPaste ? (
+                            <EmbeddedTerminalToolbarIconButton
+                                testID={testId('paste')}
+                                accessibilityLabel={t('common.paste')}
+                                onPress={props.onPaste}
+                                icon="clipboard"
+                            />
+                        ) : null}
                         <EmbeddedTerminalToolbarIconButton
-                            testID={testId('paste')}
-                            accessibilityLabel={t('common.paste')}
-                            onPress={props.onPaste}
-                            icon="clipboard"
+                            testID={testId('clear')}
+                            accessibilityLabel={t('common.reset')}
+                            onPress={props.controller.clearTerminal}
+                            icon="trash"
                         />
-                    ) : null}
-                    <EmbeddedTerminalToolbarIconButton
-                        testID={testId('clear')}
-                        accessibilityLabel={t('common.reset')}
-                        onPress={props.controller.clearTerminal}
-                        icon="trash"
-                    />
-                    <EmbeddedTerminalToolbarIconButton
-                        testID={testId('restart')}
-                        accessibilityLabel={t('common.refresh')}
-                        onPress={props.controller.requestRestart}
-                        icon="arrow-clockwise"
-                    />
-                    {props.onRequestClose ? (
                         <EmbeddedTerminalToolbarIconButton
-                            testID={testId('close')}
-                            accessibilityLabel={t('common.close')}
-                            onPress={props.onRequestClose}
-                            icon="x"
+                            testID={testId('restart')}
+                            accessibilityLabel={t('common.refresh')}
+                            onPress={props.controller.requestRestart}
+                            icon="arrow-clockwise"
                         />
-                    ) : null}
+                        {props.onRequestClose ? (
+                            <EmbeddedTerminalToolbarIconButton
+                                testID={testId('close')}
+                                accessibilityLabel={t('common.close')}
+                                onPress={props.onRequestClose}
+                                icon="x"
+                            />
+                        ) : null}
+                    </View>
                 </View>
-            </View>
+            )}
 
             {props.controller.detectedUrl?.url ? (
                 <View testID={testId('url-banner')} style={styles.banner}>
@@ -167,7 +175,6 @@ export const EmbeddedTerminalPaneFrame = React.memo(function EmbeddedTerminalPan
 
             <View testID={testId('surface')} style={terminalSurfaceStyle}>
                 {props.surface}
-                {props.footer}
                 {isReconnecting ? (
                     <View testID={testId('reconnecting')} style={styles.reconnecting} pointerEvents="none">
                         <Text style={styles.reconnectingLabel}>{reconnectingLabel}</Text>
@@ -186,6 +193,7 @@ export const EmbeddedTerminalPaneFrame = React.memo(function EmbeddedTerminalPan
                     </View>
                 ) : null}
             </View>
+            {props.footer}
         </View>
     );
 });

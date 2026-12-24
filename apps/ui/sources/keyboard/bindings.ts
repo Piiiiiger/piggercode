@@ -213,8 +213,19 @@ function displayKey(rule: ParsedKeybindingRule): string {
     return String(rule.key ?? rule.code ?? '').toUpperCase();
 }
 
-export function formatKeybindingLabel(rule: ParsedKeybindingRule | KeybindingRule, platform: KeyboardPlatform): string {
+/** `keycaps` writes a Mac shortcut as Mac menus do (⌥⇧⌘N); other systems have no such signs. */
+export type KeybindingLabelStyle = 'words' | 'keycaps';
+
+export function formatKeybindingLabel(
+    rule: ParsedKeybindingRule | KeybindingRule,
+    platform: KeyboardPlatform,
+    style: KeybindingLabelStyle = 'words',
+): string {
     const parsed = 'code' in rule || 'key' in rule ? rule as ParsedKeybindingRule : parseKeybindingRule(rule);
+    if (style === 'keycaps' && (platform === 'macos' || platform === 'ios')) {
+        const { ctrl, alt, shift, meta } = resolvedModifierShape(parsed, platform);
+        return `${ctrl ? '⌃' : ''}${alt ? '⌥' : ''}${shift && parsed.key !== '?' ? '⇧' : ''}${meta ? '⌘' : ''}${displayKey(parsed)}`;
+    }
     const labels: string[] = [];
     if (parsed.mod) labels.push(resolveModModifier(platform) === 'meta' ? 'Cmd' : 'Ctrl');
     if (parsed.ctrl) labels.push('Ctrl');

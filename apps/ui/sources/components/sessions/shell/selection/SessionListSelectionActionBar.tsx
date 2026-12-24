@@ -1,6 +1,5 @@
 import * as React from 'react';
-import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
-import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import {
@@ -48,6 +47,8 @@ export type SessionListSelectionActionBarHostProps = Readonly<{
     bulkActionContext?: SessionBulkActionExecutionContext | null;
     tagsEnabled?: boolean;
     onRequestMoveToFolder?: ((targets: readonly SessionBulkActionTarget[]) => Promise<MoveFolderSelection | null>) | null;
+    /** The safe area right under the bar; none where something else ends the screen, as the foot of the sidebar does. */
+    safeAreaBottom?: number;
 }>;
 
 type RunningActionState = Readonly<{
@@ -64,7 +65,6 @@ type ConfirmActionState = Readonly<{
 const EMPTY_TARGETS: readonly SessionBulkActionTarget[] = Object.freeze([]);
 const ACTION_BAR_COMPACT_HEIGHT_THRESHOLD = 760;
 const SELECTION_ACTION_BAR_RADIUS = 16;
-const ZERO_SAFE_AREA_INSETS = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
 
 function safeActionTestId(actionId: string): string {
     const stableActionId = actionId.startsWith('ui.') ? actionId.slice(3) : actionId;
@@ -167,17 +167,12 @@ function simpleBulkActionRequest(actionId: SessionBulkActionId): SessionBulkActi
 }
 
 const stylesheet = StyleSheet.create((theme) => ({
+    // After the list, not over it: the list gets shorter while the bar shows, so its last sessions stay in reach.
     host: {
-        position: 'absolute',
-        left: 12,
-        right: 12,
-        zIndex: 30,
-        elevation: 30,
-        alignItems: 'center',
-        pointerEvents: 'box-none',
-    },
-    hostCompact: {
+        marginHorizontal: 12,
+        marginTop: 8,
         alignItems: 'stretch',
+        pointerEvents: 'box-none',
     },
     // Inner content layout. The glass surface (grey-ish fill + rim + inner shadow +
     // soft cast shadow) is provided by the wrapping `GlassPanel`.
@@ -286,7 +281,6 @@ export function SessionListSelectionActionBarHost(props: SessionListSelectionAct
     const actionsSettings = useSetting('actionsSettingsV1');
     const styles = stylesheet;
     const { theme } = useUnistyles();
-    const safeAreaInsets = React.useContext(SafeAreaInsetsContext) ?? ZERO_SAFE_AREA_INSETS;
     const windowDimensions = useWindowDimensions();
     const bottomChromeHeight = useSessionCockpitBottomChromeHeight();
     const selection = useOptionalSessionListSelectionState();
@@ -334,8 +328,7 @@ export function SessionListSelectionActionBarHost(props: SessionListSelectionAct
     const compactActionLayout = windowDimensions.height < ACTION_BAR_COMPACT_HEIGHT_THRESHOLD;
     const actionBarBottomInset = resolveSelectionActionBarBottomInset({
         bottomChromeHeight,
-        safeAreaBottom: safeAreaInsets.bottom,
-        isWeb: Platform.OS === 'web',
+        safeAreaBottom: props.safeAreaBottom ?? 0,
     });
     const visibleEligibleKeys = React.useMemo(() => selection.visibleOrderedKeys.filter((key) => (
         selection.eligibleKeys.has(key) && props.targetsByKey?.has(key) === true
@@ -517,7 +510,7 @@ export function SessionListSelectionActionBarHost(props: SessionListSelectionAct
         <View
             testID="session-list-selection-action-bar-host"
             pointerEvents={presence.exiting ? 'none' : 'box-none'}
-            style={[styles.host, compactActionLayout ? styles.hostCompact : null, { bottom: actionBarBottomInset }]}
+            style={[styles.host, { marginBottom: actionBarBottomInset }]}
         >
             <OverlayMotionFrame visible={visible} kind="popover" direction="bottom" disableTransformOnWeb>
                 <GlassPanel

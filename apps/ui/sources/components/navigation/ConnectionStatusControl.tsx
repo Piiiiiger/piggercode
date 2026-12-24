@@ -32,7 +32,9 @@ import { toServerUrlDisplay } from '@/sync/domains/server/url/serverUrlDisplay';
 import { useConnectionTargetActions } from '@/components/navigation/connection/useConnectionTargetActions';
 import { promptSignedOutServerSwitchConfirmation } from '@/components/settings/server/modals/ServerSwitchAuthPrompt';
 import { Text } from '@/components/ui/text/Text';
+import { describeConnectionHealth } from '@/components/navigation/connectionStatus/describeConnectionHealth';
 import { useConnectionHealth } from '@/components/navigation/connectionStatus/useConnectionHealth';
+import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
 import { selectSyncErrorForServer } from '@/sync/runtime/connectivity/syncErrorScope';
 import { setPendingSetupIntent } from '@/sync/domains/pending/pendingSetupIntent';
 import { selectRelayDirectly } from '@/setup/directRelaySelectionIntent';
@@ -77,24 +79,25 @@ const stylesheet = StyleSheet.create((theme) => ({
     statusContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginTop: -2,
-        flexWrap: 'nowrap' as const,
+        gap: 6,
+        paddingHorizontal: 6,
+        paddingVertical: 4,
+        borderRadius: 6,
         flexShrink: 1,
         minWidth: 0,
         maxWidth: '100%',
-        overflow: 'visible',
     },
     statusText: {
-        lineHeight: 16,
+        fontSize: 12,
+        lineHeight: 18,
+        color: theme.colors.text.secondary,
         ...Typography.default(),
         flexGrow: 0,
         flexShrink: 1,
         minWidth: 0,
     },
-    statusChevron: {
-        marginLeft: 2,
-        marginTop: 1,
-        opacity: 0.9,
+    statusTextAttention: {
+        color: theme.colors.text.primary,
     },
     popoverTitle: {
         fontSize: 12,
@@ -192,13 +195,11 @@ function markTauriSignedOutServerSwitchForAuth(serverUrl: string): void {
     });
 }
 
-export const ConnectionStatusControl = React.memo(function ConnectionStatusControl(props: {
-    variant: Variant;
-    textSize?: number;
-    dotSize?: number;
-    chevronSize?: number;
-    alignSelf?: 'auto' | 'flex-start' | 'center' | 'flex-end' | 'stretch' | 'baseline';
-}) {
+/**
+ * Whether the server and the user's computers can be reached, in one quiet line that opens the details
+ * and the choice of server. All is well in plain grey; anything else gets a coloured dot and dark words.
+ */
+export const ConnectionStatusControl = React.memo(function ConnectionStatusControl(props: Readonly<{ variant: Variant }>) {
     const styles = stylesheet;
     const { theme } = useUnistyles();
     const router = useRouter();
@@ -208,6 +209,8 @@ export const ConnectionStatusControl = React.memo(function ConnectionStatusContr
     const accountSettingsSyncStatus = useAccountSettingsSyncStatus();
     const lastSyncAt = useLastSyncAt();
     const connectionHealth = useConnectionHealth();
+    const healthy = connectionHealth.kind === 'healthy';
+    const summary = describeConnectionHealth(connectionHealth);
     const [serverSelectionGroups] = useSettingMutable('serverSelectionGroups');
     const [serverSelectionActiveTargetKind, setServerSelectionActiveTargetKind] = useSettingMutable('serverSelectionActiveTargetKind');
     const [serverSelectionActiveTargetId, setServerSelectionActiveTargetId] = useSettingMutable('serverSelectionActiveTargetId');
@@ -216,10 +219,6 @@ export const ConnectionStatusControl = React.memo(function ConnectionStatusContr
     const [relayDropdownOpen, setRelayDropdownOpen] = React.useState(false);
     const anchorRef = React.useRef<React.ElementRef<typeof View> | null>(null);
     const [authStatusByServerId, setAuthStatusByServerId] = React.useState<Record<string, 'signedIn' | 'signedOut' | 'unknown'>>({});
-
-    const textSize = props.textSize ?? (props.variant === 'sidebar' ? 11 : 12);
-    const dotSize = props.dotSize ?? 6;
-    const chevronSize = props.chevronSize ?? 8;
 
     const servers = React.useMemo(() => {
         try {
@@ -459,40 +458,38 @@ export const ConnectionStatusControl = React.memo(function ConnectionStatusContr
         <>
             {/* Use a View wrapper for the anchor ref (stable, measurable). */}
             <View
-                style={[styles.container, props.alignSelf ? { alignSelf: props.alignSelf } : null]}
+                style={styles.container}
                 ref={anchorRef}
                 collapsable={false}
             >
-                <Pressable
+                <PressableSurface
+                    testID="connection-status-button"
                     style={styles.statusContainer}
+                    focusRingRadius={6}
+                    hitSlop={10}
+                    active={open}
                     onPress={() => setOpen((currentOpen) => !currentOpen)}
-                    accessibilityRole="button"
+                    accessibilityLabel={`${summary} · ${activeServerLabel}`}
+                    accessibilityState={{ expanded: open }}
+                    webTooltip={activeServerLabel}
+                    tooltipPlacement={props.variant === 'sidebar' ? 'top' : 'bottom'}
                 >
-                    <StatusDot
-                        color={connectionHealth.color}
-                        isPulsing={connectionHealth.isPulsing}
-                        size={dotSize}
-                        style={{ marginRight: 4 }}
-                    />
+                    {healthy ? null : (
+                        <StatusDot color={connectionHealth.color} isPulsing={connectionHealth.isPulsing} size={6} />
+                    )}
                     <Text
-                        style={[styles.statusText, { color: connectionHealth.color, fontSize: textSize }]}
+                        style={[styles.statusText, healthy ? null : styles.statusTextAttention]}
                         numberOfLines={1}
                         ellipsizeMode="tail"
                     >
-                        {activeServerLabel}
+                        {summary}
                     </Text>
-                    <Icon
-                        name={open ? "caret-up" : "caret-down"}
-                        size={chevronSize}
-                        color={connectionHealth.color}
-                        style={styles.statusChevron}
-                    />
-                </Pressable>
+                </PressableSurface>
                 {open ? (
                     <Popover
                         open={true}
                         anchorRef={anchorRef}
-                        placement="bottom"
+                        placement="auto-vertical"
                         edgePadding={{ horizontal: 12, vertical: 12 }}
                         portal={{
                             web: true,

@@ -27,7 +27,7 @@ export const DesktopWindowControlsButtons = React.memo((props: DesktopWindowCont
                 accessibilityLabel={t('common.minimizeWindow')}
                 style={styles.windowControlsButton}
             >
-                <Icon name="minus" size={16} color={theme.colors.chrome.header.foreground} />
+                <Icon name="minus" size={12} color={theme.colors.chrome.header.foreground} />
             </Pressable>
             <Pressable
                 testID="desktop-window-controls-toggle-maximize"
@@ -38,7 +38,7 @@ export const DesktopWindowControlsButtons = React.memo((props: DesktopWindowCont
             >
                 <Icon
                     name={props.isMaximized ? 'arrows-in' : 'arrows-out'}
-                    size={14}
+                    size={11}
                     color={theme.colors.chrome.header.foreground}
                 />
             </Pressable>
@@ -49,7 +49,7 @@ export const DesktopWindowControlsButtons = React.memo((props: DesktopWindowCont
                 accessibilityLabel={t('common.closeWindow')}
                 style={styles.windowControlsButton}
             >
-                <Icon name="x" size={16} color={theme.colors.chrome.header.foreground} />
+                <Icon name="x" size={12} color={theme.colors.chrome.header.foreground} />
             </Pressable>
         </View>
     );

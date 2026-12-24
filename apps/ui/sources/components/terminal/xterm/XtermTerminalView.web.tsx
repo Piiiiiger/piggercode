@@ -9,6 +9,7 @@ import { Terminal } from '@xterm/xterm';
 
 import '@xterm/xterm/css/xterm.css';
 
+import type { TerminalPasteOutcome } from '@/components/sessions/terminal/embeddedTerminalRendererHandle';
 import { resolveKeyboardPlatform } from '@/keyboard/runtime';
 
 import { createWebKitImeInput } from './webkitImeInput';
@@ -22,6 +23,7 @@ export type XtermTerminalHandle = Readonly<{
     /** Starts a new stream on a terminal as fresh as a new view's: screen, scrollback and modes. */
     reset: () => void;
     focus: () => void;
+    pasteFromClipboard: () => Promise<TerminalPasteOutcome>;
     hasSelection: () => boolean;
     getSelectionText: () => string;
 }>;
@@ -94,12 +96,12 @@ function readClipboardImages(data: DataTransfer | null | undefined): File[] {
 }
 
 /**
- * The clipboard read on request, for a paste key that brings no paste event of its own. Text only
- * when the browser does not allow reading images.
+ * The clipboard read on request, for a paste button or a paste key that brings no paste event of its own.
+ * Text only when the browser does not allow reading images; null when it allows neither.
  */
-async function readClipboardContents(): Promise<Readonly<{ images: File[]; text: string }>> {
+async function readClipboardContents(): Promise<Readonly<{ images: File[]; text: string }> | null> {
     const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
-    if (!clipboard) return { images: [], text: '' };
+    if (!clipboard) return null;
     if (typeof clipboard.read === 'function') {
         try {
             const images: File[] = [];
@@ -117,8 +119,12 @@ async function readClipboardContents(): Promise<Readonly<{ images: File[]; text:
             // Reading everything was refused; text may still be allowed.
         }
     }
-    const text = typeof clipboard.readText === 'function' ? await clipboard.readText().catch(() => '') : '';
-    return { images: [], text };
+    if (typeof clipboard.readText !== 'function') return null;
+    try {
+        return { images: [], text: await clipboard.readText() };
+    } catch {
+        return null;
+    }
 }
 
 /**
@@ -351,16 +357,19 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
         }
     }, []);
 
-    const pasteFromClipboard = React.useCallback(async () => {
-        if (!inputEnabledRef.current) return;
-        const { images, text } = await readClipboardContents();
-        if (images.length > 0 && onPasteImagesRef.current) {
-            await pasteImages(images);
-            return;
+    const pasteFromClipboard = React.useCallback(async (): Promise<TerminalPasteOutcome> => {
+        if (!inputEnabledRef.current) return 'not_connected';
+        const contents = await readClipboardContents();
+        if (!contents) return 'refused';
+        const hasImages = contents.images.length > 0 && onPasteImagesRef.current !== undefined;
+        if (!hasImages && !contents.text) return 'empty';
+        if (hasImages) {
+            await pasteImages(contents.images);
+        } else if (inputEnabledRef.current) {
+            terminalRef.current?.paste(contents.text);
         }
-        if (text) {
-            terminalRef.current?.paste(text);
-        }
+        // Reading and uploading take a while: a connection lost meanwhile took nothing.
+        return inputEnabledRef.current && terminalRef.current ? 'pasted' : 'not_connected';
     }, [pasteImages]);
 
     const reportSize = React.useCallback((cols: number, rows: number, kind: 'ready' | 'resize') => {
@@ -418,9 +427,10 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             terminalRef.current?.write('\x1bc');
         },
         focus: () => terminalRef.current?.focus(),
+        pasteFromClipboard,
         hasSelection: () => terminalRef.current?.hasSelection() ?? false,
         getSelectionText: () => terminalRef.current?.getSelection() ?? '',
-    }), [enqueueWrite, resetWriteState]);
+    }), [enqueueWrite, pasteFromClipboard, resetWriteState]);
 
     React.useEffect(() => {
         const container = containerRef.current;

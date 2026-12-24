@@ -11,6 +11,7 @@ describe('resolveSessionRowTitleColorRole', () => {
             isSessionActive: true,
             attentionState: 'quiet',
             titleTone: 'quiet',
+            needsUser: false,
         })).toBe('secondary');
 
         expect(resolveSessionRowTitleColorRole({
@@ -20,6 +21,7 @@ describe('resolveSessionRowTitleColorRole', () => {
             isSessionActive: true,
             attentionState: 'working',
             titleTone: 'emphasized',
+            needsUser: false,
         })).toBe('primary');
     });
 
@@ -31,6 +33,7 @@ describe('resolveSessionRowTitleColorRole', () => {
             isSessionActive: true,
             attentionState: 'working',
             titleTone: 'emphasized',
+            needsUser: false,
         })).toBe('secondary');
 
         expect(resolveSessionRowTitleColorRole({
@@ -40,6 +43,7 @@ describe('resolveSessionRowTitleColorRole', () => {
             isSessionActive: true,
             attentionState: 'permission_required',
             titleTone: 'emphasized',
+            needsUser: false,
         })).toBe('primary');
     });
 
@@ -51,6 +55,7 @@ describe('resolveSessionRowTitleColorRole', () => {
             isSessionActive: true,
             attentionState: 'quiet',
             titleTone: 'quiet',
+            needsUser: false,
         })).toBe('primary');
 
         expect(resolveSessionRowTitleColorRole({
@@ -60,6 +65,7 @@ describe('resolveSessionRowTitleColorRole', () => {
             isSessionActive: false,
             attentionState: 'quiet',
             titleTone: 'quiet',
+            needsUser: false,
         })).toBe('secondary');
     });
 
@@ -71,6 +77,7 @@ describe('resolveSessionRowTitleColorRole', () => {
             isSessionActive: false,
             attentionState: 'quiet',
             titleTone: 'quiet',
+            needsUser: false,
         })).toBe('primary');
 
         expect(resolveSessionRowTitleColorRole({
@@ -80,6 +87,7 @@ describe('resolveSessionRowTitleColorRole', () => {
             isSessionActive: true,
             attentionState: 'permission_required',
             titleTone: 'emphasized',
+            needsUser: false,
         })).toBe('tertiary');
     });
 
@@ -92,6 +100,7 @@ describe('resolveSessionRowTitleColorRole', () => {
                 isSessionActive: false,
                 attentionState: 'unread',
                 titleTone: 'emphasized',
+                needsUser: false,
             })).toBe('primary');
         }
     });

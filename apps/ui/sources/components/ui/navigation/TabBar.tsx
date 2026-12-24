@@ -100,7 +100,10 @@ export const TabBar = React.memo(({ activeTab, onTabPress, trailingAccessory }: 
     }, [friendsEnabled, inboxEnabled]);
 
     return (
-        <FloatingTabBarSurface bottomInset={insets.bottom} trailingAccessory={trailingAccessory}>
+        <FloatingTabBarSurface
+            bottomInset={insets.bottom}
+            trailingAccessory={trailingAccessory == null ? undefined : { element: trailingAccessory, size: metrics.accessorySize }}
+        >
             <View style={[styles.innerContainer, { gap: metrics.rowGap }]}>
                 {tabs.map((tab) => {
                     const isActive = activeTab === tab.key;

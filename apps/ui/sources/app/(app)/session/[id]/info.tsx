@@ -992,7 +992,11 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
                 <SessionRetentionNotice sessionId={session.id} />
 
                 {/* Session Details */}
-                <ItemGroup>
+                <ItemGroup
+                    footer={session.metadata?.nativeTerminal === true
+                        ? t('sessionNativeTerminal.aboutBody', { agent: providerDisplayName })
+                        : undefined}
+                >
                     <Item
                         title={t('sessionInfo.happySessionId')}
                         subtitle={`${session.id.substring(0, 8)}...${session.id.substring(session.id.length - 8)}`}

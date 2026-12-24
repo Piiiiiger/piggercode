@@ -65,6 +65,24 @@ function shouldReadActiveServerOverlay(
     return areServerProfileIdentifiersEquivalent(activeServerId, normalizedRowServerId);
 }
 
+/**
+ * What a row reads of its session. The list's own record (`renderable`) says it all; the full session and its
+ * transcript may be from when the session was last open, so they stand in only while there is no such record.
+ */
+function selectRowSessionState(
+    state: SessionListRowStoreState,
+    sessionId: string,
+    renderable: SessionListRowStateSnapshot['renderable'],
+): SessionListRowStateSnapshot {
+    return {
+        session: renderable ? undefined : state.sessions?.[sessionId],
+        renderable,
+        messages: renderable ? undefined : state.sessionMessages?.[sessionId],
+        pending: state.sessionPending?.[sessionId],
+    };
+}
+
+/** What a row reads of its session, the same from the whole store as from what a mounted row subscribes to. */
 export function selectSessionListRowStateSnapshot(
     state: SessionListRowStoreState,
     scope: string | SessionListRowStateSnapshotScope,
@@ -80,12 +98,7 @@ export function selectSessionListRowStateSnapshot(
         };
     }
 
-    return {
-        session: state.sessions?.[sessionId],
-        renderable: state.sessionListRenderables?.[sessionId],
-        messages: state.sessionMessages?.[sessionId],
-        pending: state.sessionPending?.[sessionId],
-    };
+    return selectRowSessionState(state, sessionId, state.sessionListRenderables?.[sessionId]);
 }
 
 function countChangedRefs(previous: readonly unknown[] | null, next: readonly unknown[]): number {
@@ -312,9 +325,7 @@ export function createSessionListRowStoreStateSelector(
             if (renderable === previousRenderable && rawRenderable !== previousRenderable && rawRenderable !== undefined) {
                 suppressedProgressRenderableUpdates += 1;
             }
-            const session = renderable ? undefined : state.sessions?.[sessionId];
-            const messages = renderable ? undefined : state.sessionMessages?.[sessionId];
-            const pending = state.sessionPending?.[sessionId];
+            const { session, messages, pending } = selectRowSessionState(state, sessionId, renderable);
             nextSessions.push(session);
             nextRenderables.push(renderable);
             nextMessages.push(messages);

@@ -1,4 +1,5 @@
 import type { SessionListViewItem } from '@/sync/domains/state/storage';
+import { formatPathRelativeToHome } from '@/utils/sessions/formatPathRelativeToHome';
 
 import { sessionTagKey } from './sessionTagUtils';
 import { isSessionListPrimaryHeaderKind } from './sessionListPrimaryHeader';
@@ -8,7 +9,6 @@ export type SessionListHeaderFilterInput = Readonly<{
     selectedTags: ReadonlyArray<string>;
     searchableTextBySessionKey: Readonly<Record<string, string>>;
     memoryMatchedSessionKeys?: ReadonlySet<string>;
-    controlsAnchorKey?: string | null;
 }>;
 
 export type SessionListHeaderFilterState = SessionListHeaderFilterInput & Readonly<{
@@ -57,7 +57,8 @@ function buildSessionSearchText(
     const parts: string[] = [];
     appendSearchText(parts, metadata?.name);
     appendSearchText(parts, metadata?.summaryText);
-    appendSearchText(parts, metadata?.path);
+    // As the list shows it: every path starts with the home folder, whose name would match them all.
+    appendSearchText(parts, metadata?.path ? formatPathRelativeToHome(metadata.path, metadata.homeDir ?? undefined) : undefined);
     appendSearchText(parts, metadata?.host);
     appendSearchText(parts, metadata?.machineId);
     appendSearchText(parts, sessionKey ? searchableTextBySessionKey[sessionKey] : undefined);
@@ -75,7 +76,9 @@ function sessionMatchesSearch(
     if (sessionKey && memoryMatchedSessionKeys?.has(sessionKey)) return true;
     const haystack = buildSessionSearchText(item, sessionKey, searchableTextBySessionKey);
     if (!haystack) return false;
-    return searchTokens.every((token) => haystack.includes(token));
+    const path = item.session.metadata?.path?.toLocaleLowerCase();
+    // A whole path, as copied from a terminal, is found too.
+    return searchTokens.every((token) => haystack.includes(token) || (token.startsWith('/') && path?.startsWith(token)));
 }
 
 export function hasActiveSessionListHeaderFilters(input: Pick<SessionListHeaderFilterInput, 'searchQuery' | 'selectedTags'> | null | undefined): boolean {
@@ -85,26 +88,6 @@ export function hasActiveSessionListHeaderFilters(input: Pick<SessionListHeaderF
 
 function isPrimarySessionListHeader(item: Extract<SessionListViewItem, { type: 'header' }>): boolean {
     return isSessionListPrimaryHeaderKind(item.headerKind);
-}
-
-export function getSessionListHeaderControlsAnchorKey(item: Extract<SessionListViewItem, { type: 'header' }>): string {
-    const groupKey = String(item.groupKey ?? '').trim();
-    if (groupKey) return groupKey;
-    return [
-        String(item.headerKind ?? '').trim(),
-        String(item.serverId ?? '').trim(),
-        String(item.title ?? '').trim(),
-    ].join('\u0001');
-}
-
-function ensureHeaderIncludedInOriginalOrder(
-    items: ReadonlyArray<SessionListViewItem>,
-    result: ReadonlyArray<SessionListViewItem>,
-    header: Extract<SessionListViewItem, { type: 'header' }>,
-): SessionListViewItem[] {
-    if (result.includes(header)) return result as SessionListViewItem[];
-    const resultSet = new Set(result);
-    return items.filter((item) => item === header || resultSet.has(item));
 }
 
 type ListHeader = Extract<SessionListViewItem, { type: 'header' }>;
@@ -128,15 +111,11 @@ export function filterSessionListItemsForHeaderControls(
     const result: SessionListViewItem[] = [];
     let pendingHeaders: Extract<SessionListViewItem, { type: 'header' }>[] = [];
     let fallbackHeader: Extract<SessionListViewItem, { type: 'header' }> | null = null;
-    let anchorHeader: Extract<SessionListViewItem, { type: 'header' }> | null = null;
 
     for (const item of items) {
         if (item.type === 'header') {
             if (isPrimarySessionListHeader(item)) {
                 fallbackHeader ??= item;
-                if (input.controlsAnchorKey && getSessionListHeaderControlsAnchorKey(item) === input.controlsAnchorKey) {
-                    anchorHeader = item;
-                }
                 pendingHeaders = [item];
             } else if (item.headerKind === 'pathFolder') {
                 pendingHeaders = [...dropPendingPathFoldersFromDepth(pendingHeaders, item.depth ?? 0), item];
@@ -164,8 +143,6 @@ export function filterSessionListItemsForHeaderControls(
         result.push(item);
     }
 
-    const preservedHeader = anchorHeader ?? fallbackHeader;
-    if (!preservedHeader) return result;
-    if (result.length === 0) return [preservedHeader];
-    return ensureHeaderIncludedInOriginalOrder(items, result, preservedHeader);
+    // With nothing left, the first header stays: its controls are how a tag filter is taken off again.
+    return result.length === 0 && fallbackHeader ? [fallbackHeader] : result;
 }

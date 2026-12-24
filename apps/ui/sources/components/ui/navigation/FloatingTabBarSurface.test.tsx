@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { installNavigationCommonModuleMocks } from './navigationTestHelpers';
 import { renderScreen } from '@/dev/testkit';
+import { GLASS_PANEL_RIM_WIDTH } from '@/components/ui/glass/GlassPanel';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -58,7 +59,7 @@ describe('FloatingTabBarSurface', () => {
             <FloatingTabBarSurface
                 bottomInset={0}
                 testID="tab-bar-surface"
-                trailingAccessory={React.createElement('TrailingAccessory', { testID: 'trailing-accessory' })}
+                trailingAccessory={{ size: 42, element: React.createElement('TrailingAccessory', { testID: 'trailing-accessory' }) }}
             >
                 {React.createElement('TabRow')}
             </FloatingTabBarSurface>,
@@ -69,27 +70,33 @@ describe('FloatingTabBarSurface', () => {
         expect(screen.tree.findAllByType('TabRow' as never)).toHaveLength(1);
     });
 
-    it('stretches the accessory row so the accessory cannot change the measured bar height', async () => {
+    it('keeps the bar clear of the accessory and leaves the height of the row to the bar', async () => {
         const { FloatingTabBarSurface } = await import('./FloatingTabBarSurface');
 
         const screen = await renderScreen(
             <FloatingTabBarSurface
                 bottomInset={0}
                 testID="tab-bar-surface"
-                trailingAccessory={React.createElement('TrailingAccessory', { testID: 'trailing-accessory' })}
+                trailingAccessory={{ size: 42, element: React.createElement('TrailingAccessory', { testID: 'trailing-accessory' }) }}
             >
                 {React.createElement('TabRow')}
             </FloatingTabBarSurface>,
         );
 
-        // The accessory is sized BY the row rather than sizing it: the chrome host
-        // publishes this height into `SessionCockpitChromeRegistry` and list padding,
-        // composer reservation, and the selection action bar all read it back.
-        const accessory = screen.tree.findByType('TrailingAccessory' as never);
-        const row = accessory.parent!;
-        const rowStyle = mergedStyle(row.props.style);
-        expect(rowStyle.flexDirection).toBe('row');
-        expect(rowStyle.alignItems).toBe('stretch');
-        expect(rowStyle.paddingVertical ?? 0).toBe(0);
+        // The chrome host publishes this row's height into `SessionCockpitChromeRegistry`, and list padding, composer
+        // reservation and the selection action bar all read it back: the accessory is out of the row's flow.
+        const box = screen.tree.findByType('TrailingAccessory' as never).parent!;
+        expect(mergedStyle(box.props.style).position).toBe('absolute');
+
+        // Its side of the row never gets narrower than the accessory in its glass; the other side gives way first.
+        const side = mergedStyle(box.parent!.props.style);
+        expect(side.flexShrink).toBe(0);
+        expect(side.minWidth).toBeGreaterThan(42 + 2 * GLASS_PANEL_RIM_WIDTH);
+        const [opposite] = box.parent!.parent!.children;
+        expect(typeof opposite === 'object' && mergedStyle(opposite.props.style)).toMatchObject({
+            flexGrow: side.flexGrow,
+            flexBasis: side.flexBasis,
+            flexShrink: 1,
+        });
     });
 });

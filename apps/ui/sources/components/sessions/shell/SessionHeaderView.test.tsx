@@ -1,5 +1,4 @@
 import React from 'react';
-import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -14,6 +13,8 @@ import { installSessionScreenCommonModuleMocks, resetSessionScreenCommonModuleMo
 let platformOs: 'ios' | 'android' | 'web' = 'ios';
 const headerMocks = vi.hoisted(() => ({
     identityMode: 'avatar' as 'avatar' | 'agentLogo' | 'none',
+    deviceType: 'tablet' as 'phone' | 'tablet',
+    windowControlsInsetPx: 0,
 }));
 
 installSessionScreenCommonModuleMocks({
@@ -61,15 +62,16 @@ installSessionScreenCommonModuleMocks({
 });
 
 vi.mock('react-native-safe-area-context', () => ({
-    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-
-vi.mock('@react-navigation/native', () => ({
-    useNavigation: () => ({ goBack: vi.fn() }),
+    useSafeAreaInsets: () => ({ top: 24, bottom: 0, left: 0, right: 0 }),
 }));
 
 vi.mock('@/utils/platform/responsive', () => ({
-    useHeaderHeight: () => 44,
+    useDeviceType: () => headerMocks.deviceType,
+    useIsTablet: () => headerMocks.deviceType === 'tablet',
+}));
+
+vi.mock('@/components/navigation/shell/desktopChrome/useNarrowWindowControlsInsetPx', () => ({
+    useNarrowWindowControlsInsetPx: () => headerMocks.windowControlsInsetPx,
 }));
 
 vi.mock('@expo/vector-icons', async () => createExpoVectorIconsMock());
@@ -86,11 +88,6 @@ vi.mock('@/constants/Typography', () => ({
     Typography: {
         default: () => ({}),
     },
-}));
-
-vi.mock('@/components/ui/layout/layout', () => ({
-    layout: { headerMaxWidth: 1024 },
-    useLayoutMaxWidth: () => 1024,
 }));
 
 function flattenStyle(style: unknown): Record<string, unknown> {
@@ -110,28 +107,10 @@ describe('SessionHeaderView', () => {
     afterEach(() => {
         platformOs = 'ios';
         headerMocks.identityMode = 'avatar';
+        headerMocks.deviceType = 'tablet';
+        headerMocks.windowControlsInsetPx = 0;
         standardCleanup();
         resetSessionScreenCommonModuleMockState();
-    });
-
-    it('uses elevation to keep the header above scroll content on Android', async () => {
-        const { SessionHeaderView } = await import('./SessionHeaderView');
-
-        const screen = await renderScreen(<SessionHeaderView title="Title" />);
-
-        const allViews = screen.findAllByType('View' as any);
-        const containerView = allViews.find((node) => {
-            const style = node.props?.style;
-            const flat = Array.isArray(style) ? style.flat() : [style];
-            return flat.some((s) => s && typeof s === 'object' && s.zIndex === 100);
-        });
-
-        expect(containerView).toBeTruthy();
-
-        const style = (containerView as any).props.style;
-        const flat = Array.isArray(style) ? style.flat() : [style];
-        const base = flat.find((s: any) => s && typeof s === 'object' && s.zIndex === 100);
-        expect(base?.elevation).toBe(10);
     });
 
     it('renders an optional rightElement', async () => {
@@ -147,30 +126,40 @@ describe('SessionHeaderView', () => {
         expect(screen.getTextContent()).toContain('RIGHT');
     });
 
-    it('stretches header width when constrainWidth is false', async () => {
+    it('goes back only where there is a page to go back to', async () => {
+        const { SessionHeaderView } = await import('./SessionHeaderView');
+        const onBackPress = vi.fn();
+
+        const beside = await renderScreen(<SessionHeaderView title="Title" />);
+        expect(beside.findByTestId('session-header-back')).toBeNull();
+
+        headerMocks.deviceType = 'phone';
+        const alone = await renderScreen(<SessionHeaderView title="Title" onBackPress={onBackPress} />);
+        await alone.pressByTestIdAsync('session-header-back');
+        expect(onBackPress).toHaveBeenCalledOnce();
+    });
+
+    it('names the project beside the title, and leaves it out on a phone', async () => {
         const { SessionHeaderView } = await import('./SessionHeaderView');
 
-        const screen = await renderScreen(
-            <SessionHeaderView
-                title="Title"
-                constrainWidth={false}
-            />,
-        );
+        const wide = await renderScreen(<SessionHeaderView title="Title" subtitle="lantern" />);
+        expect(wide.getTextContent()).toContain('lantern');
 
-        const allViews = screen.findAllByType('View' as any);
-        const contentView = allViews.find((node) => {
-            const style = node.props?.style;
-            if (!Array.isArray(style)) return false;
-            return style.some((s) => s && typeof s === 'object' && 'maxWidth' in s);
-        });
+        headerMocks.deviceType = 'phone';
+        const phone = await renderScreen(<SessionHeaderView title="Title" subtitle="lantern" />);
+        expect(phone.getTextContent()).toContain('Title');
+        expect(phone.getTextContent()).not.toContain('lantern');
+    });
 
-        expect(contentView).toBeTruthy();
+    it('is one line high below the status bar, and starts right of a narrow window\'s own buttons', async () => {
+        const { SessionHeaderView } = await import('./SessionHeaderView');
+        const barStyle = async () => flattenStyle((await renderScreen(<SessionHeaderView title="Title" />)).findByTestId('session-header')?.props.style);
 
-        const flat = (contentView as any).props.style;
-        const maxWidth = flat
-            .filter((s: any) => s && typeof s === 'object' && 'maxWidth' in s)
-            .at(-1)?.maxWidth;
-        expect(maxWidth).toBe('100%');
+        expect(await barStyle()).toMatchObject({ height: 24 + 44, paddingTop: 24, paddingLeft: 20 });
+        headerMocks.deviceType = 'phone';
+        expect(await barStyle()).toMatchObject({ height: 24 + 46, paddingTop: 24, paddingLeft: 16 });
+        headerMocks.windowControlsInsetPx = 96;
+        expect(await barStyle()).toMatchObject({ paddingLeft: 96 });
     });
 
     it('renders header badges when provided', async () => {
@@ -201,7 +190,7 @@ describe('SessionHeaderView', () => {
         return renderScreen(<SessionHeaderView title="Title" {...(props as object)} />);
     }
 
-    it('leads with the generated avatar by default', async () => {
+    it('leads with the generated avatar when the user picks it', async () => {
         const screen = await renderWithIdentity('avatar', { avatarId: 'avatar-1', agentId: 'codex', flavor: 'claude' });
         expect(screen.root.findAllByType('Avatar' as never)).toHaveLength(1);
         expect(screen.root.findByType('Avatar' as never).props.flavor).toBe('codex');
@@ -229,48 +218,6 @@ describe('SessionHeaderView', () => {
         expect(screen.findAllByTestId('session-header-avatar')).toHaveLength(0);
     });
 
-    // The content column is capped at 1024 (mocked above) and centred, so a 1400pt window leaves a
-    // 188pt margin on each side and a 1100pt one leaves 38pt. The gutter control moves between the
-    // margin and the icon row on that measurement — the rule this pair of tests pins down.
-    async function renderWithWrapperWidth(width: number) {
-        const { SessionHeaderView } = await import('./SessionHeaderView');
-        const screen = await renderScreen(
-            <SessionHeaderView
-                title="Title"
-                gutterElement={React.createElement('GutterControl')}
-            />,
-        );
-        const wrapper = screen.root.findAll((node) => typeof node.props?.onLayout === 'function')[0];
-        await act(async () => {
-            wrapper.props.onLayout({ nativeEvent: { layout: { width, height: 44, x: 0, y: 0 } } });
-        });
-        return screen;
-    }
-
-    it('places the gutter control in the margin beside the content when the margin can hold it', async () => {
-        const screen = await renderWithWrapperWidth(1400);
-
-        const gutter = screen.root.findAll((node) => {
-            const style = flattenStyle(node.props?.style);
-            return style.position === 'absolute' && style.right === 0 && typeof style.width === 'number';
-        });
-        expect(gutter).toHaveLength(1);
-        expect(flattenStyle(gutter[0].props.style).width).toBe(188);
-        expect(gutter[0].findAllByType('GutterControl' as never)).toHaveLength(1);
-    });
-
-    it('falls back to the icon row when the margin is too narrow for the gutter control', async () => {
-        const screen = await renderWithWrapperWidth(1100);
-
-        const gutter = screen.root.findAll((node) => {
-            const style = flattenStyle(node.props?.style);
-            return style.position === 'absolute' && style.right === 0 && typeof style.width === 'number';
-        });
-        expect(gutter).toHaveLength(0);
-        // Still rendered — it moved, it did not disappear.
-        expect(screen.root.findAllByType('GutterControl' as never)).toHaveLength(1);
-    });
-
     it('suppresses session-scoped testIDs when the session screen is hidden', async () => {
         const { SessionScreenTestIdsProvider } = await import('./sessionScreenTestIds');
         const { SessionHeaderView } = await import('./SessionHeaderView');
@@ -281,6 +228,7 @@ describe('SessionHeaderView', () => {
                     title="Title"
                     badges={['Direct']}
                     avatarId="avatar-1"
+                    onBackPress={() => {}}
                 />
             </SessionScreenTestIdsProvider>,
         );

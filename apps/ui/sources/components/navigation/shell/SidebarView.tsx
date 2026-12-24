@@ -2,7 +2,6 @@ import { useLocalSettingMutable, useSetting } from '@/sync/domains/state/storage
 import * as React from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useHeaderHeight } from '@/utils/platform/responsive';
 import { MainView } from './MainView';
 import { StyleSheet } from 'react-native-unistyles';
 import { PopoverScope } from '@/components/ui/popover';
@@ -15,12 +14,12 @@ import { runGuardedNavigation } from '@/utils/navigation/runGuardedNavigation';
 import { DesktopSidebarChrome } from './desktopChrome/DesktopSidebarChrome';
 import { useResolvedDesktopWindowControls } from './desktopChrome/useResolvedDesktopWindowControls';
 import { useDesktopSidebarHistoryNavigationAvailability } from './desktopChrome/useDesktopSidebarHistoryNavigationAvailability';
-import { useSidebarHeaderActions } from './desktopChrome/useSidebarHeaderActions';
+import { SidebarFoot } from './SidebarFoot';
+import { SidebarNewSessionRow } from './SidebarNewSessionRow';
 import { useChromeSafeAreaInsets } from '@/components/ui/layout/useChromeSafeAreaInsets';
 import type { InboxSummary } from '@/hooks/inbox/useInboxSummary';
 
 export type SidebarViewProps = Readonly<{
-    sidebarWidthPx?: number | null;
     desktopWindowControls?: React.ReactNode;
     inboxSummary?: InboxSummary | null;
     inboxEnabled?: boolean;
@@ -29,9 +28,7 @@ export type SidebarViewProps = Readonly<{
 const stylesheet = StyleSheet.create((theme) => ({
     container: {
         flex: 1,
-        // No border. This drew a hairline on all FOUR sides of the sidebar, so the top,
-        // bottom and left strokes ran along the window edge for no reason, and the right
-        // stroke doubled the drawer's own divider at the seam.
+        // The page beside it draws the one line between them.
         backgroundColor: theme.colors.background.canvas,
         overflow: 'visible',
     },
@@ -41,11 +38,9 @@ export const SidebarView = React.memo((props: SidebarViewProps) => {
     const styles = stylesheet;
     const safeArea = useChromeSafeAreaInsets();
     const router = useRouter();
-    const headerHeight = useHeaderHeight();
     const popoverBoundaryRef = React.useRef<any>(null);
     const showEnvironmentBadge = useSetting('showEnvironmentBadge');
     const [, setSidebarCollapsed] = useLocalSettingMutable('sidebarCollapsed');
-    const { headerActions, topUtilityActions, renderHeaderOverflowVisual } = useSidebarHeaderActions();
     const navigationAvailability = useDesktopSidebarHistoryNavigationAvailability();
     const resolvedDesktopWindowControls = useResolvedDesktopWindowControls({
         variant: 'expanded',
@@ -60,13 +55,6 @@ export const SidebarView = React.memo((props: SidebarViewProps) => {
         isStackContext: isStackContext(),
         isUsingCustomServer: isUsingCustomServer(),
     });
-
-    const handleHome = React.useCallback(() => {
-        const result = runGuardedNavigation(() => router.push('/'));
-        if (result !== true) {
-            fireAndForget(result, { tag: 'SidebarView.nav.home' });
-        }
-    }, [router]);
 
     const handleCollapseSidebar = React.useCallback(() => {
         setSidebarCollapsed(true);
@@ -93,24 +81,18 @@ export const SidebarView = React.memo((props: SidebarViewProps) => {
         <View testID="sidebar-view" ref={popoverBoundaryRef} style={[styles.container, { paddingTop: safeArea.top }]}>
             <PopoverScope boundaryRef={popoverBoundaryRef}>
                 <DesktopSidebarChrome
-                    sidebarWidthPx={props.sidebarWidthPx ?? null}
-                    headerHeightPx={headerHeight}
-                    onPressHome={handleHome}
+                    desktopWindowControls={resolvedDesktopWindowControls}
                     onPressCollapse={handleCollapseSidebar}
                     onPressBack={handleNavigateBack}
                     onPressForward={handleNavigateForward}
                     canNavigateBack={navigationAvailability.canNavigateBack}
                     canNavigateForward={navigationAvailability.canNavigateForward}
-                    environmentBadge={environmentBadge}
-                    headerActions={headerActions}
-                    topUtilityActions={topUtilityActions}
-                    renderHeaderOverflowVisual={renderHeaderOverflowVisual}
-                    popoverBoundaryRef={popoverBoundaryRef}
-                    desktopWindowControls={resolvedDesktopWindowControls}
                     inboxSummary={props.inboxSummary}
                     inboxEnabled={props.inboxEnabled}
                 />
+                <SidebarNewSessionRow />
                 <MainView variant="sidebar" />
+                <SidebarFoot environmentBadge={environmentBadge} />
             </PopoverScope>
         </View>
     );

@@ -71,28 +71,18 @@ export const embeddedTerminalPaneStyles = StyleSheet.create((theme) => ({
         minWidth: 0,
         padding: 8,
     },
-    quickKeysScroll: {
-        marginTop: 8,
-        flexGrow: 0,
+    /** The terminal is the page: its text lines up with the title in the bar above. */
+    terminalPage: {
+        paddingTop: 12,
+        paddingBottom: 12,
+        paddingLeft: 20,
+        paddingRight: 12,
     },
-    quickKeysRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
+    terminalPagePhone: {
+        paddingTop: 8,
+        paddingBottom: 8,
+        paddingLeft: 14,
         paddingRight: 8,
-    },
-    quickKey: {
-        paddingVertical: 6,
-        paddingHorizontal: 10,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: theme.colors.border.default,
-        backgroundColor: theme.colors.surface.inset,
-    },
-    quickKeyLabel: {
-        fontSize: 12,
-        color: theme.colors.text.secondary,
-        ...Typography.default('semiBold'),
     },
     reconnecting: {
         position: 'absolute',

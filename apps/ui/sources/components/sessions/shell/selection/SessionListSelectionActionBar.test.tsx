@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import { act } from 'react-test-renderer';
-import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useSessionCockpitBottomChromeHeight } from '@/components/workspaceCockpit/session/SessionCockpitChromeRegistry';
@@ -430,23 +429,14 @@ describe('SessionListSelectionActionBarHost', () => {
         expect(screen.findByProps({ testID: 'session-list-selection-count' }).props['data-selected-count']).toBe(0);
     });
 
-    it('floats above the measured bottom chrome so its actions are not hidden behind the tab bar', async () => {
-        Platform.OS = 'ios';
-        vi.mocked(useWindowDimensions).mockReturnValue({ width: 390, height: 840, scale: 1, fontScale: 1 });
-        vi.mocked(useSessionCockpitBottomChromeHeight).mockReturnValue(80);
-        const screen = await renderScreen(
-            <SafeAreaInsetsContext.Provider value={{ top: 0, right: 0, bottom: 34, left: 0 }}>
-                <ActionBarHarness />
-            </SafeAreaInsetsContext.Provider>,
-        );
+    it('ends above the measured tab bar so its actions are not hidden behind it', async () => {
+        vi.mocked(useSessionCockpitBottomChromeHeight).mockReturnValue(100);
+        const screen = await renderScreen(<ActionBarHarness />);
 
         await pressByTestId(screen, 'select-session-a');
 
         const host = screen.findByProps({ testID: 'session-list-selection-action-bar-host' });
-        const flattenedStyle = Array.isArray(host.props.style)
-            ? Object.assign({}, ...host.props.style.filter(Boolean))
-            : host.props.style;
-        expect(flattenedStyle.bottom).toBeGreaterThanOrEqual(80); // clears the mocked 80px tab bar (no overlap)
+        expect(flattenStyle(host.props.style).marginBottom).toBeGreaterThan(100);
     });
 
     it('uses a compact horizontally scrollable action row on short native screens', async () => {

@@ -12,6 +12,7 @@ import {
 import type { SessionListRenderableSession } from '@/sync/domains/session/listing/sessionListRenderable';
 import {
     resolveSessionAttentionStanding,
+    resolveSessionAttentionStandingSource,
     resolveSessionReminderPresentation,
 } from '@/sync/domains/session/organization/attentionStanding';
 import { resolveLastViewedSessionSeq } from '@/sync/domains/session/readCursor/resolveLastViewedSessionSeq';
@@ -38,6 +39,7 @@ import { formatShortRelativeTimeAt } from '@/utils/time/formatShortRelativeTime'
 import { t } from '@/text';
 import { sessionTagKey } from '../sessionTagUtils';
 import { treeRowId } from '../drop-resolution/treeRowId';
+import { readSessionOverviewGroup } from '../overview/sessionOverviewGroupIds';
 import {
     resolveSessionRowAttentionState,
     resolveSessionRowPresentation,
@@ -368,7 +370,7 @@ export function deriveSessionListRowAttentionState(input: SessionListRowAttentio
 /**
  * The attention state a session's list row shows, from the session it reads (`resolveSessionListRowSession`), the row's
  * store snapshot (messages and pending included), its status at `getSessionStatus`'s state, the rows' background-work
- * setting and the item's placement. The one owner of it: the row and a surface that ranks rows by it (the 「最近」 box)
+ * setting and the item's placement. The one owner of it: the row and a surface that ranks rows by it (the groups above the folders)
  * read the same answer. `presentsRetainedWorking`: the working state is the placement's (stale live signals held in the
  * working group), which the row presents as a paused working row.
  */
@@ -385,6 +387,8 @@ export function resolveSessionListRowAttention(input: Readonly<{
     presentsRetainedWorking: boolean;
     /** Quiet, and its latest finished turn has been looked at: the row says 「已查阅」. */
     presentsReviewed: boolean;
+    /** Its last turn failed and the user has opened the session since: the row still says so, but it no longer waits for them. */
+    presentsSeenFailure: boolean;
 }> {
     const attentionInput = buildSessionListRowAttentionInput(input);
     const listAttentionState = deriveSessionListAttentionState(attentionInput);
@@ -411,6 +415,9 @@ export function resolveSessionListRowAttention(input: Readonly<{
         presentsArchiving,
         presentsRetainedWorking,
         presentsReviewed: rowAttentionState === 'quiet' && resolveSessionTurnCompletionSeen(attentionInput) === 'seen',
+        presentsSeenFailure: rowAttentionState === 'failed'
+            && resolveLastViewedSessionSeq(input.session) !== undefined
+            && !attentionInput.hasUnreadMessages,
     };
 }
 
@@ -419,6 +426,7 @@ export function buildSessionListRowModel(input: BuildSessionListRowModelInput): 
     const sessionId = String(item.session.id);
     const serverId = normalizeNonEmptyString(item.serverId);
     const rowKey = serverId ? sessionTagKey(serverId, sessionId) : sessionId;
+    const overviewGroup = readSessionOverviewGroup(item);
     const resolvedSession = resolveSessionListRowSession(input.state?.renderable, item.session);
     const activityMode: SessionListRowModel['activity']['mode'] = item.groupKind === 'date'
         ? 'updatedAt'
@@ -456,7 +464,11 @@ export function buildSessionListRowModel(input: BuildSessionListRowModelInput): 
     // session in the band. It comes off the placement reason and stays OUT of the
     // attention state on purpose: the session has nothing new in it, so the row
     // must not take an unread title or badge — it only says why it is still here.
-    const presentsAttentionStanding = item.attentionPromotionReason === 'standing';
+    // A row of the groups above the explorer has no placement reason: there it is what the user asked for that
+    // keeps it (`rankSessionOverviewCandidate`), not the account's default.
+    const presentsAttentionStanding = overviewGroup
+        ? resolveSessionAttentionStandingSource(settings.attentionStandingPolicy, rowKey, settings.runtimeNowMs) === 'override'
+        : item.attentionPromotionReason === 'standing';
     const secondaryLineGroupKind = item.groupKind === 'folder' ? 'project' : item.groupKind;
     const secondaryLineMode = resolveSessionListSecondaryLineMode({ groupKind: secondaryLineGroupKind });
     const { subtitle, subtitleEllipsizeMode } = resolveRowSubtitle({
@@ -466,7 +478,8 @@ export function buildSessionListRowModel(input: BuildSessionListRowModelInput): 
     });
     const presentation = resolveSessionRowPresentation({
         attentionState: rowAttentionState,
-        density: settings.density,
+        // A group's row has one form at every density, and says its state in words like a one-line row.
+        density: overviewGroup ? 'minimal' : settings.density,
         requestedSecondaryLineMode: secondaryLineMode,
         hasPathSubtitle: subtitle.trim().length > 0,
         workingRetained: presentsRetainedWorking,
@@ -537,6 +550,7 @@ export function buildSessionListRowModel(input: BuildSessionListRowModelInput): 
         subtitleEllipsizeMode,
         groupKey: String(item.groupKey ?? '').trim(),
         groupKind: item.groupKind ?? null,
+        overviewGroup,
         section: item.section ?? null,
         variant: item.variant ?? null,
         folder: {
@@ -567,8 +581,8 @@ export function buildSessionListRowModel(input: BuildSessionListRowModelInput): 
         tagsEnabled: settings.tagsEnabled,
         currentUserId: settings.currentUserId,
         showServerBadge: isPinned ? settings.showPinnedServerBadge : settings.showServerBadge,
-        compact: settings.compact,
-        compactMinimal: settings.compactMinimal,
+        compact: overviewGroup !== null || settings.compact,
+        compactMinimal: overviewGroup !== null || settings.compactMinimal,
         identityDisplay: settings.identityDisplay,
         activeColorMode: settings.activeColorMode,
         workingIndicatorMode: settings.workingIndicatorMode,

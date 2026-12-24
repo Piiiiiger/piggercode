@@ -438,8 +438,6 @@ describe('SessionCockpitSurfaceScreen', () => {
         const sessionView = screen.tree.findByType('SessionView' as never);
         expect(sessionView.props.id).toBe('s_1');
         expect(sessionView.props.routeServerId).toBe('server-b');
-        expect(sessionView.props.safeAreaTopMode).toBe('internal');
-        expect(sessionView.props.headerSafeAreaTopMode).toBe('internal');
 
         const terminalScreen = screen.tree.findByProps({ testID: 'session-terminal-screen' } as never);
         expect(flattenStyle(terminalScreen.props.style)).toMatchObject({

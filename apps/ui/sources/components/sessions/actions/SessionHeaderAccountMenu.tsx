@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
@@ -15,6 +15,7 @@ import { getAgentCore, resolveAgentIdFromFlavor } from '@/agents/catalog/catalog
 import { ConnectedServiceQuotaBadgesView } from '@/components/settings/connectedServices/ConnectedServiceQuotaBadgesView';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { Icon, ICON_SIZE } from '@/components/ui/icons/Icon';
+import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
 import { Item } from '@/components/ui/lists/Item';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
@@ -601,7 +602,8 @@ export function useSessionAccountMenuModel(params: Readonly<{
 export type SessionHeaderAccountMenuProps = Readonly<{
     sessionId: string;
     session?: Session | null;
-    variant?: 'header' | 'toolbar' | 'ended';
+    /** Quiet text in the session's bar, or a labelled button on the page of a session that has ended. */
+    variant?: 'header' | 'ended';
     testID?: string;
     labelTestID?: string;
 }>;
@@ -610,9 +612,7 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
     props: SessionHeaderAccountMenuProps,
 ): React.ReactElement | null {
     const { theme } = useUnistyles();
-    const { width: windowWidth } = useWindowDimensions();
     const [open, setOpen] = React.useState(false);
-    const variant = props.variant ?? 'header';
     const model = useSessionAccountMenuModel({
         sessionId: props.sessionId,
         session: props.session,
@@ -624,15 +624,7 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
 
     const triggerTestID = props.testID ?? 'session-header-account-menu-trigger';
     const labelTestID = props.labelTestID ?? 'session-header-account-menu-label';
-    const isToolbar = variant === 'toolbar';
-    const isEnded = variant === 'ended';
-    const compactToolbar = isToolbar && windowWidth > 0 && windowWidth < 520;
-    const pillMaxWidth = isToolbar
-        ? (compactToolbar ? 124 : 220)
-        : isEnded
-            ? 260
-            : 168;
-
+    const isEnded = props.variant === 'ended';
     const dropdown = (
         <DropdownMenu
             open={open}
@@ -650,55 +642,28 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
             matchTriggerWidth={false}
             maxWidthCap={320}
             trigger={({ toggle }) => (
-                <Pressable
+                <PressableSurface
                     onPress={toggle}
                     disabled={model.saving}
+                    active={open}
                     testID={triggerTestID}
-                    accessibilityRole="button"
                     accessibilityLabel={`${t('sessionInfo.sessionAccount')}: ${model.pillLabel}`}
-                    style={({ pressed }) => [
-                        isToolbar || isEnded ? styles.toolbarPill : styles.headerPill,
-                        {
-                            maxWidth: pillMaxWidth,
-                            backgroundColor: isToolbar || isEnded
-                                ? theme.colors.surface.base
-                                : theme.colors.state.neutral.background,
-                            borderColor: theme.colors.border.default,
-                            opacity: model.saving ? 0.6 : pressed ? 0.75 : 1,
-                        },
-                    ]}
+                    accessibilityState={{ expanded: open, busy: model.saving }}
+                    hitSlop={{ top: 8, bottom: 8 }}
+                    focusRingRadius={TRIGGER_RADIUS_PX}
+                    style={[styles.trigger, isEnded ? styles.triggerEnded : null, model.saving ? styles.triggerSaving : null]}
                 >
-                    <View style={styles.pillInner}>
-                        <Icon
-                            name="key"
-                            size={isToolbar || isEnded ? 13 : 11}
-                            color={theme.colors.accent.blue}
-                        />
-                        <Text
-                            numberOfLines={1}
-                            ellipsizeMode="tail"
-                            testID={labelTestID}
-                            style={[
-                                isToolbar || isEnded ? styles.toolbarPillText : styles.headerPillText,
-                                {
-                                    color: isToolbar || isEnded
-                                        ? theme.colors.text.primary
-                                        : theme.colors.state.neutral.foreground,
-                                    ...Typography.default('semiBold'),
-                                },
-                            ]}
-                        >
-                            {model.pillLabel}
-                        </Text>
-                        <Icon
-                            name="caret-down"
-                            size={isToolbar || isEnded ? 12 : 11}
-                            color={isToolbar || isEnded
-                                ? theme.colors.text.secondary
-                                : theme.colors.state.neutral.foreground}
-                        />
-                    </View>
-                </Pressable>
+                    {isEnded ? <Icon name="key" size={13} color={theme.colors.accent.blue} /> : null}
+                    <Text
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                        testID={labelTestID}
+                        style={[styles.triggerText, isEnded ? styles.triggerTextEnded : null]}
+                    >
+                        {model.pillLabel}
+                    </Text>
+                    <Icon name="caret-down" size={11} color={isEnded ? theme.colors.text.secondary : theme.colors.text.tertiary} />
+                </PressableSurface>
             )}
         />
     );
@@ -773,38 +738,39 @@ export const SessionInfoAccountItem = React.memo(function SessionInfoAccountItem
     );
 });
 
-const styles = StyleSheet.create(() => ({
-    headerPill: {
-        borderRadius: 8,
-        borderWidth: 1,
-        paddingHorizontal: 8,
-        paddingVertical: 2,
+const TRIGGER_RADIUS_PX = 8;
+
+const styles = StyleSheet.create((theme) => ({
+    trigger: {
         flexShrink: 1,
-    },
-    toolbarPill: {
-        borderRadius: 8,
-        borderWidth: 1,
-        paddingHorizontal: 9,
-        paddingVertical: 4,
-        flexShrink: 1,
-    },
-    pillInner: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
-        minWidth: 0,
+        height: 28,
+        maxWidth: 220,
+        paddingHorizontal: 8,
+        borderRadius: TRIGGER_RADIUS_PX,
     },
-    headerPillText: {
-        fontSize: 11,
-        lineHeight: 14,
+    triggerEnded: {
+        maxWidth: 260,
+        borderWidth: 1,
+        borderColor: theme.colors.border.default,
+        backgroundColor: theme.colors.surface.base,
+    },
+    triggerSaving: {
+        opacity: 0.6,
+    },
+    triggerText: {
         flexShrink: 1,
         minWidth: 0,
-    },
-    toolbarPillText: {
         fontSize: 12,
-        lineHeight: 16,
-        flexShrink: 1,
-        minWidth: 0,
+        lineHeight: 18,
+        color: theme.colors.text.secondary,
+        ...Typography.default(),
+    },
+    triggerTextEnded: {
+        color: theme.colors.text.primary,
+        ...Typography.default('semiBold'),
     },
     endedRow: {
         flexDirection: 'row',

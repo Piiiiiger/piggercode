@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { StyleSheet } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { installConnectionStatusControlCommonModuleMocks } from './connectionStatusControlTestHelpers';
@@ -145,45 +146,31 @@ vi.mock('@/components/navigation/connectionStatus/useConnectionHealth', () => ({
         isPulsing: false,
         statusLabelKey: 'status.actionRequired',
         machineLabelKey: 'newSession.noMachinesFound',
+        onlineCount: 0,
+        hasUnknownMachines: false,
     }),
 }));
 
 describe('ConnectionStatusControl (label)', () => {
-    it('shows the active server name instead of a generic connection status label', async () => {
+    it('says how the connection stands, and leaves the server\'s name to the control\'s own name', async () => {
         const { ConnectionStatusControl } = await import('./ConnectionStatusControl');
 
         const screen = await renderScreen(React.createElement(ConnectionStatusControl, { variant: 'header' }));
-        const joined = screen.getTextContent();
-        expect(joined).toContain('Happier Cloud');
-        expect(joined).not.toContain('status.connected');
+        expect(screen.getTextContent()).toContain('connectionStatus.summary.noMachines');
+        expect(screen.getTextContent()).not.toContain('Happier Cloud');
+        expect(screen.findByTestId('connection-status-button')!.props.accessibilityLabel).toContain('Happier Cloud');
     });
 
-    it('uses a single-line tail ellipsis contract for long sidebar server labels', async () => {
+    it('stays on one line beside the icons, however long the words are', async () => {
         const { ConnectionStatusControl } = await import('./ConnectionStatusControl');
 
         const screen = await renderScreen(React.createElement(ConnectionStatusControl, { variant: 'sidebar' }));
-
-        const trigger = screen.findByProps({ accessibilityRole: 'button' });
-        expect(trigger.props.style).toMatchObject({
-            flexShrink: 1,
-            maxWidth: '100%',
-            minWidth: 0,
-        });
-        expect(trigger.props.style.width).toBeUndefined();
-
+        const button = screen.findAll((node) => typeof node.type === 'string' && node.props.testID === 'connection-status-button')[0]!;
+        const trigger = StyleSheet.flatten(typeof button.props.style === 'function' ? button.props.style({ pressed: false }) : button.props.style);
+        expect(trigger).toMatchObject({ flexShrink: 1, minWidth: 0 });
         const label = screen.findByType('Text' as any);
-        expect(label).toBeTruthy();
         expect(label!.props.numberOfLines).toBe(1);
-        expect(label!.props.ellipsizeMode).toBe('tail');
-        expect(label!.props.style).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    flexGrow: 0,
-                    flexShrink: 1,
-                    minWidth: 0,
-                }),
-            ]),
-        );
+        expect(StyleSheet.flatten(label!.props.style)).toMatchObject({ flexShrink: 1, minWidth: 0 });
     });
 
     it('uses the action-required status color when the server is connected but no machines are available', async () => {

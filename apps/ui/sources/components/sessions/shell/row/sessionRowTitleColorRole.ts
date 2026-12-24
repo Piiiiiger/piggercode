@@ -20,8 +20,10 @@ export function resolveSessionRowTitleColorRole(input: Readonly<{
     isSessionActive: boolean;
     attentionState: SessionRowAttentionState;
     titleTone: SessionRowTitleTone;
+    /** The row stands in 「需要你处理」, which nothing in it may fade out of. */
+    needsUser: boolean;
 }>): SessionRowTitleColorRole {
-    if (input.selected) return 'primary';
+    if (input.selected || input.needsUser) return 'primary';
     // An offline row recedes below a read one, but unread news still has to be findable.
     if (!input.isConnected && input.attentionState !== 'unread') return 'tertiary';
 

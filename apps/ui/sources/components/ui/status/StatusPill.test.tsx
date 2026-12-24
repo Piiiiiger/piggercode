@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
 import { renderScreen } from '@/dev/testkit';
@@ -145,6 +146,32 @@ describe('StatusPill', () => {
         expect(label?.props.numberOfLines).toBe(1);
         expect(label?.props.ellipsizeMode).toBe('tail');
         expect(flat.flexShrink).toBe(1);
+    });
+
+    it('draws no label where it has less room than asked for, and draws it again once it has', async () => {
+        const screen = await renderScreen(
+            <StatusPill variant="neutral" label="Reviewed" labelNumberOfLines={1} minLabelWidth={12} testID="status-narrow" />,
+        );
+        const label = () => screen.findByTestId('status-narrow:label');
+        const giveLabelRoom = (width: number) => act(() => {
+            label()?.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 12 } } });
+        });
+        expect(flattenStyle(label()?.props.style).opacity ?? 1).toBe(1);
+
+        giveLabelRoom(11);
+        expect(flattenStyle(label()?.props.style).opacity).toBe(0);
+        // It keeps its place, its dot and what it is announced as.
+        expect(screen.findByTestId('status-narrow:dot')).not.toBeNull();
+        expect(screen.findByTestId('status-narrow')?.props.accessibilityLabel).toBe('Reviewed');
+
+        giveLabelRoom(12);
+        expect(flattenStyle(label()?.props.style).opacity ?? 1).toBe(1);
+    });
+
+    it('does not watch the width of a label nobody set a least width for', async () => {
+        const screen = await renderScreen(<StatusPill variant="neutral" label="Reviewed" labelNumberOfLines={1} testID="status-plain" />);
+
+        expect(screen.findByTestId('status-plain:label')?.props.onLayout).toBeUndefined();
     });
 });
 

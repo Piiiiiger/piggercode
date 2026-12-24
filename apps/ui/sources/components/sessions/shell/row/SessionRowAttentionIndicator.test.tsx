@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { lightTheme } from '@/theme';
@@ -114,11 +115,12 @@ describe('SessionRowAttentionIndicator', () => {
     });
 
     it.each([
-        ['ready', 'ready', 'success'],
-        ['permission', 'permission_required', 'warning'],
-        ['action', 'action_required', 'warning'],
-        ['failed', 'failed', 'danger'],
-    ] as const)('says a %s turn in words when the row gives it a label, in place of the bare dot', async (indicator, attentionState, variant) => {
+        ['ready', 'ready', lightTheme.colors.text.link],
+        ['permission', 'permission_required', lightTheme.colors.text.link],
+        ['action', 'action_required', lightTheme.colors.text.link],
+        ['failed', 'failed', lightTheme.colors.state.danger.foreground],
+        ['reviewed', 'quiet', lightTheme.colors.state.neutral.foreground],
+    ] as const)('says a %s turn in words when the row gives it a label, in the colour of its mark, in place of the bare dot', async (indicator, attentionState, color) => {
         const { SessionRowAttentionIndicator } = await import('./SessionRowAttentionIndicator');
         const screen = await renderScreen(
             <SessionRowAttentionIndicator
@@ -132,10 +134,33 @@ describe('SessionRowAttentionIndicator', () => {
 
         const label = screen.findByTestId('session-row-attention-indicator-label-labelled:label');
         expect(label?.props.children).toBe('the state in words');
-        expect(screen.findByTestId(`session-row-attention-indicator-label-labelled:variant:${variant}`)).toBeTruthy();
+        expect(flattenStyle(label?.props.style).color).toBe(color);
         // The state stays findable by its attention state, and the bare dot gives way to the label.
         expect(screen.findByTestId(`session-list-attention-indicator-labelled-${attentionState}`)).toBeTruthy();
         expect(screen.findByTestId('session-row-attention-indicator-dot-labelled')).toBeNull();
+    });
+
+    it.each([
+        ['permission', 'permission_required'],
+        ['reviewed', 'quiet'],
+    ] as const)('shows only the dot of a %s turn where the word has no room for its first glyph, and still announces the word', async (indicator, attentionState) => {
+        const { SessionRowAttentionIndicator } = await import('./SessionRowAttentionIndicator');
+        const screen = await renderScreen(
+            <SessionRowAttentionIndicator indicator={indicator} sessionId="narrow" attentionState={attentionState} label="已查阅" animationEnabled={false} />,
+        );
+        const label = () => screen.findByTestId('session-row-attention-indicator-label-narrow:label');
+        const giveLabelRoom = (width: number) => act(() => {
+            label()?.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 12 } } });
+        });
+
+        giveLabelRoom(3);
+        expect(flattenStyle(label()?.props.style).opacity).toBe(0);
+        expect(screen.findByTestId('session-row-attention-indicator-label-narrow:dot')).toBeTruthy();
+        expect(screen.findByTestId('session-row-attention-indicator-narrow')?.props.accessibilityLabel).toBe('已查阅');
+
+        // Two glyphs, the shortest word a row says (「错误」), in the smallest type.
+        giveLabelRoom(16);
+        expect(flattenStyle(label()?.props.style).opacity ?? 1).toBe(1);
     });
 
     it('keeps the bare dot for a finished turn when the row gives no label, and the spinner even with one', async () => {

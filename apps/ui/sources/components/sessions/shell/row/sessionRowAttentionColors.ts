@@ -6,10 +6,9 @@ import type {
 
 type SessionRowAttentionColorRole =
     | 'working'
-    | 'success'
     | 'danger'
-    | 'link'
-    | 'warning'
+    /** Waits for the user: one accent, whatever it waits for, so colour in the list means "for you". */
+    | 'waiting'
     | 'neutral'
     | 'secondary'
     | 'tertiary';
@@ -34,17 +33,15 @@ function resolveSessionRowAttentionStateColorRole(attentionState: SessionRowAtte
     switch (attentionState) {
         case 'working':
             return 'working';
-        case 'ready':
-            return 'success';
         case 'failed':
             return 'danger';
+        case 'ready':
         case 'unread':
-            return 'link';
-        case 'pending':
-            return 'neutral';
         case 'permission_required':
         case 'action_required':
-            return 'warning';
+            return 'waiting';
+        case 'pending':
+            return 'neutral';
         case 'quiet':
             return 'secondary';
     }
@@ -61,19 +58,17 @@ function resolveSessionRowAttentionIndicatorColorRole(input: Readonly<{
                 return 'tertiary';
             }
             return 'working';
-        case 'ready':
-            return 'success';
         case 'failed':
             return 'danger';
+        case 'ready':
         case 'unread':
-            return 'link';
+        case 'permission':
+        case 'action':
+            return 'waiting';
         case 'pending':
         // A finished turn the user has looked at: the neutral ink of its muted 「已查阅」 label.
         case 'reviewed':
             return 'neutral';
-        case 'permission':
-        case 'action':
-            return 'warning';
         // Attention standing explains a row that is only in the band because the
         // person put it there. It takes the same muted ink as the sentence beside
         // it — every other marker matches its own status text — so the line reads
@@ -88,14 +83,10 @@ function resolveSessionRowAttentionColor(role: SessionRowAttentionColorRole, the
     switch (role) {
         case 'working':
             return theme.colors.state.info.foreground;
-        case 'success':
-            return theme.colors.state.success.foreground;
         case 'danger':
             return theme.colors.state.danger.foreground;
-        case 'link':
+        case 'waiting':
             return theme.colors.text.link;
-        case 'warning':
-            return theme.colors.state.warning.foreground;
         case 'neutral':
             return theme.colors.state.neutral.foreground;
         case 'secondary':

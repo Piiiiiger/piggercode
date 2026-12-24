@@ -51,11 +51,13 @@ export const defaultKeyboardCommands: readonly KeyboardCommand[] = [
     {
         id: 'session.new',
         defaultBindings: [
+            // Cmd types nothing, so it also works from inside the terminal; Ctrl+N belongs to the program there.
+            { binding: 'Mod+N', platforms: ['macos'], desktopAppOnly: true, allowInEditable: true },
+            { binding: 'Mod+N', platforms: ['windows', 'linux'], desktopAppOnly: true },
             { binding: 'Alt+N', platforms: ['web'] },
             { binding: 'Mod+Shift+N', blockedSurfaces: ['web'] },
         ],
         settingsTitleKey: 'settingsKeyboard.commands.sessionNew',
-        when: (context) => !context.isEditableTarget,
     },
     {
         id: 'session.mru.next',

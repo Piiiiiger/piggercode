@@ -198,8 +198,8 @@ test.describe('ui e2e: session subroutes', () => {
     await expect(page.getByText('FAKE_CLAUDE_OK_1')).toHaveCount(1, { timeout: 180_000 });
 
     // In-app navigation should resolve session subroutes.
-    await expect(page.getByTestId('session-header-info-button')).toHaveCount(1, { timeout: 60_000 });
-    await page.getByTestId('session-header-info-button').click();
+    await page.getByTestId('session-header-action-menu-trigger').click();
+    await page.getByTestId('dropdown-option-header.sessionInfo').click();
     await expect(page).toHaveURL(sessionRouteUrlPattern({ sessionId, suffix: '/info' }), { timeout: 60_000 });
     await expect(page.getByTestId('session-info-screen')).toHaveCount(1, { timeout: 60_000 });
 

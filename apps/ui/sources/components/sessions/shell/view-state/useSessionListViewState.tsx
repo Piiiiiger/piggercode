@@ -88,13 +88,13 @@ import {
     useExplorerListingReader,
 } from '../explorer/explorerDirectoryListings';
 import { resolveSessionOrganizationMutationScope, type SessionOrganizationMutationScope } from '@/sync/domains/session/organization/mutationScope';
-import { recentSessionKey } from '../recent/recentSessions';
+import { sessionOverviewKey } from '../overview/sessionOverviewGroups';
 
 type SessionListSessionRow = Extract<SessionListViewItem, { type: 'session' }>;
 
 const EMPTY_SESSION_KEYS: ReadonlyArray<string> = Object.freeze([]);
 const EMPTY_EXPLORER_FOLDERS: ReadonlyArray<SessionExplorerFolderRef> = Object.freeze([]);
-const EMPTY_RECENT_CANDIDATE_ROWS: ReadonlyArray<SessionListSessionRow> = Object.freeze([]);
+const EMPTY_OVERVIEW_CANDIDATE_ROWS: ReadonlyArray<SessionListSessionRow> = Object.freeze([]);
 const EMPTY_EXPLORER_MACHINES: ReadonlyArray<SessionExplorerMachineRef> = Object.freeze([]);
 const EMPTY_EXPLORER_ROOT_PATHS: Readonly<Record<string, string>> = Object.freeze({});
 const EMPTY_SESSION_LIST_GROUP_ORDER: Readonly<Record<string, ReadonlyArray<string> | undefined>> = Object.freeze({});
@@ -427,18 +427,22 @@ export function useSessionListViewState({
         });
     }, [getOrganizationMutationContext, runOrganizationMutation, workspaceLabelsV1]);
 
-    // The agent picker above the list (SessionsListStorageChrome) picks the one agent whose sessions the
-    // list shows, and the agent `+` on a folder starts.
+    // The agent picker (`useSessionListAgentPicker`) picks the one agent whose sessions the list shows, and the
+    // agent `+` on a folder starts. A search looks through all of them.
     const sessionListAgentSelection = React.useMemo(
         () => resolveSessionListAgentSelection(sessionListAgentFilter, data ?? []),
         [data, sessionListAgentFilter],
     );
+    // What the user searches for or picks tags of is sessions: the Files view shows all its folders, and the
+    // filters are there again with the sessions.
+    const sessionFilters = explorerEnabled && explorerMode === 'files' ? undefined : headerFilters;
+    const searching = (sessionFilters?.searchQuery.trim().length ?? 0) > 0;
     const agentFilteredData = React.useMemo(() => {
-        if (!data || !sessionListAgentSelection) return data;
+        if (!data || !sessionListAgentSelection || searching) return data;
         return filterSessionListViewDataByAgent(data, sessionListAgentSelection);
-    }, [data, sessionListAgentSelection]);
+    }, [data, searching, sessionListAgentSelection]);
 
-    const headerFiltersActive = hasActiveSessionListHeaderFilters(headerFilters);
+    const headerFiltersActive = hasActiveSessionListHeaderFilters(sessionFilters);
 
     // The machines are the active server's; rows name their server, which is that one in a single-server list.
     const explorerServerId = React.useMemo(
@@ -464,9 +468,8 @@ export function useSessionListViewState({
             collapsedKeys: collapsedGroupKeysV1 ?? {},
             showHidden: explorerShowHidden === true,
             // Searching shows only folders with matching sessions, all open.
-            // Search and tag filters narrow sessions; the Files view has none to narrow.
-            sessionFoldersOnly: headerFiltersActive && explorerMode === 'sessions',
-            title: t('sessionsList.explorerTitle'),
+            sessionFoldersOnly: headerFiltersActive,
+            title: explorerMode === 'files' ? t('sessionsList.explorerModeFiles') : t('sessionsList.explorerTitle'),
             rootPaths: explorerRootPaths,
             otherLocationsTitle: t('sessionsList.explorerOtherLocations'),
             mode: explorerMode,
@@ -488,23 +491,23 @@ export function useSessionListViewState({
         if (explorerSharedFoldersToAsk.length > 0) requestExplorerSharedFolders(explorerSharedFoldersToAsk);
     }, [explorerSharedFoldersToAsk]);
 
-    // Every session the explorer holds, also those inside closed folders: the 「最近」 box picks from
-    // these. Searching and the Files view show no box.
-    const recentCandidateRows = React.useMemo((): ReadonlyArray<SessionListSessionRow> => {
-        if (!explorerEnabled || explorerMode !== 'sessions' || headerFiltersActive || !agentFilteredData) {
-            return EMPTY_RECENT_CANDIDATE_ROWS;
+    // Every session, also those inside closed folders and of the agents the folders are not showing: the groups
+    // above the folders pick from these. Searching and the Files view show no groups.
+    const overviewCandidateRows = React.useMemo((): ReadonlyArray<SessionListSessionRow> => {
+        if (!explorerEnabled || explorerMode !== 'sessions' || headerFiltersActive || !data) {
+            return EMPTY_OVERVIEW_CANDIDATE_ROWS;
         }
         const seen = new Set<string>();
         const rows: SessionListSessionRow[] = [];
-        for (const item of agentFilteredData) {
+        for (const item of data) {
             if (item.type !== 'session') continue;
-            const key = recentSessionKey(item);
+            const key = sessionOverviewKey(item);
             if (seen.has(key)) continue;
             seen.add(key);
             rows.push(item);
         }
         return rows;
-    }, [agentFilteredData, explorerEnabled, explorerMode, headerFiltersActive]);
+    }, [data, explorerEnabled, explorerMode, headerFiltersActive]);
 
     const folderPresentedData = React.useMemo(() => {
         if (explorer) return explorer.items;
@@ -547,20 +550,20 @@ export function useSessionListViewState({
     }, [folderPresentedData, focusedFolderState.focusedFolderId, folderViewEnabled]);
 
     const selectionScopeListItems = React.useMemo(() => {
-        if (!selectionScopeBaseListItems || !headerFilters) return selectionScopeBaseListItems;
+        if (!selectionScopeBaseListItems || !sessionFilters) return selectionScopeBaseListItems;
         return filterSessionListItemsForHeaderControls(selectionScopeBaseListItems, {
-            ...headerFilters,
+            ...sessionFilters,
             sessionTags: sessionTagsV1 ?? {},
         });
-    }, [selectionScopeBaseListItems, headerFilters, sessionTagsV1]);
+    }, [selectionScopeBaseListItems, sessionFilters, sessionTagsV1]);
 
     const filteredListItems = React.useMemo(() => {
-        if (!focusedListItems || !headerFilters) return focusedListItems;
+        if (!focusedListItems || !sessionFilters) return focusedListItems;
         return filterSessionListItemsForHeaderControls(focusedListItems, {
-            ...headerFilters,
+            ...sessionFilters,
             sessionTags: sessionTagsV1 ?? {},
         });
-    }, [focusedListItems, headerFilters, sessionTagsV1]);
+    }, [focusedListItems, sessionFilters, sessionTagsV1]);
 
     const folderBreadcrumbRootTitle = React.useMemo(() => {
         if (focusedFolderState.folderBreadcrumbs.length === 0 || !filteredListItems) return null;
@@ -659,7 +662,8 @@ export function useSessionListViewState({
         folderActionsEnabled,
         folderViewEnabled,
         explorerEnabled,
-        recentCandidateRows,
+        overviewCandidateRows,
+        renderMachineDisplayById,
         explorerOpenFolders: explorer?.openFolders ?? EMPTY_EXPLORER_FOLDERS,
         explorerShowHidden: explorerShowHidden === true,
         setExplorerShowHidden,

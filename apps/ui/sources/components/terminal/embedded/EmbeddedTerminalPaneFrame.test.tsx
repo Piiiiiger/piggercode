@@ -70,6 +70,19 @@ function flattenStyle(style: unknown): Record<string, unknown> {
     return {};
 }
 
+const connectedController: EmbeddedTerminalPaneController = {
+    status: 'connected',
+    error: null,
+    detectedUrl: null,
+    onInput: () => {},
+    onResize: () => {},
+    onReady: () => {},
+    clearTerminal: () => {},
+    requestRestart: () => {},
+    retryConnect: () => {},
+    dismissDetectedUrl: () => {},
+};
+
 describe('EmbeddedTerminalPaneFrame', () => {
     it('keeps the disconnected overlay inside the terminal surface so toolbar actions remain accessible', async () => {
         const controller: EmbeddedTerminalPaneController = {
@@ -102,35 +115,47 @@ describe('EmbeddedTerminalPaneFrame', () => {
         expect(screen.findByTestId('provider-auth-terminal-close')).toBeTruthy();
     });
 
-    it('reserves bottom space for the native keyboard inside the terminal surface', async () => {
-        const controller: EmbeddedTerminalPaneController = {
-            status: 'connected',
-            error: null,
-            detectedUrl: null,
-            onInput: () => {},
-            onResize: () => {},
-            onReady: () => {},
-            clearTerminal: () => {},
-            requestRestart: () => {},
-            retryConnect: () => {},
-            dismissDetectedUrl: () => {},
+    it('ends above the keyboard, with the keys right under the terminal', async () => {
+        const render = async (insets: { keyboardBottomInset?: number; bottomInset?: number }) => {
+            const screen = await renderScreen(
+                <EmbeddedTerminalPaneFrame
+                    title="Terminal"
+                    controller={connectedController}
+                    surface={React.createElement('TerminalSurface')}
+                    footer={React.createElement('QuickKeys')}
+                    testIdPrefix="embedded-terminal"
+                    platformOS="ios"
+                    {...insets}
+                />,
+            );
+            return screen.findByTestId('embedded-terminal-root')!;
         };
 
+        // What covers the bottom is the keyboard or the tab bar under it, never both on top of each other.
+        expect(flattenStyle((await render({ keyboardBottomInset: 216, bottomInset: 84 })).props.style).paddingBottom).toBe(216);
+        const root = await render({ keyboardBottomInset: 0, bottomInset: 84 });
+        expect(flattenStyle(root.props.style).paddingBottom).toBe(84);
+
+        const order = root.findAll((node) => ['TerminalSurface', 'QuickKeys'].includes(String(node.type))).map((node) => String(node.type));
+        expect(order).toEqual(['TerminalSurface', 'QuickKeys']);
+        expect(root.findByProps({ testID: 'embedded-terminal-surface' }).findAllByType('QuickKeys' as never)).toHaveLength(0);
+    });
+
+    it('is the page itself without a title: no toolbar of its own', async () => {
         const screen = await renderScreen(
-            React.createElement(EmbeddedTerminalPaneFrame, {
-                title: 'Terminal',
-                controller,
-                surface: React.createElement('TerminalSurface'),
-                footer: React.createElement('QuickKeys'),
-                testIdPrefix: 'embedded-terminal',
-                platformOS: 'ios',
-                keyboardBottomInset: 216,
-            }),
+            <EmbeddedTerminalPaneFrame
+                controller={connectedController}
+                surface={React.createElement('TerminalSurface')}
+                testIdPrefix="page-terminal"
+                platformOS="web"
+            />,
         );
 
-        const surface = screen.findByTestId('embedded-terminal-surface');
-        expect(flattenStyle(surface?.props.style).marginBottom).toBe(216);
+        expect(screen.tree.root.findAllByType('TerminalSurface' as never)).toHaveLength(1);
+        expect(screen.findByTestId('page-terminal-clear')).toBeNull();
+        expect(screen.findByTestId('page-terminal-restart')).toBeNull();
     });
+
     it('says what a connecting terminal waits for, with no retry to press', async () => {
         const controller: EmbeddedTerminalPaneController = {
             status: 'connecting',

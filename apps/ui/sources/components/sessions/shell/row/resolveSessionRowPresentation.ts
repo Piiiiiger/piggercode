@@ -56,6 +56,21 @@ export function resolveSessionRowAttentionState(attentionState: SessionListAtten
     return attentionState === 'thinking' ? 'working' : attentionState;
 }
 
+/**
+ * The mark of what a session itself has to say, before what the user asked of it (standing) or did with it
+ * (reviewed). The row draws it, and the groups above the explorer place the session by it.
+ */
+export function resolveSessionRowSignalIndicator(input: Readonly<{
+    attentionState: SessionRowAttentionState;
+    backgroundActive?: boolean;
+}>): SessionRowAttentionIndicator {
+    // Classification owns whether background unread work presents as working or unread. Preserve
+    // that result here; legacy quiet inputs still show that background work continues.
+    return input.backgroundActive === true && input.attentionState === 'quiet'
+        ? 'working'
+        : resolveAttentionIndicator(input.attentionState);
+}
+
 export function resolveSessionRowPresentation(input: Readonly<{
     attentionState: SessionRowAttentionState;
     density: SessionRowDensity;
@@ -90,13 +105,7 @@ export function resolveSessionRowPresentation(input: Readonly<{
      */
     reviewed?: boolean;
 }>): SessionRowPresentation {
-    // Classification owns whether background unread work presents as working or unread. Preserve
-    // that result here; legacy quiet inputs still show that background work continues.
-    const backgroundActiveUsesWorkingIndicator = input.backgroundActive === true
-        && input.attentionState === 'quiet';
-    const signalIndicator = backgroundActiveUsesWorkingIndicator
-        ? 'working'
-        : resolveAttentionIndicator(input.attentionState);
+    const signalIndicator = resolveSessionRowSignalIndicator(input);
     // Standing is the weakest thing a row can say, so it only speaks for a row
     // that has no signal of its own: anything the session is actually doing —
     // unread, ready, working, failed, permission, action — keeps the row.

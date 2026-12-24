@@ -108,25 +108,39 @@ describe('selectSessionListRowStateSnapshot', () => {
 
     it('reads exact per-session inputs without depending on outer store map identity', () => {
         const session = createSession('s1');
-        const renderable = createRenderable('s1');
         const snapshotA = selectSessionListRowStateSnapshot({
             sessions: { s1: session },
-            sessionListRenderables: { s1: renderable },
             sessionMessages: { s1: messages },
             sessionPending: { s1: pending },
         }, 's1');
         const snapshotB = selectSessionListRowStateSnapshot({
             sessions: { s1: session, unrelated: createSession('unrelated') },
-            sessionListRenderables: { s1: renderable },
             sessionMessages: { s1: messages },
             sessionPending: { s1: pending },
         }, 's1');
 
         expect(snapshotA.session).toBe(session);
         expect(snapshotB.session).toBe(session);
-        expect(snapshotB.renderable).toBe(renderable);
+        expect(snapshotB.renderable).toBeUndefined();
         expect(snapshotB.messages).toBe(messages);
         expect(snapshotB.pending).toBe(pending);
+    });
+
+    it('reads the same whether it is given the whole store or what a mounted row subscribes to', () => {
+        const store = {
+            activeServerId: 'server-a',
+            sessions: { s1: createSession('s1') },
+            sessionListRenderables: { s1: createRenderable('s1') },
+            sessionMessages: { s1: messages },
+            sessionPending: { s1: pending },
+        };
+        const scope = { sessionId: 's1', serverId: 'server-a' };
+        const row = createSessionListRowStoreStateSelector([scope], 'server-a')(store);
+
+        const read = selectSessionListRowStateSnapshot(store, scope);
+        expect(read).toEqual(selectSessionListRowStateSnapshot(row, scope));
+        // The list's own record of the session says it all; the transcript kept from an earlier visit may be behind it.
+        expect(read).toEqual({ session: undefined, renderable: store.sessionListRenderables.s1, messages: undefined, pending });
     });
 
     it('keeps focused row store state stable when unrelated outer maps change', () => {
@@ -708,7 +722,7 @@ describe('selectSessionListRowStateSnapshot', () => {
             sessionPending: { shared: pending },
         };
 
-        const activeServerSnapshot = selectSessionListRowStateSnapshot(state, {
+        const activeServerSnapshot = selectSessionListRowStateSnapshot({ ...state, sessionListRenderables: {} }, {
             sessionId: 'shared',
             serverId: 'server-a',
         });
@@ -718,7 +732,7 @@ describe('selectSessionListRowStateSnapshot', () => {
         });
 
         expect(activeServerSnapshot.session).toBe(session);
-        expect(activeServerSnapshot.renderable).toBe(renderable);
+        expect(selectSessionListRowStateSnapshot(state, { sessionId: 'shared', serverId: 'server-a' }).renderable).toBe(renderable);
         expect(activeServerSnapshot.messages).toBe(messages);
         expect(activeServerSnapshot.pending).toBe(pending);
         expect(otherServerSnapshot.session).toBeUndefined();
@@ -756,9 +770,7 @@ describe('selectSessionListRowStateSnapshot', () => {
             serverId: 'srv_other_identity',
         });
 
-        expect(identityServerSnapshot.session).toBe(session);
         expect(identityServerSnapshot.renderable).toBe(renderable);
-        expect(identityServerSnapshot.messages).toBe(messages);
         expect(identityServerSnapshot.pending).toBe(pending);
         expect(otherServerSnapshot.session).toBeUndefined();
         expect(otherServerSnapshot.renderable).toBeUndefined();

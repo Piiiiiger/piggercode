@@ -19,7 +19,7 @@ import { fireAndForget } from '@/utils/system/fireAndForget';
 import { isTauriDesktop } from '@/utils/platform/tauri';
 import { buildCommandPaletteCommands, type PetCommandControls } from './buildCommandPaletteCommands';
 import { KeyboardShortcutProvider, buildKeyboardShortcutLabels, resolveKeyboardPlatform } from '@/keyboard';
-import { useResolveNewSessionOrdinaryEntryRoute } from '@/components/sessions/new/navigation/newSessionOrdinaryEntryRoute';
+import { useOpenNewSession } from '@/components/sessions/new/navigation/useOpenNewSession';
 
 function readActiveSessionIdFromSegments(segments: readonly string[]): string | null {
     // expo-router segments look like: ['(app)', 'session', '<id>', ...]
@@ -49,7 +49,7 @@ export function CommandPaletteProvider({ children }: { children: React.ReactNode
 
 function WebCommandPaletteProvider({ children }: { children: React.ReactNode }) {
     const router = useRouter();
-    const resolveNewSessionOrdinaryEntryRoute = useResolveNewSessionOrdinaryEntryRoute();
+    const pushNewSession = useOpenNewSession();
     const { logout } = useAuth();
     const {
         commandPaletteEnabled,
@@ -130,10 +130,11 @@ function WebCommandPaletteProvider({ children }: { children: React.ReactNode }) 
             },
         };
     }, [applyLocalSettings, applySettings, router]);
+    // The keys reach this over an open page too: its own pages are ['(app)', 'new', ...].
+    const newSessionPageOpen = (segments as readonly string[])[1] === 'new';
     const openNewSession = useCallback(() => {
-        const { draftId, draftOrigin } = resolveNewSessionOrdinaryEntryRoute();
-        router.push({ pathname: '/new', params: { draftId, draftOrigin } });
-    }, [resolveNewSessionOrdinaryEntryRoute, router]);
+        if (!newSessionPageOpen) pushNewSession();
+    }, [newSessionPageOpen, pushNewSession]);
 
     const buildCommands = useCallback((): Command[] => {
         const activeSessionId = readActiveSessionIdFromSegments(segments);

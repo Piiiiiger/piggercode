@@ -113,7 +113,7 @@ describe('ActionOperationActivityButtonView', () => {
 
         expect(screen.findByTestId('action-operation-activity-popover')).not.toBeNull();
         expect(screen.findByTestId('action-operation-row-operation-1')).not.toBeNull();
-        expect(capturedPopoverProps.current?.placement).toBe('bottom');
+        expect(capturedPopoverProps.current?.placement).toBe('auto-vertical');
         expect(capturedPopoverProps.current?.anchor).toEqual({
             kind: 'rect',
             rect: { left: 262, top: 6, width: 44, height: 44 },
