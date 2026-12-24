@@ -15,6 +15,7 @@ type TerminalInput = Readonly<{ terminalId: string; data: string }>;
 const terminalInputSpy = vi.hoisted(() => vi.fn<(machineId: string, input: TerminalInput, opts?: { onIssued?: () => void }) => Promise<unknown>>());
 const terminalReadSpy = vi.hoisted(() => vi.fn());
 const terminalRepaintSpy = vi.hoisted(() => vi.fn());
+const terminalResizeSpy = vi.hoisted(() => vi.fn());
 const alertSpy = vi.hoisted(() => vi.fn());
 
 // The machine end of an upload: the chunked transfer to the session's machine.
@@ -31,7 +32,7 @@ vi.mock('@/sync/ops/machineTerminal', () => ({
     machineTerminalStreamRead: (...args: unknown[]) => terminalReadSpy(...args),
     machineTerminalClose: vi.fn(),
     machineTerminalInput: (...args: Parameters<typeof terminalInputSpy>) => terminalInputSpy(...args),
-    machineTerminalResize: vi.fn(),
+    machineTerminalResize: (...args: unknown[]) => terminalResizeSpy(...args),
 }));
 
 vi.mock('@/modal', () => ({
@@ -158,6 +159,40 @@ describe('useSessionEmbeddedTerminalPty attach', () => {
         expect(terminalEnsureSpy).toHaveBeenCalledWith('machine-1', expect.objectContaining({
             launch: { kind: 'session_attach', sessionId: 'session-1', viewerId: installId },
         }));
+    });
+
+    it('gives the machine the size the page took while the attach was on its way', async () => {
+        const now = Date.now();
+        seedSessionsAndMachines({
+            sessions: { 'session-1': createSessionFixture({ active: true, activeAt: now, updatedAt: now }) },
+            machines: { 'machine-1': createMachineFixture({ active: true, activeAt: now, updatedAt: now }) },
+        });
+        let answerAttach!: (answer: unknown) => void;
+        terminalEnsureSpy.mockReset();
+        terminalEnsureSpy.mockImplementation(() => new Promise((resolve) => { answerAttach = resolve; }));
+        terminalReadSpy.mockReset();
+        terminalReadSpy.mockImplementation(() => new Promise(() => {}));
+        terminalResizeSpy.mockReset();
+        terminalResizeSpy.mockResolvedValue({ ok: true });
+        const hook = await renderSessionTerminal();
+
+        await act(async () => {
+            hook.getCurrent().onResize(108, 46);
+            hook.getCurrent().onReady(108, 46);
+        });
+        await flushHookEffects();
+        expect(terminalEnsureSpy).toHaveBeenCalledWith('machine-1', expect.objectContaining({ cols: 108, rows: 46 }));
+
+        // The icons beside the terminal come a moment after it and take their width from it.
+        await act(async () => {
+            hook.getCurrent().onResize(103, 46);
+        });
+        await act(async () => {
+            answerAttach({ ok: true, terminalId: 'terminal-1', reused: false });
+        });
+        await flushHookEffects();
+
+        await vi.waitFor(() => expect(terminalResizeSpy).toHaveBeenLastCalledWith('machine-1', { terminalId: 'terminal-1', cols: 103, rows: 46 }));
     });
 });
 

@@ -2258,7 +2258,10 @@ by the session and, since CLI 0.3.35 and app 0.3.40, by the app install asking (
 launch, from `getAppInstallId`): each device is then its own tmux client, and tmux (`window-size latest`) gives the
 window the size of the device that attached, redrew, typed or clicked last, drawing it correctly on the others; a view
 larger than the window shows blank space around it (`fill-character ' '` on the agent's window, CLI 0.3.36; tmux's
-default is rows of `·`). Since app 0.3.41 a view also takes the window back when it comes into use without input: when
+default is rows of `·`). Since app 0.3.97 a view whose size changed while its attach was on the way sends the new one as
+soon as it is attached (before, the client kept the first: the icons beside the terminal come a moment after it, so a
+session opened for the first time was drawn about five columns too wide). Since app 0.3.41 a view also takes the window
+back when it comes into use without input: when
 it starts reading an attach that already ran, when its app comes to the front or its window gets focus
 (`subscribeToRuntimeActiveChange` with window focus), and when its screen is shown again over another one (the
 session view's `surfaceFocused`; on a phone also the session route's own focus, read by `SessionCockpitShell` outside

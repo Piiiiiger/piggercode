@@ -578,6 +578,12 @@ export function useMachineTerminalSession(params: Readonly<{
                 nextConfirmedTarget,
             );
             setStatus('connected');
+            // The page may have taken another size while the attach was on its way (the icons beside the terminal come
+            // a moment after it); the machine knows only the one it was asked with.
+            const sizeNow = latestTerminalSizeRef.current;
+            if (sizeNow && (sizeNow.cols !== terminalSize.cols || sizeNow.rows !== terminalSize.rows)) {
+                onResize(sizeNow.cols, sizeNow.rows);
+            }
             claimWindow();
 
             let idleCount = 0;
@@ -708,6 +714,7 @@ export function useMachineTerminalSession(params: Readonly<{
         hydrateTerminalRendererIfNeeded,
         initialTerminalSize,
         latestTerminalSizeRef,
+        onResize,
         params.cwd,
         params.initialCommand,
         params.launch,
