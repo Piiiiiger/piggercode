@@ -67,12 +67,22 @@ const layOut = (screen: RenderScreenResult, width = 1100) => {
     if (page) act(() => page.props.onLayout({ nativeEvent: { layout: { width } } }));
 };
 
-async function openPage(width?: number): Promise<RenderScreenResult> {
-    const screen = await renderScreen(<ProjectMapView serverId="s1" machineId="m1" folder="/w/app" />);
+type Around = Omit<React.ComponentProps<typeof ProjectMapView>, 'serverId' | 'machineId' | 'folder'>;
+const page = (around?: Around) => <ProjectMapView serverId="s1" machineId="m1" folder="/w/app" {...around} />;
+
+async function openPage(width?: number, around?: Around): Promise<RenderScreenResult> {
+    const screen = await renderScreen(page(around));
     await settled();
     layOut(screen, width);
     return screen;
 }
+
+/** Something changes around a page that stays open. */
+const change = async (screen: RenderScreenResult, around: Around) => {
+    await screen.update(page(around));
+    await settled();
+    layOut(screen);
+};
 
 const press = async (screen: RenderScreenResult, testID: string) => {
     await screen.pressByTestIdAsync(testID);
@@ -230,8 +240,8 @@ describe('the page with a map', () => {
         computer.setFile(FILE, `${MAP}  - [x] Refunds\n`); // an agent finished it meanwhile
         await press(screen, 'project-map-new-session');
         expect(router.spies.push).not.toHaveBeenCalled();
-        expect(has(screen, 'project-map-notice:earlier')).toBe(true);
         expect(has(screen, 'project-map-look-first')).toBe(true);
+        expect(has(screen, 'project-map-notice:earlier')).toBe(false); // nothing is missing on the map
 
         await press(screen, 'project-map-new-session');
         const { params } = router.spies.push.mock.calls[0]![0] as { params: { dataId: string } };
@@ -289,6 +299,36 @@ describe('the page with a map', () => {
         expect(has(screen, 'project-map-notice:earlier')).toBe(true);
     });
 
+    it('does the same when another tab comes in front of it, and goes away again', async () => {
+        use({ files: { [FILE]: MAP } });
+        const screen = await openPage();
+        await press(screen, 'project-map-item:Server');
+        act(() => screen.changeTextByTestId('project-map-field-about', 'orders'));
+        await change(screen, { isActive: false });
+        expect(computer.readText(FILE)).toContain('- Server：orders\n');
+
+        computer.setFile(FILE, `${MAP}- Phone app\n`);
+        await change(screen, { isActive: false, isAgentWorking: true });
+        await change(screen, { isActive: false });
+        expect(has(screen, 'project-map-item:Phone app')).toBe(false);
+        await change(screen, { isActive: true });
+        expect(has(screen, 'project-map-item:Phone app')).toBe(true);
+    });
+
+    it('shows what the agent beside it wrote as soon as that has finished', async () => {
+        use({ folders: ['/w/app'] });
+        const screen = await openPage(1100, { isAgentWorking: true });
+        expect(has(screen, 'project-map-none')).toBe(true);
+        computer.setFile(FILE, MAP);
+        await change(screen, { isAgentWorking: false });
+        expect(has(screen, 'project-map-item:Coupons')).toBe(true);
+
+        computer.setFile(FILE, `${MAP}- Phone app\n`);
+        await change(screen, { isAgentWorking: true });
+        await change(screen, { isAgentWorking: false });
+        expect(has(screen, 'project-map-item:Phone app')).toBe(true);
+    });
+
     it('reads the file again when its window is the one in front again', async () => {
         const host = new EventTarget();
         vi.stubGlobal('window', host);
@@ -330,6 +370,22 @@ describe('the page with a map', () => {
 
         await press(screen, 'project-map-open-text');
         act(() => screen.changeTextByTestId('project-map-text', `${MAP}- Phone app\n`));
+        await press(screen, 'project-map-text-apply');
+        layOut(screen);
+        expect(has(screen, 'project-map-item:Phone app')).toBe(true);
+        expect(computer.readText(FILE)).toBe(`${MAP}- Phone app\n`);
+    });
+
+    it('goes on with a text that was not applied when the page was closed', async () => {
+        use({ files: { [FILE]: MAP } });
+        const first = await openPage();
+        await press(first, 'project-map-open-text');
+        act(() => first.changeTextByTestId('project-map-text', `${MAP}- Phone app\n`));
+        await act(async () => first.tree.unmount());
+
+        const screen = await openPage();
+        expect(value(screen, 'project-map-text')).toBe(`${MAP}- Phone app\n`);
+        expect(computer.writes()).toEqual([]);
         await press(screen, 'project-map-text-apply');
         layOut(screen);
         expect(has(screen, 'project-map-item:Phone app')).toBe(true);
@@ -395,11 +451,15 @@ describe('the page with a map', () => {
 
     it('has the whole way of adding under the map on a narrow page', async () => {
         use({ files: { [FILE]: MAP } });
-        const wide = await openPage();
-        await press(wide, 'project-map-item:Pages');
-        expect(has(wide, 'project-map-add-below')).toBe(true);
-        expect(has(wide, 'project-map-add-todo-below')).toBe(false);
-        await act(async () => wide.tree.unmount());
+        // Beside a session the page is as wide as the second of these, and still a map with a ＋ on its cards.
+        for (const width of [1100, 590]) {
+            const wide = await openPage(width);
+            await press(wide, 'project-map-item:Pages');
+            expect(has(wide, 'project-map-add-below'), `${width}`).toBe(true);
+            expect(has(wide, 'project-map-names-only'), `${width}`).toBe(true);
+            expect(has(wide, 'project-map-add-todo-below'), `${width}`).toBe(false);
+            await act(async () => wide.tree.unmount());
+        }
 
         const narrow = await openPage(390);
         await press(narrow, 'project-map-item:Pages');

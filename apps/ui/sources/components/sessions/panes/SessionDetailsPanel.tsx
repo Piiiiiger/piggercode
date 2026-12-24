@@ -21,6 +21,7 @@ import { Icon } from '@/components/ui/icons/Icon';
 import {
     SessionCommitDetailsViewForPanel,
     SessionFileDetailsViewForPanel,
+    SessionProjectMapViewForPanel,
     SessionScmReviewDetailsViewForPanel,
     SessionScmStashDetailsViewForPanel,
 } from './SessionDetailsPanelDetailViews';
@@ -277,6 +278,7 @@ export const SessionDetailsPanel = React.memo((props: SessionDetailsPanelProps) 
 
     const renderTabContent = React.useCallback((tab: any) => {
         const resource = asResource(tab.resource);
+        const isInFront = tab.key === effectiveActiveKey && (props.presentation === 'screen' || details?.isOpen === true);
         if (resource?.kind === 'file') {
             if (isFileResource(tab.resource)) {
                 const anchor = (tab.resource as any)?.deepLinkAnchor ?? null;
@@ -288,7 +290,7 @@ export const SessionDetailsPanel = React.memo((props: SessionDetailsPanelProps) 
                             deepLinkAnchor={anchor}
                             presentation="panel"
                             scopeId={props.scopeId}
-                            isActive={tab.key === effectiveActiveKey && (props.presentation === 'screen' || details?.isOpen === true)}
+                            isActive={isInFront}
                             onStartEditingFile={resolveFileEditStartCallback(tab.key, Boolean(tab.isPreview))}
                         />
                     </React.Suspense>
@@ -334,6 +336,13 @@ export const SessionDetailsPanel = React.memo((props: SessionDetailsPanelProps) 
                     </React.Suspense>
                 );
             }
+        }
+        if (resource?.kind === 'projectMap') {
+            return (
+                <React.Suspense fallback={renderLoadingFallback()}>
+                    <SessionProjectMapViewForPanel sessionId={props.sessionId} isActive={isInFront} />
+                </React.Suspense>
+            );
         }
         if (resource?.kind === 'terminal') {
             if (isTerminalResource(tab.resource)) {
@@ -387,9 +396,11 @@ export const SessionDetailsPanel = React.memo((props: SessionDetailsPanelProps) 
                                     ? 'git-diff'
                                     : tab.kind === 'scmStash'
                                         ? 'archive'
-                                        : tab.kind === 'terminal'
-                                            ? 'terminal'
-                                            : 'circle';
+                                        : tab.kind === 'projectMap'
+                                            ? 'graph'
+                                            : tab.kind === 'terminal'
+                                                ? 'terminal'
+                                                : 'circle';
                         return (
                             <View
                                 key={tab.key}

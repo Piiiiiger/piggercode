@@ -1,5 +1,5 @@
 import type { AppPaneScopeApi } from '@/components/appShell/panes/hooks/useAppPaneScope';
-import { createSessionScmReviewDetailsTab, SESSION_DETAILS_SCM_REVIEW_TAB_KEY } from './details/sessionDetailsTabBuilders';
+import { createSessionProjectMapDetailsTab, createSessionScmReviewDetailsTab } from './details/sessionDetailsTabBuilders';
 
 export function selectSessionRightTab(pane: Pick<AppPaneScopeApi, 'scopeState' | 'openRight' | 'closeRight' | 'closeDetails'>, tabId: string, rightPaneHiddenByDetails = false) {
     if (rightPaneHiddenByDetails) {
@@ -14,10 +14,22 @@ export function selectSessionRightTab(pane: Pick<AppPaneScopeApi, 'scopeState' |
     }
 }
 
-export function toggleSessionReview(pane: Pick<AppPaneScopeApi, 'scopeState' | 'openDetailsTab' | 'closeDetails'>) {
-    if (pane.scopeState?.details.isOpen && pane.scopeState.details.activeTabKey === SESSION_DETAILS_SCM_REVIEW_TAB_KEY) {
-        pane.closeDetails();
-    } else {
-        pane.openDetailsTab(createSessionScmReviewDetailsTab(), { intent: 'pinned' });
-    }
+export function isSessionDetailsTabInFront(pane: Pick<AppPaneScopeApi, 'scopeState'>, tabKey: string): boolean {
+    const details = pane.scopeState?.details;
+    return details?.isOpen === true && details.activeTabKey === tabKey;
+}
+
+type DetailsToggle = Pick<AppPaneScopeApi, 'scopeState' | 'openDetailsTab' | 'closeDetails'>;
+
+function toggleDetailsTab(pane: DetailsToggle, tab: Parameters<AppPaneScopeApi['openDetailsTab']>[0]) {
+    if (isSessionDetailsTabInFront(pane, tab.key)) pane.closeDetails();
+    else pane.openDetailsTab(tab, { intent: 'pinned' });
+}
+
+export function toggleSessionReview(pane: DetailsToggle) {
+    toggleDetailsTab(pane, createSessionScmReviewDetailsTab());
+}
+
+export function toggleSessionProjectMap(pane: DetailsToggle) {
+    toggleDetailsTab(pane, createSessionProjectMapDetailsTab());
 }

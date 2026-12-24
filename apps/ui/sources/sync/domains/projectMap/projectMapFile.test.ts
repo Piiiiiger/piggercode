@@ -11,6 +11,7 @@ import {
     projectMapIgnoreFilePath,
     projectMapCanBeEdited,
     projectMapReadsBackTheSame,
+    projectMapStillSays,
     serializeProjectMap,
     type ProjectMapDoc,
     type ProjectMapNode,
@@ -231,5 +232,47 @@ describe('keepProjectMapIds', () => {
         const after = keepProjectMapIds(before, read('# A\n\n- 甲\n  - 一\n- 乙：变了\n'));
         expect(after.children[0]).toBe(before.children[0]);
         expect(after.children[1]).not.toBe(before.children[1]);
+    });
+});
+
+describe('projectMapStillSays', () => {
+    const WAS = [
+        '# A', '', '一句话。', '', '<!-- 骨架生成于 2026-12-24，对应提交 abc1234 -->', '<!-- 备份留 30 天 -->', '',
+        '- 甲：管甲', '  - [ ] 甲一 `src/guess`：做成这样', '', '    备注。',
+        '- 乙', '', '图上放不下的一段。', '',
+    ].join('\n');
+    const stillSays = (now: string) => projectMapStillSays(parseProjectMap(now), parseProjectMap(WAS));
+
+    it('is so after an agent ticked a to-do, corrected its path and added to the map', () => {
+        expect(stillSays(WAS)).toBe(true);
+        expect(stillSays([
+            '# A', '', '一句话。', '', '<!-- 骨架生成于 2026-12-25，对应提交 0f9e8d7 -->', '<!-- 备份留 30 天 -->', '',
+            '- 新的一块', '  - 里面一条',
+            '- 乙 `src/b`：有了说明', '', '图上放不下的一段。', '',
+            '- 甲：管甲，也管丙', '  - 甲二', '  - [x] 甲一 `src/one.ts`：做成这样', '', '    备注。', '    还差一点。', '',
+        ].join('\n'))).toBe(true);
+    });
+
+    it.each([
+        ['the name of the project', '# A', '# B'],
+        ['its description', '一句话。', '另一句。'],
+        ['an item', '- 乙\n', ''],
+        ['the name of an item', '- 乙\n', '- 乙乙\n'],
+        ['a description', '：管甲', '：管别的'],
+        ['a note', '    备注。\n', ''],
+        ['the place of an item', '- 甲：管甲\n', '- 甲：管甲\n- 丙\n'],
+        ['text the map cannot show', '图上放不下的一段。', ''],
+        ['a comment', '30 天', '3 天'],
+    ])('is not so without %s', (_what, there, instead) => {
+        expect(WAS).toContain(there);
+        expect(stillSays(WAS.replace(there, instead))).toBe(false);
+    });
+
+    it('needs one for each, also among items with the same name and among comments', () => {
+        const two = '# A\n\n<!-- 先备份 -->\n<!-- 先备份 -->\n\n- 登录：密码\n- 登录：密码和验证码\n';
+        const stillSaysBoth = (now: string) => projectMapStillSays(parseProjectMap(now), parseProjectMap(two));
+        expect(stillSaysBoth(two.replace('- 登录：密码\n', '- 新的\n'))).toBe(false);
+        expect(stillSaysBoth(two.replace('<!-- 先备份 -->\n', ''))).toBe(false);
+        expect(stillSaysBoth(`${two.replace('- 登录：密码\n', '')}- 登录：密码\n`)).toBe(true); // the other way round
     });
 });

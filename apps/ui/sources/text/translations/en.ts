@@ -10193,6 +10193,8 @@ settingsSession: {
             otherServerTitle: ({ server }: { server: string }) => `This project is on “${server}”`,
             otherServerBody: 'The server chosen now cannot start its sessions. Switch to that server and try again.',
             folderGone: 'This folder is no longer on the computer',
+            noFolderTitle: 'The folder of this session is not known',
+            noFolderBody: 'The map is a file in the project folder, so there is nothing to show here.',
             ignoreFileChanged: '.piggercode/.gitignore was changed elsewhere just now, so it was left alone. Try once more.',
             ignoreFileNotWhole: ({ before }: { before: string }) =>
                 `.piggercode/.gitignore was not written whole. Look at it and put it right, then press again.${before ? `\n\nBefore, it said:\n${before}` : ''}`,

@@ -173,6 +173,19 @@ function resolveWorkspaceLocationForMachineTarget(
   };
 }
 
+/**
+ * The computer and folder a session works in, also while that computer cannot be reached: for something that
+ * belongs to the folder and stays the same meanwhile. Whether anything can be asked of the computer is another question.
+ */
+export function resolveSessionFolderFromState(state: SessionMachineTargetState, sessionId: string): SessionMachineTarget | null {
+  const reachable = resolveMachineTargetForSessionFromState(state, sessionId);
+  if (reachable) return reachable;
+  const shown = resolveDisplayMachineTargetForSessionFromState({ state, sessionId });
+  // The synthetic "unknown" scope groups sessions; it is no computer.
+  if (!shown || normalizeKnownProjectMachineId(shown.machineId) === null) return null;
+  return resolveWorkspaceLocationForMachineTarget(state.sessions?.[sessionId]?.metadata ?? null, shown);
+}
+
 function hasKnownUnavailableMachineState(machine: MachineControlCandidate | undefined): boolean {
   if (!machine) return false;
   if (machine.revokedAt && machine.revokedAt > 0) return true;

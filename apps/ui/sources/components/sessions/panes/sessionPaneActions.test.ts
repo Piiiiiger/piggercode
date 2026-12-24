@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { appPaneReduce, createAppPaneState, type AppPaneAction } from '@/components/appShell/panes/model/appPaneReducer';
 import type { AppPaneScopeApi } from '@/components/appShell/panes/hooks/useAppPaneScope';
-import { createSessionFileDetailsTab, SESSION_DETAILS_SCM_REVIEW_TAB_KEY } from './details/sessionDetailsTabBuilders';
-import { selectSessionRightTab, toggleSessionReview } from './sessionPaneActions';
+import {
+    createSessionFileDetailsTab,
+    SESSION_DETAILS_PROJECT_MAP_TAB_KEY,
+    SESSION_DETAILS_SCM_REVIEW_TAB_KEY,
+} from './details/sessionDetailsTabBuilders';
+import { isSessionDetailsTabInFront, selectSessionRightTab, toggleSessionProjectMap, toggleSessionReview } from './sessionPaneActions';
 
 function paneHarness() {
     const scopeId = 'session:rail';
@@ -56,6 +60,22 @@ describe('session pane rail actions', () => {
         pane.openDetailsTab(createSessionFileDetailsTab('README.md'), { intent: 'pinned' });
         toggleSessionReview(pane);
         expect(pane.scopeState?.details).toMatchObject({ isOpen: true, activeTabKey: SESSION_DETAILS_SCM_REVIEW_TAB_KEY });
+        expect(pane.scopeState?.details.tabs).toHaveLength(2);
+    });
+
+    it('brings the project map in front of Review, puts it away with the same action, and keeps both', () => {
+        const pane = paneHarness();
+        toggleSessionReview(pane);
+        toggleSessionProjectMap(pane);
+        expect(isSessionDetailsTabInFront(pane, SESSION_DETAILS_PROJECT_MAP_TAB_KEY)).toBe(true);
+        expect(isSessionDetailsTabInFront(pane, SESSION_DETAILS_SCM_REVIEW_TAB_KEY)).toBe(false);
+        expect(pane.scopeState?.details.tabs.at(-1)).toMatchObject({ isPinned: true, isPreview: false });
+
+        toggleSessionProjectMap(pane);
+        expect(pane.scopeState?.details.isOpen).toBe(false);
+        expect(isSessionDetailsTabInFront(pane, SESSION_DETAILS_PROJECT_MAP_TAB_KEY)).toBe(false);
+        toggleSessionReview(pane);
+        expect(isSessionDetailsTabInFront(pane, SESSION_DETAILS_SCM_REVIEW_TAB_KEY)).toBe(true);
         expect(pane.scopeState?.details.tabs).toHaveLength(2);
     });
 });

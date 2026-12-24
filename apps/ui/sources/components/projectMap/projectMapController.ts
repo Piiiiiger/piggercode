@@ -13,12 +13,19 @@ import {
     keepProjectMapIds,
     parseProjectMap,
     projectMapCanBeEdited,
+    projectMapStillSays,
     serializeProjectMap,
     type ProjectMapDoc,
     type ProjectMapItemKind,
 } from '@/sync/domains/projectMap/projectMapFile';
 
-import { isSameProjectMapDeviceRecord, readProjectMapDeviceRecord, writeProjectMapDeviceRecord } from './file/projectMapDeviceRecord';
+import {
+    isSameProjectMapDeviceRecord,
+    readProjectMapDeviceRecord,
+    writeProjectMapDeviceRecord,
+    type ProjectMapDeviceRecord,
+    type ProjectMapEarlierVersion,
+} from './file/projectMapDeviceRecord';
 import {
     readProjectMapFile,
     writeProjectMapFile,
@@ -44,7 +51,9 @@ export type ProjectMapState = Readonly<{
     /** False when the map would not read back the same; then only the text can be changed. */
     editable: boolean;
     save: ProjectMapSave;
-    /** The text before a change made elsewhere, until it is put away. */
+    /** The map's text while the user changes it as a whole; the map takes it in when it is applied. Null while its text is not open. */
+    draft: string | null;
+    /** What is not in the file any more: the version before a change made elsewhere that left something out, and what the user wrote and gave up or lost. Until it is put away. */
     earlier: string | null;
     /** Why the file could not be read again; the map keeps showing what was read last. */
     rereadFailure: string | null;
@@ -68,6 +77,7 @@ const INITIAL: ProjectMapState = {
     text: '',
     editable: false,
     save: { kind: 'idle' },
+    draft: null,
     earlier: null,
     rereadFailure: null,
     selectedId: null,
@@ -89,13 +99,20 @@ const tidy: Readonly<Record<ProjectMapTextField, (typed: string) => string>> = {
     note: (typed) => typed.replace(/^\n+|\s+$/g, ''),
 };
 
+const BETWEEN_VERSIONS = `\n${'─'.repeat(24)}\n\n`;
+
+/** What the user wrote that is in no file. */
+const ownTexts = ({ unsaved, draft, earlier }: ProjectMapDeviceRecord): readonly string[] => (
+    [unsaved, draft, ...earlier.map((version) => (version.isOwn ? version.text : null))].filter((text) => text !== null)
+);
+
 /** The controller of one open project map: the only thing that changes it, and that reads and writes its file. */
 export type ProjectMapController = Readonly<{
     target: ProjectMapTarget;
     store: StoreApi<ProjectMapState>;
     /** Reads the file and shows it. Also the way to try again after a failure. */
     open: () => Promise<void>;
-    /** Reads the file again, for a page that is looked at again. Does nothing while something is changed or saved. */
+    /** Reads the file again, because it may be another one by now. While something is changed or saved here, that waits until it is over. */
     reread: () => Promise<void>;
     select: (id: string | null) => void;
     toggleFold: (id: string) => void;
@@ -115,16 +132,14 @@ export type ProjectMapController = Readonly<{
     remove: (id: string) => void;
     undo: () => void;
     redo: () => void;
-    /**
-     * Saves the map for its text to be changed as a whole; until that ends, no other version comes in under it.
-     * False when there turns out to be no map any more.
-     */
-    openText: () => Promise<boolean>;
+    /** Saves the map and opens its text (`draft`), to be changed as a whole. Until that ends, no other version comes in under it. */
+    openText: () => Promise<void>;
+    typeText: (text: string) => void;
     /** Ends that without a change. */
     closeText: () => void;
     /** Ends that: the map becomes what the text says. */
-    applyText: (text: string) => void;
-    /** Finishes what is being typed, and saves it. */
+    applyText: () => void;
+    /** Finishes what is being typed, and saves it. A text that is open stays open, also after the page was closed. */
     settleAndSave: () => Promise<void>;
     /**
      * Before something is done with the map: saves it or, with nothing to save, looks at the file again. True when the
@@ -144,7 +159,10 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
     let base: ProjectMapVersion | null = null;
     /** The map before the change that is still being typed. */
     let before: Moment | null = null;
-    let isTextOpen = false;
+    /** The file was to be read again while that could not be done. */
+    let owesReread = false;
+    /** What the page offers as `earlier`, see the device's record. */
+    let earlier: readonly ProjectMapEarlierVersion[] = [];
     const past: Moment[] = [];
     const future: Moment[] = [];
     let saving: Promise<boolean> | null = null;
@@ -160,17 +178,58 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
     /** What this page last read from the device, or left on it. */
     let kept = readProjectMapDeviceRecord(target);
 
-    const remember = () => {
-        const unsaved = isUnsaved() ? get().text : null;
+    const asRecord = (): ProjectMapDeviceRecord => {
+        const { text, draft, save: saved } = get();
+        const unsaved = isUnsaved() ? text : null;
         // Once there was a choice to make, it is asked again after the page was closed, whatever the file says by then.
-        const seen = unsaved !== null && get().save.kind === 'conflict' ? null : base;
-        kept = { seen, earlier: get().earlier, unsaved };
-        writeProjectMapDeviceRecord(target, kept);
+        const seen = unsaved !== null && saved.kind === 'conflict' ? null : base;
+        return { seen, earlier, unsaved, draft: draft === text ? null : draft };
+    };
+
+    const remember = () => {
+        const there = readProjectMapDeviceRecord(target);
+        if (!isSameProjectMapDeviceRecord(there, kept)) {
+            // Another page went on with the map, and this one could not show it yet: what the user wrote there can still be
+            // read. A version both pages knew stays only while neither of them has put it away.
+            const isIn = (versions: readonly ProjectMapEarlierVersion[], text: string) => versions.some((version) => version.text === text);
+            const known = kept.earlier;
+            offerEarlier(earlier.filter(({ text }) => !isIn(known, text) || isIn(there.earlier, text)));
+            const mine = ownTexts(asRecord());
+            for (const text of ownTexts({ ...there, earlier: there.earlier.filter((version) => !isIn(known, version.text)) })) {
+                if (!mine.includes(text)) setAside(text, true);
+            }
+        }
+        writeProjectMapDeviceRecord(target, asRecord());
+        kept = readProjectMapDeviceRecord(target); // the device may have no room for it
     };
 
     /** The same after an answer. That can come late, to a page that was closed: what a page opened since left on the device stays. */
     const rememberAnswer = () => {
         if (isSameProjectMapDeviceRecord(readProjectMapDeviceRecord(target), kept)) remember();
+    };
+
+    /**
+     * Whether another page on this device went on with the map after this one had left there all the user wrote here.
+     * From then on this page writes nothing, and it goes on from what that one left when it is looked at again.
+     */
+    const isLeftBehind = () => {
+        const left = ownTexts(kept);
+        return !before && ownTexts(asRecord()).every((text) => left.includes(text))
+            && !isSameProjectMapDeviceRecord(readProjectMapDeviceRecord(target), kept);
+    };
+
+    const offerEarlier = (versions: readonly ProjectMapEarlierVersion[]) => {
+        earlier = versions;
+        set({ earlier: versions.length > 0 ? versions.map((version) => version.text).join(BETWEEN_VERSIONS) : null });
+    };
+
+    /** Of the versions that came from elsewhere only the last one stays; what the user wrote stays until they put it away. */
+    const setAside = (text: string, isOwn: boolean) => {
+        const wasOwn = earlier.some((version) => version.isOwn && version.text === text);
+        offerEarlier([
+            { text, isOwn: isOwn || wasOwn },
+            ...earlier.filter((version) => version.text !== text && (version.isOwn || isOwn)),
+        ]);
     };
 
     const readText = (text: string): Pick<ProjectMapState, 'doc' | 'text' | 'editable' | 'selectedId'> => {
@@ -194,10 +253,24 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         });
     };
 
-    const showNoMap = (phase: 'nothing' | 'notText', earlier: string | null) => {
+    /** Whether something a text says is not on the map. One the map cannot hold as it is may say more than can be compared. */
+    const isMissed = (text: string) => {
+        const said = parseProjectMap(text);
+        return text !== get().text && !(projectMapCanBeEdited(text, said) && projectMapStillSays(get().doc, said));
+    };
+
+    /** Shows a version from elsewhere. The one before it can still be read while something it said is missed. */
+    const takeIn = (version: ProjectMapVersion) => {
+        const { phase, text } = get();
+        show(version, version.text);
+        offerEarlier(earlier.filter((one) => one.isOwn || isMissed(one.text)));
+        if (phase === 'ready' && isMissed(text)) setAside(text, false);
+    };
+
+    const showNoMap = (phase: 'nothing' | 'notText') => {
         base = null;
         forgetHistory();
-        set({ ...INITIAL, phase, earlier });
+        set({ ...INITIAL, phase, earlier: get().earlier });
     };
 
     /* ---- saving ---- */
@@ -225,6 +298,7 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
             return false;
         } finally {
             saving = null;
+            catchUp();
         }
     }
 
@@ -238,21 +312,23 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         return saving;
     };
 
+    /** The file is gone, or no map any more. All there was of it here can still be read. */
     const loseMap = (phase: 'nothing' | 'notText') => {
-        finishTyping(); // what is being typed can still be read afterwards
-        showNoMap(phase, get().text);
+        finishTyping();
+        const { text, draft } = get();
+        if (get().phase === 'ready') setAside(text, isUnsaved());
+        if (draft !== null && draft !== text) setAside(draft, true);
+        showNoMap(phase);
         rememberAnswer();
     };
 
     /** The file is another one than this page knows. With an edit made here, only the user decides from now on which of the two it gets. */
     const meetOther = (there: ProjectMapThere) => {
-        const { text } = get();
         if (there.kind !== 'notText' && (before || isUnsaved())) {
             set({ save: { kind: 'conflict', theirs: there.kind === 'file' ? there.version : null }, rereadFailure: null });
             rememberAnswer();
         } else if (there.kind === 'file') {
-            show(there.version, there.version.text);
-            if (there.version.text !== text) set({ earlier: text });
+            takeIn(there.version);
             rememberAnswer();
         } else {
             loseMap(there.kind);
@@ -274,6 +350,7 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         const text = serializeProjectMap(doc);
         if (text === serializeProjectMap(was.doc)) {
             set({ doc: was.doc, text: was.text, namingId: null });
+            catchUp();
             return;
         }
         past.push(was);
@@ -319,6 +396,7 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         const was = before;
         before = null;
         set({ namingId: null, ...(was ? { doc: was.doc, selectedId: was.selectedId } : null) });
+        catchUp();
     }
 
     const add = (parentId: string, index: number) => {
@@ -346,30 +424,40 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
 
     /* ---- the file, read ---- */
 
-    const showFirst = (found: ProjectMapThere) => {
+    /** Shows the map as this device kept it, with all the user has not finished. */
+    const showKept = () => {
         kept = readProjectMapDeviceRecord(target);
-        const { seen, earlier, unsaved } = kept;
+        const { seen, unsaved, draft } = kept;
+        const text = unsaved ?? seen?.text ?? null;
+        if (text === null) showNoMap('nothing');
+        else show(seen, text);
+        set({ draft });
+        offerEarlier(kept.earlier);
+    };
+
+    const showFirst = (found: ProjectMapThere) => {
+        showKept();
+        const { seen, unsaved, draft } = kept;
         if (found.kind !== 'file') {
-            showNoMap(found.kind, unsaved ?? seen?.text ?? earlier);
-            remember();
+            loseMap(found.kind);
             return;
         }
         const { version } = found;
         if (unsaved !== null && unsaved !== version.text) {
             // It still belongs to the version it was made on: only the user decides to write it over another one.
-            show(seen, unsaved);
-            set({ earlier });
             if (seen?.hash === version.hash) void save();
             else meetOther(found);
             return;
         }
-        show(version, version.text);
-        set({ earlier: unsaved === null && seen !== null && seen.text !== version.text ? seen.text : earlier });
+        // So does a text that is not applied yet. What the file says by now is read when that is closed.
+        if (draft !== null && unsaved === null && seen !== null) return;
+        takeIn(version);
         remember();
     };
 
     /** Reads the file, knowing what this page has of it or, before it shows any, what this device kept. */
     const read = () => {
+        owesReread = false;
         if (get().phase === 'ready') return readProjectMapFile(target, { text: get().text, version: base });
         const { seen, unsaved } = readProjectMapDeviceRecord(target);
         return readProjectMapFile(target, { text: unsaved ?? '', version: seen });
@@ -380,18 +468,26 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         const found = await read();
         if (found.kind === 'failed') set({ phase: 'failed', failure: found.message });
         else showFirst(found);
+        catchUp();
     };
 
-    const mayReread = () => !before && !isTextOpen && !saving && get().phase !== 'loading' && get().save.kind !== 'conflict';
+    const mayReread = () => !before && get().draft === null && !saving && get().phase !== 'loading' && get().save.kind !== 'conflict';
 
     /** Looks at the file again. True when it says what the map says, and is the one this page knew. */
     const reread = async (): Promise<boolean> => {
-        if (!mayReread()) return false;
+        if (!mayReread()) {
+            owesReread = true;
+            return false;
+        }
         const asked = base;
         const { phase, text } = get();
         const found = await read();
-        // Something was changed or saved here meanwhile: a save finds out by itself whether the file is another one.
-        if (!mayReread() || base !== asked || get().text !== text || get().phase !== phase) return false;
+        if (!mayReread() || base !== asked || get().text !== text || get().phase !== phase) {
+            // Something was changed or saved here meanwhile, so this answer no longer fits.
+            owesReread = true;
+            catchUp();
+            return false;
+        }
         if (phase !== 'ready') {
             if (found.kind === 'failed') set({ phase: 'failed', failure: found.message });
             else if (found.kind === 'file' || found.kind !== phase) showFirst(found);
@@ -410,11 +506,29 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         return false;
     };
 
+    /** For a page that is looked at again. */
+    const lookAgain = async () => {
+        if (!saving && get().phase !== 'loading' && isLeftBehind()) showKept();
+        await reread();
+    };
+
+    /** Reads the file again when that was put off, and nothing is in the way any more. */
+    function catchUp() {
+        if (owesReread && mayReread()) void lookAgain();
+    }
+
+    const closeText = () => {
+        if (get().draft === null) return;
+        set({ draft: null });
+        remember();
+        void reread();
+    };
+
     return {
         target,
         store,
         open,
-        reread: async () => { await reread(); },
+        reread: lookAgain,
         select: (id) => {
             finishTyping();
             set({ selectedId: onMap(get().doc, id) });
@@ -466,23 +580,30 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         openText: async () => {
             finishTyping();
             await save();
-            isTextOpen = get().phase === 'ready';
-            return isTextOpen;
+            if (get().phase === 'ready') set({ draft: get().text });
         },
-        closeText: () => { isTextOpen = false; },
-        applyText: (text) => {
-            isTextOpen = false;
-            if (get().phase !== 'ready') return;
-            finishTyping();
-            if (text === get().text) return;
+        typeText: (draft) => {
+            if (get().draft === null) return;
+            set({ draft });
+            remember(); // the app may end without the page being left
+        },
+        closeText,
+        applyText: () => {
+            const { draft, text } = get();
+            if (draft === null || draft === text) {
+                closeText();
+                return;
+            }
             past.push(moment());
             future.length = 0;
-            set({ ...readText(text), canUndo: true, canRedo: false });
+            set({ ...readText(draft), draft: null, canUndo: true, canRedo: false });
             remember();
             void save();
         },
         settleAndSave: async () => {
             finishTyping();
+            if (isLeftBehind()) return;
+            if (get().draft !== null) remember();
             await save();
         },
         makeSure: async () => {
@@ -495,12 +616,14 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
             const { save: saved, text } = get();
             if (saved.kind !== 'conflict') return;
             if (saved.theirs) {
+                const isOwn = isUnsaved();
                 show(saved.theirs, saved.theirs.text);
-                set({ earlier: text });
+                setAside(text, isOwn);
                 remember();
             } else {
                 loseMap('nothing');
             }
+            catchUp();
         },
         keepMine: async () => {
             finishTyping();
@@ -508,12 +631,13 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
             if (saved.kind !== 'conflict') return;
             const { theirs } = saved;
             base = theirs; // only the version that was shown is written over
-            set({ save: { kind: 'idle' }, ...(theirs ? { earlier: theirs.text } : null) });
+            set({ save: { kind: 'idle' } });
+            if (theirs) setAside(theirs.text, false);
             remember();
             await save();
         },
         putEarlierAway: () => {
-            set({ earlier: null });
+            offerEarlier([]);
             remember();
         },
     };

@@ -24,8 +24,10 @@ import { ProjectMapTextPane } from './ProjectMapTextPane';
 import { ProjectMapToolbar } from './ProjectMapToolbar';
 import { useProjectMapNewSession } from './useProjectMapNewSession';
 
-/** Up to this width everything goes below one another. */
-const STACKED_UP_TO = 760;
+/** Up to this width the map is a list. */
+const LIST_UP_TO = 480;
+/** Up to this width the panel goes below the map. */
+const PANEL_BELOW_UP_TO = 760;
 const PANEL_WIDTH = 372;
 /** From this much room on, the map has branches on both sides of the project. */
 const BOTH_SIDES_FROM = 860;
@@ -41,7 +43,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         minHeight: 0,
         flexDirection: 'row',
     },
-    bodyStacked: {
+    bodyPanelBelow: {
         flexDirection: 'column',
     },
     stage: {
@@ -55,7 +57,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         borderLeftWidth: StyleSheet.hairlineWidth,
         borderLeftColor: theme.colors.border.default,
     },
-    panelStacked: {
+    panelBelow: {
         height: '46%',
         borderTopWidth: StyleSheet.hairlineWidth,
         borderTopColor: theme.colors.border.strong,
@@ -73,9 +75,16 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
 }));
 
+type ProjectMapSurroundings = Readonly<{
+    /** False while another tab is in front of it. */
+    isActive?: boolean;
+    /** Whether an agent that may change the map is at work: the file is read again as soon as that has finished. */
+    isAgentWorking?: boolean;
+}>;
+
 /** The map of one project. Another project is another map: give each a `key` of its own. */
-export function ProjectMapView(props: ProjectMapTarget) {
-    const { serverId, machineId, folder } = props;
+export function ProjectMapView(props: ProjectMapTarget & ProjectMapSurroundings) {
+    const { serverId, machineId, folder, isActive = true, isAgentWorking = false } = props;
     const [controller] = React.useState(() => createProjectMapController({ serverId, machineId, folder }));
     React.useEffect(() => {
         void controller.open();
@@ -83,35 +92,32 @@ export function ProjectMapView(props: ProjectMapTarget) {
     }, [controller]);
     return (
         <ProjectMapProvider value={controller}>
-            <ProjectMapPage />
+            <ProjectMapPage isActive={isActive} isAgentWorking={isAgentWorking} />
         </ProjectMapProvider>
     );
 }
 
-function ProjectMapPage() {
+function ProjectMapPage({ isActive, isAgentWorking }: Required<ProjectMapSurroundings>) {
     const styles = stylesheet;
     const controller = useProjectMapController();
     const { target } = controller;
     const isReady = useProjectMap((state) => state.phase === 'ready');
-    const earlier = useProjectMap((state) => state.earlier);
+    const isTextOpen = useProjectMap((state) => state.draft !== null);
     const newSession = useProjectMapNewSession(target);
     const machines = useSessionExplorerMachines();
     const machine = machines.find((candidate) => candidate.machineId === target.machineId);
     const path = formatPathRelativeToHome(projectMapFilePath(target.folder), machine?.homeDir ?? undefined);
     const place = machine ? `${machine.label} · ${path}` : path;
 
-    const [pane, setPane] = React.useState<'map' | 'text' | 'earlier'>('map');
-    const showMap = () => setPane('map');
-    const openText = async () => {
-        if (await controller.openText()) setPane('text');
-    };
+    // The earlier version that is being read. It stays the same one, whatever comes in meanwhile.
+    const [reading, setReading] = React.useState<string | null>(null);
+    const seeEarlier = () => setReading(controller.store.getState().earlier);
 
-    // Agents and other devices change the file too: it is read again whenever the page is looked at again (also
-    // when its text is closed), and what was being typed is saved when it is left.
+    // Agents and other devices change the file too: it is read again whenever the page is looked at again, or the
+    // agent beside it begins or ends a turn. What was being typed is saved when the page is left.
     const isWindowVisible = useIsHostVisible();
     const isPageFocused = useIsFocused();
-    const isLookedAt = isWindowVisible && isPageFocused;
-    const isTextOpen = pane === 'text';
+    const isLookedAt = isWindowVisible && isPageFocused && isActive;
     React.useEffect(() => {
         if (!isLookedAt) {
             void controller.settleAndSave();
@@ -122,42 +128,37 @@ function ProjectMapPage() {
         return subscribeToRuntimeActiveChange(() => {
             if (readHostWindowFocus() !== false) void controller.reread();
         }, { includeWindowFocus: true });
-    }, [controller, isLookedAt, isTextOpen]);
+    }, [controller, isAgentWorking, isLookedAt]);
 
-    if (pane === 'earlier' && earlier !== null) {
-        return <View style={styles.page}><ProjectMapTextPane text={earlier} onClose={showMap} /></View>;
+    if (reading !== null) {
+        return <View style={styles.page}><ProjectMapTextPane text={reading} onClose={() => setReading(null)} /></View>;
     }
     if (!isReady) {
         return (
             <View style={styles.page}>
-                <ProjectMapStart place={place} onGenerate={newSession.generate} onSeeEarlier={() => setPane('earlier')} />
+                <ProjectMapStart place={place} onGenerate={newSession.generate} onSeeEarlier={seeEarlier} />
             </View>
         );
     }
-    if (isTextOpen) {
-        return (
-            <KeyboardAwareScreen style={styles.page}>
-                <ProjectMapTextPane
-                    text={controller.store.getState().text}
-                    onApply={(text) => {
-                        controller.applyText(text);
-                        showMap();
-                    }}
-                    onClose={() => {
-                        controller.closeText();
-                        showMap();
-                    }}
-                />
-            </KeyboardAwareScreen>
-        );
-    }
+    if (isTextOpen) return <ProjectMapTextEditor />;
     return (
         <ProjectMapWorkspace
             place={place}
-            onOpenText={() => { void openText(); }}
-            onSeeEarlier={() => setPane('earlier')}
+            onOpenText={() => { void controller.openText(); }}
+            onSeeEarlier={seeEarlier}
             onOpenSession={newSession.open}
         />
+    );
+}
+
+function ProjectMapTextEditor() {
+    const styles = stylesheet;
+    const { typeText, applyText, closeText } = useProjectMapController();
+    const draft = useProjectMap((state) => state.draft);
+    return (
+        <KeyboardAwareScreen style={styles.page}>
+            <ProjectMapTextPane text={draft ?? ''} edit={{ onType: typeText, onApply: applyText }} onClose={closeText} />
+        </KeyboardAwareScreen>
     );
 }
 
@@ -175,7 +176,8 @@ function ProjectMapWorkspace(props: Readonly<{
     const hasTwoSides = useProjectMap((state) => state.doc.root.children.length > 1);
     const editable = useProjectMap((state) => state.editable);
 
-    const stacked = width !== null && width <= STACKED_UP_TO;
+    const stacked = width !== null && width <= LIST_UP_TO;
+    const isPanelBelow = width !== null && width <= PANEL_BELOW_UP_TO;
     const layout = stacked ? 'stacked' : hasTwoSides && (width ?? 0) - PANEL_WIDTH >= BOTH_SIDES_FROM ? 'both' : 'right';
 
     const handleKey = (event: React.KeyboardEvent<HTMLElement>) => {
@@ -201,7 +203,7 @@ function ProjectMapWorkspace(props: Readonly<{
             />
             <ProjectMapNotice onOpenText={props.onOpenText} onSeeEarlier={props.onSeeEarlier} />
             {width === null ? null : (
-                <View style={[styles.body, stacked ? styles.bodyStacked : null]}>
+                <View style={[styles.body, isPanelBelow ? styles.bodyPanelBelow : null]}>
                     <View style={styles.stage}>
                         <ProjectMapCanvas
                             key={layout}
@@ -214,7 +216,7 @@ function ProjectMapWorkspace(props: Readonly<{
                             <Text pointerEvents="none" style={styles.keys}>{t('projectMap.keys')}</Text>
                         ) : null}
                     </View>
-                    <View style={stacked ? styles.panelStacked : styles.panel}>
+                    <View style={isPanelBelow ? styles.panelBelow : styles.panel}>
                         <ProjectMapPanel stacked={stacked} nameField={nameField} onOpenSession={props.onOpenSession} />
                     </View>
                 </View>

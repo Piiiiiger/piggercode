@@ -10,11 +10,15 @@ The map is one Markdown file in the project's own folder: `.piggercode/project-m
 source of truth. Nothing about the map is synced or stored on the relay, and both the user and agents may edit
 the file by hand.
 
-- The project folder is the folder whose menu was opened in the session explorer. No parent folder is searched.
+- The project folder is the folder whose menu was opened in the session explorer, or the one the session beside the
+  map works in. No parent folder is searched.
 - `.piggercode/.gitignore` keeps the map, and itself, out of Git. The app writes it before it asks an agent for a
   map. When a `.gitignore` is already there, only the missing lines are added at its end.
 - The page is `/machine/<id>/map?path=<folder>&serverId=<id>`, opened with "Project map" in the menu of a folder
   on a machine whose folders the app can manage.
+- Beside a session the same map is a tab of the details pane, like Review, opened with the "Project map" icon in the
+  rail on the right. Its address is the session's with `details=projectMap`. The rail is there from tablet width on;
+  a phone has the folder's menu. A session keeps its folder, and so its map, while its machine cannot be reached.
 
 ## Format
 
@@ -55,6 +59,8 @@ paragraph in the middle of a branch, can be read on the map, and only its text c
 | The prompt | `components/projectMap/projectMapPrompt.ts` |
 | Starting a session in the project | `components/projectMap/useProjectMapNewSession.ts` |
 | The page | `components/projectMap/ProjectMapView.tsx` |
+| The map beside a session | `components/projectMap/SessionProjectMapView.tsx` |
+| The folder a session works in | `sync/ops/sessionMachineTarget.ts` (`resolveSessionFolderFromState`) |
 
 ## Reading and saving
 
@@ -73,12 +79,23 @@ The app uses the machine RPCs `statFile`, `readFile` and `writeFile`; there is n
 - Before a session is opened from the map, the map is saved or, with nothing to save, the file is read again. When
   that fails, or finds another version, no session is opened and the page says why.
 - The project folder is checked before anything is written, so a folder that was deleted is not made again.
-- The file is read again whenever the page comes back into view or its window is used again, but not while its text
-  is open to be changed. A version from elsewhere replaces the one on the page, which then says so and offers the one
-  before.
-- For each map the device keeps the version it saw last, one earlier version, and an edit that is not in the file
-  yet. They are copies for the user to read, never another source of truth. An answer that comes late, to a page that
-  was closed, does not touch what a page opened since has left there.
+- The file is read again whenever the page comes back into view, its window is used again, or the agent of the session
+  beside it begins or ends a turn. While the user is typing, saving or choosing, or has the text open to be changed, it
+  waits and is read as soon as that is over. A version from elsewhere replaces the one on the page. When an item, a
+  description or a note is missing from the new one, the page says so and offers the one before, until it is back or
+  the user puts that away. An agent that ticks to-dos, corrects paths and adds to the map leaves nothing to look back
+  for (`projectMapStillSays`).
+- For each map the device keeps the version it saw last, an edit that is not in the file yet, the text of the map as
+  far as it was changed but not applied (from the moment it is typed: the app may end without the page being left), and
+  earlier versions: the last one from which something was left out elsewhere, and all the user wrote and then gave up
+  for the file's version or lost with the file, until they put these away. They are copies for the user to read or go
+  on with, never another source of truth.
+- The same map can be open on more than one page of a device. An answer that comes late, to a page that was closed,
+  does not touch what a page opened since has left there. A page that another one went on from writes nothing more, and
+  goes on from what that one left when it is looked at again. When it is changed before it could show that, what the
+  user wrote on the other one becomes an earlier version.
+- A text that was not applied comes back with the version it was made on. When the file says something else by then,
+  applying it gives the user the choice above.
 
 ## Prompts
 

@@ -10444,6 +10444,8 @@ settingsSession: {
       otherServerTitle: ({ server }: { server: string }) => `这个项目在「${server}」上`,
       otherServerBody: "现在选的服务器开不了它的会话。先切到那台服务器，再点一次。",
       folderGone: "这个文件夹已经不在这台电脑上",
+      noFolderTitle: "不知道这个会话在哪个文件夹里",
+      noFolderBody: "骨架是项目文件夹里的一个文件，所以这里没有可看的。",
       ignoreFileChanged: ".piggercode/.gitignore 刚刚被别处改过，所以没有动它。再点一次就好。",
       ignoreFileNotWhole: ({ before }: { before: string }) =>
         `.piggercode/.gitignore 没写完整。先打开它看一眼，补好以后再点一次。${before ? `\n\n它原来写的是：\n${before}` : ""}`,

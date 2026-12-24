@@ -1,5 +1,6 @@
 import { SessionPaneLazyLoader } from './SessionPaneLazyLoader';
 
+import type { SessionProjectMapViewProps } from '@/components/projectMap/SessionProjectMapView';
 import type { SessionCommitDetailsViewProps } from '@/components/sessions/files/views/SessionCommitDetailsView';
 import type { SessionFileDetailsViewProps } from '@/components/sessions/files/views/SessionFileDetailsView';
 import type { SessionScmReviewDetailsViewProps } from '@/components/sessions/files/views/SessionScmReviewDetailsView';
@@ -28,4 +29,10 @@ const loadSessionScmStashDetailsView = async () => (await import('@/components/s
 
 export function SessionScmStashDetailsViewForPanel(props: SessionScmStashDetailsViewProps) {
     return <SessionPaneLazyLoader testID="session-scm-stash-details-loading" load={loadSessionScmStashDetailsView} props={props} />;
+}
+
+const loadSessionProjectMapView = async () => (await import('@/components/projectMap/SessionProjectMapView')).SessionProjectMapView;
+
+export function SessionProjectMapViewForPanel(props: SessionProjectMapViewProps) {
+    return <SessionPaneLazyLoader testID="session-project-map-details-loading" load={loadSessionProjectMapView} props={props} />;
 }

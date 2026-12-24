@@ -44,20 +44,29 @@ const stylesheet = StyleSheet.create((theme) => ({
         lineHeight: 18,
         color: theme.colors.text.secondary,
     },
+    /** Beside the hint or, in a narrow pane, together below it. */
+    buttons: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        flexShrink: 1,
+        gap: 8,
+        marginLeft: 'auto',
+    },
 }));
 
 export type ProjectMapTextPaneProps = Readonly<{
     text: string;
-    /** What to do with the changed text. Without it the text is only there to read and copy. */
-    onApply?: (text: string) => void;
+    /** For a text to be changed. Without it the text is only there to read and copy. */
+    edit?: Readonly<{ onType: (text: string) => void; onApply: () => void }>;
     onClose: () => void;
 }>;
 
 /** The words of the map's file, to change, or an earlier version of them to read and copy. */
 export function ProjectMapTextPane(props: ProjectMapTextPaneProps) {
-    const { onApply, onClose } = props;
+    const { text, edit, onClose } = props;
     const styles = stylesheet;
-    const [text, setText] = React.useState(props.text);
     const [copied, setCopied] = React.useState(false);
     return (
         <View testID="project-map-text-pane" style={styles.pane}>
@@ -65,43 +74,45 @@ export function ProjectMapTextPane(props: ProjectMapTextPaneProps) {
                 testID="project-map-text"
                 accessibilityLabel={t('projectMap.asText')}
                 multiline
-                editable={onApply !== undefined}
+                editable={edit !== undefined}
                 autoCapitalize="none"
                 autoCorrect={false}
                 spellCheck={false}
                 value={text}
-                onChangeText={setText}
+                onChangeText={edit?.onType}
                 style={styles.text}
             />
             <View style={styles.foot}>
-                <Text style={styles.hint}>{t(onApply ? 'projectMap.text.hint' : 'projectMap.text.earlierHint')}</Text>
-                <CopiedPill visible={copied} />
-                <ToolbarButton
-                    testID="project-map-text-copy"
-                    size="md"
-                    label={t('projectMap.text.copy')}
-                    onPress={() => {
-                        void setClipboardStringSafe(text).then((done) => {
-                            setCopied(done);
-                            if (!done) Modal.alert(t('common.error'), t('items.failedToCopyToClipboard'));
-                        });
-                    }}
-                />
-                <ToolbarButton
-                    testID="project-map-text-close"
-                    size="md"
-                    label={t(onApply ? 'projectMap.text.cancel' : 'projectMap.text.close')}
-                    onPress={onClose}
-                />
-                {onApply ? (
+                <Text style={styles.hint}>{t(edit ? 'projectMap.text.hint' : 'projectMap.text.earlierHint')}</Text>
+                <View style={styles.buttons}>
+                    <CopiedPill visible={copied} />
                     <ToolbarButton
-                        testID="project-map-text-apply"
+                        testID="project-map-text-copy"
                         size="md"
-                        tone="primary"
-                        label={t('projectMap.text.apply')}
-                        onPress={() => onApply(text)}
+                        label={t('projectMap.text.copy')}
+                        onPress={() => {
+                            void setClipboardStringSafe(text).then((done) => {
+                                setCopied(done);
+                                if (!done) Modal.alert(t('common.error'), t('items.failedToCopyToClipboard'));
+                            });
+                        }}
                     />
-                ) : null}
+                    <ToolbarButton
+                        testID="project-map-text-close"
+                        size="md"
+                        label={t(edit ? 'projectMap.text.cancel' : 'projectMap.text.close')}
+                        onPress={onClose}
+                    />
+                    {edit ? (
+                        <ToolbarButton
+                            testID="project-map-text-apply"
+                            size="md"
+                            tone="primary"
+                            label={t('projectMap.text.apply')}
+                            onPress={edit.onApply}
+                        />
+                    ) : null}
+                </View>
             </View>
         </View>
     );

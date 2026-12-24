@@ -18,8 +18,10 @@ const { createProjectMapController } = await import('./projectMapController');
 const target = { serverId: 's1', machineId: 'm1', folder: '/w/app' };
 const FILE = '/w/app/.piggercode/project-map.md';
 const MAP = '# A\n\n- 甲：管甲\n  - [ ] 甲一\n- 乙\n';
-/** The same map after somebody else changed it. */
-const THEIRS = '# A\n\n- 甲：管甲\n  - [x] 甲一 `src/one.ts`\n- 乙\n';
+/** The same map after somebody else changed it: a description is another one. */
+const THEIRS = '# A\n\n- 甲：换了说法\n  - [x] 甲一 `src/one.ts`\n- 乙\n';
+/** And after an agent did what it is asked to: it ticked a to-do and said where that is. */
+const TICKED = '# A\n\n- 甲：管甲\n  - [x] 甲一 `src/one.ts`\n- 乙\n';
 let computer: ReturnType<typeof createProjectMapTestMachine>;
 
 function use(initial: Parameters<typeof createProjectMapTestMachine>[0]) {
@@ -52,6 +54,12 @@ const item = (controller: Controller, name: string): ProjectMapNode => {
     return found;
 };
 const names = (controller: Controller) => state(controller).doc.root.children.map((node) => node.name);
+/** Changes the map as a text, and applies that. */
+const writeAsText = async (controller: Controller, text: string) => {
+    await controller.openText();
+    controller.typeText(text);
+    controller.applyText();
+};
 /** Lets a save that has started, and every one it leads to, come to its end. */
 const saved = (controller: Controller) => controller.makeSure();
 
@@ -74,6 +82,15 @@ describe('opening the project map', () => {
         expect(state(controller)).toMatchObject({ phase: 'ready', text: MAP, editable: true, earlier: null, save: { kind: 'idle' }, canUndo: false });
         expect(names(controller)).toEqual(['甲', '乙']);
         expect(computer.writes()).toEqual([]);
+    });
+
+    it('reads the file once, also when the page is looked at just before', async () => {
+        const controller = createProjectMapController(target);
+        await controller.reread();
+        await controller.open();
+        await idle();
+        expect(state(controller).phase).toBe('ready');
+        expect(computer.calls.map((call) => call.method)).toEqual([RPC_METHODS.READ_FILE]);
     });
 
     it('says there is no map only when the computer found none, and can look again after a failure', async () => {
@@ -208,7 +225,7 @@ describe('changing the project map', () => {
     it('writes the text view word for word', async () => {
         const controller = await open();
         const text = '# A\n* 甲\n\n\n* 丙\n';
-        controller.applyText(text);
+        await writeAsText(controller, text);
         expect(names(controller)).toEqual(['甲', '丙']);
         await saved(controller);
         expect(computer.readText(FILE)).toBe(text);
@@ -238,7 +255,7 @@ describe('a map that cannot be written back as it is', () => {
         expect(await saved(controller)).toBe(true);
         expect(computer.readText(FILE)).toBe(open_block);
 
-        controller.applyText(open_block.replace('  x\n', '  x\n  ```\n'));
+        await writeAsText(controller, open_block.replace('  x\n', '  x\n  ```\n'));
         expect(state(controller).editable).toBe(true);
         expect(await saved(controller)).toBe(true);
         expect(names(controller)).toEqual(['甲', '乙']);
@@ -323,6 +340,128 @@ describe('a map that was changed elsewhere', () => {
         expect(state(controller).save.kind).toBe('conflict');
     });
 
+    it('is shown as soon as what was in the way is over', async () => {
+        const inTheWay: Record<string, () => Promise<Readonly<{ controller: Controller; end: () => void }>>> = {
+            'a name that is given up': async () => {
+                const controller = await open();
+                controller.startNaming(item(controller, '乙').id);
+                return { controller, end: () => controller.finishNaming(false) };
+            },
+            'typing that changes nothing': async () => {
+                const controller = await open();
+                controller.type(item(controller, '乙').id, 'desc', '');
+                return { controller, end: () => { void controller.settleAndSave(); } };
+            },
+            'the first look, still on its way': async () => {
+                const controller = createProjectMapController(target);
+                const answer = lateAnswer();
+                void controller.open();
+                await idle();
+                return { controller, end: () => answer(MAP) };
+            },
+            'another look, begun before': async () => {
+                const controller = await open();
+                const answer = lateAnswer();
+                void controller.reread();
+                await idle();
+                controller.startNaming(item(controller, '乙').id);
+                controller.finishNaming(false);
+                controller.startNaming(item(controller, '乙').id);
+                return { controller, end: () => { answer(MAP); void idle().then(() => controller.finishNaming(false)); } };
+            },
+            'a save that is read back': async () => {
+                const controller = await open();
+                const answer = lateAnswer();
+                controller.setKind(item(controller, '乙').id, 'todo');
+                await idle();
+                const written = computer.readText(FILE)!;
+                return { controller, end: () => answer(written) };
+            },
+            'its text, open to be changed': async () => {
+                const controller = await open();
+                await controller.openText();
+                return { controller, end: controller.closeText };
+            },
+        };
+        for (const [what, start] of Object.entries(inTheWay)) {
+            getPersistenceStorage().clearAll();
+            use({ files: { [FILE]: MAP } });
+            const { controller, end } = await start();
+            const shown = state(controller).text;
+            computer.setFile(FILE, THEIRS);
+            await controller.reread();
+            expect(state(controller).text, what).toBe(shown);
+            end();
+            await vi.waitFor(() => expect(state(controller), what).toMatchObject({ phase: 'ready', text: THEIRS }));
+            expect(state(controller).save.kind, what).not.toBe('conflict');
+        }
+    });
+
+    it('keeps what the user gave up for it, whatever is changed elsewhere after that, until they put it away', async () => {
+        const controller = await conflict();
+        const mine = state(controller).text;
+        computer.setFile(FILE, `${THEIRS}- 丙\n`);
+        await controller.reread(); // not while there is a choice to make
+        expect(state(controller).save).toMatchObject({ kind: 'conflict', theirs: { text: THEIRS } });
+        controller.takeTheirs();
+        await idle();
+        expect(state(controller).text).toBe(`${THEIRS}- 丙\n`);
+        expect(state(controller).earlier).toContain(mine);
+
+        computer.setFile(FILE, `${THEIRS}- 丁\n`);
+        const later = await open();
+        expect(state(later).text).toBe(`${THEIRS}- 丁\n`);
+        expect(state(later).earlier).toContain(mine);
+        // Of the versions that came from elsewhere there is only the last one.
+        expect(state(later).earlier).toContain(`${THEIRS}- 丙\n`);
+        expect(state(later).earlier!.split('# A\n')).toHaveLength(3);
+        later.putEarlierAway();
+        computer.setFile(FILE, THEIRS);
+        await later.reread();
+        expect(state(later).earlier).toBe(`${THEIRS}- 丁\n`);
+    });
+
+    it('keeps what the user gave up for it beside the map itself when the file is gone after that', async () => {
+        for (const isClosed of [false, true]) {
+            getPersistenceStorage().clearAll();
+            use({ files: { [FILE]: MAP } });
+            const controller = await conflict();
+            const mine = state(controller).text;
+            controller.takeTheirs();
+            await idle();
+            computer.removeFile(FILE);
+            if (!isClosed) await controller.reread();
+            for (const page of [isClosed ? await open() : controller, await open()]) {
+                expect(state(page).phase).toBe('nothing');
+                expect(state(page).earlier).toContain(THEIRS);
+                expect(state(page).earlier).toContain(mine);
+            }
+            // A map that is written anew, and changed again, takes nothing of it away.
+            computer.setFile(FILE, '# B\n');
+            const again = await open();
+            computer.setFile(FILE, '# C\n');
+            await again.reread();
+            expect(state(again)).toMatchObject({ phase: 'ready', text: '# C\n' });
+            expect(state(again).earlier).toContain(mine);
+            again.putEarlierAway();
+            expect(state(await open()).earlier).toBeNull();
+        }
+    });
+
+    it('keeps what the user gave up also when the file said just that for a while', async () => {
+        const controller = await conflict();
+        const mine = state(controller).text;
+        controller.takeTheirs();
+        await idle();
+        for (const there of [mine, `${THEIRS}- 丙\n`, `${THEIRS}- 丁\n`]) {
+            computer.setFile(FILE, there);
+            await controller.reread();
+            expect(state(controller).text).toBe(there);
+        }
+        expect(state(controller).earlier).toContain(mine);
+        expect(state(await open()).earlier).toContain(mine);
+    });
+
     it('keeps showing the map when it cannot be read again, and offers its text when the file is gone', async () => {
         const controller = await open();
         noAnswer();
@@ -401,6 +540,297 @@ describe('a map that was changed elsewhere', () => {
         expect(state(again).earlier).toBe(MAP);
         again.putEarlierAway();
         expect(state(await open()).earlier).toBeNull();
+    });
+
+    it('says nothing of the version before it when an agent only ticked a to-do, or added to the map', async () => {
+        const controller = await open();
+        computer.setFile(FILE, TICKED);
+        await controller.reread();
+        expect(state(controller)).toMatchObject({ text: TICKED, earlier: null });
+        computer.setFile(FILE, `${TICKED}- 丙：新的\n`);
+        expect(state(await open())).toMatchObject({ text: `${TICKED}- 丙：新的\n`, earlier: null }); // the same after the page was closed
+    });
+
+    it('goes on offering what was left out while the map only grows, until that is back in it', async () => {
+        const controller = await open();
+        for (const without of ['# A\n\n- 甲：管甲\n', '# A\n\n- 甲：管甲\n- 丙\n']) {
+            computer.setFile(FILE, without);
+            await controller.reread();
+            expect(state(controller)).toMatchObject({ text: without, earlier: MAP });
+        }
+        computer.setFile(FILE, `${TICKED}- 丙\n`);
+        await controller.reread();
+        expect(state(controller)).toMatchObject({ text: `${TICKED}- 丙\n`, earlier: null });
+        expect(state(await open()).earlier).toBeNull();
+    });
+
+    it('does not take away what the user wrote and gave up, whatever the file says later', async () => {
+        const controller = await conflict();
+        const mine = state(controller).text;
+        controller.takeTheirs();
+        computer.setFile(FILE, mine);
+        await controller.reread();
+        expect(state(controller).earlier).toContain(mine);
+        controller.putEarlierAway();
+        expect(state(await open()).earlier).toBeNull();
+    });
+
+    it('can still be compared with the version before it that app 0.3.93 kept', async () => {
+        const record = { seen: null, earlier: THEIRS, unsaved: null };
+        getPersistenceStorage().set('project-map-v1:["s1","m1","/w/app"]', JSON.stringify(record));
+        expect(state(await open())).toMatchObject({ phase: 'ready', text: MAP, earlier: THEIRS });
+    });
+});
+
+describe('the text of the map while it is changed', () => {
+    const TYPED = `${MAP}- 丙\n`;
+    /** Types it, and closes the page before it is applied. */
+    async function leaveUnfinished() {
+        const controller = await open();
+        await controller.openText();
+        controller.typeText(TYPED);
+        await controller.settleAndSave();
+        expect(state(controller)).toMatchObject({ text: MAP, draft: TYPED });
+        expect(computer.writes()).toEqual([]);
+    }
+
+    it('is still there after the page was closed, and gets into the file only when it is applied', async () => {
+        await leaveUnfinished();
+        const controller = await open();
+        expect(state(controller)).toMatchObject({ text: MAP, draft: TYPED });
+        controller.applyText();
+        expect(await saved(controller)).toBe(true);
+        expect(computer.readText(FILE)).toBe(TYPED);
+        expect(state(await open())).toMatchObject({ text: TYPED, draft: null, earlier: null });
+    });
+
+    it('is on the device while it is typed, for when the app ends before the page is left', async () => {
+        const controller = await open();
+        await controller.openText();
+        controller.typeText(TYPED);
+        expect(state(await open())).toMatchObject({ text: MAP, draft: TYPED });
+        controller.closeText();
+        expect(state(await open()).draft).toBeNull();
+    });
+
+    it('is gone once the user does not want it', async () => {
+        await leaveUnfinished();
+        const controller = await open();
+        controller.closeText();
+        expect(state(controller)).toMatchObject({ text: MAP, draft: null });
+        expect(state(await open()).draft).toBeNull();
+    });
+
+    it('is not opened again when nothing was typed', async () => {
+        const controller = await open();
+        await controller.openText();
+        await controller.settleAndSave();
+        expect(state(await open()).draft).toBeNull();
+    });
+
+    it('is not written over a file that was changed meanwhile: the user chooses', async () => {
+        await leaveUnfinished();
+        computer.setFile(FILE, THEIRS);
+        const controller = await open();
+        expect(state(controller).draft).toBe(TYPED);
+        controller.applyText();
+        expect(await saved(controller)).toBe(false);
+        expect(state(controller)).toMatchObject({ text: TYPED, draft: null, save: { kind: 'conflict', theirs: { text: THEIRS } } });
+        expect(computer.readText(FILE)).toBe(THEIRS);
+    });
+
+    it('gives way to what the file says by then when the user does not want it', async () => {
+        await leaveUnfinished();
+        computer.setFile(FILE, THEIRS);
+        const controller = await open();
+        controller.closeText();
+        await idle();
+        expect(state(controller)).toMatchObject({ text: THEIRS, earlier: MAP, draft: null });
+    });
+
+    /** The same with an edit under it that could not be saved. */
+    async function leaveBoth() {
+        const controller = await open();
+        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => ({ success: false, error: 'not answering' }));
+        controller.setKind(item(controller, '乙').id, 'todo');
+        const edited = state(controller).text;
+        await controller.openText(); // the save before it fails
+        const text = edited.replace('- [ ] 乙\n', '- 丙\n');
+        controller.typeText(text);
+        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => ({ success: false, error: 'not answering' }));
+        await controller.settleAndSave();
+        return { edited, text };
+    }
+
+    it('stays beside an edit that is not in the file yet', async () => {
+        const { edited, text } = await leaveBoth();
+        const later = await open();
+        expect(state(later)).toMatchObject({ text: edited, draft: text });
+        await idle();
+        expect(computer.readText(FILE)).toBe(edited);
+        later.applyText();
+        expect(await saved(later)).toBe(true);
+        expect(computer.readText(FILE)).toBe(text);
+    });
+
+    it('can still be read when the file is gone', async () => {
+        await leaveUnfinished();
+        computer.removeFile(FILE);
+        const controller = await open();
+        for (const page of [controller, await open()]) {
+            expect(state(page)).toMatchObject({ phase: 'nothing', draft: null });
+            expect(state(page).earlier).toContain(TYPED);
+            // and so can the map itself, of which the text may have left something out
+            expect(state(page).earlier!.split('# A\n')).toHaveLength(3);
+        }
+    });
+
+    it('can still be read when the file is gone, and so can the edit beside it that was not saved', async () => {
+        const { edited, text } = await leaveBoth();
+        computer.removeFile(FILE);
+        for (const page of [await open(), await open()]) {
+            expect(state(page)).toMatchObject({ phase: 'nothing', draft: null });
+            expect(state(page).earlier).toContain(text);
+            expect(state(page).earlier).toContain(edited);
+        }
+    });
+});
+
+describe('a map that is open on two pages of this device', () => {
+    const TYPED = `${MAP}- 丙\n`;
+    /** The first page is left behind with a text that is not applied; the second one goes on with it. */
+    async function twoPages() {
+        const first = await open();
+        await first.openText();
+        first.typeText(TYPED);
+        await first.settleAndSave();
+        const second = await open();
+        expect(state(second).draft).toBe(TYPED);
+        return { first, second };
+    }
+
+    it('keeps the text the second page went on with, whatever becomes of the first one', async () => {
+        const { first, second } = await twoPages();
+        second.typeText(`${TYPED}- 丁\n`);
+        await second.settleAndSave();
+        await first.settleAndSave(); // the agent beside it ended a turn, or the page is closed
+        expect(state(await open()).draft).toBe(`${TYPED}- 丁\n`);
+
+        await first.reread(); // it is looked at again
+        expect(state(first)).toMatchObject({ text: MAP, draft: `${TYPED}- 丁\n` });
+    });
+
+    it('goes on from what the second page saved when the first one is looked at again', async () => {
+        const { first, second } = await twoPages();
+        second.applyText();
+        await saved(second);
+        await first.settleAndSave();
+        expect(state(await open())).toMatchObject({ text: TYPED, draft: null });
+        await first.reread();
+        expect(state(first)).toMatchObject({ text: TYPED, draft: null, save: { kind: 'idle' }, earlier: null });
+        expect(computer.readText(FILE)).toBe(TYPED);
+    });
+
+    it('leaves an edit that could not be saved to the page that went on with it', async () => {
+        const first = await open();
+        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => ({ success: false, error: 'not answering' }));
+        first.setKind(item(first, '乙').id, 'todo');
+        await saved(first);
+        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => ({ success: false, error: 'not answering' }));
+        const second = await open();
+        await idle();
+        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => ({ success: false, error: 'not answering' }));
+        second.remove(item(second, '甲').id);
+        await idle();
+        const newest = state(second).text;
+        await first.settleAndSave();
+        expect(computer.readText(FILE)).toBe(MAP);
+        expect(await saved(second)).toBe(true);
+        expect(computer.readText(FILE)).toBe(newest);
+        await first.reread();
+        expect(state(first)).toMatchObject({ text: newest, earlier: null });
+    });
+
+    it('has one text on both: what was typed last, whichever page that was on', async () => {
+        const { first, second } = await twoPages();
+        first.typeText(`${TYPED}- 戊\n`);
+        await second.reread(); // the user comes to the other window
+        expect(state(second).draft).toBe(`${TYPED}- 戊\n`);
+        second.typeText(`${TYPED}- 戊\n- 己\n`);
+        await first.settleAndSave(); // it is covered, with nothing typed on it since
+        await first.reread();
+        expect(state(first).draft).toBe(`${TYPED}- 戊\n- 己\n`);
+        expect(state(await open()).draft).toBe(`${TYPED}- 戊\n- 己\n`);
+
+        first.closeText(); // given up there, and with that everywhere
+        await idle();
+        await second.reread();
+        expect(state(second)).toMatchObject({ text: MAP, draft: null, earlier: null });
+    });
+
+    it('keeps what was typed on one page to read when the other is changed before it could show that', async () => {
+        const first = await open();
+        const second = await open();
+        let answer: (value: unknown) => void = () => {};
+        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => new Promise((resolve) => { answer = resolve; }));
+        second.setKind(item(second, '乙').id, 'todo'); // this save has no answer yet
+        await first.reread(); // the user goes to the first page
+        await first.openText();
+        first.typeText(TYPED);
+        await second.reread(); // and comes back while the second one still waits
+        second.setKind(item(second, '甲').id, 'todo');
+        const newest = state(second).text;
+        answer({ success: false, error: 'not answering' });
+        await idle();
+        await first.reread();
+        for (const page of [first, second, await open()]) {
+            expect(state(page)).toMatchObject({ text: newest, draft: null });
+            expect(state(page).earlier).toContain(TYPED);
+        }
+    });
+
+    it.each(['first', 'second'] as const)('leaves away what the user put away on the %s one', async (where) => {
+        const first = await open();
+        computer.setFile(FILE, THEIRS);
+        first.setKind(item(first, '乙').id, 'todo');
+        await saved(first);
+        first.takeTheirs(); // what the user wrote can still be read, on both pages
+        const second = await open();
+        expect(state(second).earlier).toContain('- [ ] 乙');
+        let answer: (value: unknown) => void = () => {};
+        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => new Promise((resolve) => { answer = resolve; }));
+        second.setKind(item(second, '乙').id, 'todo'); // this save has no answer yet
+        await first.reread(); // the user goes to the first page
+        if (where === 'first') first.putEarlierAway();
+        await second.reread(); // and comes back while the second one still waits
+        if (where === 'second') second.putEarlierAway();
+        else second.setKind(item(second, '甲').id, 'todo');
+        expect(state(second).earlier).toBeNull();
+        answer({ success: false, error: 'not answering' });
+        await idle();
+        expect(state(await open()).earlier).toBeNull();
+    });
+
+    it('takes nothing away on a device that has no room to keep a copy', async () => {
+        const first = await open();
+        const storage = getPersistenceStorage();
+        const full = vi.spyOn(storage, 'set').mockImplementation(() => { throw new Error('no room'); });
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            computer.beforeNext(RPC_METHODS.WRITE_FILE, () => ({ success: false, error: 'not answering' }));
+            first.setKind(item(first, '乙').id, 'todo');
+            await saved(first);
+            const mine = state(first).text;
+            await first.openText();
+            first.typeText(TYPED);
+            await first.reread();
+            await first.settleAndSave();
+            await first.reread();
+            expect(state(first)).toMatchObject({ text: mine, draft: TYPED });
+        } finally {
+            full.mockRestore();
+            log.mockRestore();
+        }
     });
 });
 
@@ -537,7 +967,9 @@ describe('an edit that did not get into the file', () => {
         page.takeTheirs();
         answer(THEIRS);
         await idle();
-        expect(state(await open())).toMatchObject({ text: `${THEIRS}- 丙\n`, earlier: mine });
+        const later = await open();
+        expect(state(later).text).toBe(`${THEIRS}- 丙\n`);
+        expect(state(later).earlier!.startsWith(mine)).toBe(true); // before what was replaced earlier
     });
 
     it('is not saved unasked once it met another version, even when the file says again what it was made on', async () => {

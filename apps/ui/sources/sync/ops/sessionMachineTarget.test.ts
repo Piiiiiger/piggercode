@@ -153,6 +153,41 @@ describe('sessionMachineTarget', () => {
         })).toBe('/home/coder/project');
     });
 
+    it('knows the folder of a sandbox session on its computer, whether that can be reached or not', async () => {
+        const { resolveSessionFolderFromState } = await import('./sessionMachineTarget');
+        const state = (machineActive: boolean, sessionActive = true) => ({
+            sessions: {
+                s1: {
+                    active: sessionActive,
+                    metadata: {
+                        machineId: 'm1',
+                        path: '/home/coder/project',
+                        sessionWorkspaceLocationV1: {
+                            v: 1, machineId: 'm1', agentPath: '/home/coder/project', machinePath: '/Users/alice/project',
+                        },
+                    },
+                },
+            },
+            machines: { m1: { id: 'm1', active: machineActive, activeAt: 1, metadata: { host: 'mbp-host' } } as never },
+            getProjectForSession: () => null,
+        });
+        for (const [machineActive, sessionActive] of [[true, true], [false, true], [false, false], [true, false]] as const) {
+            expect(resolveSessionFolderFromState(state(machineActive, sessionActive), 's1')).toMatchObject({
+                machineId: 'm1', basePath: '/Users/alice/project',
+            });
+        }
+    });
+
+    it('knows no folder for a session whose computer was never recorded', async () => {
+        const { resolveSessionFolderFromState } = await import('./sessionMachineTarget');
+        expect(resolveSessionFolderFromState({
+            sessions: { s1: { active: false, metadata: { path: '/workspace/repo' } } },
+            machines: {},
+            getProjectForSession: () => ({ key: { machineId: 'unknown', path: '/workspace/repo' } }),
+        }, 's1')).toBeNull();
+        expect(resolveSessionFolderFromState({ sessions: {}, machines: {}, getProjectForSession: () => null }, 's1')).toBeNull();
+    });
+
     it('does not reuse a sandbox mapping after the session machine is replaced', async () => {
         const { readMachineTargetForSession } = await import('./sessionMachineTarget');
         getStateSpy.mockReturnValue({

@@ -8,8 +8,24 @@ import {
     reconcileSessionPaneScopeFromUrlState,
     serializeSessionPaneUrlState,
 } from './sessionPaneUrlState';
+import { createSessionProjectMapDetailsTab } from '../details/sessionDetailsTabBuilders';
 
 describe('sessionPaneUrlState', () => {
+    it('brings an open project map back from its address', () => {
+        const tab = { ...createSessionProjectMapDetailsTab(), isPinned: true, isPreview: false };
+        const params = serializeSessionPaneUrlState(deriveSessionPaneUrlStateFromScopeState({
+            right: { isOpen: false, activeTabId: null },
+            bottom: { isOpen: false, activeTabId: null },
+            details: { isOpen: true, tabs: [tab], activeTabKey: tab.key },
+        })!);
+        expect(buildActiveDetailsRouteParams([tab], tab.key)).toEqual(params);
+
+        const openDetailsTab = vi.fn();
+        const pane = { openRight: vi.fn(), setRightTab: vi.fn(), openBottom: vi.fn(), setBottomTab: vi.fn(), openDetailsTab };
+        applySessionPaneUrlState(pane, parseSessionPaneUrlState(params)!);
+        expect(openDetailsTab.mock.calls).toEqual([[createSessionProjectMapDetailsTab(), { intent: 'pinned' }]]);
+    });
+
     describe('parseSessionPaneUrlState', () => {
         it('returns null when no pane params are present', () => {
             expect(parseSessionPaneUrlState({})).toBeNull();

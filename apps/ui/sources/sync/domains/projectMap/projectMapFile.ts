@@ -289,6 +289,37 @@ export function linesOffTheProjectMap(doc: ProjectMapDoc): number {
     return doc.root.children.reduce((sum, node) => sum + node.after.split('\n').filter((line) => line.trim()).length, 0);
 }
 
+/** Whether each of the old ones has a new one of its own that fits. */
+function eachHasItsOwn<T>(olds: ReadonlyArray<T>, news: ReadonlyArray<T>, fits: (now: T, old: T) => boolean): boolean {
+    const heldBy = new Map<number, T>();
+    const find = (old: T, tried: Set<number>): boolean => news.some((now, at) => {
+        if (tried.has(at) || !fits(now, old)) return false;
+        tried.add(at);
+        const holder = heldBy.get(at);
+        if (holder !== undefined && !find(holder, tried)) return false; // the one that has it can take no other
+        heldBy.set(at, old);
+        return true;
+    });
+    return olds.every((old) => find(old, new Set()));
+}
+
+/** What an agent puts at the top of a map it makes: the day, and the commit. */
+const isStamp = (comment: string) => /\d{4}-\d\d-\d\d.*\b[0-9a-f]{7,}\b/i.test(comment);
+
+/**
+ * Whether a map still has all that was said on another one: every item in its place, with its description and note. It
+ * may say more. What is ticked, where things are and the stamp at the top follow the project, so they may be others.
+ */
+export function projectMapStillSays(now: ProjectMapDoc, was: ProjectMapDoc): boolean {
+    const isTheSame = (item: ProjectMapNode, old: ProjectMapNode) => (old.name ? item.name === old.name : item.path === old.path);
+    const saysAll = (item: ProjectMapNode, old: ProjectMapNode): boolean => (
+        isTheSame(item, old) && item.desc.includes(old.desc) && item.note.includes(old.note) && item.after.includes(old.after)
+        && eachHasItsOwn(old.children, item.children, saysAll)
+    );
+    return saysAll(now.root, was.root)
+        && eachHasItsOwn(was.comments.filter((comment) => !isStamp(comment)), now.comments, (comment, old) => comment === old);
+}
+
 const sameItem = (a: ProjectMapNode, b: ProjectMapNode) => (
     a.kind === b.kind && a.name === b.name && a.path === b.path && a.desc === b.desc && a.note === b.note && a.after === b.after
 );

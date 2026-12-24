@@ -4,6 +4,7 @@ import { t } from '@/text';
 
 export const SESSION_DETAILS_SCM_REVIEW_TAB_KEY = 'scmReview:working';
 export const SESSION_DETAILS_SCM_STASH_TAB_KEY = 'scmStash';
+export const SESSION_DETAILS_PROJECT_MAP_TAB_KEY = 'projectMap';
 
 export function createSessionFileDetailsTab(fullPath: string) {
     const fileName = fullPath.split('/').pop() ?? fullPath;
@@ -42,6 +43,15 @@ export function createSessionScmStashDetailsTab() {
         kind: 'scmStash' as const,
         title: t('files.stash.detailsTitle'),
         resource: { kind: 'scmStash' as const },
+    };
+}
+
+export function createSessionProjectMapDetailsTab() {
+    return {
+        key: SESSION_DETAILS_PROJECT_MAP_TAB_KEY,
+        kind: 'projectMap' as const,
+        title: t('projectMap.title'),
+        resource: { kind: 'projectMap' as const },
     };
 }
 

@@ -10,9 +10,9 @@ import { TabBadge } from '@/components/ui/navigation/tabBadge/TabBadge';
 import { useSessionTerminalAction } from '@/components/sessions/terminal/useSessionTerminalAction';
 import { t } from '@/text';
 
-import { SESSION_DETAILS_SCM_REVIEW_TAB_KEY } from './details/sessionDetailsTabBuilders';
+import { SESSION_DETAILS_PROJECT_MAP_TAB_KEY, SESSION_DETAILS_SCM_REVIEW_TAB_KEY } from './details/sessionDetailsTabBuilders';
 import { getSessionRightPanelTabs } from './sessionRightPanelTabs';
-import { selectSessionRightTab, toggleSessionReview } from './sessionPaneActions';
+import { isSessionDetailsTabInFront, selectSessionRightTab, toggleSessionProjectMap, toggleSessionReview } from './sessionPaneActions';
 import { SessionGitActionRailBadge, SessionGitActionRailTooltip } from './SessionGitActionRailBadge';
 import { useSessionGitActionRailBadge } from './SessionGitActionRailBadge';
 import { formatGitActionRailAccessibilityLabel } from '@/components/ui/navigation/tabBadge/gitActionRailAccessibility';
@@ -53,7 +53,6 @@ export const SessionActionRail = React.memo((props: Readonly<{
     const gitBadge = useSessionGitActionRailBadge(props.sessionId);
     const auditSummary = useSessionAuditSummary(props.sessionId);
     const tabs = getSessionRightPanelTabs(false);
-    const reviewActive = Boolean(pane.scopeState?.details.isOpen && pane.scopeState.details.activeTabKey === SESSION_DETAILS_SCM_REVIEW_TAB_KEY);
 
     const renderAction = (action: Readonly<{
         id: string;
@@ -102,7 +101,11 @@ export const SessionActionRail = React.memo((props: Readonly<{
                     })}
                     {tab.id === 'git' ? renderAction({
                         id: 'review', label: t('files.toolbar.review'), icon: 'file-diff',
-                        active: reviewActive, onPress: () => toggleSessionReview(pane),
+                        active: isSessionDetailsTabInFront(pane, SESSION_DETAILS_SCM_REVIEW_TAB_KEY), onPress: () => toggleSessionReview(pane),
+                    }) : null}
+                    {tab.id === 'files' ? renderAction({
+                        id: 'projectMap', label: t('projectMap.title'), icon: 'graph',
+                        active: isSessionDetailsTabInFront(pane, SESSION_DETAILS_PROJECT_MAP_TAB_KEY), onPress: () => toggleSessionProjectMap(pane),
                     }) : null}
                 </React.Fragment>
             ))}

@@ -4,8 +4,10 @@ import {
     createSessionCommitDetailsTab,
     createSessionDetailsTerminalTab,
     createSessionFileDetailsTab,
+    createSessionProjectMapDetailsTab,
     createSessionScmReviewDetailsTab,
     createSessionScmStashDetailsTab,
+    SESSION_DETAILS_PROJECT_MAP_TAB_KEY,
     SESSION_DETAILS_SCM_REVIEW_TAB_KEY,
     SESSION_DETAILS_SCM_STASH_TAB_KEY,
 } from '@/components/sessions/panes/details/sessionDetailsTabBuilders';
@@ -15,6 +17,7 @@ export type SessionPaneUrlDetailsTarget =
     | Readonly<{ kind: 'commit'; sha: string }>
     | Readonly<{ kind: 'scmReview' }>
     | Readonly<{ kind: 'scmStash' }>
+    | Readonly<{ kind: 'projectMap' }>
     | Readonly<{ kind: 'terminal' }>;
 
 export type SessionPaneUrlState = Readonly<{
@@ -62,6 +65,9 @@ export function parseSessionPaneUrlState(params: Readonly<Record<string, unknown
     if (detailsRaw === 'scmStash') {
         details = { kind: 'scmStash' };
     }
+    if (detailsRaw === 'projectMap') {
+        details = { kind: 'projectMap' };
+    }
     if (detailsRaw === 'terminal') {
         details = { kind: 'terminal' };
     }
@@ -95,6 +101,9 @@ export function serializeSessionPaneUrlState(state: SessionPaneUrlState): Record
     }
     if (state.details?.kind === 'scmStash') {
         out.details = 'scmStash';
+    }
+    if (state.details?.kind === 'projectMap') {
+        out.details = 'projectMap';
     }
     if (state.details?.kind === 'terminal') {
         out.details = 'terminal';
@@ -134,6 +143,10 @@ export function buildActiveDetailsRouteParams(
 
     if (activeTab.key === SESSION_DETAILS_SCM_STASH_TAB_KEY || activeTab.kind === 'scmStash') {
         return serializeSessionPaneUrlState({ details: { kind: 'scmStash' } });
+    }
+
+    if (activeTab.key === SESSION_DETAILS_PROJECT_MAP_TAB_KEY || activeTab.kind === 'projectMap') {
+        return serializeSessionPaneUrlState({ details: { kind: 'projectMap' } });
     }
 
     if (activeTab.key === SESSION_DETAILS_TERMINAL_TAB_KEY || activeTab.kind === 'terminal') {
@@ -177,6 +190,8 @@ export function deriveSessionPaneUrlStateFromScopeState(scopeState: PaneScopeSta
             details = { kind: 'scmReview' };
         } else if (tab?.key === SESSION_DETAILS_SCM_STASH_TAB_KEY || tab?.kind === 'scmStash') {
             details = { kind: 'scmStash' };
+        } else if (tab?.key === SESSION_DETAILS_PROJECT_MAP_TAB_KEY || tab?.kind === 'projectMap') {
+            details = { kind: 'projectMap' };
         } else if (tab?.key === SESSION_DETAILS_TERMINAL_TAB_KEY || tab?.kind === 'terminal') {
             details = { kind: 'terminal' };
         }
@@ -234,6 +249,11 @@ export function applySessionPaneUrlState(
 
     if (state.details?.kind === 'scmStash') {
         pane.openDetailsTab(createSessionScmStashDetailsTab(), { intent: 'pinned' });
+        return;
+    }
+
+    if (state.details?.kind === 'projectMap') {
+        pane.openDetailsTab(createSessionProjectMapDetailsTab(), { intent: 'pinned' });
     }
 }
 
