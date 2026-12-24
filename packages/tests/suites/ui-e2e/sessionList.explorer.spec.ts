@@ -204,6 +204,8 @@ test.describe('ui e2e: session list folder explorer', () => {
       await waitForInitialAppUi({ page, timeoutMs: 180_000 });
 
       const folder = (path: string) => page.getByTestId(`session-list-header:explorer:${serverId}:${machineId}:${path}`);
+      // A session's row in the tree. The recent box above it lists the same sessions; it has its own spec.
+      const row = (sessionId: string) => page.locator(`[data-testid="session-list-item-${sessionId}"]:not([data-testid="session-list-recent-box"] *)`);
       const home = folder(machineHome);
       const code = folder(join(machineHome, 'code'));
       const happier = folder(join(machineHome, 'code/happier'));
@@ -212,9 +214,9 @@ test.describe('ui e2e: session list folder explorer', () => {
 
       // The most recently updated session runs Claude, so the picker starts there.
       await expect(page.getByTestId('session-list-agent-picker')).toHaveCount(1, { timeout: 180_000 });
-      await expect(page.getByTestId(`session-list-item-${sidebarSession}`)).toHaveCount(1, { timeout: 180_000 });
-      await expect(page.getByTestId(`session-list-item-${greetingSession}`)).toHaveCount(1);
-      await expect(page.getByTestId(`session-list-item-${gradSession}`)).toHaveCount(0);
+      await expect(row(sidebarSession)).toHaveCount(1, { timeout: 180_000 });
+      await expect(row(greetingSession)).toHaveCount(1);
+      await expect(row(gradSession)).toHaveCount(0);
 
       // Folders with sessions open; the machine's other folders come from the live listing, closed.
       await expect(home).toHaveAttribute('aria-expanded', 'true');
@@ -241,8 +243,8 @@ test.describe('ui e2e: session list folder explorer', () => {
       await page.getByTestId('session-list-agent-picker').click();
       await page.screenshot({ path: join(screenshotDir, '3-agent-picker-open.png') });
       await page.getByTestId('session-list-agent-picker:codex').click();
-      await expect(page.getByTestId(`session-list-item-${gradSession}`)).toHaveCount(1, { timeout: 60_000 });
-      await expect(page.getByTestId(`session-list-item-${sidebarSession}`)).toHaveCount(0);
+      await expect(row(gradSession)).toHaveCount(1, { timeout: 60_000 });
+      await expect(row(sidebarSession)).toHaveCount(0);
       await page.screenshot({ path: join(screenshotDir, '4-explorer-codex.png') });
 
       // + on a folder starts a session there with the picked agent.
@@ -260,17 +262,20 @@ test.describe('ui e2e: session list folder explorer', () => {
       await waitForInitialAppUi({ page, timeoutMs: 180_000 });
       await page.getByTestId('session-list-agent-picker').click();
       await page.getByTestId('session-list-agent-picker:claude').click();
-      const scratchRow = page.getByTestId(`session-list-item-${scratchSession}`);
+      const scratchRow = row(scratchSession);
       await expect(scratchRow).toHaveCount(1, { timeout: 120_000 });
-      await scratchRow.hover();
-      await scratchRow.getByTestId('session-item-more-menu').click();
+      // The machine's folders can still come in and move the row away from the mouse.
+      await expect(async () => {
+        await scratchRow.hover();
+        await scratchRow.getByTestId('session-item-more-menu').click({ timeout: 2_000 });
+      }).toPass({ timeout: 60_000 });
       const deleteOption = page.getByTestId('dropdown-option-ui_session_delete');
       await expect(deleteOption).toBeEnabled({ timeout: 60_000 });
       await page.screenshot({ path: join(screenshotDir, '5-row-menu-delete.png') });
       await deleteOption.click();
       await page.getByTestId('web-modal-confirm').click();
       await expect(scratchRow).toHaveCount(0, { timeout: 60_000 });
-      await expect(page.getByTestId(`session-list-item-${greetingSession}`)).toHaveCount(1);
+      await expect(row(greetingSession)).toHaveCount(1);
 
       // Open Folder: with ~/code opened, the tree starts there and the rest waits under Other locations.
       await upsertPlainAccountSettingsV2({
@@ -282,15 +287,15 @@ test.describe('ui e2e: session list folder explorer', () => {
       await waitForInitialAppUi({ page, timeoutMs: 180_000 });
       await expect(code).toHaveCount(1, { timeout: 120_000 });
       await expect(code).toHaveAttribute('aria-expanded', 'true');
-      await expect(page.getByTestId(`session-list-item-${sidebarSession}`)).toHaveCount(1, { timeout: 60_000 });
+      await expect(row(sidebarSession)).toHaveCount(1, { timeout: 60_000 });
       const other = page.getByTestId(`session-list-header:explorer:${serverId}:${machineId}:other`);
       await expect(other).toHaveAttribute('aria-expanded', 'false');
       await expect(home).toHaveCount(0);
-      await expect(page.getByTestId(`session-list-item-${greetingSession}`)).toHaveCount(0);
+      await expect(row(greetingSession)).toHaveCount(0);
       await page.screenshot({ path: join(screenshotDir, '6-opened-folder.png') });
       await other.click();
       await expect(home).toHaveCount(1, { timeout: 60_000 });
-      await expect(page.getByTestId(`session-list-item-${greetingSession}`)).toHaveCount(1);
+      await expect(row(greetingSession)).toHaveCount(1);
       await page.screenshot({ path: join(screenshotDir, '7-other-locations.png') });
 
       // A folder's ⋯ menu starts sessions and makes folders; the top folder cannot be renamed or deleted.
@@ -334,14 +339,14 @@ test.describe('ui e2e: session list folder explorer', () => {
       await expect(happier).toHaveCount(1);
 
       // A right-click on a session opens its ⋯ menu.
-      await page.getByTestId(`session-list-item-${sidebarSession}`).click({ button: 'right' });
+      await row(sidebarSession).click({ button: 'right' });
       await expect(page.getByTestId('dropdown-option-ui_session_rename')).toBeVisible({ timeout: 60_000 });
       await page.screenshot({ path: join(screenshotDir, '11-session-right-click.png') });
       await page.keyboard.press('Escape');
 
       // The Files view turns the explorer into a file manager: folders and files, no sessions.
       await page.getByTestId('session-explorer-mode:files').click();
-      await expect(page.getByTestId(`session-list-item-${sidebarSession}`)).toHaveCount(0, { timeout: 60_000 });
+      await expect(row(sidebarSession)).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByTestId('session-list-agent-picker')).toHaveCount(0);
       await expect(happier).toHaveCount(1, { timeout: 60_000 });
       if ((await happier.getAttribute('aria-expanded')) !== 'true') await happier.click();
@@ -368,7 +373,7 @@ test.describe('ui e2e: session list folder explorer', () => {
 
       // Back in the Sessions view the sessions return.
       await page.getByTestId('session-explorer-mode:sessions').click();
-      await expect(page.getByTestId(`session-list-item-${sidebarSession}`)).toHaveCount(1, { timeout: 60_000 });
+      await expect(row(sidebarSession)).toHaveCount(1, { timeout: 60_000 });
     } catch (error) {
       throw appendBrowserDiagnostics(error, diagnostics());
     }
