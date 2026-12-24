@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useStore } from 'zustand';
 
-import type { ProjectMapNode } from '@/sync/domains/projectMap/projectMapFile';
+import type { ProjectMapNode } from '@piggercode/protocol';
 import { t } from '@/text';
 
 import type { ProjectMapController, ProjectMapState } from './projectMapController';

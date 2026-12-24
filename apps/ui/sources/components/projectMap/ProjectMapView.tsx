@@ -6,7 +6,7 @@ import { StyleSheet } from 'react-native-unistyles';
 import { KeyboardAwareScreen } from '@/components/ui/keyboardAvoidance/KeyboardAwareScreen';
 import { Text } from '@/components/ui/text/Text';
 import { useIsHostVisible } from '@/hooks/ui/useIsHostVisible';
-import { projectMapFilePath } from '@/sync/domains/projectMap/projectMapFile';
+import { projectMapFilePath } from '@piggercode/protocol';
 import { useSessionExplorerMachines } from '@/sync/domains/state/storage';
 import { t } from '@/text';
 import { subscribeToRuntimeActiveChange } from '@/utils/runtime/isRuntimeActive';
@@ -80,11 +80,13 @@ type ProjectMapSurroundings = Readonly<{
     isActive?: boolean;
     /** Whether an agent that may change the map is at work: the file is read again as soon as that has finished. */
     isAgentWorking?: boolean;
+    /** The agent of the session beside it: asked first when there is a map to be made. */
+    sessionAgentId?: string | null;
 }>;
 
 /** The map of one project. Another project is another map: give each a `key` of its own. */
 export function ProjectMapView(props: ProjectMapTarget & ProjectMapSurroundings) {
-    const { serverId, machineId, folder, isActive = true, isAgentWorking = false } = props;
+    const { serverId, machineId, folder, isActive = true, isAgentWorking = false, sessionAgentId = null } = props;
     const [controller] = React.useState(() => createProjectMapController({ serverId, machineId, folder }));
     React.useEffect(() => {
         void controller.open();
@@ -92,18 +94,18 @@ export function ProjectMapView(props: ProjectMapTarget & ProjectMapSurroundings)
     }, [controller]);
     return (
         <ProjectMapProvider value={controller}>
-            <ProjectMapPage isActive={isActive} isAgentWorking={isAgentWorking} />
+            <ProjectMapPage isActive={isActive} isAgentWorking={isAgentWorking} sessionAgentId={sessionAgentId} />
         </ProjectMapProvider>
     );
 }
 
-function ProjectMapPage({ isActive, isAgentWorking }: Required<ProjectMapSurroundings>) {
+function ProjectMapPage({ isActive, isAgentWorking, sessionAgentId }: Required<ProjectMapSurroundings>) {
     const styles = stylesheet;
     const controller = useProjectMapController();
     const { target } = controller;
     const isReady = useProjectMap((state) => state.phase === 'ready');
     const isTextOpen = useProjectMap((state) => state.draft !== null);
-    const newSession = useProjectMapNewSession(target);
+    const openSession = useProjectMapNewSession(target);
     const machines = useSessionExplorerMachines();
     const machine = machines.find((candidate) => candidate.machineId === target.machineId);
     const path = formatPathRelativeToHome(projectMapFilePath(target.folder), machine?.homeDir ?? undefined);
@@ -136,7 +138,13 @@ function ProjectMapPage({ isActive, isAgentWorking }: Required<ProjectMapSurroun
     if (!isReady) {
         return (
             <View style={styles.page}>
-                <ProjectMapStart place={place} onGenerate={newSession.generate} onSeeEarlier={seeEarlier} />
+                <ProjectMapStart
+                    place={place}
+                    machine={machine}
+                    sessionAgentId={sessionAgentId}
+                    isLookedAt={isLookedAt}
+                    onSeeEarlier={seeEarlier}
+                />
             </View>
         );
     }
@@ -146,7 +154,7 @@ function ProjectMapPage({ isActive, isAgentWorking }: Required<ProjectMapSurroun
             place={place}
             onOpenText={() => { void controller.openText(); }}
             onSeeEarlier={seeEarlier}
-            onOpenSession={newSession.open}
+            onOpenSession={openSession}
         />
     );
 }

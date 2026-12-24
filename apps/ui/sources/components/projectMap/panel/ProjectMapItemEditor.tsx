@@ -7,7 +7,7 @@ import { Icon } from '@/components/ui/icons/Icon';
 import { SegmentedTabBar } from '@/components/ui/navigation/SegmentedTabBar';
 import { Text } from '@/components/ui/text/Text';
 import { projectMapTrail } from '@/sync/domains/projectMap/projectMapEdits';
-import type { ProjectMapItemKind } from '@/sync/domains/projectMap/projectMapFile';
+import type { ProjectMapItemKind } from '@piggercode/protocol';
 import { t } from '@/text';
 
 import { projectMapItemTitle, useProjectMap, useProjectMapController, useProjectMapFolderName } from '../projectMapContext';

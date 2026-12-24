@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 
 import { projectMapTrail, type ProjectMapSide } from '@/sync/domains/projectMap/projectMapEdits';
-import type { ProjectMapNode } from '@/sync/domains/projectMap/projectMapFile';
+import type { ProjectMapNode } from '@piggercode/protocol';
 
 import { useProjectMap } from '../projectMapContext';
 import { ProjectMapCard } from './ProjectMapCard';

@@ -10,11 +10,10 @@ vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', (
     machineRpcWithServerScope: (request: unknown) => machine.rpc!(request),
 }));
 
-const { keepProjectMapOutOfGit, readProjectMapFile, writeProjectMapFile } = await import('./projectMapFileAccess');
+const { readProjectMapFile, writeProjectMapFile } = await import('./projectMapFileAccess');
 
 const target = { serverId: 's2', machineId: 'm1', folder: '/w/app' };
 const FILE = '/w/app/.piggercode/project-map.md';
-const IGNORE = '/w/app/.piggercode/.gitignore';
 let computer: ReturnType<typeof createProjectMapTestMachine>;
 
 function use(initial: Parameters<typeof createProjectMapTestMachine>[0]) {
@@ -87,49 +86,5 @@ describe('writing the project map file', () => {
         expect(await writeProjectMapFile(target, '# A\n', null)).toEqual({ kind: 'folderGone' });
         expect(computer.writes()).toEqual([]);
         expect(computer.hasFolder('/w/app')).toBe(false);
-    });
-});
-
-describe('keeping the project map out of Git', () => {
-    it('writes the two lines where there is no ignore file yet', async () => {
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'done', ownRules: false });
-        expect(computer.readText(IGNORE)).toBe('project-map.md\n.gitignore\n');
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'done', ownRules: false });
-        expect(computer.writes()).toEqual([IGNORE]);
-    });
-
-    it('keeps the lines that were there, byte for byte, and adds what is missing', async () => {
-        use({ folders: ['/w/app'] });
-        computer.setFile(IGNORE, Buffer.concat([Buffer.from('project-map.md\r\n*.log'), Buffer.from([0xc4, 0xe3])]));
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'done', ownRules: true });
-        const bytes = Buffer.from(String((await computer.rpc({ machineId: 'm1', method: RPC_METHODS.READ_FILE, payload: { path: IGNORE } }) as { content: string }).content), 'base64');
-        expect(bytes.equals(Buffer.concat([Buffer.from('project-map.md\r\n*.log'), Buffer.from([0xc4, 0xe3]), Buffer.from('\n.gitignore\n')]))).toBe(true);
-    });
-
-    it('does not make a project folder that was deleted meanwhile, nor anything in it', async () => {
-        use({ folders: ['/w'] });
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'folderGone' });
-        expect(computer.writes()).toEqual([]);
-        expect(computer.hasFolder('/w/app')).toBe(false);
-        use({ files: { '/w/app': 'a file' } });
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'folderGone' });
-    });
-
-    it('gives back the rules that were there when the ignore file was not written whole', async () => {
-        use({ files: { [IGNORE]: 'localrules\n' } });
-        computer.beforeNext(RPC_METHODS.READ_FILE, () => undefined);
-        computer.beforeNext(RPC_METHODS.READ_FILE, () => computer.setFile(IGNORE, 'localrul'));
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'notWhole', before: 'localrules\n' });
-    });
-
-    it('stops when the ignore file changes at that very moment, or cannot be written', async () => {
-        use({ files: { [IGNORE]: '*.log\n' } });
-        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => computer.setFile(IGNORE, '*.tmp\n'));
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'changed' });
-        expect(computer.readText(IGNORE)).toBe('*.tmp\n');
-        computer.beforeNext(RPC_METHODS.WRITE_FILE, () => ({ success: false, error: 'EROFS: read-only file system' }));
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'failed', message: 'EROFS: read-only file system' });
-        computer.beforeNext(RPC_METHODS.STAT_FILE, () => ({ success: false, error: 'not answering' }));
-        expect(await keepProjectMapOutOfGit(target)).toEqual({ kind: 'failed', message: 'not answering' });
     });
 });

@@ -5,7 +5,7 @@ import { StyleSheet } from 'react-native-unistyles';
 import { KeyboardAwareScrollView } from '@/components/ui/keyboardAvoidance/KeyboardAwareScrollView';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
-import { linesOffTheProjectMap } from '@/sync/domains/projectMap/projectMapFile';
+import { linesOffTheProjectMap } from '@piggercode/protocol';
 import { t } from '@/text';
 
 import { useProjectMap } from '../projectMapContext';

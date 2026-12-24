@@ -8,7 +8,7 @@ import { useIsKeyboardModality } from '@/components/ui/interaction/inputModality
 import { Text, TextInput } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { projectMapItemsInside, type ProjectMapSide } from '@/sync/domains/projectMap/projectMapEdits';
-import type { ProjectMapNode } from '@/sync/domains/projectMap/projectMapFile';
+import type { ProjectMapNode } from '@piggercode/protocol';
 import { t } from '@/text';
 import { readHostWindowFocus } from '@/utils/runtime/readHostWindowFocus';
 

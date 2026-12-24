@@ -17,7 +17,7 @@ import {
     serializeProjectMap,
     type ProjectMapDoc,
     type ProjectMapItemKind,
-} from '@/sync/domains/projectMap/projectMapFile';
+} from '@piggercode/protocol';
 
 import {
     isSameProjectMapDeviceRecord,

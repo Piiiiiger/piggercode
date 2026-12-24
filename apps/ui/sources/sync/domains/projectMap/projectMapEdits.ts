@@ -1,4 +1,4 @@
-import type { ProjectMapItemKind, ProjectMapNode } from './projectMapFile';
+import type { ProjectMapItemKind, ProjectMapNode } from '@piggercode/protocol';
 
 /** Changes to a project map. Each returns a new map that shares every branch it did not touch. */
 

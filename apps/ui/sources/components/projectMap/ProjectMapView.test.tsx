@@ -113,20 +113,6 @@ afterEach(() => {
 });
 
 describe('the page without a map', () => {
-    it('says where the map would be and has one written on request', async () => {
-        use({ folders: ['/w/app'] });
-        const screen = await openPage();
-        expect(screen.getTextContent()).toContain('studio · ~/app/.piggercode/project-map.md');
-
-        await press(screen, 'project-map-generate');
-        expect(router.spies.push).toHaveBeenCalledTimes(1);
-        expect(has(screen, 'project-map-prepared')).toBe(true);
-
-        computer.setFile(FILE, MAP);
-        await press(screen, 'project-map-look-again');
-        expect(has(screen, 'project-map-page')).toBe(true);
-    });
-
     it('offers only another try when it is not known whether there is one', async () => {
         use({ files: { [FILE]: MAP } });
         computer.beforeNext(RPC_METHODS.READ_FILE, () => ({ success: false, error: 'EACCES: permission denied' }));

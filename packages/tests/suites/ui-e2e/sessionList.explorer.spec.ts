@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { createRunDirs } from '../../src/testkit/runDir';
 import { createTestAuthMtls } from '../../src/testkit/auth';
@@ -375,7 +375,7 @@ test.describe('ui e2e: session list folder explorer', () => {
       await page.getByTestId('session-explorer-mode:sessions').click();
       await expect(row(sidebarSession)).toHaveCount(1, { timeout: 60_000 });
 
-      // A folder's menu opens its project map. Without one, an agent is asked to write it, in that folder.
+      // A folder's menu opens its project map. Without one, the page itself has an agent write it; here none has an account.
       const mapPath = join(machineHome, 'code', 'happier', '.piggercode', 'project-map.md');
       const composer = page.getByTestId('new-session-composer-input');
       const expectNewSession = async (prompt: string) => {
@@ -386,12 +386,14 @@ test.describe('ui e2e: session list folder explorer', () => {
       await happier.click({ button: 'right' });
       await page.getByTestId('session-explorer-folder-project-map').click();
       await page.getByTestId('project-map-generate').click();
-      await expectNewSession(mapPath);
-      await page.screenshot({ path: join(screenshotDir, '14-project-map-asked-for.png') });
+      await expect(page.getByTestId('project-map-problem')).toBeVisible({ timeout: 60_000 });
+      expect(existsSync(dirname(mapPath))).toBe(false);
+      await page.screenshot({ path: join(screenshotDir, '14-project-map-not-written.png') });
 
-      // Coming back to the map shows it. A part goes inside one that has parts already, with the ＋ beside it.
+      // A map that came meanwhile is shown when it is asked for again. A part goes inside one that has parts already, with the ＋ beside it.
+      await mkdir(dirname(mapPath));
       await writeFile(mapPath, '# Shop\n\n- Pages `apps`: what people see\n  - Cart\n- Server\n', 'utf8');
-      await page.goBack();
+      await page.getByTestId('project-map-generate').click();
       await page.getByTestId('project-map-item:Pages').click();
       await page.getByTestId('project-map-add-inside').click({ timeout: 30_000 });
       await page.keyboard.type('Coupons');
@@ -404,7 +406,7 @@ test.describe('ui e2e: session list folder explorer', () => {
       await expectNewSession('Pages › Coupons');
       await writeFile(mapPath, readFileSync(mapPath, 'utf8').replace('[ ] Coupons', '[x] Coupons'), 'utf8');
       await page.goBack();
-      await expect(page.getByTestId('project-map-notice:earlier')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId('project-map-no-prompt')).toBeVisible({ timeout: 60_000 });
       await expect(page.getByTestId('project-map-new-session')).toHaveCount(0);
 
       // On a phone the name is typed within its card, and the panel below shows the new part from its beginning.

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { View } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
+import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 
 import { useSessionFolder } from '@/components/sessions/model/useSessionMachineTarget';
 import { EmptyState } from '@/components/ui/empty/EmptyState';
@@ -42,6 +43,7 @@ export function SessionProjectMapView(props: SessionProjectMapViewProps) {
         const session = state.sessions[sessionId];
         return session !== undefined && deriveSessionRuntimePresentationStateForSession(session, Date.now()).working;
     });
+    const sessionAgentId = getStorage()((state) => resolveAgentIdFromSessionMetadata(state.sessions[sessionId]?.metadata));
     if (folder) {
         return (
             <ProjectMapView
@@ -51,6 +53,7 @@ export function SessionProjectMapView(props: SessionProjectMapViewProps) {
                 folder={folder.basePath}
                 isActive={isActive}
                 isAgentWorking={isAgentWorking}
+                sessionAgentId={sessionAgentId}
             />
         );
     }

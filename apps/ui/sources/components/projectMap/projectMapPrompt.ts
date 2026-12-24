@@ -1,5 +1,5 @@
 import { collectProjectMapTodos, projectMapItemIsBlank } from '@/sync/domains/projectMap/projectMapEdits';
-import { projectMapItemText, type ProjectMapNode } from '@/sync/domains/projectMap/projectMapFile';
+import { projectMapItemText, type ProjectMapNode } from '@piggercode/protocol';
 import { t } from '@/text';
 
 /** What comes along inside a to-do: everything in it that is not finished, empty or left out. */

@@ -11,7 +11,7 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { Modal } from '@/modal';
 import { collectProjectMapTodos } from '@/sync/domains/projectMap/projectMapEdits';
-import { projectMapFilePath } from '@/sync/domains/projectMap/projectMapFile';
+import { projectMapFilePath } from '@piggercode/protocol';
 import { t } from '@/text';
 import { setClipboardStringSafe } from '@/utils/ui/clipboard';
 

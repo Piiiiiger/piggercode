@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { parseProjectMap } from '@/sync/domains/projectMap/projectMapFile';
+import { parseProjectMap } from '@piggercode/protocol';
 import { setPreferredLanguageFromSettings } from '@/text';
 
 import { buildProjectMapPrompt, countProjectMapPromptItemsInside } from './projectMapPrompt';

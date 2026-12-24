@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import { getPersistenceStorage } from '@/sync/domains/state/persistence';
-import type { ProjectMapNode } from '@/sync/domains/projectMap/projectMapFile';
+import type { ProjectMapNode } from '@piggercode/protocol';
 
 import { createProjectMapTestMachine } from './projectMapTestHelpers';
 

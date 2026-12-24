@@ -10428,27 +10428,46 @@ settingsSession: {
       noneTitle: "还没有骨架",
       noneBody: ({ path }: { path: string }) => `骨架是项目里的一个文件：\n${path}`,
       generate: "生成骨架",
-      generateHint:
-        "点了会打开新会话，要说的话已经写好，你看过再发。在这之前会先往项目里放一个小文件 .piggercode/.gitignore，让骨架不进 Git；就算后来没发，它也会留着。",
-      prepared: "已写入忽略规则。AI 写好以后，回到这里就能看到骨架。",
-      lookAgain: "再看一次",
-      ownRulesTitle: "这里原来就有忽略规则",
-      ownRulesBody:
-        "骨架要用的两行已经补在后面，原来的没动。提交前看一眼 .piggercode 文件夹。就算这次不生成，补的两行也会留着。",
-      ownRulesContinue: "继续",
       deletedBody: "骨架已经不在这里了。最后看到的内容还留着，可以看，也可以复制。",
       brokenTitle: "这里放的不是骨架",
       brokenBody: ({ path }: { path: string }) => `${path}\n它不是能读的文字文件。去那个文件夹看一眼，挪开以后再回来。`,
       failedTitle: "没读到骨架",
-      notPreparedTitle: "没能准备好",
       otherServerTitle: ({ server }: { server: string }) => `这个项目在「${server}」上`,
       otherServerBody: "现在选的服务器开不了它的会话。先切到那台服务器，再点一次。",
       folderGone: "这个文件夹已经不在这台电脑上",
       noFolderTitle: "不知道这个会话在哪个文件夹里",
       noFolderBody: "骨架是项目文件夹里的一个文件，所以这里没有可看的。",
-      ignoreFileChanged: ".piggercode/.gitignore 刚刚被别处改过，所以没有动它。再点一次就好。",
-      ignoreFileNotWhole: ({ before }: { before: string }) =>
-        `.piggercode/.gitignore 没写完整。先打开它看一眼，补好以后再点一次。${before ? `\n\n它原来写的是：\n${before}` : ""}`,
+    },
+    generate: {
+      who: "让谁来写",
+      hint: ({ agent }: { agent: string }) =>
+        `${agent} 会在后台把项目看一遍，几分钟后图就出现在这里，不会多出一个会话。它只看，不改你的文件。图旁边的 .gitignore 里会加两行，让图不进 Git。`,
+      title: ({ agent }: { agent: string }) => `${agent} 正在写骨架`,
+      lookingAt: ({ path }: { path: string }) => `正在看 ${path}`,
+      lookingAround: "正在翻看项目",
+      canLeave: "可以离开这里，它会接着写。",
+      outOfReach: "暂时联系不上这台电脑。连上以后，这里会接着显示。",
+      stop: "停下",
+      stopping: "正在停下…",
+      failedTitle: "上次没写成",
+      interruptedTitle: "写到一半断了",
+      interruptedBody: "多半是那台电脑上的 PiggerCode 重启过。再试一次就好。",
+      outdatedTitle: "先更新这台电脑上的 PiggerCode",
+      outdatedBody: "它现在的版本还不会在这里写骨架。更新以后再试。",
+      outOfReachTitle: "联系不上这台电脑",
+      outOfReachBody: "等它醒着、连上网以后再试。",
+      noAgentsTitle: "这台电脑不跑 AI",
+      noAgentsBody: "它只把文件夹共享给别的电脑用。到跑会话的那台电脑上打开这个项目，就能生成骨架，这里也会看到。",
+      because: {
+        folderUnavailable: "现在打不开这个文件夹。它要是另一台电脑共享过来的，先让那台电脑醒着、连上网。",
+        mapExists: "那里已经有一份骨架了，没有动它。",
+        mapElsewhere: "这个项目的 .piggercode 是一个指到别处的链接，所以什么都没写。换成普通文件夹以后再试。",
+        noAccount: ({ agent }: { agent: string }) => `${agent} 没有能用的账号。先在设置里登录，或者换一个 AI。`,
+        usageLimit: ({ agent }: { agent: string }) => `${agent} 的额度用完了。换一个 AI，或者等额度恢复。`,
+        notAMap: ({ agent }: { agent: string }) => `${agent} 看完以后，写的不是骨架。再试一次，或者换一个 AI。`,
+        writeFailed: "写好了，但没能存进项目。看一下磁盘空间和文件夹权限，再试一次。",
+        failed: ({ agent }: { agent: string }) => `${agent} 中途出错了。再试一次，或者换一个 AI。`,
+      },
     },
     notice: {
       retry: "再试一次",
@@ -10543,25 +10562,6 @@ ${items}
 - 做完的条目写成「- [x] 名字 \`真实路径\`：说明」，说明文字不要动。没做完的保持 [ ]，在下面写一句还差什么。
 - 条目已经和上面写的不一样，或者找不到了，就不要动它，告诉我。
 - 这次改动影响到的条目跟着改，其他条目原样保留。
-`,
-      generate: ({ file }: { file: string }) => `请读一遍这个项目，把它的骨架写进 ${file}，让不看代码的人也能看懂项目由哪几块组成。
-如果这个文件已经存在，先停下来告诉我，不要覆盖。
-
-只用下面几种写法：
-# 项目名
-一两句话说明它是做什么的。
-<!-- 骨架生成于 日期，对应提交 短提交号 -->
-- 名字 \`相对路径\`：一句大白话，说清这一块管什么
-  - 下一层，同样的写法
-
-要求：
-- 按“负责什么”来分，不要照抄文件夹结构。最多 3 层。
-- 一般 30 到 60 条。小项目按实际写，十来条也行，不要为了凑数把一个文件拆成好几条。
-- 路径必须真实存在，写之前逐个核对。没有对应文件的条目不写路径。
-- 不写依赖包、构建产物和自动生成的文件。
-- 不写密钥、账号、域名和 IP。
-- 如果不是代码项目，就按内容主题或工作阶段来分。
-- 只写这一个文件，别改其他东西。
 `,
     },
   },

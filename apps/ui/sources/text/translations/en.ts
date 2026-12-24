@@ -10177,27 +10177,46 @@ settingsSession: {
             noneTitle: 'No project map yet',
             noneBody: ({ path }: { path: string }) => `The map is a file in the project:\n${path}`,
             generate: 'Make the map',
-            generateHint:
-                'This opens a new session with the request already written, for you to read and send. Before that, a small file, .piggercode/.gitignore, is added to the project so the map stays out of Git. It stays even if you send nothing.',
-            prepared: 'The ignore rules are written. Once the AI has written the map, you will find it here.',
-            lookAgain: 'Look again',
-            ownRulesTitle: 'There were ignore rules here already',
-            ownRulesBody:
-                'The two lines the map needs were added at the end; the others were left alone. Look at the .piggercode folder before you commit. The two lines stay even if you make no map now.',
-            ownRulesContinue: 'Continue',
             deletedBody: 'The map is not here any more. What was last seen of it is kept for you to read and copy.',
             brokenTitle: 'This is not a project map',
             brokenBody: ({ path }: { path: string }) => `${path}\nIt is not a readable text file. Look in that folder, move it away, and come back.`,
             failedTitle: 'The map could not be read',
-            notPreparedTitle: 'Not ready',
             otherServerTitle: ({ server }: { server: string }) => `This project is on “${server}”`,
             otherServerBody: 'The server chosen now cannot start its sessions. Switch to that server and try again.',
             folderGone: 'This folder is no longer on the computer',
             noFolderTitle: 'The folder of this session is not known',
             noFolderBody: 'The map is a file in the project folder, so there is nothing to show here.',
-            ignoreFileChanged: '.piggercode/.gitignore was changed elsewhere just now, so it was left alone. Try once more.',
-            ignoreFileNotWhole: ({ before }: { before: string }) =>
-                `.piggercode/.gitignore was not written whole. Look at it and put it right, then press again.${before ? `\n\nBefore, it said:\n${before}` : ''}`,
+        },
+        generate: {
+            who: 'Who makes it',
+            hint: ({ agent }: { agent: string }) =>
+                `${agent} looks through the project in the background, and the map appears here in a few minutes, without a new session. It only looks and does not change your files. Two lines in the .gitignore beside the map keep it out of Git.`,
+            title: ({ agent }: { agent: string }) => `${agent} is making the map`,
+            lookingAt: ({ path }: { path: string }) => `Looking at ${path}`,
+            lookingAround: 'Looking through the project',
+            canLeave: 'You can leave; it goes on.',
+            outOfReach: 'This computer cannot be reached right now. This goes on once it can.',
+            stop: 'Stop',
+            stopping: 'Stopping…',
+            failedTitle: 'It did not work last time',
+            interruptedTitle: 'It was cut short',
+            interruptedBody: 'PiggerCode on that computer has probably been restarted. Try again.',
+            outdatedTitle: 'Update PiggerCode on this computer first',
+            outdatedBody: 'The version it has cannot make a map from here yet. Update it, then try again.',
+            outOfReachTitle: 'This computer cannot be reached',
+            outOfReachBody: 'Try again once it is awake and online.',
+            noAgentsTitle: 'This computer runs no AI',
+            noAgentsBody: 'It only shares its folders with other computers. Open this project on the computer your sessions run on and make the map there; it will show here too.',
+            because: {
+                folderUnavailable: 'This folder cannot be opened right now. If another computer shares it, that one has to be awake and online.',
+                mapExists: 'There is a map already; it was left alone.',
+                mapElsewhere: 'The .piggercode folder of this project is a link to somewhere else, so nothing was written. Make it a normal folder, then try again.',
+                noAccount: ({ agent }: { agent: string }) => `${agent} has no account it can use. Sign in under Settings, or choose another AI.`,
+                usageLimit: ({ agent }: { agent: string }) => `${agent} has used up its quota. Choose another AI, or wait until it is back.`,
+                notAMap: ({ agent }: { agent: string }) => `What ${agent} wrote is not a map. Try again, or choose another AI.`,
+                writeFailed: 'The map is written but could not be saved in the project. Check the free space and the permissions of the folder, then try again.',
+                failed: ({ agent }: { agent: string }) => `${agent} ran into an error. Try again, or choose another AI.`,
+            },
         },
         notice: {
             retry: 'Try again',
@@ -10294,25 +10313,6 @@ When you are done, update ${file}. Read it again first and look at what it says,
 - Write finished items as “- [x] Name \`real path\`：description” and leave the description as it is. Keep unfinished ones as [ ] and add a line below saying what is missing.
 - If an item no longer says what is written above, or is gone, leave it alone and tell me.
 - Update the items this change affects; keep all others exactly as they are.
-`,
-            generate: ({ file }: { file: string }) => `Please read through this project and write a map of it to ${file}, so that someone who does not read code can see what parts it is made of.
-If this file already exists, stop and tell me; do not overwrite it.
-
-Use only these forms:
-# Project name
-One or two sentences on what it does.
-<!-- map made on DATE, for commit SHORT-HASH -->
-- Name \`relative path\`：one plain sentence on what this part is for
-  - the next level, written the same way
-
-Rules:
-- Divide by what each part is responsible for; do not copy the folder structure. At most 3 levels.
-- Usually 30 to 60 items. A small project gets as many as it needs, ten or so is fine: do not split one file into several items to reach a number.
-- Paths must exist: check each one before you write it. Items without a file of their own get no path.
-- Leave out dependencies, build output and generated files.
-- Write no keys, accounts, domains or IP addresses.
-- If this is not a code project, divide it by subject or by stage of work.
-- Write only this one file; change nothing else.
 `,
         },
     },

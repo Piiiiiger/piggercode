@@ -95,7 +95,8 @@ function resolveLanguageFromDeviceLocales(): SupportedLanguage {
     return DEFAULT_LANGUAGE;
 }
 
-function resolveActiveLanguage(): SupportedLanguage {
+/** The language the app speaks now. */
+export function resolveActiveLanguage(): SupportedLanguage {
     return preferredLanguageOverride ?? resolveLanguageFromDeviceLocales();
 }
 

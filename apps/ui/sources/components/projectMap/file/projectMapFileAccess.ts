@@ -2,7 +2,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 
 import { decodeBase64, encodeBase64 } from '@/encryption/base64';
 import { digest } from '@/platform/digest';
-import { planProjectMapIgnoreLines, projectMapFilePath, projectMapIgnoreFilePath } from '@/sync/domains/projectMap/projectMapFile';
+import { projectMapFilePath } from '@piggercode/protocol';
 import { machineReadFile, machineStatPath, machineWriteFile } from '@/sync/ops/machines';
 
 /** A project's folder on one of the user's computers. */
@@ -109,43 +109,4 @@ export async function writeProjectMapFile(target: ProjectMapTarget, text: string
     // It says so already: the answer to an earlier write got lost, or the same was written elsewhere.
     if (there.kind === 'file' && there.version.text === text) return { kind: 'written', version: there.version };
     return { kind: result.kind, there };
-}
-
-/**
- * Makes sure the project's Git leaves the map alone, through an ignore file next to it. Lines that are there
- * already stay as they are; `ownRules` says there were some of the user's own. `notWhole`: it was not written as it
- * should be; `before` is what it said, to be put right by hand.
- */
-export async function keepProjectMapOutOfGit(target: ProjectMapTarget): Promise<
-    | Readonly<{ kind: 'done'; ownRules: boolean }>
-    | Readonly<{ kind: 'notWhole'; before: string }>
-    | Readonly<{ kind: 'changed' | 'folderGone' }>
-    | Failed
-> {
-    const folder = await findProjectFolder(target);
-    if (folder.kind !== 'there') return folder.kind === 'failed' ? folder : { kind: 'folderGone' };
-
-    const path = projectMapIgnoreFilePath(target.folder);
-    const options = { serverId: target.serverId };
-    const found = await machineStatPath(target.machineId, path, options);
-    if (!found.success) return { kind: 'failed', message: found.error };
-    let existing: Uint8Array | null = null;
-    if (found.exists) {
-        const read = await machineReadFile(target.machineId, path, options);
-        if (!read.success) return { kind: 'failed', message: read.error };
-        existing = decodeBase64(read.contentBase64);
-    }
-    // Only the lines are looked at, so other encodings do no harm; the bytes that were there are kept.
-    const before = existing && new TextDecoder().decode(existing);
-    const { add, ownRules } = planProjectMapIgnoreLines(before);
-    if (!add) return { kind: 'done', ownRules };
-
-    const addition = new TextEncoder().encode(add);
-    const bytes = new Uint8Array((existing?.length ?? 0) + addition.length);
-    if (existing) bytes.set(existing);
-    bytes.set(addition, existing?.length ?? 0);
-    const result = await writeAndReadBack(target, path, bytes, existing && await hashOf(existing));
-    if (result.kind === 'failed') return result;
-    if (result.kind === 'refused') return { kind: 'changed' };
-    return result.kind === 'written' ? { kind: 'done', ownRules } : { kind: 'notWhole', before: before ?? '' };
 }

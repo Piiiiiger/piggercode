@@ -11,7 +11,7 @@ import {
     removeProjectMapItem,
     updateProjectMapItem,
 } from './projectMapEdits';
-import { createProjectMapItem, parseProjectMap, serializeProjectMap, type ProjectMapNode } from './projectMapFile';
+import { createProjectMapItem, parseProjectMap, serializeProjectMap, type ProjectMapNode } from '@piggercode/protocol';
 
 const read = (text: string) => parseProjectMap(text).root;
 const write = (root: ProjectMapNode) => serializeProjectMap({ root, comments: [] });
