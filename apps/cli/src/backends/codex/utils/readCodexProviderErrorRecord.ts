@@ -34,3 +34,19 @@ export function readCodexProviderErrorRecord(
   const candidate = direct ?? turnError ?? (options.allowRoot === false ? null : root);
   return candidate ? unwrapProviderError(candidate) : null;
 }
+
+const USAGE_LIMIT_CODES: ReadonlySet<unknown> = new Set([
+  'UsageLimitExceeded',
+  'UsageLimitReached',
+  'usageLimitExceeded',
+  'usage_limit_exceeded',
+  'usage_limit_reached',
+]);
+
+/** Whether Codex says with an error that the account has nothing left, by its code and not by its words. */
+export function isCodexUsageLimitError(value: unknown): boolean {
+  const record = readCodexProviderErrorRecord(value);
+  return record !== null
+    && [record.codexErrorInfo ?? record.codex_error_info, record.code ?? record.type ?? record.reason]
+      .some((code) => USAGE_LIMIT_CODES.has(typeof code === 'string' ? code.trim() : code));
+}

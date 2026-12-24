@@ -25,7 +25,7 @@ import { logger } from '@/ui/logger';
 
 import { DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS } from '@/daemon/connectedServices/quotas/quotaFetchTimeout';
 import type { AgyStateFields } from './agyNativeTerminal';
-import { readAgyInputBox, readAgyLimitNotices } from './agyScreen';
+import { hasAgyLimitMenu, readAgyInputBox, readAgyLimitNotices } from './agyScreen';
 
 /** How often the runner looks at agy's screen, input and state: how late it notices a quota notice or a draft. */
 const TICK_MS = 1_000;
@@ -56,9 +56,11 @@ type ChildState = {
   readonly signIn: Promise<void>;
   readonly markSignIn: () => void;
   fields: AgyStateFields | null;
-  /** The notices already on screen when agy first showed its input box are the conversation's history, not new. */
-  seeded: boolean;
-  seenNotices: Set<string>;
+  /** Has agy's state read right away; null until it is followed. */
+  readState: (() => Promise<void>) | null;
+  /** The conversation whose notices so far have been seen: one that shows in it from now on is new (`updateLatch`). */
+  seenConversationId: string | null;
+  seenNotices: Map<string, 'history' | 'refusal'>;
   /** agy's quota notice appeared on screen since this process started, and nothing was typed since. */
   latch: Readonly<{ atMs: number; inputAt: number; modelId: string | null; conversationId: string | null }> | null;
 };
@@ -66,6 +68,8 @@ type ChildState = {
 export type AgyChildHooks = Readonly<{
   /** Each new state agy writes. */
   onState: (fields: AgyStateFields) => void;
+  /** Once the state is followed: how to have it read right away (`onState` gets what is new in it). */
+  onFollowed?: (readState: () => Promise<void>) => void;
   /** agy showed its first state past initializing. */
   onStarted: () => void;
   /** agy showed its sign-in screen on a login other than the default one. */
@@ -116,6 +120,8 @@ export function createAgySessionSwitcher(params: Readonly<{
   runnerKey: string;
   /** The model the session was started with, until agy says which it shows. */
   launchModelId: string | null;
+  /** The model every agy of this session is asked for, which its login must offer (`planAgyModelRequest`). */
+  requestedModelId: string | null;
   initialAccount: Readonly<{ accountId: string; homeDir: string | null; entry?: string | null }>;
   /** What the first agy was started to open, kept for starting it again on another login. */
   initialConversationId: string | null;
@@ -156,6 +162,7 @@ export function createAgySessionSwitcher(params: Readonly<{
   let currentAssignment: AgyAccountAssignmentV1 | null = params.initialAssignment ?? null;
   let handledAssignedAtMs = params.initialAssignment?.assignedAtMs ?? 0;
   let wakeTick: () => void = () => undefined;
+  const tickMs = params.tickMs ?? TICK_MS;
 
   const newChild = (accountId: string, homeDir: string | null, accountEntry: string | null, epoch: number): ChildState => {
     let markSignIn: () => void = () => undefined;
@@ -164,7 +171,7 @@ export function createAgySessionSwitcher(params: Readonly<{
     });
     return {
       epoch, accountId, homeDir, accountEntry, started: false, needsSignIn: false, signIn, markSignIn,
-      fields: null, seeded: false, seenNotices: new Set(), latch: null,
+      fields: null, readState: null, seenConversationId: null, seenNotices: new Map(), latch: null,
     };
   };
   let child = newChild(params.initialAccount.accountId, params.initialAccount.homeDir, params.initialAccount.entry ?? null, 1);
@@ -207,6 +214,9 @@ export function createAgySessionSwitcher(params: Readonly<{
       if (child !== state) return;
       state.fields = fields;
     },
+    onFollowed: (readState) => {
+      state.readState = readState;
+    },
     onStarted: () => {
       if (child !== state) return;
       state.started = true;
@@ -227,53 +237,68 @@ export function createAgySessionSwitcher(params: Readonly<{
     return state.fields?.modelId ?? (launch && launch !== 'default' ? launch : null);
   };
 
+  type PaneSample = Readonly<{ lastInputAt: number | null; screen: string | null }>;
+
   /**
-   * The quota notice latch (D5): set by a notice new on screen, cleared by anything typed after it. What is on
-   * screen when agy first shows its input box is history (agy shows a reopened conversation's old notice), so it
-   * is only remembered; a notice after that is new, even from a turn too short for any state to show it working.
+   * The quota notice latch (D5): set by a notice new on screen, cleared by anything typed after it. A reopened
+   * conversation shows its old notices, so what is on screen when agy first shows a conversation, started with it or gone
+   * to (`/resume`), is only remembered. After that a notice is new, even from a turn too short for any state to show it
+   * working; and always under agy's quota menu, which only a new refusal opens, such as that of a first turn.
    */
-  const updateLatch = (state: ChildState, screen: string | null, lastInputAt: number | null): void => {
+  const updateLatch = (state: ChildState, { lastInputAt, screen }: PaneSample): void => {
     const fields = state.fields;
     if (!fields) return;
+    const hasMenu = screen !== null && hasAgyLimitMenu(screen);
     if (screen !== null) {
-      const atFirstIdle = !state.seeded && fields.activity?.kind === 'idle';
-      for (const notice of readAgyLimitNotices(screen)) {
-        if (state.seenNotices.has(notice)) continue;
-        state.seenNotices.add(notice);
-        if (state.seeded) {
+      const { conversationId } = fields;
+      const isNew = (conversationId !== null && conversationId === state.seenConversationId) || hasMenu;
+      // While agy names no conversation, as before the end of a first turn or on the way to another one, the next look
+      // tells which one a notice is from: agy (1.6.3) draws it a moment before its menu.
+      const notices = conversationId !== null || hasMenu ? readAgyLimitNotices(screen) : [];
+      for (const notice of notices) {
+        const seenAs = state.seenNotices.get(notice);
+        // A look just before the menu takes a refusal for history.
+        if (seenAs === 'refusal' || (seenAs === 'history' && !hasMenu)) continue;
+        state.seenNotices.set(notice, isNew ? 'refusal' : 'history');
+        if (isNew) {
           state.latch = { atMs: now(), inputAt: lastInputAt ?? Math.floor(now() / 1000) * 1000, modelId: fields.modelId, conversationId: fields.conversationId };
         }
       }
-      if (atFirstIdle) state.seeded = true;
+      if (fields.activity) state.seenConversationId = conversationId;
     }
+    if (!state.latch) return;
+    // A refusal can be on the screen before agy's state names its conversation, which nobody leaves under the menu.
+    if (state.latch.conversationId === null || hasMenu) state.latch = { ...state.latch, conversationId: fields.conversationId };
     const latch = state.latch;
-    if (!latch) return;
     // Input strictly after the one seen when the notice appeared (tmux keeps a client's last input to the second).
     const typedSince = lastInputAt !== null && lastInputAt > latch.inputAt;
     if (typedSince || fields.conversationId !== latch.conversationId || fields.modelId !== latch.modelId) state.latch = null;
   };
 
-  type PaneSample = Readonly<{ lastInputAt: number | null; screen: string | null }>;
+  /**
+   * The last input and what is on the screen, then agy's state: agy (1.6.3) writes that it goes to another conversation
+   * before it draws it, so a state read after the screen does not take the history of that one for the last one's.
+   */
+  const readPane = async (state: ChildState): Promise<PaneSample> => {
+    const lastInputAt = control ? await control.readLastInputAt().catch(() => null) : null;
+    const screen = params.pane ? await params.pane.readScreen().catch(() => null) : null;
+    await state.readState?.();
+    return { lastInputAt, screen };
+  };
 
-  const checkSafe = async (pending: PendingRequest, sample?: PaneSample): Promise<Verdict> => {
+  const checkSafe = async (pending: PendingRequest, given?: PaneSample): Promise<Verdict> => {
+    const sample = given ?? await readPane(child);
+    // The latch is judged on what was just read, so what a caller does with it next is not stale.
+    if (!given) updateLatch(child, sample);
     const fields = child.fields;
     const activity = fields?.activity;
     if (!fields || !activity || activity.kind !== 'idle') return { ok: false, waitingFor: 'idle' };
     if (!fields.conversationId && pending.request.reason !== 'removed' && pending.request.reason !== 'manual') {
       return { ok: false, waitingFor: 'conversation' };
     }
-    const inputAt = sample !== undefined
-      ? sample.lastInputAt
-      : (control ? await control.readLastInputAt().catch(() => null) : null);
+    const { lastInputAt: inputAt, screen } = sample;
     if (inputAt === null) return { ok: false, waitingFor: 'unknown_input' };
     if (inputAt > 0 && now() - inputAt < INPUT_QUIET_MS) return { ok: false, waitingFor: 'input' };
-    const screen = sample !== undefined
-      ? sample.screen
-      : (params.pane ? await params.pane.readScreen().catch(() => null) : null);
-    if (sample === undefined) {
-      // The latch is judged on what was just read, so what a caller does with it next is not stale.
-      updateLatch(child, screen, inputAt);
-    }
     const box = screen === null ? 'unknown' : readAgyInputBox(screen);
     if (box === 'unknown') return { ok: false, waitingFor: 'unknown_input' };
     if (box === 'draft') return { ok: false, waitingFor: 'draft' };
@@ -546,22 +571,38 @@ export function createAgySessionSwitcher(params: Readonly<{
 
   /**
    * Types the continuation once, into an empty input box of an idle agy, when the turn was cut off by the limit
-   * and nothing was typed since. Everything is read again here: the daemon's answer may have taken seconds.
+   * and nothing was typed since. Everything is read again right before typing, and again after closing agy's quota menu:
+   * the daemon's answer may have taken seconds.
    */
   const typeContinuation = async (prompt: string): Promise<void> => {
     const state = child;
-    const cli = control;
-    if (!cli || !params.pane) return;
-    const inputAt = await cli.readLastInputAt().catch(() => null);
-    const screen = await params.pane.readScreen().catch(() => null);
-    if (inputAt === null || screen === null || child !== state || stopped) return;
-    updateLatch(state, screen, inputAt);
-    const activity = state.fields?.activity;
-    if (!state.latch || activity?.kind !== 'idle' || activity.background === true) return;
-    if (inputAt > 0 && now() - inputAt < INPUT_QUIET_MS) return;
-    if (readAgyInputBox(screen) !== 'empty') return;
+    const pane = params.pane;
+    if (!control || !pane) return;
+    /** The screen, when the continuation may go into it now. */
+    const readReadyScreen = async (): Promise<string | null> => {
+      const sample = await readPane(state);
+      const { lastInputAt: inputAt, screen } = sample;
+      if (inputAt === null || screen === null || child !== state || stopped) return null;
+      updateLatch(state, sample);
+      const activity = state.fields?.activity;
+      if (!state.latch || activity?.kind !== 'idle' || activity.background === true) return null;
+      if (inputAt > 0 && now() - inputAt < INPUT_QUIET_MS) return null;
+      return readAgyInputBox(screen) === 'empty' ? screen : null;
+    };
+    let screen = await readReadyScreen();
+    if (screen !== null && hasAgyLimitMenu(screen)) {
+      await pane.pressEscape();
+      await new Promise((resolve) => setTimeout(resolve, tickMs));
+      screen = await readReadyScreen();
+      if (screen !== null && hasAgyLimitMenu(screen)) {
+        logger.infoFile('[agy-terminal] The quota menu of agy stayed open: the continuation was not typed');
+        return;
+      }
+    }
+    if (screen === null) return;
     state.latch = null;
-    if (!(await params.pane.typeLine(prompt))) logger.infoFile('[agy-terminal] Could not type the continuation into agy');
+    const entered = await pane.typeLine(prompt);
+    if (!entered.success) logger.infoFile('[agy-terminal] Could not type the continuation into agy', entered.reason);
   };
 
   const syncAssignmentFromMetadata = (cli: NativeTerminalCliControl): void => {
@@ -622,10 +663,9 @@ export function createAgySessionSwitcher(params: Readonly<{
     const state = child;
     if (!cli || switching || stopped || !state.started || !state.fields || !cli.current().isRunning()) return;
     syncAssignmentFromMetadata(cli);
-    const lastInputAt = await cli.readLastInputAt().catch(() => null);
-    const screen = params.pane ? await params.pane.readScreen().catch(() => null) : null;
+    const sample = await readPane(state);
     if (stopped || child !== state || switching) return;
-    updateLatch(state, screen, lastInputAt);
+    updateLatch(state, sample);
     const signals: AgyAccountSessionRequestV1 = {
       kind: 'signals',
       runnerKey: params.runnerKey,
@@ -633,12 +673,12 @@ export function createAgySessionSwitcher(params: Readonly<{
       ...(state.accountEntry ? { accountEntry: state.accountEntry } : {}),
       childEpoch: state.epoch,
       modelId: modelId(state),
+      ...(params.requestedModelId ? { requestedModelId: params.requestedModelId } : {}),
       conversationId: state.fields.conversationId,
       limitHit: state.latch !== null,
       ...(currentAssignment ? { assignment: currentAssignment } : {}),
       ...(handledAssignedAtMs > 0 ? { handledAssignedAtMs } : {}),
     };
-    const sample: PaneSample = { lastInputAt, screen };
     const key = JSON.stringify(signals);
     if (key === lastSignals && now() - lastSignalsAt < SIGNAL_HEARTBEAT_MS) {
       // Nothing new for the daemon; a request that waits is looked at again using the sample just read.
@@ -729,11 +769,11 @@ export function createAgySessionSwitcher(params: Readonly<{
               wakeRequested = false;
               wakeTick();
             } else {
-              scheduleNext(params.tickMs ?? TICK_MS);
+              scheduleNext(tickMs);
             }
           });
       };
-      scheduleNext(params.tickMs ?? TICK_MS);
+      scheduleNext(tickMs);
       return async () => {
         stopped = true;
         if (timer) clearTimeout(timer);

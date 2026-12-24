@@ -1,3 +1,5 @@
+import { readSpawnConfigOptionOverrideValue, type AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
+
 export const AGY_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 export type AgyReasoningEffort = (typeof AGY_EFFORT_ORDER)[number];
@@ -23,6 +25,49 @@ export function normalizeAgyReasoningEffort(value: unknown): AgyReasoningEffort 
 
 export function hasAgyEffortSuffix(modelId: string): boolean {
   return AGY_EFFORT_SUFFIX_RE.test(modelId.trim());
+}
+
+/**
+ * What a session's model choice comes to for agy: the flags that ask for it, and the model a login must offer for
+ * the session to get it (`isAgyModelOffered`); null when agy keeps its own model, which every login has.
+ */
+export function planAgyModelRequest(choice: Readonly<{
+  modelId?: string | null;
+  /** The new-session screen's other choices; the thinking level is `reasoning_effort`. */
+  configOptionOverrides?: AcpConfigOptionOverridesV1 | null;
+}>): Readonly<{ args: readonly string[]; requiredModelId: string | null }> {
+  const modelId = choice.modelId?.trim() ?? '';
+  if (!modelId || modelId === 'default') return { args: [], requiredModelId: null };
+  // An id that names its level already is asked for as it is.
+  const effort = hasAgyEffortSuffix(modelId)
+    ? null
+    : normalizeAgyReasoningEffort(readSpawnConfigOptionOverrideValue(choice.configOptionOverrides, 'reasoning_effort'));
+  return {
+    args: [`--model=${modelId}`, ...(effort ? [`--effort=${effort}`] : [])],
+    requiredModelId: effort ? `${modelId}-${effort}` : modelId,
+  };
+}
+
+/** A model as agy writes it, by id (`gemini-4-neon-high`) or by name (`Gemini 4 Neon (High)`), taken apart. */
+function splitEffort(label: string): Readonly<{ base: string; effort: string | null }> {
+  const text = label.trim().toLowerCase();
+  const match = text.match(AGY_EFFORT_SUFFIX_RE) ?? text.match(AGY_EFFORT_NAME_SUFFIX_RE);
+  return match ? { base: match[1]!.trim(), effort: match[2]! } : { base: text, effort: null };
+}
+
+/**
+ * Whether a login that lists these models (`agy models`) runs the required one (`planAgyModelRequest`), which may name
+ * the model by its id or, as agy allows, by its name. A level counts only where both sides name one.
+ */
+export function isAgyModelOffered(
+  requiredModelId: string,
+  models: ReadonlyArray<Readonly<{ id: string; name: string }>>,
+): boolean {
+  const required = splitEffort(requiredModelId);
+  return models.some((model) => [model.id, model.name].map(splitEffort).some((listed) => (
+    listed.base === required.base
+    && (listed.effort === null || required.effort === null || listed.effort === required.effort)
+  )));
 }
 
 type RawCliProbedModel = Readonly<{
@@ -175,21 +220,4 @@ export function groupAgyProbedModels(models: ReadonlyArray<RawCliProbedModel>): 
   }
 
   return result;
-}
-
-/**
- * The model ids agy runs, from the picker cards `groupAgyProbedModels` made: a card with a Thinking option becomes one
- * id per effort (`gemini-4-neon` → `gemini-4-neon-low`, `-medium`, …), in agy's listed order; other cards stay as they are.
- */
-export function expandAgyModelEffortVariants<T extends Readonly<{
-  id: string;
-  name: string;
-  modelOptions?: ReadonlyArray<Readonly<{ id: string; options?: ReadonlyArray<Readonly<{ value: unknown; name: string }>> }>>;
-}>>(models: ReadonlyArray<T>): Array<Readonly<{ id: string; name: string }>> {
-  return models.flatMap((model) => {
-    const efforts = (model.modelOptions?.find((o) => o.id === 'reasoning_effort')?.options ?? [])
-      .filter((effort): effort is Readonly<{ value: string; name: string }> => typeof effort.value === 'string');
-    if (efforts.length === 0) return [{ id: model.id, name: model.name }];
-    return efforts.map((effort) => ({ id: `${model.id}-${effort.value}`, name: `${model.name} (${effort.name})` }));
-  });
 }

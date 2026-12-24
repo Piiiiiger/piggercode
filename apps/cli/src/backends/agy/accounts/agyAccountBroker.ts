@@ -24,20 +24,19 @@ import {
   type ConnectedServiceAuthGroupPolicyV1,
 } from '@/daemon/connectedServices/accountGroups/selection/selectConnectedServiceAuthGroupCandidate';
 import { buildContinuationResumePrompt } from '@/daemon/connectedServices/continuation/continuationResumePrompt';
+import type { AgyListedModel } from '@/backends/agy/models/listAgyModels';
 import { logger } from '@/ui/logger';
 
 import type { AgyAccountHome } from './agyAccountUsageOwner';
 import type { AgyNamespaceSupport } from './agyAccountNamespace';
+import type { AgyLoginModels, AgyModelOffer } from './agyLoginModels';
+import { createAgyReadBackoff } from './agyReadBackoff';
 
 /** D2: a login with less than this left in a window that matters is not picked while another one has more. */
 export const AGY_QUOTA_FLOOR_PERCENT = 5;
 
 /** A reset is read a little after its time, so a clock that runs behind does not read a window that has not reset yet. */
 const RESET_READ_MARGIN_MS = 30_000;
-
-/** The existing quota-fetch backoff (D8): a failed read of a login waits 30 s, doubling up to 10 min. */
-const PROBE_BACKOFF_BASE_MS = 30_000;
-const PROBE_BACKOFF_MAX_MS = 10 * 60_000;
 
 const HOUR_MS = 3_600_000;
 
@@ -68,7 +67,10 @@ type SessionRecord = {
   accountId: string | null;
   accountEntry: string | null;
   childEpoch: number;
+  /** The model agy shows: which of a login's limits count. */
   modelId: string | null;
+  /** The model a login must offer to take the session over; null when any will do. */
+  requestedModelId: string | null;
   assignment: AgyAccountAssignmentV1 | null;
   handledAssignedAtMs: number;
   /** When the runner's limit line was first seen with no later reading of the login's own quota yet. */
@@ -91,21 +93,40 @@ export type AgyAccountBroker = Readonly<{
   recordUsage: (report: AgyAccountUsageReportV1) => Promise<void>;
   /** Login ids currently held by running sessions or in-flight launches, so a new login never reuses one still draining. */
   activeAccountIds: () => readonly string[];
+  /**
+   * Whether a login a new session could start on offers the model (`planAgyModelRequest`). `not_offered` only when agy
+   * listed the models of every one of them and none has it.
+   */
+  modelOffer: (requiredModelId: string) => Promise<AgyModelOffer>;
+  /**
+   * The models sessions on this machine can run: all that the usable logins offer, each once. `renew` asks agy on every
+   * login again; else those with no list, or one at least `maxAgeMs` old, are asked. `complete` is false when a login
+   * did not answer. Null when nothing is known.
+   */
+  listModels: (options: Readonly<{ renew: true } | { renew?: false; maxAgeMs: number }>) => Promise<Readonly<{
+    models: readonly AgyListedModel[];
+    observedAtMs: number;
+    complete: boolean;
+  }> | null>;
 }>;
 
 /**
  * The only decider of which agy login a session runs on, at launch and while it runs (plan r19, I1): ranks the
  * machine's logins with the pool's `selectConnectedServiceAuthGroupCandidate` (`expiry_first`, ordered by the
  * 5-hour window), for the model group of the session. The logins are synthetic pool members and their agy
- * readings quota snapshots. It reads stale logins first (single-flight, with the existing backoff), counts
- * launches that have not reported yet against their login, and keeps each running session's pending switch,
- * hourly count and cooldowns. It starts nothing itself: the runner executes what it decides, when it is safe.
+ * readings quota snapshots. A session that asks for a model only goes to a login that offers it (`agyLoginModels.ts`):
+ * on another one agy would start with its default model instead. It reads stale logins first (single-flight, with the
+ * existing backoff), counts launches that have not reported yet against their login, and keeps each running session's
+ * pending switch, hourly count and cooldowns. It starts nothing itself: the runner executes what it decides, when it
+ * is safe.
  */
 export function createAgyAccountBroker(params: Readonly<{
   readUsage: () => Promise<readonly AgyAccountUsageV1[]>;
   recordUsage: (report: AgyAccountUsageReportV1) => Promise<void>;
   /** Starts agy once on a login to read its limits; true when it reported them. */
   refreshUsage: (accountId: string) => Promise<boolean>;
+  /** Which models each login offers. */
+  models: AgyLoginModels;
   listHomes: () => Promise<readonly AgyAccountHome[]>;
   isLoginComplete: (homeDir: string) => Promise<boolean>;
   namespaceSupport: () => Promise<AgyNamespaceSupport>;
@@ -123,6 +144,7 @@ export function createAgyAccountBroker(params: Readonly<{
   const now = params.now ?? Date.now;
   const newRequestId = params.newRequestId ?? randomUUID;
   const policy = params.policy ?? AGY_ACCOUNT_POLICY;
+  const { models } = params;
   const sessions = new Map<string, SessionRecord>();
   /** Launches that chose a login and have not reported from it yet. */
   const claims = new Map<string, Readonly<{ accountId: string; atMs: number }>>();
@@ -132,7 +154,7 @@ export function createAgyAccountBroker(params: Readonly<{
   const needsSignIn = new Map<string, number>();
   /** When agy last reported a login's limits to a read of ours (not a session's own report). */
   const probedAt = new Map<string, number>();
-  const probeBackoff = new Map<string, Readonly<{ failures: number; nextAtMs: number }>>();
+  const probeBackoff = createAgyReadBackoff(now);
 
   /** A launch's claim ends when its session reports from the login it claimed, not from another one. */
   const releaseClaim = (runnerKey: string, accountId: string): void => {
@@ -143,7 +165,7 @@ export function createAgyAccountBroker(params: Readonly<{
     let record = sessions.get(runnerKey);
     if (!record) {
       record = {
-        accountId: null, accountEntry: null, childEpoch: 0, modelId: null, assignment: null, handledAssignedAtMs: 0, limitHitSinceMs: null, hitMetersKey: null, switchTimes: [], pending: null, allExhausted: false, earliestResetAtMs: null,
+        accountId: null, accountEntry: null, childEpoch: 0, modelId: null, requestedModelId: null, assignment: null, handledAssignedAtMs: 0, limitHitSinceMs: null, hitMetersKey: null, switchTimes: [], pending: null, allExhausted: false, earliestResetAtMs: null,
       };
       sessions.set(runnerKey, record);
     }
@@ -209,19 +231,13 @@ export function createAgyAccountBroker(params: Readonly<{
 
   /** Reads a login with agy, once at a time per login, and not again until its backoff ends. */
   const probe = async (accountId: string): Promise<void> => {
-    const backoff = probeBackoff.get(accountId);
-    if (backoff && now() < backoff.nextAtMs) return;
-    const read = await params.refreshUsage(accountId);
-    if (read) {
+    if (probeBackoff.isResting(accountId)) return;
+    if (await params.refreshUsage(accountId)) {
       probedAt.set(accountId, now());
-      probeBackoff.delete(accountId);
+      probeBackoff.worked(accountId);
       return;
     }
-    const failures = (backoff?.failures ?? 0) + 1;
-    probeBackoff.set(accountId, {
-      failures,
-      nextAtMs: now() + Math.min(PROBE_BACKOFF_BASE_MS * 2 ** (failures - 1), PROBE_BACKOFF_MAX_MS),
-    });
+    probeBackoff.failed(accountId);
   };
 
   const readFresh = async (modelId: string | null, accountIds: readonly string[]): Promise<readonly AgyAccountUsageV1[]> => {
@@ -230,6 +246,37 @@ export function createAgyAccountBroker(params: Readonly<{
     if (stale.length === 0) return readings;
     await Promise.all(stale.map((reading) => probe(reading.accountId)));
     return await params.readUsage();
+  };
+
+  /**
+   * Asks agy what must be known to tell which of these logins offer the model: on those with no list yet and, while no
+   * list has it, on those whose list is old too (a plan may have changed since).
+   */
+  const readOffers = async (logins: readonly Login[], requiredModelId: string): Promise<void> => {
+    const isKnownOffered = logins.some((login) => models.offer(login, requiredModelId) === 'offered');
+    await models.read(logins, isKnownOffered ? {} : { maxAgeMs: params.quotaFreshnessMs });
+  };
+
+  type ModelNeed = Readonly<{
+    requiredModelId: string;
+    /** The session need not move at all: then only to a login known to offer the model. */
+    onlyKnown?: boolean;
+    /** The session's own login when it is used up: that it offers the model is no reason to wait for it. */
+    exhaustedAccountId?: string;
+  }>;
+
+  /**
+   * The logins a session that asks for a model can use: those known to offer it; while there is none to go to, also
+   * those agy did not answer on. Null when every login is known to lack it: then the model decides nothing, and agy
+   * itself says it is not available.
+   */
+  const loginsForModel = (logins: readonly Login[], need: ModelNeed): readonly Login[] | null => {
+    const offers = new Map(logins.map((login) => [login.accountId, models.offer(login, need.requiredModelId)]));
+    const offered = logins.filter((login) => offers.get(login.accountId) === 'offered');
+    if (need.onlyKnown) return offered;
+    if (offered.some((login) => need.exhaustedAccountId !== login.accountId)) return offered;
+    const possible = logins.filter((login) => offers.get(login.accountId) !== 'not_offered');
+    return possible.length > 0 ? possible : null;
   };
 
   const claimsOn = (accountId: string, exceptRunnerKey?: string): number => {
@@ -279,12 +326,17 @@ export function createAgyAccountBroker(params: Readonly<{
 
   type Ranking = Readonly<{
     selected: Readonly<{ accountId: string; remainingPercent: number | null }> | null;
+    /** The logins the choice was made from, and those that cannot be used. */
     logins: readonly Login[];
     readings: readonly AgyAccountUsageV1[];
+    /** The model a session asks for left only logins that offer it, or may. */
+    isLimitedByModel: boolean;
   }>;
 
   const rank = async (input: Readonly<{
     modelId: string | null;
+    /** Set when the session asks for a model. */
+    need?: ModelNeed | null;
     currentAccountId: string | null;
     exceptRunnerKey?: string;
     probeStale: boolean;
@@ -295,9 +347,12 @@ export function createAgyAccountBroker(params: Readonly<{
     // A login that needs signing in is never read on its own: it returns through signing in or the refresh button.
     const usable = logins.filter((login) => login.unavailable === null);
     const didProbe = input.probeStale && usable.length > 1;
-    // With one login to choose from, nothing a read could show changes the choice, so nothing waits for one.
+    const need = input.need ?? null;
+    // With one login to choose from, nothing a read could show changes the choice, so nothing waits for one. The
+    // models come first: the limits of a login that lacks the one asked for do not matter.
+    if (didProbe && need) await readOffers(usable, need.requiredModelId);
     const readings = didProbe
-      ? await readFresh(input.modelId, usable.map((login) => login.accountId))
+      ? await readFresh(input.modelId, ((need && loginsForModel(usable, need)) ?? usable).map((login) => login.accountId))
       : await params.readUsage();
     // A login removed or replaced under the same name between `resolveLogins` and `readings` must neither be chosen nor
     // pair its old path/instance with a replacement's quota.
@@ -313,8 +368,10 @@ export function createAgyAccountBroker(params: Readonly<{
       return Boolean(after && after.homeDir === login.homeDir && (after.entry ?? null) === login.entry);
     };
     // From here to the claim there is no wait.
-    const currentUsable = usable.filter(stillSameLogin);
-    const currentLogins = logins.filter((login) => login.unavailable !== null || stillSameLogin(login));
+    const present = usable.filter(stillSameLogin);
+    const forModel = need ? loginsForModel(present, need) : null;
+    const currentUsable = forModel ?? present;
+    const currentLogins = logins.filter((login) => login.unavailable !== null || currentUsable.includes(login));
     const priorityById = new Map(readings.map((reading) => [reading.accountId, reading.priority ?? 0]));
     const members = currentUsable.map((login, index) => {
       const priority = priorityById.get(login.accountId) ?? 0;
@@ -355,6 +412,7 @@ export function createAgyAccountBroker(params: Readonly<{
       selected: selected ? { accountId: selected.profileId, remainingPercent: selected.leastLimitedScore } : null,
       logins: currentLogins,
       readings,
+      isLimitedByModel: forModel !== null,
     };
   };
 
@@ -424,14 +482,29 @@ export function createAgyAccountBroker(params: Readonly<{
     return null;
   };
 
+  /** The login to start on when none can run the model now and none says when it could again. */
+  const lastResort = async (ranking: Ranking): Promise<string | null> => {
+    const defaultLogin = (await params.isLoginGone(AGY_DEFAULT_ACCOUNT_ID)) ? null : AGY_DEFAULT_ACCOUNT_ID;
+    if (!ranking.isLimitedByModel) return defaultLogin;
+    const candidates = ranking.logins.filter((login) => login.unavailable === null).map((login) => login.accountId);
+    if (defaultLogin !== null && candidates.includes(defaultLogin)) return defaultLogin;
+    const priorityOf = (accountId: string): number => ranking.readings.find((reading) => reading.accountId === accountId)?.priority ?? 0;
+    return candidates.reduce<string | null>((best, id) => (best === null || priorityOf(id) > priorityOf(best) ? id : best), null);
+  };
+
   const chooseLaunchAccount = async (request: AgyLaunchAccountRequestV1): Promise<AgyLaunchAccountResponseV1> => {
+    const requiredModelId = request.requestedModelId ?? null;
     const ranking = await rank({
       modelId: request.modelId,
+      need: requiredModelId ? { requiredModelId } : null,
       currentAccountId: null,
       exceptRunnerKey: request.runnerKey,
       probeStale: true,
       claimFor: request.runnerKey,
     });
+    if (requiredModelId && !ranking.isLimitedByModel) {
+      logger.infoFile('[agy-accounts] No login offers the model a session asks for: agy starts with its default', { requiredModelId });
+    }
     const unavailable = ranking.logins
       .filter((login) => login.unavailable !== null)
       .map((login) => ({ accountId: login.accountId, reason: login.unavailable! }));
@@ -443,7 +516,7 @@ export function createAgyAccountBroker(params: Readonly<{
     const accountId = assignedLogin?.accountId
       ?? ranking.selected?.accountId
       ?? earliest(recoveries(ranking.logins, ranking.readings, request.modelId))?.accountId
-      ?? (await params.isLoginGone(AGY_DEFAULT_ACCOUNT_ID) ? null : AGY_DEFAULT_ACCOUNT_ID);
+      ?? await lastResort(ranking);
     if (accountId === null) {
       claims.delete(request.runnerKey);
       // Starting agy on the real home now would run a login the person may have removed.
@@ -493,6 +566,8 @@ export function createAgyAccountBroker(params: Readonly<{
     const accountId = record.accountId ?? AGY_DEFAULT_ACCOUNT_ID;
     const assignment = record.assignment;
     const isFreshManual = assignment !== null && assignment.assignedAtMs > record.handledAssignedAtMs;
+    const { requestedModelId } = record;
+    const need: ModelNeed | null = requestedModelId ? { requiredModelId: requestedModelId } : null;
     if (await params.isLoginGone(accountId, record.accountEntry ?? undefined)) {
       // Removed, or the real home's own login after the real home joined the list: the session moves at idle to the
       // best login there is, and stays where it is while there is none. The hourly cap does not hold it there: once
@@ -500,6 +575,7 @@ export function createAgyAccountBroker(params: Readonly<{
       // From what is known: a session waiting to leave starts no read of agy (D8: no timed starts).
       const ranking = await rank({
         modelId: record.modelId,
+        need,
         currentAccountId: null,
         probeStale: false,
         exceptRunnerKey: input.runnerKey,
@@ -554,6 +630,7 @@ export function createAgyAccountBroker(params: Readonly<{
       if (assignment.mode === 'account' && assignment.accountId !== accountId) {
         const manualRanking = await rank({
           modelId: record.modelId,
+          need,
           currentAccountId: accountId,
           probeStale: input.probeStale,
           exceptRunnerKey: input.runnerKey,
@@ -577,6 +654,7 @@ export function createAgyAccountBroker(params: Readonly<{
       } else if (assignment.mode === 'auto') {
         const autoRanking = await rank({
           modelId: record.modelId,
+          need: need && { ...need, onlyKnown: true },
           currentAccountId: accountId,
           probeStale: input.probeStale,
           exceptRunnerKey: input.runnerKey,
@@ -616,12 +694,16 @@ export function createAgyAccountBroker(params: Readonly<{
       && readings.some((r) => r.accountId !== accountId && (r.priority ?? 0) > currentPriority)
     ) {
       const readingsById = new Map(readings.map((r) => [r.accountId, r]));
-      const higherLogins = (await resolveLogins()).filter((login) => (
+      const preferred = (await resolveLogins()).filter((login) => (
         login.unavailable === null
         && login.accountId !== accountId
         && !isLoginCoolingDown(login)
         && (readingsById.get(login.accountId)?.priority ?? 0) > currentPriority
       ));
+      if (need && input.probeStale) await models.read(preferred);
+      const higherLogins = need
+        ? preferred.filter((login) => models.offer(login, need.requiredModelId) === 'offered')
+        : preferred;
       if (higherLogins.length > 0) {
         if (input.probeStale) {
           const toProbe = higherLogins
@@ -633,6 +715,7 @@ export function createAgyAccountBroker(params: Readonly<{
         }
         const prioRanking = await rank({
           modelId: record.modelId,
+          need: need && { ...need, onlyKnown: true },
           currentAccountId: accountId,
           probeStale: false,
           exceptRunnerKey: input.runnerKey,
@@ -667,6 +750,7 @@ export function createAgyAccountBroker(params: Readonly<{
     }
     const ranking = await rank({
       modelId: record.modelId,
+      need: need && (exhausted ? { ...need, exhaustedAccountId: accountId } : need),
       currentAccountId: accountId,
       probeStale: input.probeStale,
       // A runner asking again or reporting a heartbeat does not count its own claim against the target it claimed.
@@ -722,6 +806,7 @@ export function createAgyAccountBroker(params: Readonly<{
     record.accountEntry = request.accountEntry ?? (record.accountId === request.accountId ? record.accountEntry : null);
     record.accountId = request.accountId;
     record.modelId = request.modelId;
+    record.requestedModelId = request.requestedModelId ?? null;
     releaseClaim(request.runnerKey, request.accountId);
     if (request.limitHit) record.limitHitSinceMs ??= now();
     else {
@@ -858,8 +943,32 @@ export function createAgyAccountBroker(params: Readonly<{
     return await params.isLoginGone(record.accountId ?? AGY_DEFAULT_ACCOUNT_ID, record.accountEntry ?? undefined);
   };
 
+  const usableLogins = async (): Promise<readonly Login[]> => (
+    (await resolveLogins()).filter((login) => login.unavailable === null)
+  );
+
   return {
     chooseLaunchAccount,
+    modelOffer: async (requiredModelId) => {
+      const logins = await usableLogins();
+      // A single login that was never asked is the only one there is: nothing waits for its answer.
+      if (logins.length > 1 || logins.some((login) => models.known(login) !== null)) await readOffers(logins, requiredModelId);
+      const offers = logins.map((login) => models.offer(login, requiredModelId));
+      if (offers.includes('offered')) return 'offered';
+      return offers.length > 0 && offers.every((offer) => offer === 'not_offered') ? 'not_offered' : 'unknown';
+    },
+    listModels: async (options) => {
+      const logins = await usableLogins();
+      await models.read(logins, options.renew ? { force: true } : { maxAgeMs: options.maxAgeMs });
+      const lists = logins.map((login) => models.known(login));
+      const answered = lists.filter((list) => list !== null);
+      if (answered.length === 0) return null;
+      return {
+        models: [...new Map(answered.flatMap((list) => list.models).map((model) => [model.id, model])).values()],
+        observedAtMs: Math.max(...answered.map((list) => list.readAtMs)),
+        complete: lists.every((list) => list !== null && !list.renewFailed),
+      };
+    },
     activeAccountIds: () => {
       const active = new Set<string>();
       for (const record of sessions.values()) {

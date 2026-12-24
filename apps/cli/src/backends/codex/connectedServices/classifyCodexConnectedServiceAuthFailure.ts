@@ -13,7 +13,7 @@ import {
 import { classifyPrimarySessionRuntimeIssue } from '@/agent/runtime/session/errors/classifyPrimarySessionRuntimeIssue';
 import { classifyProviderLimitEvidence } from '@/daemon/connectedServices/quotas/normalization';
 import { normalizeConnectedServiceAccessTokenFingerprint } from '@/daemon/connectedServices/refresh/credentialFreshness/tokenFingerprint';
-import { readCodexProviderErrorRecord } from '../utils/readCodexProviderErrorRecord';
+import { isCodexUsageLimitError, readCodexProviderErrorRecord } from '../utils/readCodexProviderErrorRecord';
 
 export type CodexConnectedServiceRuntimeFailureKind =
   | 'usage_limit'
@@ -109,14 +109,6 @@ export function isCodexProviderCapacityFailure(value: unknown): boolean {
     : readCodexProviderErrorRecord(value) ?? value;
   if (classifyProviderLimitEvidence(evidence) === 'capacity') return true;
   return /\bapplication\s+network\s+permission\s+was\s+revoked\b/i.test(readErrorText(value));
-}
-
-function isStructuredUsageLimitCode(value: string | null): boolean {
-  return value === 'UsageLimitExceeded'
-    || value === 'UsageLimitReached'
-    || value === 'usageLimitExceeded'
-    || value === 'usage_limit_exceeded'
-    || value === 'usage_limit_reached';
 }
 
 function normalizeProviderCode(value: string | null): string | null {
@@ -220,7 +212,7 @@ export function classifyCodexConnectedServiceAuthFailure(
   const record = readCodexProviderErrorRecord(input.error);
   const codexErrorInfo = readString(record?.codexErrorInfo ?? record?.codex_error_info);
   const structuredCode = readString(record?.code ?? record?.type ?? record?.reason);
-  if (isStructuredUsageLimitCode(codexErrorInfo) || isStructuredUsageLimitCode(structuredCode)) {
+  if (isCodexUsageLimitError(input.error)) {
     return buildClassification(input, {
       kind: 'usage_limit',
       limitCategory: 'usage_limit',

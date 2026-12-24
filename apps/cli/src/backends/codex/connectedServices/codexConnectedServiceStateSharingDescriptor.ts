@@ -26,6 +26,8 @@ export const codexConnectedServiceStateSharingDescriptor = {
     entries: [
       { path: 'sessions', mode: 'linked' },
       { path: 'archived_sessions', mode: 'linked' },
+      // Codex lets one process at a time write a conversation, by a lock in here. Accounts share the conversations.
+      { path: 'thread-writer-locks', mode: 'linked' },
       { path: 'session_index.jsonl', mode: 'linked' },
       { path: 'history.jsonl', mode: 'linked' },
       { path: 'memories', mode: 'linked' },

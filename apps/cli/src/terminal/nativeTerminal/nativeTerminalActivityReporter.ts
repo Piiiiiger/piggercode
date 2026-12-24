@@ -11,14 +11,15 @@ import { logger } from '@/ui/logger';
 
 /**
  * What the CLI shows: a turn in progress, a prompt waiting for the user, or its input box; `background`
- * marks an input box while work the CLI started in the background (Claude's shells, agy's tasks) runs on.
+ * marks an input box while work the CLI started in the background (Claude's shells, agy's tasks) runs on;
+ * `atStartup` marks a question the CLI asks before its main screen (whether to trust the folder), before any turn.
  * `unknown`: what it shows could not be read, or is something the follower does not know (a dialog the
  * user opened); what was last known stays, except that the CLI no longer counts as unused.
  */
 export type NativeTerminalActivity =
   | Readonly<{ kind: 'working' }>
   | Readonly<{ kind: 'idle'; background?: boolean }>
-  | Readonly<{ kind: 'waiting'; on: NativeTerminalWaitingOn }>
+  | Readonly<{ kind: 'waiting'; on: NativeTerminalWaitingOn; atStartup?: true }>
   | Readonly<{ kind: 'unknown' }>;
 
 export type NativeTerminalActivitySession = Pick<
@@ -208,7 +209,7 @@ export function createNativeTerminalActivityReporter(params: Readonly<{
       else quietSince ??= Date.now();
       if (activity.kind === 'waiting') {
         setWaiting(activity.on);
-        setTurnInProgress(true);
+        if (activity.atStartup !== true) setTurnInProgress(true);
         return;
       }
       setWaiting(null);

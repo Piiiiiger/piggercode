@@ -298,6 +298,7 @@ import {
   DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS,
 } from './connectedServices/quotas/ConnectedServiceQuotasCoordinator';
 import { createConnectedServiceAccountFetchers } from './connectedServices/quotas/createConnectedServiceQuotaFetchers';
+import { resolveConnectedServiceQuotaFreshnessMs } from './connectedServices/quotas/quotaFreshness';
 import {
   ConnectedServiceRuntimeRegistry,
   type ConnectedServiceRuntimeBindingIdentity,
@@ -439,12 +440,11 @@ import {
   type SessionContinuationResumePromptModeV1,
   type SessionUsageLimitRecoveryV1,
   ConnectedServiceBindingsV1Schema,
-  AGY_DEFAULT_ACCOUNT_ID,
   resolveConnectedServiceProfilePriority,
 } from '@piggercode/protocol';
 import { resolveConnectedServiceQuotasDaemonOptions } from './connectedServices/quotas/resolveConnectedServiceQuotasDaemonOptions';
 import { resolveConnectedServicesQuotasDaemonEnabled } from './connectedServices/quotas/resolveConnectedServicesQuotasDaemonEnabled';
-import { createAgyAccountBroker } from '@/backends/agy/accounts/agyAccountBroker';
+import { agyMachineAccounts } from '@/backends/agy/accounts/agyMachineAccounts';
 import {
   agentWhoseLaunchAccountBrokerChooses,
   buildConcreteConnectedServiceBindingsForSelection,
@@ -456,9 +456,7 @@ import { stripInheritedConnectedServiceEnvironment } from './connectedServices/c
 import { getProjectPath as getClaudeProjectPath } from '@/backends/claude/utils/path';
 import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
 import { resolveConnectedServiceHomeDir } from './connectedServices/homes/resolveConnectedServiceHomeDir';
-import { createAgyNamespaceSupportCheck, isAgyLoginComplete } from '@/backends/agy/accounts/agyAccountNamespace';
-import { createAgyAccountUsageOwner } from '@/backends/agy/accounts/agyAccountUsageOwner';
-import { isAgyHomeAdopted, resolveAgyAccountsDir } from '@/backends/agy/accounts/agyHomeAdoption';
+import { isAgyHomeAdopted } from '@/backends/agy/accounts/agyHomeAdoption';
 import type { AgyAccountLogins } from '@/backends/agy/accounts/agyAccountLogin';
 import { resolveProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
 import { startConnectedServiceQuotasLoop, type ConnectedServiceQuotasLoopHandle } from './connectedServices/quotas/startConnectedServiceQuotasLoop';
@@ -1976,11 +1974,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             ).stateMode,
             descriptor: await getConnectedServiceStateSharingDescriptor(prepInput.agentId),
           }) === 'shared';
-          const quotaFreshnessMs = resolvePositiveIntEnv(
-            process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
-            5 * 60_000,
-            { min: 1_000, max: 60 * 60_000 },
-          );
+          const quotaFreshnessMs = resolveConnectedServiceQuotaFreshnessMs();
           try {
             const materialized = await resolveConnectedServiceAuthForSpawn({
               management: connectedServiceManagement,
@@ -2155,11 +2149,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
 
           return { ok: true };
         },
-        quotaFreshnessMs: resolvePositiveIntEnv(
-          process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
-          5 * 60_000,
-          { min: 1_000, max: 60 * 60_000 },
-        ),
+        quotaFreshnessMs: resolveConnectedServiceQuotaFreshnessMs(),
       });
       // Capability probes with no chosen account read what the account of an automatic launch offers.
       setProcessLaunchAccountPreview(terminalConnectedAccountBroker.previewLaunchSelection);
@@ -3956,11 +3946,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                     connectedServiceMaterializationIdentityV1,
                   };
                   try {
-                    const connectedServiceAuthQuotaFreshnessMs = resolvePositiveIntEnv(
-                      process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
-                      5 * 60_000,
-                      { min: 1_000, max: 60 * 60_000 },
-                    );
+                    const connectedServiceAuthQuotaFreshnessMs = resolveConnectedServiceQuotaFreshnessMs();
                     const connectedServiceSpawnQuotaProbeDeadlineAtMs = Date.now()
                       + DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
                     const preTurnSwitchCoordinator = createDaemonConnectedServiceAuthGroupSwitchCoordinator({
@@ -6618,11 +6604,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             runtimeQuotaSnapshots: connectedServiceRuntimeQuotaSnapshots,
             accountUsageStore: providerAccountUsageStore,
             leases: connectedServiceAuthGroupSwitchLeases,
-            quotaFreshnessMs: resolvePositiveIntEnv(
-              process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
-              5 * 60_000,
-              { min: 1_000, max: 60 * 60_000 },
-            ),
+            quotaFreshnessMs: resolveConnectedServiceQuotaFreshnessMs(),
             nowMs: () => Date.now(),
             probeQuotaSnapshotsForGroup: async (groupInput) => {
               return await connectedServiceQuotasCoordinator?.probeGroupQuotaSnapshots(groupInput);
@@ -7260,37 +7242,13 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       }
     };
 
-    const agyAccountsDir = resolveAgyAccountsDir();
-    const isAgyInstalled = () => resolveProviderCliLaunchSpec('agy', { processEnv: process.env }) !== null;
-    // One check per daemon, shared by the choice of logins and the real home joining them.
-    const agyNamespaceSupport = createAgyNamespaceSupportCheck();
-    const agyAccountUsage = createAgyAccountUsageOwner({
-      storePath: join(configuration.activeServerDir, 'agy-account-usage.json'),
-      defaultHomeDir: os.homedir(),
+    const {
       accountsDir: agyAccountsDir,
       isAgyInstalled,
-      isHomeAdopted: () => isAgyHomeAdopted(agyAccountsDir),
-      probe: async (home) => (await import('@/backends/agy/accounts/probeAgyAccountUsage')).probeAgyAccountUsage({
-        homeDir: home.homeDir,
-        separateHome: home.accountId !== AGY_DEFAULT_ACCOUNT_ID,
-        timeoutMs: DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS,
-      }),
-    });
-    // The only decider of which login an agy session runs on, at launch and while it runs.
-    const agyAccountBroker = createAgyAccountBroker({
-      readUsage: agyAccountUsage.read,
-      recordUsage: agyAccountUsage.record,
-      refreshUsage: agyAccountUsage.refresh,
-      listHomes: agyAccountUsage.listHomes,
-      isLoginComplete: isAgyLoginComplete,
       namespaceSupport: agyNamespaceSupport,
-      isLoginGone: agyAccountUsage.isGone,
-      quotaFreshnessMs: resolvePositiveIntEnv(
-        process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
-        5 * 60_000,
-        { min: 1_000, max: 60 * 60_000 },
-      ),
-    });
+      usage: agyAccountUsage,
+      broker: agyAccountBroker,
+    } = agyMachineAccounts();
     // Loaded on first use, as the probe it shares the launch with.
     let agyAccountLoginsLoaded: Promise<AgyAccountLogins> | null = null;
     const loadAgyAccountLogins = () => (agyAccountLoginsLoaded ??= import('@/backends/agy/accounts/agyAccountLogin')
@@ -8197,11 +8155,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
         serverUrl: configuration.serverUrl,
         featureId: 'connectedServices.subscription',
       });
-      const quotaGroupFreshnessMs = resolvePositiveIntEnv(
-        process.env.PIGGERCODE_CONNECTED_SERVICES_AUTH_GROUP_QUOTA_FRESHNESS_MS,
-        5 * 60_000,
-        { min: 1_000, max: 60 * 60_000 },
-      );
+      const quotaGroupFreshnessMs = resolveConnectedServiceQuotaFreshnessMs();
       const createQuotaAuthGroupSwitchCoordinatorForSession = (input: Readonly<{
         sessionId: string;
         switchReason: ConnectedServiceSessionAuthSwitchReason;

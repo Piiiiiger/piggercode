@@ -1,3 +1,6 @@
+import { stripTerminalControlSequences } from '@/integrations/terminalHost/controlCapture';
+import { plainTextOf, readStyledLines, type TextStyle } from '@/integrations/terminalHost/styledText';
+
 /**
  * What agy's screen shows, read from a tmux capture with its colours kept (`capture-pane -e`; agy 1.5.18). The
  * input box is a line starting with the `>` prompt between two rules of `─`. An EMPTY box shows a grey
@@ -5,66 +8,15 @@
  * apart.
  */
 
-// eslint-disable-next-line no-control-regex
-const SGR = /\u001b\[([0-9;]*)m/g;
-// eslint-disable-next-line no-control-regex
-const ANY_ESCAPE = /\u001b\[[0-9;?]*[ -\/]*[@-~]/g;
-
-const stripEscapes = (text: string): string => text.replace(ANY_ESCAPE, '');
+const readPlainLines = (screen: string): string[] => screen.split('\n').map((line) => stripTerminalControlSequences(line).trim());
 
 const isRule = (plainLine: string): boolean => /^─{10,}$/.test(plainLine.trim());
 
-type Style = { dim: boolean; foreground: string | null };
-
-function applySgr(style: Style, params: string): void {
-  const codes = params === '' ? [0] : params.split(';').map((code) => Number(code));
-  for (let index = 0; index < codes.length; index += 1) {
-    const code = codes[index]!;
-    if (code === 0) {
-      style.dim = false;
-      style.foreground = null;
-    } else if (code === 2) {
-      style.dim = true;
-    } else if (code === 22) {
-      style.dim = false;
-    } else if (code === 39) {
-      style.foreground = null;
-    } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) {
-      style.foreground = String(code);
-    } else if (code === 38) {
-      if (codes[index + 1] === 5) {
-        style.foreground = `38;5;${codes[index + 2]}`;
-        index += 2;
-      } else if (codes[index + 1] === 2) {
-        style.foreground = 'rgb';
-        index += 4;
-      }
-    }
-  }
-}
-
 /** Grey, as agy colours a placeholder: bright black (90), faint, or the 256-colour grey ramp. */
-function isGrey(style: Style): boolean {
+function isGrey(style: TextStyle): boolean {
   if (style.dim || style.foreground === '90' || style.foreground === '38;5;8') return true;
   const ramp = /^38;5;(\d+)$/.exec(style.foreground ?? '');
   return ramp !== null && Number(ramp[1]) >= 232;
-}
-
-/** True when some visible character of the line is not grey. */
-function hasNonGreyText(rawLine: string): boolean {
-  const style: Style = { dim: false, foreground: null };
-  let found = false;
-  let last = 0;
-  const check = (text: string): void => {
-    if (text.trim() !== '' && !isGrey(style)) found = true;
-  };
-  for (const match of rawLine.matchAll(SGR)) {
-    check(stripEscapes(rawLine.slice(last, match.index)));
-    applySgr(style, match[1] ?? '');
-    last = match.index + match[0].length;
-  }
-  check(stripEscapes(rawLine.slice(last)));
-  return found;
 }
 
 export type AgyInputBox = 'empty' | 'draft' | 'unknown';
@@ -95,40 +47,79 @@ function findInputBox(plain: readonly string[]): Readonly<{ top: number; bottom:
  * confirmation covers it, or the screen is not agy's), which is never taken for an empty one.
  */
 export function readAgyInputBox(screen: string): AgyInputBox {
-  const lines = screen.split('\n');
-  const box = findInputBox(lines.map(stripEscapes));
+  const lines = readStyledLines(screen);
+  const box = findInputBox(lines.map(plainTextOf));
   if (!box) return 'unknown';
-  for (let index = box.top + 1; index < box.bottom; index += 1) {
-    // The prompt itself (the first `>`) is not the user's text.
-    const raw = index === box.top + 1 ? lines[index]!.replace(/^((?:\u001b\[[0-9;]*m)*)>/, '$1') : lines[index]!;
-    if (hasNonGreyText(raw)) return 'draft';
-  }
-  return 'empty';
+  // The prompt itself (the first `>`) is not the user's text.
+  const [[prompt, ...rest] = [], ...further] = lines.slice(box.top + 1, box.bottom);
+  const pieces = [{ ...prompt!, text: prompt!.text.slice(1) }, ...rest, ...further.flat()];
+  return pieces.some(({ text, style }) => text.trim() !== '' && !isGrey(style)) ? 'draft' : 'empty';
 }
 
-/** agy's notice when the account's quota is used up: "⚠ Individual quota reached … Resets in …" (agy 1.5.18). */
-const LIMIT_NOTICE = /^⚠\s*Individual quota reached/;
-const OWN_NOTICE_LINE = /^(Resets in\b|Error ID:)/i;
+/** The keys agy names under a list of answers (agy 1.6.3). */
+const LIST_KEYS = /^↑\/↓ Navigate · enter Confirm\b/;
 
 /**
- * The quota-reached notices above the input box (a draft or the box's own text is the user's, not agy's), each
- * by its own text and the lines after it (the reset time and agy's `Error ID`), so a second notice is told from
- * the first and a notice that stays on screen is the same one.
+ * Whether the screen shows a list of answers with one marked by `>`: before its main screen agy asks that way, such as
+ * whether to trust the folder. Later a list looks the same and is one the user opened.
+ */
+export function hasAgyStartupQuestion(screen: string): boolean {
+  const plain = readPlainLines(screen);
+  const marked = plain.findIndex((line) => /^>\s+\S/.test(line));
+  return marked >= 0 && plain.slice(marked + 1).some((line) => LIST_KEYS.test(line));
+}
+
+/**
+ * agy's words for a used-up quota, without their spaces: a narrow terminal breaks the line anywhere. Since agy 1.6.1 a
+ * refused turn says "You've reached your Google AI Pro quota limit. Resets 5:34 AM.", with or without the plan and the
+ * time. Before that, in a reopened conversation and over ACP it says what the service answered, such as "Individual
+ * quota reached. … Resets in 3h12m0s.".
+ */
+const LIMIT_WORDS = /^⚠(?:You'vereachedyour.*quotalimit\.|[^.]*(?:quota|usagelimit)reached|Youhaveexhaustedyour(?:quota|capacity)onthismodel)/i;
+/**
+ * The end of the refusal's own id, which is all a narrow terminal keeps on the notice's last line: the same when the
+ * conversation is opened again, another one for the next refusal.
+ */
+const REFUSAL_ID = /(?:^|-)([0-9a-f]{12}-\d+)/i;
+const UP_TO_RESET_TIME = /^.*?Resetsin(?:\d+[dhms])+/i;
+
+/**
+ * Which refusals the notices above the input box tell of (a draft or the box's own text is the user's, not agy's), each
+ * by agy's `Error ID`, so one that stays on screen, is wrapped anew or comes back worded differently is the same one. A
+ * notice without an id counts by its words when it says when the quota resets. On a low terminal, such as the 24 lines
+ * of one nobody opened, the menu leaves only the id of the notice it is about.
  */
 export function readAgyLimitNotices(screen: string): string[] {
-  const plain = screen.split('\n').map((line) => stripEscapes(line).trim());
+  const plain = readPlainLines(screen);
   const box = findInputBox(plain);
-  const end = box ? box.top : plain.length;
-  const notices: string[] = [];
-  for (let index = 0; index < end; index += 1) {
-    const line = plain[index]!;
-    if (!LIMIT_NOTICE.test(line)) continue;
-    // Its own lines only: the reset time and agy's `Error ID`, up to the first line that is anything else.
-    const own = [line];
-    for (let next = index + 1; next < end && OWN_NOTICE_LINE.test(plain[next]!); next += 1) own.push(plain[next]!);
-    // The notice names when the quota resets, in its own words.
-    if (!own.some((candidate) => /Resets in/i.test(candidate))) continue;
-    notices.push(own.join('\n'));
-  }
-  return notices;
+  const above = box ? plain.slice(0, box.top) : plain;
+  const refusals = above.flatMap((line, index) => {
+    if (!line.startsWith('⚠')) return [];
+    // Its own lines only: up to an empty one, a rule or the next notice.
+    const after = above.slice(index + 1);
+    const end = after.findIndex((next) => next === '' || isRule(next) || next.startsWith('⚠'));
+    const notice = [line, ...(end < 0 ? after : after.slice(0, end))].join('').replace(/\s+/g, '');
+    if (!LIMIT_WORDS.test(notice)) return [];
+    const refusal = REFUSAL_ID.exec(notice)?.[1] ?? UP_TO_RESET_TIME.exec(notice)?.[0];
+    return refusal ? [refusal] : [];
+  });
+  const lastLine = above.filter((line) => line !== '').at(-1);
+  const underMenu = lastLine !== undefined && hasAgyLimitMenu(screen) ? REFUSAL_ID.exec(lastLine)?.[1] : undefined;
+  return [...new Set(underMenu ? [...refusals, underMenu] : refusals)];
+}
+
+/** Whether `text` is agy's notice of a used-up quota and nothing else, as agy answers a refused turn over ACP. */
+export function isAgyLimitNotice(text: string): boolean {
+  const notice = text.trim();
+  return !notice.includes('\n') && LIMIT_WORDS.test(notice.replace(/\s+/g, ''));
+}
+
+/**
+ * Whether the menu agy 1.6.1 and later opens under its notice is still open. The input box above it shows as empty, but
+ * what is typed goes to the menu, whose first answer can be buying a larger plan.
+ */
+export function hasAgyLimitMenu(screen: string): boolean {
+  const plain = readPlainLines(screen);
+  const box = findInputBox(plain);
+  return box !== null && plain.slice(box.bottom + 1).some((line) => line.startsWith('Quota limit reached'));
 }

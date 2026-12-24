@@ -1,16 +1,9 @@
-import { randomUUID } from 'node:crypto';
 import {
   accessSync,
   constants as fsConstants,
   existsSync,
-  lstatSync,
-  mkdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -31,8 +24,10 @@ import { projectPath } from '@/projectPath';
 import { resolveExistingManagedNodeBinaryPath } from '@/runtime/js/managedJavaScriptRuntime';
 import { requireJavaScriptRuntimeExecutable } from '@/runtime/js/requireJavaScriptRuntimeExecutable';
 import { logger } from '@/ui/logger';
+import { writeFileAtomicPreservingSymlink } from '@/utils/fs/writeFileAtomicPreservingSymlink';
 import { isBun } from '@/utils/runtime';
 
+import { CODEX_STATUSLINE_MCP_SERVER_NAME } from './codexMcpServerName';
 import type { StatuslineProviderKind } from './transcriptSpend';
 
 export type StatuslineProcessSpec = Readonly<{
@@ -40,8 +35,6 @@ export type StatuslineProcessSpec = Readonly<{
   args: readonly string[];
   env?: Readonly<Record<string, string>>;
 }>;
-
-export const CODEX_STATUSLINE_MCP_SERVER_NAME = 'piggercode_statusline';
 
 const ALL_RELEASE_RINGS: readonly PublicReleaseRingId[] = ['stable', 'preview', 'publicdev'];
 const STATUSLINE_DIST_RELATIVE_SUFFIX = 'package-dist/terminal/statusline/cliStatuslineEntrypoint.mjs';
@@ -285,6 +278,8 @@ export function buildCodexStatuslineOverrideArgs(spec: StatuslineProcessSpec): s
     '-c',
     'features.tui_extensions_statusline=true',
     '-c',
+    `mcp_servers.${CODEX_STATUSLINE_MCP_SERVER_NAME}.enabled=true`,
+    '-c',
     `mcp_servers.${CODEX_STATUSLINE_MCP_SERVER_NAME}.command=${JSON.stringify(spec.command)}`,
     '-c',
     `mcp_servers.${CODEX_STATUSLINE_MCP_SERVER_NAME}.args=${JSON.stringify([...spec.args])}`,
@@ -325,36 +320,6 @@ function matchesStatuslineProviderEntry(existing: unknown): boolean {
 
 function asTomlTable(value: TomlValue | undefined): TomlTable {
   return value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as TomlTable) } : {};
-}
-
-function resolveSymlinkSafeWriteTarget(filePath: string): Readonly<{ targetPath: string; existingMode?: number }> {
-  try {
-    const lstat = lstatSync(filePath);
-    const targetPath = lstat.isSymbolicLink() ? realpathSync(filePath) : filePath;
-    const targetStat = statSync(targetPath);
-    return { targetPath, existingMode: targetStat.mode & 0o777 };
-  } catch {
-    return { targetPath: filePath };
-  }
-}
-
-function writeFileAtomicPreservingSymlink(filePath: string, content: string, fallbackMode?: number): boolean {
-  const { targetPath, existingMode } = resolveSymlinkSafeWriteTarget(filePath);
-  const mode = existingMode ?? fallbackMode;
-  try {
-    mkdirSync(dirname(targetPath), { recursive: true });
-    const tmp = `${targetPath}.${process.pid}-${randomUUID().slice(0, 8)}.tmp`;
-    try {
-      writeFileSync(tmp, content, mode !== undefined ? { encoding: 'utf8', mode } : 'utf8');
-      renameSync(tmp, targetPath);
-      return true;
-    } catch {
-      rmSync(tmp, { force: true });
-      return false;
-    }
-  } catch {
-    return false;
-  }
 }
 
 export function ensureCodexStatuslineConfigToml(codexHome: string, spec: StatuslineProcessSpec): boolean {

@@ -1,57 +1,73 @@
-import { appendFile, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TerminalAccountSessionRequestV1, TerminalAccountSessionResponseV1 } from '@piggercode/protocol';
+import { parse } from 'smol-toml';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+import {
+  readConnectedServiceStateSharingManifest,
+  writeConnectedServiceStateSharingManifest,
+} from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingManifest';
 import type { NativeTerminalActivity } from '@/terminal/nativeTerminal/nativeTerminalActivityReporter';
 import { configOptionOverrides, fakeServerSession, NO_CONTROLS } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
 
-import { codexNativeTerminalEnv, followCodexThread, planCodexNativeTerminalLaunch, readCodexWindowTitle } from './codexNativeTerminal';
+import {
+  CODEX_LIMIT_SCREEN,
+  CODEX_OPEN_ELSEWHERE_SCREEN,
+  CODEX_START_SCREEN,
+  CODEX_TRUST_SCREEN,
+} from './__fixtures__/codexScreens';
+import { codexNativeTerminal, codexNativeTerminalEnv, planCodexNativeTerminalLaunch } from './codexNativeTerminal';
+
+/** The terminal Codex runs in, and the daemon: what is outside this process. */
+const outside = vi.hoisted(() => ({
+  screen: '',
+  title: '',
+  /** What was pasted into the terminal and sent with Enter. */
+  entered: [] as string[],
+  daemon: (_request: TerminalAccountSessionRequestV1): TerminalAccountSessionResponseV1 => ({ ok: true }),
+}));
+vi.mock('@/integrations/tmux', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/integrations/tmux')>(),
+  TmuxUtilities: class {
+    private buffer = '';
+    async executeTmuxCommand(args: string[], ...[, , , , stdin]: Array<string | undefined>) {
+      const answer = (stdout: string) => ({ returncode: 0, stdout, stderr: '', command: args });
+      if (args[0] === 'capture-pane') return answer(outside.screen);
+      if (args.includes('#{pane_title}')) return answer(`${outside.title}\n`);
+      if (args[0] === 'send-keys' && args.includes('-R')) outside.screen = '';
+      if (args[0] === 'select-pane') outside.title = args.at(-1) ?? '';
+      if (args[0] === 'load-buffer') this.buffer = stdin ?? '';
+      if (args[0] === 'send-keys' && args.includes('C-m')) outside.entered.push(this.buffer);
+      return answer('');
+    }
+  },
+}));
+vi.mock('@/daemon/controlClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/daemon/controlClient')>(),
+  sendDaemonTerminalAccountSession: async (request: TerminalAccountSessionRequestV1) => outside.daemon(request),
+}));
 
 const FIRST = '01a1c03e-91d3-7dc3-a965-9f0c6ff6e973';
-const SAME_NAME_ELSEWHERE = '01a1c03f-0000-7000-8000-000000000001';
-const NEXT = '01a1c040-0000-7000-8000-000000000002';
-
-const dirs: string[] = [];
-afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
-async function codexHome(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'codex-terminal-'));
-  dirs.push(dir);
-  return dir;
-}
-
-/** A conversation as Codex keeps it: its rollout (with the folder it runs in) and its name in the index. */
-async function conversation(home: string, threadId: string, cwd: string, name: string): Promise<void> {
-  const file = join(home, 'sessions', '2026', '11', '10', `rollout-2026-11-10T09-00-00-${threadId}.jsonl`);
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify({ type: 'session_meta', payload: { id: threadId, cwd } })}\n`);
-  await rename(home, threadId, name);
-}
-
-/** Codex writing to a conversation (its rollout's modification time moves on). */
-async function write(home: string, threadId: string, atSeconds: number): Promise<void> {
-  const file = join(home, 'sessions', '2026', '11', '10', `rollout-2026-11-10T09-00-00-${threadId}.jsonl`);
-  await utimes(file, atSeconds, atSeconds);
-}
-
-async function rename(home: string, threadId: string, name: string): Promise<void> {
-  await appendFile(join(home, 'session_index.jsonl'), `${JSON.stringify({ id: threadId, thread_name: name, updated_at: '2026-11-10T00:00:00Z' })}\n`);
-}
+const NEXT = '01a1c040-22b7-7a10-8c4d-3e5f60718293';
+/** What every start adds: Codex's window title carries the conversation's id, which is how the session knows it. */
+const TITLE_ARGS = ['-c', 'tui.terminal_title=["activity","thread-id","thread-title","project-name"]'];
 
 describe('planCodexNativeTerminalLaunch', () => {
   it('starts a new conversation, with the text typed in the new-session screen as its first prompt', () => {
-    expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: null, controls: NO_CONTROLS, accountLogin: false })).toEqual({ threadId: null, args: ['--no-alt-screen'] });
+    expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: null, controls: NO_CONTROLS, accountLogin: false })).toEqual({ threadId: null, args: ['--no-alt-screen', ...TITLE_ARGS] });
     expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: '-v fix the login bug', controls: NO_CONTROLS, accountLogin: false }))
-      .toEqual({ threadId: null, args: ['--no-alt-screen', '--', '-v fix the login bug'] });
+      .toEqual({ threadId: null, args: ['--no-alt-screen', ...TITLE_ARGS, '--', '-v fix the login bug'] });
   });
 
-  it('reopens the conversation the session had', () => {
+  it('reopens the conversation the session had, with what it is to go on with', () => {
     expect(planCodexNativeTerminalLaunch({ resumeThreadId: FIRST, firstPrompt: null, controls: NO_CONTROLS, accountLogin: false }))
-      .toEqual({ threadId: FIRST, args: ['--no-alt-screen', 'resume', FIRST] });
+      .toEqual({ threadId: FIRST, args: ['--no-alt-screen', ...TITLE_ARGS, 'resume', FIRST] });
+    expect(planCodexNativeTerminalLaunch({ resumeThreadId: FIRST, firstPrompt: '- continue', controls: NO_CONTROLS, accountLogin: false }))
+      .toEqual({ threadId: FIRST, args: ['--no-alt-screen', ...TITLE_ARGS, 'resume', FIRST, '--', '- continue'] });
   });
 
   it('writes the conversation into the terminal itself, new or reopened, so the pane keeps it', () => {
@@ -75,6 +91,7 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
       accountLogin: false,
     }).args).toEqual([
       '--no-alt-screen',
+      ...TITLE_ARGS,
       '--model', 'gpt-6.1-sol',
       '--ask-for-approval', 'never', '--sandbox', 'workspace-write',
       '-c', 'model_reasoning_effort="high"', '-c', 'service_tier="fast"',
@@ -88,7 +105,7 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
       firstPrompt: null,
       controls: { ...NO_CONTROLS, permissionMode: 'default', configOptionOverrides: configOptionOverrides({ service_tier: 'standard' }) },
       accountLogin: false,
-    }).args).toEqual(['--no-alt-screen']);
+    }).args).toEqual(['--no-alt-screen', ...TITLE_ARGS]);
   });
 
   it('passes developer_instructions override when shared-folder terminal guidance is present', () => {
@@ -100,6 +117,7 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
       developerInstructions: 'Use ssh laptop\nfor git grep.',
     }).args).toEqual([
       '--no-alt-screen',
+      ...TITLE_ARGS,
       '-c',
       'developer_instructions="Use ssh laptop\\nfor git grep."',
       '--',
@@ -113,18 +131,14 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
       firstPrompt: null,
       controls: { ...NO_CONTROLS, permissionMode: 'yolo', modelId: 'gpt-6.1-sol' },
       accountLogin: false,
-    }).args).toEqual(['--no-alt-screen', '--model', 'gpt-6.1-sol', '--ask-for-approval', 'never', '--sandbox', 'danger-full-access', 'resume', FIRST]);
+    }).args).toEqual(['--no-alt-screen', ...TITLE_ARGS, '--model', 'gpt-6.1-sol', '--ask-for-approval', 'never', '--sandbox', 'danger-full-access', 'resume', FIRST]);
   });
 
-  it('keeps a connected account\'s Codex embedded, with its login in auth.json, new or reopened', () => {
-    // Without a `-c` codex runs a background server in the account home that outlives the terminal and
-    // keeps rotating the login (observed with codex 0.171.0); with one it runs in the terminal process.
+  it('keeps a connected account\'s login in auth.json and gives it the status panel, and leaves the machine\'s own login its config', () => {
     for (const resumeThreadId of [null, FIRST]) {
-      const args = planCodexNativeTerminalLaunch({ resumeThreadId, firstPrompt: null, controls: NO_CONTROLS, accountLogin: true }).args;
-      expect(args.slice(0, 3)).toEqual(['--no-alt-screen', '-c', 'cli_auth_credentials_store="file"']);
+      expect(planCodexNativeTerminalLaunch({ resumeThreadId, firstPrompt: null, controls: NO_CONTROLS, accountLogin: true }).args)
+        .toContain('cli_auth_credentials_store="file"');
     }
-    expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: null, controls: NO_CONTROLS, accountLogin: false }).args)
-      .not.toContain('-c');
 
     const withStatuslineOnAccount = planCodexNativeTerminalLaunch({
       resumeThreadId: null,
@@ -136,15 +150,14 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
     expect(withStatuslineOnAccount).toContain('features.tui_extensions_statusline=true');
     expect(withStatuslineOnAccount).toContain('tui.status_line_provider={server="piggercode_statusline",tool="statusline"}');
 
-    // Native accountLogin=false keeps zero -c flags so Codex attaches to its shared app-server daemon
-    // (which reads piggercode_statusline from $CODEX_HOME/config.toml).
+    // The machine's own login has the status panel in its config.toml already.
     expect(planCodexNativeTerminalLaunch({
       resumeThreadId: null,
       firstPrompt: null,
       controls: NO_CONTROLS,
       accountLogin: false,
       statuslineProvider: { command: '/opt/piggercode/node', args: ['/opt/piggercode/cliStatuslineEntrypoint.mjs', 'codex'] },
-    }).args).not.toContain('-c');
+    }).args).toEqual(['--no-alt-screen', ...TITLE_ARGS]);
 
     const isolatedEnv = codexNativeTerminalEnv({
       baseEnv: {
@@ -161,153 +174,203 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
   });
 });
 
-describe('readCodexWindowTitle', () => {
-  it('reads the conversation title Codex puts before the folder in its window title', () => {
-    expect(readCodexWindowTitle('Fix login | repo', 'repo').conversationTitle).toBe('Fix login');
-    expect(readCodexWindowTitle('A | B | repo', 'repo').conversationTitle).toBe('A | B');
-    expect(readCodexWindowTitle('repo', 'repo').conversationTitle).toBeNull();
-    expect(readCodexWindowTitle('bash', 'repo').conversationTitle).toBeNull();
-    expect(readCodexWindowTitle(null, 'repo').conversationTitle).toBeNull();
+describe('a Codex terminal with a connected account', () => {
+  let root: string;
+  let repo: string;
+  let accountHome: string;
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), 'codex-account-terminal-')));
+    [repo, accountHome] = [join(root, 'repo'), join(root, 'account-a')];
+    await Promise.all([repo, accountHome, join(root, 'bin')].map((dir) => mkdir(dir)));
+    await writeFile(join(root, 'bin', 'codex'), '#!/bin/sh\n');
+    await chmod(join(root, 'bin', 'codex'), 0o755);
+    Object.assign(outside, { screen: '', title: '', entered: [], daemon: () => ({ ok: true }) });
+    vi.stubEnv('PATH', `${join(root, 'bin')}:${process.env.PATH ?? ''}`);
+    vi.stubEnv('TMUX', '/tmp/tmux-test/default,1,0');
+    vi.stubEnv('TMUX_PANE', '%1');
+    vi.stubEnv('CODEX_HOME', accountHome);
+    vi.stubEnv(PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY, JSON.stringify([
+      { kind: 'profile', serviceId: 'openai-codex', profileId: 'a', credentialRevision: null },
+    ]));
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
   });
 
-  // Titles codex 0.167.1 showed in tmux during one turn that asked for an approval (2026-11-11).
-  it('reads what Codex shows: a spinner while it works, "Action Required" while it waits, nothing when idle', () => {
-    expect(readCodexWindowTitle('\u2839 repo', 'repo')).toEqual({ activity: { kind: 'working' }, conversationTitle: null });
-    expect(readCodexWindowTitle('\u280b Create probe.txt with hi | repo', 'repo')).toEqual({
-      activity: { kind: 'working' },
-      conversationTitle: 'Create probe.txt with hi',
+  it('tells the user Codex asks whether to trust the folder, and keeps the answer for the next session', async () => {
+    const userHome = join(root, 'user');
+    await writeConnectedServiceStateSharingManifest(accountHome, {
+      ...await readConnectedServiceStateSharingManifest(accountHome),
+      configSourceHome: userHome,
     });
-    expect(readCodexWindowTitle('[ . ] Action Required | Create probe.txt with hi | repo', 'repo')).toEqual({
-      activity: { kind: 'waiting', on: 'permission' },
-      conversationTitle: 'Create probe.txt with hi',
+    const launch = await codexNativeTerminal.planLaunch({
+      directory: repo,
+      resumeId: null,
+      firstPrompt: null,
+      controls: NO_CONTROLS,
+      audit: {
+        promptFilePath: join(root, 'prompt.txt'),
+        promptHookStateFilePath: join(root, 'prompt-hook-state.txt'),
+        claudeHookCommand: 'true',
+        httpAuditUrl: 'http://127.0.0.1:1/audit',
+        mcpConfigFilePath: join(root, 'mcp.json'),
+        mcpBridgeCommand: '/opt/piggercode/node',
+        mcpBridgeArgs: ['/opt/piggercode/bridge.mjs'],
+        mcpBridgeConfigFilePath: join(root, 'bridge.json'),
+        cliCommand: '/opt/piggercode/node',
+        cliArgs: ['/opt/piggercode/piggercode.mjs'],
+      },
     });
-    expect(readCodexWindowTitle('[ ! ] Action Required | repo', 'repo')).toEqual({
-      activity: { kind: 'waiting', on: 'permission' },
-      conversationTitle: null,
+    await launch.beforeStart?.();
+    // Codex names a conversation only when config.toml knows every server the command line brings.
+    expect(parse(await readFile(join(accountHome, 'config.toml'), 'utf8')).mcp_servers).toMatchObject({
+      piggercode: { command: 'piggercode', enabled: false },
     });
-    expect(readCodexWindowTitle('Create probe.txt with hi | repo', 'repo').activity).toEqual({ kind: 'idle' });
-    expect(readCodexWindowTitle('repo', 'repo').activity).toEqual({ kind: 'idle' });
-    // The shell's title before Codex sets its own says nothing about Codex.
-    expect(readCodexWindowTitle('pigger', 'repo').activity).toBeNull();
-  });
-});
+    expect(launch.cli.args).toContain('mcp_servers.piggercode.enabled=true');
 
-describe('followCodexThread', () => {
-  it('records the conversation the terminal shows, the one with that name in this folder, and follows it to the next', async () => {
-    const home = await codexHome();
-    await conversation(home, FIRST, '/work/repo', 'Fix login');
-    await conversation(home, SAME_NAME_ELSEWHERE, '/work/other/repo', 'Fix login');
-    let windowTitle = 'repo';
-    const server = fakeServerSession();
-    const reported: NativeTerminalActivity[] = [];
-    const stop = followCodexThread({
+    Object.assign(outside, { screen: CODEX_START_SCREEN, title: 'my-computer' });
+    const activities: NativeTerminalActivity[] = [];
+    const stop = launch.follow({
+      session: fakeServerSession().session,
+      childPid: null,
+      reportActivity: (activity) => activities.push(activity),
+      reportStarted: () => undefined,
+    });
+    await vi.waitFor(() => expect(activities).not.toEqual([]));
+    outside.screen = CODEX_TRUST_SCREEN;
+    await vi.waitFor(() => expect(activities).toContainEqual({ kind: 'waiting', on: 'question', atStartup: true }));
+
+    await appendFile(join(accountHome, 'config.toml'), `\n[projects.${JSON.stringify(repo)}]\ntrust_level = "trusted"\n`);
+    Object.assign(outside, { screen: CODEX_START_SCREEN, title: 'repo' });
+    await vi.waitFor(async () => expect(parse(await readFile(join(userHome, 'config.toml'), 'utf8')))
+      .toEqual({ projects: { [repo]: { trust_level: 'trusted' } } }), { timeout: 5_000 });
+    expect(activities.at(-1)).toEqual({ kind: 'idle' });
+    await stop();
+  });
+
+  const titleOf = (threadId: string): string => `${threadId.slice(0, 29)}... | Fix login | repo`;
+  async function writeConversation(threadId: string): Promise<string> {
+    const rollout = join(accountHome, 'sessions', '2026', '11', '10', `rollout-2026-11-10T09-00-00-${threadId}.jsonl`);
+    await mkdir(dirname(rollout), { recursive: true });
+    await writeFile(rollout, `${JSON.stringify({ type: 'session_meta', payload: { id: threadId } })}\n`);
+    return rollout;
+  }
+  const refuseTurn = (rollout: string, atMs: number): Promise<void> => appendFile(rollout, `${JSON.stringify({
+    timestamp: new Date(atMs).toISOString(),
+    type: 'event_msg',
+    payload: {
+      type: 'task_complete',
+      last_agent_message: null,
+      error: { message: 'You’ve hit your usage limit.', codex_error_info: 'usage_limit_exceeded' },
+    },
+  })}\n`);
+
+  /** A session in the conversation FIRST on account a. The daemon moves it to account b when it hears of a refused turn. */
+  async function startSession(readLastInputAt: () => number) {
+    const [nextHome, server] = [join(root, 'account-b'), fakeServerSession()];
+    const requests: TerminalAccountSessionRequestV1[] = [];
+    const isAsked = (kind: TerminalAccountSessionRequestV1['kind']): boolean => requests.some((request) => request.kind === kind);
+    outside.daemon = (request) => {
+      requests.push(request);
+      if (request.kind === 'prepare_switch') return { ok: true, preparedEnv: { CODEX_HOME: nextHome } };
+      if (request.kind !== 'signals') return { ok: true };
+      if (!request.limitHit || isAsked('result')) return { ok: true, decision: { action: 'none' } };
+      return {
+        ok: true,
+        decision: {
+          action: 'switch',
+          request: {
+            requestId: 'request-1',
+            toSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'b' },
+            reason: 'exhausted',
+          },
+          continuationPrompt: 'Continue where you left off.',
+        },
+      };
+    };
+    const rollout = await writeConversation(FIRST);
+    Object.assign(outside, { screen: CODEX_START_SCREEN, title: titleOf(FIRST) });
+    const launch = await codexNativeTerminal.planLaunch({ directory: repo, resumeId: FIRST, firstPrompt: null, controls: NO_CONTROLS });
+
+    type Spec = Parameters<Parameters<NonNullable<typeof launch.switcher>['start']>[0]['replace']>[0];
+    const replacements: Array<Readonly<{ args: readonly string[]; screen: string; title: string }>> = [];
+    const stops: Array<() => Promise<void>> = [];
+    const start = (spec: Pick<Spec, 'follow'>) => {
+      let markStarted: () => void = () => undefined;
+      const started = new Promise<boolean>((resolve) => { markStarted = () => resolve(true); });
+      stops.push(spec.follow({ session: server.session, childPid: null, reportActivity: () => undefined, reportStarted: markStarted }));
+      return { exited: new Promise<number>(() => undefined), started, isRunning: () => true, settle: () => undefined };
+    };
+    const first = start(launch);
+    stops.push(launch.switcher!.start({
       session: server.session,
-      codexHome: home,
-      directory: '/work/repo',
-      initialThreadId: null,
-      readWindowTitle: async () => windowTitle,
-      reportActivity: (activity) => reported.push(activity),
-      intervalMs: 10,
-    });
-    try {
-      windowTitle = '\u2839 Fix login | repo';
-      await vi.waitFor(() => expect(reported).toContainEqual({ kind: 'working' }));
-      windowTitle = 'Fix login | repo';
-      await vi.waitFor(() => expect(reported.at(-1)).toEqual({ kind: 'idle' }));
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({
-        codexSessionId: FIRST,
-        summary: { text: 'Fix login' },
-        providerSessionInfoV1: { provider: 'codex', sessionId: FIRST, title: 'Fix login' },
-      }));
+      current: () => first,
+      replace: async (spec) => {
+        await spec.beforeStart?.();
+        await stops.shift()!();
+        await spec.beforeSpawn?.();
+        replacements.push({ args: spec.cli.args, screen: outside.screen, title: outside.title });
+        return { kind: 'running', cli: start(spec) };
+      },
+      isEnding: () => false,
+      readLastInputAt: async () => readLastInputAt(),
+    }));
+    await first.started;
+    await vi.waitFor(() => expect(isAsked('signals')).toBe(true), { timeout: 8_000 });
+    return {
+      rollout,
+      requests,
+      isAsked,
+      replacements,
+      banner: () => server.metadata().terminalAccountSwitchV1,
+      stop: () => Promise.all(stops.map((stop) => stop())),
+    };
+  }
 
-      // `/new`: a conversation Codex has not named yet, then named.
-      windowTitle = 'repo';
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      expect(server.metadata()).toMatchObject({ codexSessionId: FIRST });
-      await conversation(home, NEXT, '/work/repo', 'Release notes');
-      windowTitle = 'Release notes | repo';
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({
-        codexSessionId: NEXT,
-        summary: { text: 'Release notes' },
-      }));
-    } finally {
-      await stop();
-    }
-  });
+  it('goes on with the conversation on the next account when this one runs out, and takes nothing of the last Codex for the next', async () => {
+    const { rollout, isAsked, replacements, banner, stop } = await startSession(() => 0);
 
-  it('keeps a reopened conversation and takes its renames', async () => {
-    const home = await codexHome();
-    await conversation(home, FIRST, '/work/repo', 'Fix login');
-    let windowTitle = 'Fix login | repo';
-    const server = fakeServerSession();
-    const stop = followCodexThread({
-      session: server.session,
-      codexHome: home,
-      directory: '/work/repo',
-      initialThreadId: FIRST,
-      readWindowTitle: async () => windowTitle,
-      intervalMs: 10,
-    });
-    try {
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({ summary: { text: 'Fix login' } }));
-      await rename(home, FIRST, 'Login fix');
-      windowTitle = 'Login fix | repo';
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({
-        summary: { text: 'Login fix' },
-        providerSessionInfoV1: { sessionId: FIRST, title: 'Login fix' },
-      }));
-    } finally {
-      await stop();
-    }
-  });
+    outside.screen = CODEX_LIMIT_SCREEN;
+    await refuseTurn(rollout, Date.now());
+    await vi.waitFor(() => expect(replacements).toHaveLength(1), { timeout: 10_000 });
+    expect(replacements[0]!.args.slice(-2)).toEqual(['resume', FIRST]);
+    expect(replacements[0]).toMatchObject({ screen: '', title: '' });
+    expect(isAsked('result')).toBe(false);
 
-  it('takes the one Codex wrote last among conversations of the same name, and keeps it while another terminal writes to its namesake', async () => {
-    const home = await codexHome();
-    await conversation(home, FIRST, '/work/repo', 'Fix login');
-    await conversation(home, NEXT, '/work/repo', 'Fix login');
-    await write(home, FIRST, 2_000_000_000);
-    await write(home, NEXT, 1_000_000_000);
-    const server = fakeServerSession();
-    const stop = followCodexThread({
-      session: server.session,
-      codexHome: home,
-      directory: '/work/repo',
-      initialThreadId: null,
-      readWindowTitle: async () => 'Fix login | repo',
-      intervalMs: 10,
-    });
-    try {
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({ codexSessionId: FIRST }));
-      await write(home, NEXT, 2_100_000_000);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(server.metadata()).toMatchObject({ codexSessionId: FIRST });
-    } finally {
-      await stop();
-    }
-  });
+    // Its input box alone does not say that it runs with the new login.
+    outside.screen = CODEX_START_SCREEN;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(isAsked('result')).toBe(false);
+    expect(outside.entered).toEqual([]);
+    outside.title = titleOf(FIRST);
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'switched', toAccountId: 'b' }), { timeout: 5_000 });
+    await vi.waitFor(() => expect(outside.entered).toEqual(['Continue where you left off.']));
+    await stop();
+  }, 30_000);
 
-  it('records the conversation and its title again after a write the relay rejected', async () => {
-    const home = await codexHome();
-    await conversation(home, FIRST, '/work/repo', 'Fix login');
-    const server = fakeServerSession();
-    vi.mocked(server.session.updateMetadata)
-      .mockRejectedValueOnce(new Error('relay away'))
-      .mockRejectedValueOnce(new Error('relay away'));
-    const stop = followCodexThread({
-      session: server.session,
-      codexHome: home,
-      directory: '/work/repo',
-      initialThreadId: null,
-      readWindowTitle: async () => 'Fix login | repo',
-      intervalMs: 10,
-    });
-    try {
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({
-        codexSessionId: FIRST,
-        providerSessionInfoV1: { sessionId: FIRST, title: 'Fix login' },
-      }));
-    } finally {
-      await stop();
-    }
-  });
+  it('goes on with nothing another terminal had refused in a conversation it has open, but with what is refused here once it is free', async () => {
+    let lastInputAt = 0;
+    const { requests, replacements, stop } = await startSession(() => lastInputAt);
+
+    // Refused there and opened here between two looks at the terminal, and within the second that tmux tells its last key by.
+    const refusedAt = Date.now();
+    const rollout = await writeConversation(NEXT);
+    await refuseTurn(rollout, refusedAt);
+    lastInputAt = Math.floor(refusedAt / 1_000) * 1_000;
+    Object.assign(outside, { screen: CODEX_OPEN_ELSEWHERE_SCREEN, title: titleOf(NEXT) });
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ conversationId: NEXT }), { timeout: 10_000 });
+
+    // Closed there, and opened here with `r` by a user who then left: tmux tells no last key without a client.
+    lastInputAt = 0;
+    outside.screen = CODEX_START_SCREEN;
+    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    expect(replacements).toEqual([]);
+    expect(outside.entered).toEqual([]);
+
+    await refuseTurn(rollout, Date.now());
+    await vi.waitFor(() => expect(replacements.map(({ args }) => args.slice(-2))).toEqual([['resume', NEXT]]), { timeout: 10_000 });
+    await stop();
+  }, 30_000);
 });

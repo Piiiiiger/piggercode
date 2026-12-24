@@ -2,6 +2,7 @@ import type { AgyAccountUsageReportV1, AgyAccountUsageV1 } from '@piggercode/pro
 import { describe, expect, it } from 'vitest';
 
 import { createAgyAccountBroker, type AgyAccountBroker } from './agyAccountBroker';
+import { createAgyLoginModels } from './agyLoginModels';
 
 const NOW = 1_800_000_000_000;
 const H = 3_600_000;
@@ -34,13 +35,24 @@ function machine(initial: readonly AgyAccountUsageV1[], options: Readonly<{
   gone?: readonly string[];
   /** A login that joins the machine while the first read of agy runs. */
   joinOnProbe?: AgyAccountUsageV1;
+  /** What `agy models` lists on each login; it does not answer on a login that is not named here. */
+  modelLists?: Record<string, readonly string[]>;
 }> = {}) {
   let clock = NOW;
   let readings = [...initial];
   const probed: string[] = [];
   const recorded: AgyAccountUsageReportV1[] = [];
   const counter = { n: 0 };
+  const modelLists = { ...options.modelLists };
+  const listed: string[] = [];
   const broker: AgyAccountBroker = createAgyAccountBroker({
+    models: createAgyLoginModels({
+      readModels: async ({ accountId }) => {
+        listed.push(accountId);
+        return modelLists[accountId]?.map((id) => ({ id, name: id })) ?? null;
+      },
+      now: () => clock,
+    }),
     readUsage: async () => readings,
     recordUsage: async (report) => { recorded.push(report); },
       refreshUsage: async (accountId) => {
@@ -70,6 +82,9 @@ function machine(initial: readonly AgyAccountUsageV1[], options: Readonly<{
     broker,
     probed,
     recorded,
+    /** The logins `agy models` ran on, in order. */
+    listed,
+    modelLists,
     advance: (ms: number) => { clock += ms; },
     set: (next: readonly AgyAccountUsageV1[]) => { readings = [...next]; },
   };
@@ -619,6 +634,7 @@ describe('agy login priority', () => {
       { accountId: 'b', homeDir: '/logins/b', entry: '1:2' },
     ];
     const replacedDuringProbe = createAgyAccountBroker({
+      models: createAgyLoginModels({ readModels: async () => null }),
       readUsage: async () => readings,
       recordUsage: async () => {},
       refreshUsage: async (accountId) => {
@@ -670,6 +686,7 @@ describe('agy login priority', () => {
     const gone = new Set<string>(['default']);
     let bHome = { accountId: 'b', homeDir: '/real/home', entry: 'u-old-b' };
     const lowMachine = createAgyAccountBroker({
+      models: createAgyLoginModels({ readModels: async () => null }),
       readUsage: async () => [usage('a', LOW, NOW, 0), usage('b', nearFloor, NOW, 10), usage('c', GEMINI_OK(NOW + 4 * H), NOW, 0)],
       recordUsage: async () => {},
       refreshUsage: async () => false,
@@ -834,5 +851,155 @@ describe('agy login priority', () => {
       handledAssignedAtMs: 200,
     });
     expect(settled).toEqual({ ok: true, decision: { action: 'none', handledAssignedAtMs: 300 } });
+  });
+});
+
+describe('the model a session asks for', () => {
+  const NEON = 'gemini-4-neon-high';
+  const HELIUM = 'gemini-helium-high';
+  const OUT = (reset: number | null): MeterRow[] => [['gemini-5h', 0, reset], ['gemini-weekly', 0.5, null]];
+  const LOW: MeterRow[] = [['gemini-5h', 0.03, NOW + 1 * H], ['gemini-weekly', 0.9, null]];
+
+  const start = (broker: AgyAccountBroker, requestedModelId: string | null, extra: Partial<Parameters<AgyAccountBroker['chooseLaunchAccount']>[0]> = {}) =>
+    broker.chooseLaunchAccount({ runnerKey: 'runner-1', modelId: 'gemini-4-neon', ...(requestedModelId ? { requestedModelId } : {}), ...extra });
+  const signal = async (broker: AgyAccountBroker, accountId: string, extra: Partial<Extract<Parameters<AgyAccountBroker['handleSession']>[0], { kind: 'signals' }>> = {}) => {
+    const answer = await broker.handleSession({
+      kind: 'signals', runnerKey: 'runner-1', accountId, childEpoch: 1, modelId: 'Gemini Neon (High)', requestedModelId: NEON, conversationId: 'c1', limitHit: false, ...extra,
+    });
+    if (!answer.ok || !answer.decision) throw new Error('no decision');
+    return answer.decision;
+  };
+
+  it('starts a session on a login that offers it, whatever the other logins have left, and reads only that one\'s limits', async () => {
+    const { broker, listed, probed } = machine([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW - 2 * FRESHNESS, 10),
+      usage('b', LOW, NOW - 2 * FRESHNESS),
+    ], { gone: ['default'], modelLists: { a: [HELIUM, 'gemini-4-neon-low'], b: [HELIUM, NEON] }, probeReads: { a: GEMINI_OK(NOW + 1 * H), b: LOW } });
+    expect(await start(broker, NEON)).toMatchObject({ ok: true, accountId: 'b' });
+    expect(listed.sort()).toEqual(['a', 'b']);
+    expect(probed).toEqual(['b']);
+    // What is known stands for the next session; with no model asked for, the limits decide as before.
+    expect(await start(broker, HELIUM, { runnerKey: 'runner-2' })).toMatchObject({ accountId: 'a' });
+    expect(await start(broker, null, { runnerKey: 'runner-3' })).toMatchObject({ accountId: 'a' });
+    expect(listed).toHaveLength(2);
+  });
+
+  it('never starts it on another login because the one that offers it is out or was assigned otherwise', async () => {
+    const { broker } = machine([
+      usage('default', GEMINI_OK(NOW + 1 * H)),
+      usage('b', OUT(null)),
+    ], { modelLists: { default: [HELIUM], b: [NEON] } });
+    expect(await start(broker, NEON)).toMatchObject({ accountId: 'b' });
+    expect(await start(broker, NEON, {
+      runnerKey: 'runner-2',
+      assignment: { v: 1, mode: 'account', accountId: 'default', assignedAtMs: 1 },
+    })).toMatchObject({ accountId: 'b' });
+  });
+
+  it('prefers a login known to offer it over one agy did not answer on, and takes that one before a login known to lack it', async () => {
+    const known = machine([usage('default', GEMINI_OK(NOW + 1 * H)), usage('b', OUT(null))], { modelLists: { b: [NEON] } });
+    expect(await start(known.broker, NEON)).toMatchObject({ accountId: 'b' });
+    const unanswered = machine([usage('default', GEMINI_OK(NOW + 1 * H)), usage('b', GEMINI_OK(NOW + 4 * H))], { modelLists: { default: [HELIUM] } });
+    expect(await start(unanswered.broker, NEON)).toMatchObject({ accountId: 'b' });
+  });
+
+  it('chooses by limits as before when no login offers it', async () => {
+    const { broker } = machine([usage('default', OUT(null)), usage('b', OUT(null))], { modelLists: { default: [HELIUM], b: [HELIUM] } });
+    expect(await start(broker, NEON)).toMatchObject({ accountId: 'default' });
+  });
+
+  it('asks agy nothing with a single login, nor for a session that asks for no model', async () => {
+    const single = machine([usage('b', OUT(NOW + 1 * H))], { gone: ['default'], modelLists: { b: [NEON] } });
+    expect(await start(single.broker, NEON)).toMatchObject({ accountId: 'b' });
+    for (let i = 0; i < 3; i += 1) await signal(single.broker, 'b', { limitHit: true });
+    const noModel = machine([usage('b', LOW), usage('c', GEMINI_OK(NOW + 1 * H), NOW, 5)], { gone: ['default'], modelLists: { b: [NEON], c: [NEON] } });
+    await start(noModel.broker, null);
+    await signal(noModel.broker, 'b', { requestedModelId: undefined });
+    expect([...single.listed, ...noModel.listed]).toEqual([]);
+  });
+
+  it('moves a session that ran out only to a login that offers its model, and says when its own recovers while there is none', async () => {
+    const { broker } = machine([
+      usage('a', OUT(NOW + 2 * H)),
+      usage('b', GEMINI_OK(NOW + 1 * H)),
+      usage('c', LOW),
+    ], { gone: ['default'], modelLists: { a: [NEON], b: [HELIUM], c: [NEON] } });
+    expect(await signal(broker, 'a')).toMatchObject({ action: 'switch', request: { toAccountId: 'c', reason: 'exhausted' } });
+    const alone = machine([usage('a', OUT(NOW + 2 * H)), usage('b', OUT(NOW + 1 * H))], { gone: ['default'], modelLists: { a: [NEON], b: [HELIUM] } });
+    expect(await signal(alone.broker, 'a')).toEqual({ action: 'all_exhausted', earliestResetAtMs: NOW + 2 * H });
+  });
+
+  it('moves a session that ran out to a login agy did not answer on when no other offers its model, but not one that is only low', async () => {
+    const logins = (own: MeterRow[]) => machine([usage('a', own), usage('b', GEMINI_OK(NOW + 1 * H))], { gone: ['default'], modelLists: { a: [NEON] } });
+    expect(await signal(logins(OUT(NOW + 2 * H)).broker, 'a')).toMatchObject({ action: 'switch', request: { toAccountId: 'b' } });
+    expect(await signal(logins(LOW).broker, 'a')).toEqual({ action: 'none' });
+  });
+
+  it('returns a session to a preferred login only when that one is known to offer its model, and does not keep asking', async () => {
+    for (const a of [[HELIUM], undefined]) {
+      const { broker, listed, probed } = machine([
+        usage('a', GEMINI_OK(NOW + 1 * H), NOW - 2 * FRESHNESS, 10),
+        usage('b', GEMINI_OK(NOW + 1 * H)),
+      ], { gone: ['default'], modelLists: { ...(a ? { a } : {}), b: [NEON] }, probeReads: { a: GEMINI_OK(NOW + 1 * H) } });
+      for (let i = 0; i < 20; i += 1) expect(await signal(broker, 'b')).toEqual({ action: 'none' });
+      expect({ listed, probed }).toEqual({ listed: ['a'], probed: [] });
+      expect(await signal(broker, 'b', { assignment: { v: 1, mode: 'auto', assignedAtMs: 5 } })).toEqual({ action: 'none', handledAssignedAtMs: 5 });
+    }
+    const offered = machine([
+      usage('a', GEMINI_OK(NOW + 1 * H), NOW - 2 * FRESHNESS, 10),
+      usage('b', GEMINI_OK(NOW + 1 * H)),
+    ], { gone: ['default'], modelLists: { a: [NEON], b: [NEON] }, probeReads: { a: GEMINI_OK(NOW + 1 * H) } });
+    const back = await signal(offered.broker, 'b');
+    expect(back).toMatchObject({ action: 'switch', request: { toAccountId: 'a', reason: 'priority' } });
+    // Right before the move it is judged again from what is known: nothing is asked for that.
+    const asked = [...offered.listed];
+    expect(await offered.broker.handleSession({ kind: 'confirm', runnerKey: 'runner-1', requestId: back.request!.requestId })).toEqual({ ok: true, valid: true });
+    expect(offered.listed).toEqual(asked);
+  });
+
+  it('asks every login once more before it says that none offers the model a new session wants', async () => {
+    const { broker, listed, modelLists, advance } = machine([usage('a', GEMINI_OK(null)), usage('b', GEMINI_OK(null))], {
+      gone: ['default'], modelLists: { a: [HELIUM], b: [HELIUM] },
+    });
+    expect(await broker.modelOffer(NEON)).toBe('not_offered');
+    expect(await broker.modelOffer(HELIUM)).toBe('offered');
+    expect(listed).toHaveLength(2);
+    // The plan of `b` changed since: a list this old is not taken as the last word against a model.
+    modelLists.b = [HELIUM, NEON];
+    expect(await broker.modelOffer(NEON)).toBe('not_offered');
+    advance(FRESHNESS);
+    expect(await broker.modelOffer(NEON)).toBe('offered');
+    expect(listed).toHaveLength(4);
+    // A login that does not answer now may have it.
+    delete modelLists.a;
+    delete modelLists.b;
+    advance(FRESHNESS);
+    expect(await broker.modelOffer('gemini-4-carbon-high')).toBe('unknown');
+  });
+
+  it('cannot tell without a login that can run, and waits for no answer on a single one', async () => {
+    const incomplete = machine([usage('b', [], null)], { gone: ['default'], incomplete: ['b'], modelLists: { b: [HELIUM] } });
+    expect(await incomplete.broker.modelOffer(NEON)).toBe('unknown');
+    const single = machine([usage('b', [], null)], { gone: ['default'], modelLists: { b: [HELIUM] } });
+    expect(await single.broker.modelOffer(NEON)).toBe('unknown');
+    expect(single.listed).toEqual([]);
+    // Once the model picker asked, the single login's list counts too.
+    await single.broker.listModels({ maxAgeMs: H });
+    expect(await single.broker.modelOffer(NEON)).toBe('not_offered');
+  });
+
+  it('lists what all logins offer together, and says when one of them did not answer', async () => {
+    const { broker, modelLists, listed, advance } = machine([
+      usage('a', GEMINI_OK(null)), usage('b', GEMINI_OK(null)), usage('c', GEMINI_OK(null)),
+    ], { gone: ['default'], incomplete: ['c'], modelLists: { a: [HELIUM], b: [HELIUM, NEON], c: ['never-asked'] } });
+    const row = (id: string) => ({ id, name: id });
+    expect(await broker.listModels({ maxAgeMs: H })).toEqual({ models: [row(HELIUM), row(NEON)], observedAtMs: NOW, complete: true });
+    await broker.listModels({ maxAgeMs: H });
+    expect(listed.sort()).toEqual(['a', 'b']);
+    delete modelLists.b;
+    advance(1);
+    expect(await broker.listModels({ renew: true })).toEqual({ models: [row(HELIUM), row(NEON)], observedAtMs: NOW + 1, complete: false });
+    const none = machine([usage('a', GEMINI_OK(null))], { gone: ['default'] });
+    expect(await none.broker.listModels({ maxAgeMs: H })).toBeNull();
   });
 });

@@ -1,20 +1,15 @@
 import { createCatalogAcpBackend } from '@/agent/acp/createCatalogAcpBackend';
-import { resolveCliPathOverride } from '@/agent/acp/resolveCliPathOverride';
 import type { AcpPermissionHandler } from '@/agent/acp/AcpBackend';
 import { isAcpModelConfigOptionLike, normalizeAcpConfigOptionChoices } from '@/agent/acp/configOptionChoiceNormalization';
 import type { AgentBackend } from '@/agent/core';
 import { AGENTS } from '@/backends/catalog';
 import type { CatalogAgentId } from '@/backends/types';
-import { killProcessTree } from '@/agent/runtime/process/killProcessTree';
-import { resolveProviderCliCommand } from '@/runtime/managedTools/providerCliResolution';
-import { resolveWindowsCommandInvocation } from '@piggercode/cli-common/process';
 import { getAgentModelConfig, getAgentStaticModels } from '@piggercode/agents';
 import { AsyncTtlCache, type BackendTargetRefV1, type ConnectedServiceBindingsV1 } from '@piggercode/protocol';
 import type { Credentials } from '@/persistence';
 import { validateCatalogAcpProbeSpawn } from './validateCatalogAcpProbeSpawn';
 import { buildAgentProbeCacheKey } from './buildAgentProbeCacheKey';
 import { resolveAgentProbeVariant } from './resolveAgentProbeVariant';
-import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import { normalizeContextWindowTokens } from '@/backends/modelCapabilities/contextWindowTokens';
 import { applyObservedAcpModelOptions, isAcpModelScopedConfigOption } from '@/agent/acp/runtime/sessionModelsState';
@@ -216,164 +211,6 @@ function normalizeDynamicModels(modelsRaw: unknown): ProbedAgentModel[] | null {
     if (seen.has(m.id)) return false;
     seen.add(m.id);
     return true;
-  });
-}
-
-async function probeModelsFromCliModelsCommand(params: {
-  command: string;
-  args: ReadonlyArray<string>;
-  cwd: string;
-  timeoutMs: number;
-  processEnv?: NodeJS.ProcessEnv;
-  signal?: AbortSignal;
-}): Promise<ReadonlyArray<ProbedAgentModel> | null> {
-  if (params.signal?.aborted) return null;
-  const timeoutMs = Math.max(250, params.timeoutMs);
-  const stdoutMaxBytes = 256 * 1024;
-
-  return await new Promise((resolve) => {
-    let stdout = '';
-    let stdoutBytes = 0;
-    let settled = false;
-
-    const invocation = resolveWindowsCommandInvocation({
-      command: params.command,
-      args: params.args,
-      env: params.processEnv ?? process.env,
-      resolveCommandOnPath: true,
-    });
-
-    const child = spawn(invocation.command, invocation.args, {
-      cwd: params.cwd,
-      env: { ...(params.processEnv ?? process.env), CI: '1' },
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
-    });
-
-    const killChild = () => {
-      if (process.platform === 'win32') {
-        void killProcessTree(child, { graceMs: 250 }).catch(() => undefined);
-      } else {
-        try { child.kill('SIGKILL'); } catch { /* best-effort */ }
-      }
-    };
-
-    const finish = (result: ReadonlyArray<ProbedAgentModel> | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      params.signal?.removeEventListener('abort', onAbort);
-      resolve(result);
-    };
-
-    const onAbort = () => {
-      killChild();
-      finish(null);
-    };
-
-    const timer = setTimeout(() => {
-      killChild();
-      finish(null);
-    }, timeoutMs);
-
-    params.signal?.addEventListener('abort', onAbort, { once: true });
-
-    child.on('error', () => {
-      finish(null);
-    });
-
-    if (child.stdout) {
-      child.stdout.on('data', (chunk: Buffer) => {
-        if (settled) return;
-        stdoutBytes += chunk.length;
-        if (stdoutBytes > stdoutMaxBytes) {
-          killChild();
-          finish(null);
-          return;
-        }
-        stdout += chunk.toString('utf8');
-      });
-    }
-
-    child.on('close', (code) => {
-      if (typeof code !== 'number' || code !== 0) return finish(null);
-
-      const lines = stdout
-        .split(/[\r\n]+/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-
-      const parsed: ProbedAgentModel[] = [];
-      for (const line of lines) {
-        if (line.toLowerCase() === 'available models:' || line.toLowerCase() === 'available models') {
-          continue;
-        }
-
-        const bracket = line.match(/^[-*]?\s*(.*?)\s*\[([^\]]+)\]\s*$/);
-        if (bracket) {
-          const name = String(bracket[1] ?? '').trim();
-          const id = String(bracket[2] ?? '').trim();
-          if (id && name) {
-            parsed.push({ id, name });
-          }
-          continue;
-        }
-
-        const tabColumns = line.match(/^([a-z0-9._/:+~][a-z0-9._/:+~-]*)\t+(.+?)\s*$/i);
-        if (tabColumns) {
-          const id = String(tabColumns[1] ?? '').trim();
-          const name = String(tabColumns[2] ?? '')
-            .replace(/(?:\s*\((?:current|default)\))+$/iu, '')
-            .trim();
-          if (id && name) {
-            parsed.push({ id, name });
-          }
-          continue;
-        }
-
-        const hyphen = line.match(/^([a-z0-9._/:+~][a-z0-9._/:+~-]*)\s+-\s+(.+?)\s*$/i);
-        if (hyphen) {
-          const id = String(hyphen[1] ?? '').trim();
-          const name = String(hyphen[2] ?? '')
-            .replace(/(?:\s*\((?:current|default)\))+$/iu, '')
-            .trim();
-          if (id && name) {
-            parsed.push({ id, name });
-          }
-          continue;
-        }
-
-        const spacedColumns = line.match(/^([a-z0-9._/:+~][a-z0-9._/:+~-]*)\s{2,}(.+?)\s*$/i);
-        if (spacedColumns) {
-          const id = String(spacedColumns[1] ?? '').trim();
-          const name = String(spacedColumns[2] ?? '')
-            .replace(/(?:\s*\((?:current|default)\))+$/iu, '')
-            .trim();
-          if (id && name) {
-            parsed.push({ id, name });
-          }
-          continue;
-        }
-
-        if (!line.startsWith('-') && !line.endsWith(':') && /^[a-z0-9._/:+~-]+$/i.test(line)) {
-          parsed.push({ id: line, name: line });
-        }
-      }
-
-      if (parsed.length === 0) return finish(null);
-
-      const models: ProbedAgentModel[] = [{ id: 'default', name: 'Default' }, ...parsed.filter((m) => m.id !== 'default')];
-
-      const seen = new Set<string>();
-      finish(
-        models.filter((m) => {
-          if (seen.has(m.id)) return false;
-          seen.add(m.id);
-          return true;
-        }),
-      );
-    });
   });
 }
 
@@ -612,34 +449,6 @@ export async function probeAgentModelsBestEffort(params: {
       // A raw hook owns the provider's complete discovery and any runtime-specific
       // fallback. Failure must not silently start a second catalog observation.
       return failedResult();
-    }
-
-    // Prefer lightweight CLI preflight probes when the provider offers a `models` command.
-    // This avoids needing to start a full ACP session just to populate a menu.
-    const cliProbeArgs = preflightModelsAdapter?.cliModelsCommandArgs ?? null;
-    if (Array.isArray(cliProbeArgs) && cliProbeArgs.length > 0) {
-      const command =
-        resolveProviderCliCommand(params.agentId, { processEnv: params.processEnv ?? process.env })?.command
-        ?? resolveCliPathOverride({ agentId: params.agentId })
-        ?? params.agentId;
-      const rawModels = await probeModelsFromCliModelsCommand({
-        command,
-        args: cliProbeArgs,
-        cwd,
-        timeoutMs,
-        processEnv: params.processEnv,
-        signal: params.signal,
-      }).catch(() => null);
-      const models = rawModels && preflightModelsAdapter?.transformCliModels
-        ? normalizeDynamicModels(preflightModelsAdapter.transformCliModels(rawModels))
-        : rawModels;
-      if (models) {
-        const res: ProbedAgentModelsResult = { ...fallback, availableModels: models, source: 'dynamic', observedAt: Date.now() };
-        if (!usesProviderOwnedCache) {
-          agentModelsProbeCache.setSuccess(cacheKey, res, { nowMs: nowMs2, ttlMs: PROBE_MODELS_SUCCESS_TTL_MS });
-        }
-        return res;
-      }
     }
 
     if (!entry?.getAcpBackendFactory) {

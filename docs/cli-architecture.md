@@ -1149,6 +1149,11 @@ state-sharing descriptor; isolated state stays local to that binding.
 Configuration inheritance remains a separate policy. Discovery probes and other
 temporary materializers retain disposable roots.
 
+Codex lets one process at a time write a conversation, by a lock in
+`thread-writer-locks` of its home. Accounts share the conversations, so that
+folder is shared too: a conversation open in one terminal can only be read in
+another one, whichever accounts they use, until the first is closed.
+
 Direct linking recovers a connected-service runtime snapshot only from a marker
 for the same Agent and native conversation. A matching working directory does
 not authorize borrowing another Session's binding or materialization identity,
@@ -1286,7 +1291,14 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   no login is listed.
 - **Choosing an agy login for a new session** (Linux for any login but the default). The daemon is the
   only decider (`agyAccountBroker.ts`). Before agy starts, the runner asks it (`POST /agy-account/launch`,
-  with the session's model) which login to use. Each login has its own metadata file in
+  with the session's model) which login to use. A session started with a chosen model goes only to a login that
+  offers it, here and when it moves: on another one agy starts its default model and says so only in its own log.
+  `agyLoginModels.ts` is the one record of what `agy models` lists on each login, kept while the daemon runs. A
+  choice asks agy on the logins that have no list and, while no list has the model, on those whose list is older
+  than the quota freshness; the model picker shows the models of all usable logins together and asks again after a
+  day, or on refresh. A login agy did not answer on counts only while no other is known to offer the model. When agy
+  answered on every login and none offers it, a new session is refused before it exists ("No Gemini account on this
+  machine offers the model …"); one that exists starts on agy's default model. Each login has its own metadata file in
   `.agy-accounts-meta/<id>.json` holding a unique `loginUid` instance token, its directory-entry `dev:ino`, and its
   integer `priority` (`daemon.agyAccountLogin` `set_priority`, default `0`, omitted on disk when `0`; larger integers
   are higher priority). The daemon ranks the machine's logins with the pool's
@@ -1333,10 +1345,17 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
 - **Moving a running agy session to another login** (`agyAccountSwitcher.ts`, the agy provider's
   `switcher` on `runNativeTerminalSession`, which stays provider-neutral). The runner reports to the daemon
   (`POST /agy-account/session`, `signals`, on change and every 5 s): its login and process, the model and
-  conversation agy shows, and whether agy's quota notice ("Individual quota reached") appeared on its own
-  pane's current screen above the input box (`tmux capture-pane -e`; what is on screen when agy first shows
-  its input box is history, which a reopened conversation re-displays, so only a later notice counts;
-  cleared by any input after it, a model or conversation change, or a switch). The daemon decides, from the stored readings of the session's model
+  conversation agy shows, and whether a turn was refused because the quota is used up: agy's notice on its own
+  pane's current screen above the input box (`tmux capture-pane -e`, `readAgyLimitNotices`), in the words of agy
+  1.6.1 and later ("You've reached your … quota limit") or in the service's ("Individual quota reached", "5-hour
+  usage limit reached", …), which older versions, a reopened conversation and `agy acp` give. A refusal is known by
+  the end of agy's `Error ID`, the same wherever its conversation is shown again, so a session counts each once;
+  what is on screen when agy first shows a conversation, started with it or opened in the terminal (`/resume`), is history,
+  unless the menu opens there that agy 1.6.1 and later opens for a new refusal only (on a low terminal it leaves only that
+  id of the notice). The runner reads the screen first and agy's state right after it: agy writes that it goes to another
+  conversation before it draws it, so the history of the next one is never taken for a refusal of the last. It is cleared
+  by any input after it, a model or conversation change (unless that menu is still open: only the name of the
+  conversation came later), or a switch. The daemon decides, from the stored readings of the session's model
   group: exhausted (a window at 0, or the notice) moves the session to the best other login by the launch rule, while
   an early move under 5 % (`low`) only moves to a login of at least the current `priority` with more than 5 % (never
   soft-switching down to a lower-priority backup login). When an auto-assigned session (`!assignment` or
@@ -1346,7 +1365,8 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   `maxSwitchesPerSessionHour` (the pool default) per session and hour, counted by the daemon. When no login can run the model it answers `all_exhausted` with the earliest reset; the logins
   are read again after that reset (plus 30 s) with the same backoff, and the first to recover decides: the
   session's own login recovering clears the banner (and the runner types the continuation once if the turn
-  was cut off and nothing was typed since), another one gives a switch request. A session whose login
+  was cut off and nothing was typed since, after closing agy's quota menu with Escape: the menu takes what is typed,
+  and its first answer can be buying a larger plan), another one gives a switch request. A session whose login
   left the list (removed, or the real home's own login after the real home joined the logins; a folder
   that cannot be read just now does not count) is moved the same way, to the best login known without
   reading any (reason `removed`, no continuation), and stays where it is while there is none.
@@ -1375,11 +1395,27 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   guard, auto-return to recovered `> 5%` higher-priority profiles (`reason: 'priority'`), anti-ping-pong
   `handledAssignedAtMs` stickiness on fixed assignments, and deleted-credential failover across connected profiles
   (`openai-codex` / `claude-subscription`), while `terminal.accountSwitch.assign` and
-  `terminal.accountSwitch.confirm` drive manual switching and D9 background-subprocess confirmation. Both forward switches and `target_start_failed`
+  `terminal.accountSwitch.confirm` drive manual switching and D9 background-subprocess confirmation (a command the CLI
+  still runs for the user: both CLIs cut one off from their terminal, while their helpers, such as the MCP servers Codex
+  starts again for each new conversation, stay in it; one `ps` list tells, and when it cannot be read the user is asked).
+  Both forward switches and `target_start_failed`
   rollbacks execute a symmetric 2-phase `prepare_switch` -> `commit_switch` handshake so the daemon's
   `sessionRegistry`, `runtimeTargetBindings`, and `connectedServiceMaterializationIdentityV1` always match
   the active pane child. A rollback never targets a profile cooling down after a failed start (the target that
-  just failed included); with none left the session fails as `no_usable_account`.
+  just failed included); with none left the session fails as `no_usable_account`. When a turn is refused because the
+  account ran out, the account's quota is read at once instead of at its next regular read, and the CLI started on the next
+  account, or the same one once its quota is back, is told to go on where it left off. Codex tells of a refusal in the
+  conversation's own rollout file (`codexTurnRefusals.ts`): the record that ends a turn keeps its error, with one code
+  whatever the screen says, and when it was. Those from before the runner last saw another conversation in the terminal are
+  the history of one opened there (`/resume`); a later one counts, also in a conversation begun there (`/new`) that the
+  runner sees only afterwards. What was refused while another Codex had the conversation open is that one's, also when it
+  was closed there since. Codex shows an input box, or asks something, only in a conversation that no other one has open, and
+  keeps it to itself for as long as it shows it: the runner reads the screen until it sees that, twice when it does at the
+  first look (a Codex that starts draws the box some milliseconds before it says that the conversation is open elsewhere),
+  and from then on a refusal is this terminal's. That the screen does not say so proves nothing: `esc` and `^t` hide it.
+  Claude's refusals are read from the pane's screen (`inspectClaudeTerminalScreen`), where what a reopened conversation
+  shows first is its history. A target gets 15 s to start; a Codex that still runs with its input box shown then has
+  started, only its conversation takes long to read.
 - **No machine CLI login for Codex and Claude** (owner's decision, 2026-12-14; `isTerminalSwitchAgentId`). Every
   Codex and Claude launch runs on one of the account's PiggerCode logins (a subscription profile or pool, or an
   API-key profile), never on the CLI's own login in `~/.claude` / `~/.codex`, or it does not start and says why.
@@ -2102,7 +2138,8 @@ without a terminal, and the runner gets `--native-terminal` (`buildHappySessionC
 (`terminal/nativeTerminal/runNativeTerminal.ts`, with each provider's launch in
 `backends/<provider>/nativeTerminal/`) adds no system prompt, MCP server or hooks, and only Claude's renderer as a setting (below). It takes the text
 typed in the new-session screen out of `PIGGERCODE_DAEMON_PENDING_FIRST_INPUT` before the session bootstrap
-would queue it, and passes it as the CLI's first prompt after `--`; with nothing typed the CLI opens without one. `claude` gets
+would queue it, and passes it as the CLI's first prompt after `--` (a reopened Codex conversation gets it another way, below);
+with nothing typed the CLI opens without one. `claude` gets
 `--session-id <id>`, or `--resume <id>` once the conversation has a transcript; `codex` gets nothing, or `resume <thread id>`.
 Since CLI 0.3.30 `codex` also always gets `--no-alt-screen` (new and reopened): the conversation is written into the
 terminal instead of codex 0.167's own alternate screen, so it is the tmux pane's history, scrolled and selected like
@@ -2128,8 +2165,8 @@ notice, its `requestedModel`/`message.model` and `effort`), because claude's own
 claude's settings files (logged), and
 `codex --model <id>` with `resolveCodexCliPermissionArgs` (`--ask-for-approval`/`--sandbox`; 「CLI 设置」 passes none so
 config.toml decides; codex 0.167 takes only `on-request` or `never`), thinking as `-c model_reasoning_effort="…"` and Fast as
-`-c service_tier="fast"`. codex 0.167 takes `-c` only without its shared background server, so a Codex session with a chosen
-thinking or speed runs embedded (Codex says so in a startup warning); one without keeps the shared server. Since app
+`-c service_tier="fast"`. Codex takes `-c` only without its shared background server (it says so in a startup line), and since
+CLI 0.3.81 every Codex terminal gets one for its window title (below), so all of them run embedded. Since app
 0.3.33 the new-session screen offers no agent mode and sends none (a terminal switches its own: Claude with Shift+Tab;
 `--agent-mode` stays for older apps); it takes no review comments and no files other than images,
 and its `@` offers files only (`/` the CLI's commands). Since app 0.3.34 images pasted or dropped there are put on the
@@ -2137,13 +2174,37 @@ session's computer when it is sent, where a terminal's pasted image goes (the at
 machine-scoped `sessionAttachmentsUploadFile` through the shared transfer policy, the folder made absolute with that
 computer's home), and their absolute paths end the first prompt, one per line: Claude and Codex read an image from its
 path. They stay in the screen until it closes on a started session, so another try reuses the uploads. Codex
-cannot be told a new thread's id, and one shared Codex service (`codex app-server`) writes every terminal's
-threads, so no file says which thread is this terminal's. Codex shows it in the window title (`<thread name> |
-<folder>`): every 3 s the runner reads its tmux pane title, finds that name in `session_index.jsonl` among the
-threads whose rollout started in the session's folder (newest first), and records it as `codexSessionId`,
-following `/new`, `/resume` and renames. Titles come from the CLI: Claude's own title in the transcript
-(`readClaudeTitleRecord`), Codex's thread name from the window title, through `applyProviderSessionInfoUpdate`
-with the `follow` title policy (the session title follows the CLI's until the session is renamed). The runner stops the CLI when the app stops the
+cannot be told a new thread's id, and no file says which thread is this terminal's, so since CLI 0.3.81 the runner has
+Codex show the id in its window title (`-c tui.terminal_title=["activity","thread-id","thread-title","project-name"]`, for
+this session only and over the user's own choice; `codexTerminalFollower.ts`): it reads its tmux pane title every 0.5 s until
+Codex is on its main screen and every 3 s from then on, finds the thread whose id starts with what the title shows (Codex cuts
+the id after 29 of its 36 characters; codex 0.180.0) and records it as `codexSessionId`, following `/new`, `/resume` and forks.
+That title is also the only sign of the main screen: Codex draws one that looks the same, input box included, while it still
+reads its login or may ask something, and sets its title only after that. A subagent looked at in the terminal does not count,
+and while the title shows a thread that has no file yet, the conversation is unknown, so nothing goes on with the last one.
+(Before, the title's *name* was looked up among the threads of the session's folder. A long name or folder name, which
+Codex cuts, or a session in a subfolder of a repository never matched: no title, and a blank conversation on reopening.)
+Titles come from the CLI: Claude's own title in the transcript (`readClaudeTitleRecord`), Codex's name of the thread in
+`session_index.jsonl`, through `applyProviderSessionInfoUpdate` with the `follow` title policy (the session title follows the
+CLI's until the session is renamed). Codex names a thread in a helper that reads config.toml without the command line's
+`-c`, and fails on an MCP server it knows from there only: each server a terminal session adds that way (the audit's and an
+account login's status panel) therefore also stands in config.toml, switched off, which the session's `-c` turns on
+(`codexSessionMcpServers.ts`; the user's own file is only ever added to).
+Codex asks once whether to trust a folder and keeps the answer in its home's config.toml. An account's home gets that file
+anew from the user's own at every start, so an answer given in a session is added to the user's own once Codex shows its
+main screen (`codexFolderTrust.ts`): only one about the session's folder or its repository, never over a decision that is
+there, and not where the account's config is not made from the user's.
+What a reopened Codex conversation is to go on with is not given to `codex resume` but entered into the terminal once the
+main screen is there with an empty input box: codex 0.180.0 now and then keeps a prompt from its command line back and sends
+it at some later time (it hears about its login while it reads the account's usage, which it does first in a conversation
+that once hit the limit, so mostly right after a move to another account). The box is empty while it shows Codex's own words,
+which Codex draws dim and only as long as nothing is typed (`readCodexInputBox`); the frame and colours say nothing: they go
+by the terminal's, and tmux 3.6 and later promise 24-bit ones to every program. With a user who is quicker, the account switch's
+"continue" is left out and the text from the new-session screen waits for the input box. When tmux took nothing of it, the
+next look tries again; when some of it may be in the terminal, it is left there for the user. Whatever a runner enters
+into its CLI (`OwnTerminalPane.typeLine`) is a paste followed by Enter: Codex takes an Enter right after quickly typed text
+for a line break in it and sends nothing.
+The runner stops the CLI when the app stops the
 session and ends the session when the CLI exits, keeping a failed exit on screen until Enter. Respawns keep a
 terminal a terminal (`resolveSessionRuntimeSnapshot`), and a chat session becomes one when a request asks for
 it; its chat runtime record (`agentRuntimeDescriptorV1`) is dropped on attach so the conversation the terminal
@@ -2157,8 +2218,8 @@ fact says (`terminalOnly` on its `AgentCore`, `isAgentTerminalOnly`): the daemon
 asked for or not (`resolveNativeTerminalSpawn`, so `piggercode session create --backend agy` gets one too); its CLI command
 has no chat runtime and runs a terminal with or without `--native-terminal` (`runBackendSessionCliCommand` without
 `loadRun`), refusing agy's own options on its command line rather than dropping them (`--permission-mode`, `--model` and
-`--resume` are taken); and it is left out of execution runs (`tool.executionRuns`) and the LLM-task backend picker
-(`getLlmTaskBackendCatalogEntries`). The runner (`backends/agy/nativeTerminal/agyNativeTerminal.ts`) starts `agy` with
+`--resume` are taken). Only read-only execution runs (auditors) use agy without a terminal (`docs/agents-catalog.md`). The
+runner (`backends/agy/nativeTerminal/agyNativeTerminal.ts`) starts `agy` with
 `--model=<id>` when one was chosen, the permission choice as agy's execution mode (「默认」 passes none, so the user's own
 `agentMode` decides; read-only `--mode=plan`; safe-yolo `--mode=auto`, which agy turns into its default mode where `auto`
 is unavailable; yolo `--dangerously-skip-permissions`), `--conversation=<id>` to reopen, and the typed text as
@@ -2184,7 +2245,7 @@ AI Pro account (2026-11-22). Session writes run beside the reads, one at a time,
 what agy shows, and stopping reads the file once more, so a switch in agy's last second is still recorded. The command
 is `sh`, so this is macOS and Linux only, as tmux is. Sign-in, models and settings stay agy's own: the first `agy` in a
 session's terminal signs in (no login status is probed: agy keeps its sign-in in a file only where there is no keyring),
-the new-session screen offers no model choice, and agy updates itself, so the app offers no CLI update for it.
+and agy updates itself, so the app offers no CLI update for it.
 The session view (`components/sessions/nativeTerminal/NativeTerminalSessionContent.tsx`) attaches to a running
 terminal, reopens a stopped session as its terminal (resuming the same conversation, an older chat's too), and
 offers 「切到终端」 on a chat that still runs (stop, wait until it ended, reopen). A daemon from CLI 0.3.16–0.3.17
@@ -2271,7 +2332,10 @@ own works, so a turn that ends then is reported once Claude is idle; its away re
 on 2.1.322). Codex shows it in the same window title the runner
 reads every 3 s: a braille spinner before the title while it works, `[ . ] Action Required` / `[ ! ] Action Required`
 while a prompt waits (`readCodexWindowTitle`; the title cannot tell an approval from a question, so it counts as an
-approval). The reporter turns that into:
+approval). The spinner also turns while Codex starts its MCP servers with nothing asked, so it opens a turn only once the
+screen shows one (`isCodexTurnShown`). Before its main screen a CLI can ask something first, such as whether to trust the folder; Codex and agy say so
+nowhere but on the screen, which their followers read until the main screen is there (`readCodexStartupPrompt`,
+`hasAgyStartupQuestion`): that is a question too, but opens no turn. The reporter turns that into:
 - a turn that ends (the CLI back at its input box with no background work left): the session's `ready` event plus the
   phone push (`sendReadyWithPushNotification`), like a chat turn. While background work the CLI started runs on
   (Claude's `shell`, agy's `task_count`), the turn stays open: the app keeps showing it as running and says «待查阅»
@@ -2838,7 +2902,7 @@ and does not imply a replay guarantee.
 - `cliStatuslineEntrypoint.ts` is packaged as a standalone runtime entrypoint (`dist/terminal/statusline/cliStatuslineEntrypoint.mjs`). For managed CLI installs, `resolveCliStatuslineProcessSpec` points at a version-independent, junction-free ESM launcher (`<installRoot>/statusline.mjs`, owned by `@piggercode/cli-common/firstPartyRuntime`) invoked directly by the managed Node binary (`tools/js-runtime/current/runtime/bin/node` or `current\runtime\node.exe`), reading `<installRoot>/current.version` per invocation so long-lived terminal sessions and user configurations survive CLI upgrades and version pruning (with `resolveActiveCliPayloadVersionIds` also protecting versions still referenced by live local processes or unmigrated configs during `pruneRetainedVersions`). Development checkouts fall back to `resolveNodeBackedMcpServerCommand` without spawning system `node` or package managers.
 - Claude Code and Antigravity CLI terminal launches inject `statusLine` through their session `--settings` flag (`claudeNativeTerminalLaunch.ts` and `agyNativeTerminal.ts`), and unified-terminal Claude launches materialize `statusline_forwarder.cjs` into content-addressed `runtime-assets/` (`generateHookSettings.ts`) alongside hook forwarders. For Antigravity CLI (`agy`) sessions on shared/network mounts (`isSharedOrNetworkMount`), `agyLaunchEnv` and `wrapAgyLaunchInLoginNamespace` clear `PWD`/`OLDPWD` (leaving `PATH` untouched) so `/bin/sh` does not `stat` a stalled FUSE mount before executing `statusLine` or `title` commands, while `AGY_STATE_TITLE_SETTING` runs from `/` with `PATH=/usr/bin:/bin` and PID-scoped `.$$.tmp` atomic writes. (Claude Code 2.1.x performs an internal `realpath`/`stat` on its workspace `cwd` inside its own hook runner before spawning `statusLine`.) On POSIX, statusline process entrypoints (`<installRoot>/statusline.mjs`, direct `cliStatuslineEntrypoint`, and `piggercode statusline <provider>`) expand `~`-prefixed and rebase relative config/home/cache paths against initial `cwd` before `chdir('/')` to release any shared-mount working directory. Foreground statusline invocations render non-blockingly from stdin plus a host-local cached snapshot (`panel-snapshot-<provider>-<hash>.json`), failing open (`exit 0`, recording `statusline-last-error.json`) on missing payloads for `claude`/`agy` while failing fast (`exit 1`) for `codex` stdio MCP, skipping shared/network mounts in `gitInfo.ts` before touching `cwd`, and delegating bounded incremental transcript spend scans (`transcriptSpend.ts`, covering both `~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain`, and reading each root once by its real path, so a connected-account home whose `projects` or `sessions` directory links to the shared transcripts is not counted twice) and local repository checks to a lockfile-deduplicated detached `__refresh-panel-snapshot` worker running in `tmpdir()`.
 - Claude Code sends a payload without usage after `--resume`, and after a compaction until the next request (`current_usage`, `prompt_cache` or its `recache_tokens_if_cold` null; observed on Claude Code 2.1.337). For that payload the foreground Claude render reads the session transcript itself (`claudeTranscriptCache.ts`, not on shared/network mounts): backwards in chunks (`transcriptLines.ts`) to the last main-chain request and the most recent cache write, whose single TTL bucket gives the cache TTL, and, when a `compact_boundary` follows that request, forwards to the session's first request. The Context row then shows the bar as `n/a`, the context size (after a compaction `≈` the boundary's `postTokens` plus the first request), the cache countdown (last request + TTL) or `compacted`, and `rebuild ≈$…` priced as cache writes of that TTL; without a single-TTL write it shows the size only.
-- Codex terminal launches keep native sessions free of statusline `-c` overrides by registering `piggercode_statusline` in `$CODEX_HOME/config.toml` (`ensureCodexStatuslineConfigToml`), while embedded connected-account Codex sessions pass the equivalent `-c` overrides (`planCodexNativeTerminalLaunch`). `codexMcpServer.ts` serves Codex's single-row `ui://piggercode/statusline` UI tree over stdio MCP, and `codexScreen.ts` stops composer draft continuation scanning at the rendered statusline row.
+- Codex terminal launches keep native sessions free of statusline `-c` overrides by registering `piggercode_statusline` in `$CODEX_HOME/config.toml` (`ensureCodexStatuslineConfigToml`), while connected-account Codex sessions pass the equivalent `-c` overrides (`planCodexNativeTerminalLaunch`; their config.toml holds the same server switched off, see "Terminal sessions"). `codexMcpServer.ts` serves Codex's single-row `ui://piggercode/statusline` UI tree over stdio MCP.
 - `piggercode statusline setup` configures local `~/.claude/settings.json`, `~/.codex/config.toml`, and `~/.gemini/antigravity-cli/settings.json` to use the upgrade-safe launcher outside PiggerCode sessions (preserving user fields such as `padding` and `refreshInterval`), while `piggercode statusline repair` and daemon startup (`reconcileManagedStatuslineOnDaemonStart`) idempotently migrate legacy version-pinned PiggerCode statusline entries in place (preserving symlinks, JSONC comments, and TOML comments).
 - Terminal RPC attachment (`rpcHandlers.terminal.ts`) resolves `session_attach` directly in `tmpdir()` without probing or `realpath`-resolving workspace or shared-folder paths, guards `workspace_shell` and `happier_cli` paths with `checkSharedFolderPath`, bounds non-interactive `tmux` attach setup commands (`tmuxAttach.ts`), runs every `tmux` client from `/` with `PWD` stripped (`prepareTmuxClientProcess` across `TmuxUtilities.ts`, `tmuxAttach.ts`, and `probeAgyAccountUsage.ts`) so stalled `fuse.sshfs` mounts cannot block `tmux` clients or the single-threaded `tmux` server, silences `Logger` console output while a native-terminal child owns the TTY (`Logger.holdConsole` + `Logger.warnFile`), and escalates `SIGTERM` to `SIGKILL` after a grace window during CLI replacement/termination (`runNativeTerminalSession.ts`).
 - On servers with accepted shared-folder computers, `resolveTerminalSharedFoldersPrompt` (`sharedFoldersPromptBlocks.ts`) instructs native terminal sessions to run repository searches, git commands, builds, and tests over `ssh <computer>` (`shellServe.ts` / `shellLink.ts`) rather than scanning `fuse.sshfs` mounts locally: passed via `--append-system-prompt` for Claude Code, `-c developer_instructions=...` for Codex, and `~/.gemini/config/rules/piggercode-shared-folders.md` (`trigger: always_on`) synced in `agyNativeTerminal.ts` for Antigravity CLI.

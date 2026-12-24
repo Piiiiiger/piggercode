@@ -649,13 +649,14 @@ export async function notifyDaemonAgyAccountUsage(
 }
 
 /**
- * Both agy login routes wait for the daemon to read logins with agy when their readings are stale (one read
- * is at most `DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS`), so they outlast the default timeout. A
- * launch can wait for the machine's one-time namespace check and a read; a session request for up to two
- * reads in a row (its own login, then the others). A launch that gets no answer starts on the default login.
+ * Both agy login routes wait for the daemon to ask agy on the logins what it does not know or knows too old: which
+ * models they offer, and their limits (each at most `DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS`, on all logins
+ * at once), so they outlast the default timeout. A launch can wait for the machine's one-time namespace check, the
+ * models and the limits; a session request also for the limits of its own login before that. One read of room each. A
+ * launch that gets no answer starts on the default login.
  */
-const AGY_ACCOUNT_LAUNCH_TIMEOUT_MS = AGY_NAMESPACE_CHECK_TIMEOUT_MS + 2 * DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
-const AGY_ACCOUNT_SESSION_TIMEOUT_MS = AGY_NAMESPACE_CHECK_TIMEOUT_MS + 3 * DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
+const AGY_ACCOUNT_LAUNCH_TIMEOUT_MS = AGY_NAMESPACE_CHECK_TIMEOUT_MS + 3 * DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
+const AGY_ACCOUNT_SESSION_TIMEOUT_MS = AGY_NAMESPACE_CHECK_TIMEOUT_MS + 4 * DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
 
 export async function requestDaemonAgyLaunchAccount(
   request: AgyLaunchAccountRequestV1,

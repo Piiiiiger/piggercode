@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 import { normalizePermissionModeForAgent } from '@piggercode/agents';
 import {
   AGY_DEFAULT_ACCOUNT_ID,
-  readSpawnConfigOptionOverrideValue,
   type AgyAccountSessionRequestV1,
   type AgyAccountSessionResponseV1,
   type AgyAccountUsageReportV1,
@@ -21,13 +20,7 @@ import {
 } from '@/agent/auditDiscussion/materializeAuditPromptHook';
 import { resolveTerminalSharedFoldersPromptState } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
-import {
-  AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR,
-  AGY_LOGIN_LINK_ENV_VAR,
-  AGY_LOGIN_UID_ENV_VAR,
-  prepareAgyLoginMountPoints,
-  wrapAgyLaunchInLoginNamespace,
-} from '@/backends/agy/accounts/agyAccountNamespace';
+import { agyCommandOnLogin, prepareAgyLoginMountPoints } from '@/backends/agy/accounts/agyAccountNamespace';
 import { readAgyLoginEntry } from '@/backends/agy/accounts/agyAccountUsageOwner';
 import { isAgyHomeAdopted, resolveAgyAccountsDir } from '@/backends/agy/accounts/agyHomeAdoption';
 import { createAgyAccountUsageReporter } from '@/backends/agy/accounts/agyAccountUsageReporter';
@@ -35,7 +28,7 @@ import {
   readAgyAccountUsageFromStatus,
   type AgyAccountUsageReading,
 } from '@/backends/agy/accounts/readAgyAccountUsageFromStatus';
-import { hasAgyEffortSuffix, normalizeAgyReasoningEffort } from '@/backends/agy/models/agyModelEffort';
+import { planAgyModelRequest } from '@/backends/agy/models/agyModelEffort';
 import type { PermissionMode } from '@/api/types';
 import {
   notifyDaemonAgyAccountUsage,
@@ -59,6 +52,7 @@ import {
   createAgySessionSwitcher,
   type AgyChildPlan,
 } from './agyAccountSwitcher';
+import { hasAgyStartupQuestion } from './agyScreen';
 
 export { AGY_SILENT_AUTH_GRACE_MS };
 
@@ -267,6 +261,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
       // Once the real home joined the logins, its own login is no fallback: it may be one the person removed.
       const homeAdopted = await deps.isHomeAdopted();
       const fallbackAccount = homeAdopted ? null : { accountId: AGY_DEFAULT_ACCOUNT_ID, homeDir: null };
+      const { requiredModelId } = planAgyModelRequest(controls);
       let refusal: string | null = null;
       const chooseAccount = async (
         modelId: string | null,
@@ -274,6 +269,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         const choice = await deps.requestLaunchAccount({
           runnerKey,
           modelId,
+          ...(requiredModelId ? { requestedModelId: requiredModelId } : {}),
           ...(agyAccountAssignment ? { assignment: agyAccountAssignment } : {}),
         });
         if ('ok' in choice && choice.ok) {
@@ -310,27 +306,17 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         const stateDir = join(tmpdir(), `piggercode-agy-${randomUUID()}`);
         const statePath = join(stateDir, 'state.json');
         const extraDirArgs = audit ? [`--add-dir=${stateDir}`] : [];
-        const cli = { command: agy.command, args: [...agy.args, ...extraDirArgs, ...launch.args] };
-        const env = agyLaunchEnv(statePath, { directory, isNetworkMount });
+        const { cli, env } = agyCommandOnLogin({
+          accountHomeDir: plan.accountHomeDir,
+          linkPath: deps.resolveAccountLinkPath?.(plan.accountId) ?? null,
+          entry: plan.accountEntry ?? null,
+          cli: { command: agy.command, args: [...agy.args, ...extraDirArgs, ...launch.args] },
+          env: agyLaunchEnv(statePath, { directory, isNetworkMount }),
+          stripPwd: onNetworkMount,
+        });
         if (audit) {
           env.PIGGERCODE_AUDIT_PROMPT_FILE = audit.promptFilePath;
           env.PIGGERCODE_AUDIT_ENDPOINT_URL = audit.httpAuditUrl;
-        }
-        if (plan.accountHomeDir) {
-          env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR] = '1';
-          delete env.DBUS_SESSION_BUS_ADDRESS;
-        } else {
-          delete env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR];
-        }
-        if (plan.accountHomeDir && deps.resolveAccountLinkPath) {
-          env[AGY_LOGIN_LINK_ENV_VAR] = deps.resolveAccountLinkPath(plan.accountId);
-        } else {
-          delete env[AGY_LOGIN_LINK_ENV_VAR];
-        }
-        if (plan.accountHomeDir && plan.accountEntry) {
-          env[AGY_LOGIN_UID_ENV_VAR] = plan.accountEntry;
-        } else {
-          delete env[AGY_LOGIN_UID_ENV_VAR];
         }
         const checkTargetCurrent = async () => {
           if (plan.accountId === AGY_DEFAULT_ACCOUNT_ID) {
@@ -346,13 +332,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
           });
         };
         return {
-          cli: plan.accountHomeDir
-            ? wrapAgyLaunchInLoginNamespace({
-                accountHomeDir: plan.accountHomeDir,
-                cli,
-                ...(onNetworkMount ? { stripPwd: true } : {}),
-              })
-            : cli,
+          cli,
           env,
           beforeStart: async () => {
             await checkTargetCurrent();
@@ -381,6 +361,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
               statePath,
               conversationIndexPath: agyConversationIndexPath(),
               initialConversationId: launch.conversationId,
+              pane,
               reportActivity,
               reportAccountUsage: createAgyAccountUsageReporter({
                 send: (report) => deps.sendUsage({
@@ -392,6 +373,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
                 }),
               }),
               onState: plan.hooks.onState,
+              onFollowed: plan.hooks.onFollowed,
               onAuthenticating: plan.hooks.onAuthenticating,
               authenticatingCounts: plan.accountId === AGY_DEFAULT_ACCOUNT_ID,
               onStarted: () => {
@@ -410,6 +392,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
       const { switcher, firstChildHooks } = createAgySessionSwitcher({
         runnerKey,
         launchModelId: controls.modelId,
+        requestedModelId: requiredModelId,
         initialAccount: account,
         initialConversationId: resume,
         initialFirstPrompt: firstPrompt,
@@ -465,13 +448,6 @@ export function planAgyNativeTerminalLaunch(params: Readonly<{
   controls: NativeTerminalControls;
   statusLineCommand?: string | null;
 }>): Readonly<{ conversationId: string | null; args: string[] }> {
-  const rawModelId = params.controls.modelId?.trim() ?? '';
-  const modelId = rawModelId && rawModelId !== 'default' ? rawModelId : '';
-  const reasoningEffort = modelId && !hasAgyEffortSuffix(modelId)
-    ? normalizeAgyReasoningEffort(
-      readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'reasoning_effort'),
-    )
-    : null;
   const resume = params.resumeConversationId?.trim() ?? '';
   const sessionSettings = params.statusLineCommand
     ? JSON.stringify({
@@ -488,8 +464,7 @@ export function planAgyNativeTerminalLaunch(params: Readonly<{
   // gets a warning and a new conversation with the prompt.
   const args = [
     `--settings=${sessionSettings}`,
-    ...(modelId ? [`--model=${modelId}`] : []),
-    ...(reasoningEffort ? [`--effort=${reasoningEffort}`] : []),
+    ...planAgyModelRequest(params.controls).args,
     ...agyPermissionArgs(params.controls.permissionMode ?? 'default'),
     ...(resume ? [`--conversation=${resume}`] : []),
     ...(params.firstPrompt ? [`--prompt-interactive=${params.firstPrompt}`] : []),
@@ -616,7 +591,8 @@ function createAgyConversationTitleReader(indexPath: string): Readonly<{
  * Records which conversation the terminal's agy shows (`agySessionId`, so reopening resumes it), names
  * the session after it, and reports what agy shows, all from the state its title command keeps (one
  * file per session, so two terminals in one folder never take each other's conversation). Conversation
- * switches inside the terminal (`/clear`, `/resume`) and renames come through the same state. Returns how
+ * switches inside the terminal (`/clear`, `/resume`) and renames come through the same state. A question agy asks before
+ * its main screen (whether to trust the folder) changes nothing there, so until then the screen is read too. Returns how
  * to stop; stopping reads the state once more, so a switch in agy's last second is still recorded.
  */
 export function followAgyConversation(params: Readonly<{
@@ -626,11 +602,15 @@ export function followAgyConversation(params: Readonly<{
   conversationIndexPath: string;
   /** The conversation the terminal reopened, already recorded on the session. */
   initialConversationId: string | null;
+  /** The pane agy runs in; without one (outside tmux) no question before its main screen is reported. */
+  pane?: Pick<OwnTerminalPane, 'readScreen'> | null;
   reportActivity?: (activity: NativeTerminalActivity) => void;
   /** Gets the account's limits each time agy writes them. */
   reportAccountUsage?: (reading: AgyAccountUsageReading) => void;
   /** Gets what agy's state says each time agy writes it. */
   onState?: (fields: AgyStateFields) => void;
+  /** Gets how to have the state read right away, for who has to know what it says now. */
+  onFollowed?: (readState: () => Promise<void>) => void;
   /**
    * Called once, when agy first writes a state past `initializing` (and past `authenticating`, unless
    * `authenticatingCounts`): it started. A login that has to be signed in shows `authenticating` and never starts.
@@ -667,6 +647,8 @@ export function followAgyConversation(params: Readonly<{
   let authenticatingReported = false;
   let currentAgentState: string | null = null;
   let authenticatingSinceMs: number | null = null;
+  let mainScreenShown = false;
+  let startupQuestionShown = false;
   let stopped = false;
 
   const checkAuthenticating = (report: boolean): void => {
@@ -689,6 +671,20 @@ export function followAgyConversation(params: Readonly<{
     if (unknownReported) return;
     unknownReported = true;
     params.reportActivity?.({ kind: 'unknown' });
+  };
+
+  const setStartupQuestion = (isShown: boolean): void => {
+    if (startupQuestionShown === isShown) return;
+    startupQuestionShown = isShown;
+    unknownReported = false;
+    // Answered: nothing waits any more, and no turn has ended.
+    params.reportActivity?.(isShown ? { kind: 'waiting', on: 'question', atStartup: true } : { kind: 'idle' });
+  };
+  const readStartupQuestion = async (): Promise<void> => {
+    const screen = await params.pane?.readScreen() ?? null;
+    if (screen === null || stopped) return;
+    setStartupQuestion(hasAgyStartupQuestion(screen));
+    if (!startupQuestionShown) reportUnknown();
   };
 
   const write = async (target: NonNullable<typeof shown>): Promise<void> => {
@@ -765,6 +761,10 @@ export function followAgyConversation(params: Readonly<{
         }
       }
       checkAuthenticating(report);
+      if (currentAgentState !== 'initializing') {
+        if (report) setStartupQuestion(false);
+        if (currentAgentState !== null && currentAgentState !== 'authenticating') mainScreenShown = true;
+      }
       params.onState?.(stateFields);
       const accountUsage = readAgyAccountUsageFromStatus(state);
       if (accountUsage) params.reportAccountUsage?.(accountUsage);
@@ -776,7 +776,7 @@ export function followAgyConversation(params: Readonly<{
         reportUnknown();
       }
       const fields = state && typeof state === 'object' ? state as Record<string, unknown> : {};
-      // Empty only while agy signs in: it opens a conversation as it starts, before any prompt.
+      // Empty while agy signs in and while it goes to another conversation (`/resume`): the one before stays recorded.
       const conversationId = typeof fields.conversation_id === 'string' ? fields.conversation_id.trim() : '';
       if (conversationId) {
         stateConversationId = conversationId;
@@ -786,6 +786,7 @@ export function followAgyConversation(params: Readonly<{
     } else {
       checkAuthenticating(report);
     }
+    if (report && !mainScreenShown && currentAgentState === 'initializing') await readStartupQuestion();
     if (stateConversationId) {
       // agy names a conversation some seconds after its first turn, with no state change to tell: ask its
       // index at every read.
@@ -794,22 +795,27 @@ export function followAgyConversation(params: Readonly<{
     if (record) recordShown();
   };
 
-  let running: Promise<void> | null = null;
+  // One read after another: an older state never replaces a newer one.
+  let running: Promise<void> = Promise.resolve();
+  const readNext = (): Promise<void> => {
+    running = running
+      .then(() => (stopped ? undefined : read({ report: true, record: true })))
+      .catch((error) => {
+        logger.debug('[agy-terminal] Could not follow the agy conversation', error);
+      });
+    return running;
+  };
   let timer: NodeJS.Timeout | null = null;
   const schedule = (delayMs: number) => {
     timer = setTimeout(() => {
-      running = read({ report: true, record: true })
-        .catch((error) => {
-          logger.debug('[agy-terminal] Could not follow the agy conversation', error);
-        })
-        .finally(() => {
-          running = null;
-          if (!stopped) schedule(params.intervalMs ?? STATE_READ_INTERVAL_MS);
-        });
+      void readNext().then(() => {
+        if (!stopped) schedule(params.intervalMs ?? STATE_READ_INTERVAL_MS);
+      });
     }, delayMs);
     timer.unref?.();
   };
   schedule(0);
+  params.onFollowed?.(readNext);
 
   return async () => {
     stopped = true;

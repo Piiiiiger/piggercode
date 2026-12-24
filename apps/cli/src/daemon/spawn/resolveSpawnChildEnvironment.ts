@@ -166,6 +166,12 @@ export async function resolveSpawnChildEnvironment(params: {
     const validationContext = {
       directory: params.options.directory,
       environmentVariables: { ...params.processEnv, ...extraEnv },
+      ...(explicitResumeId === null && !params.options.existingSessionId?.trim() ? {
+        newSession: {
+          modelId: params.options.modelId,
+          configOptionOverrides: params.options.sessionConfigOptionOverrides,
+        },
+      } : {}),
     };
     const validation = await params.daemonSpawnHooks.validateSpawn({
       experimentalCodexAcp: effectiveExperimentalCodexAcp,

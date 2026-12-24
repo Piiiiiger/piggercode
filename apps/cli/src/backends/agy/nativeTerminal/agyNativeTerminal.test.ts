@@ -9,6 +9,7 @@ import type { NativeTerminalActivity } from '@/terminal/nativeTerminal/nativeTer
 import { fakeServerSession, NO_CONTROLS } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
 import { openSqliteDatabaseSync } from '@/utils/sqlite/sqliteSync';
 
+import { AGY_TRUST_SCREEN } from './__fixtures__/agyScreens';
 import {
   AGY_STATE_FILE_ENV_VAR,
   createAgyNativeTerminal,
@@ -319,6 +320,54 @@ describe('followAgyConversation', () => {
     }
   });
 
+  it('says when agy asks something before its main screen, and that it is answered, on every login', async () => {
+    const WAITING = { kind: 'waiting', on: 'question', atStartup: true };
+    for (const authenticatingCounts of [true, false]) {
+      const statePath = join(await tempDir(), 'state.json');
+      const reported: NativeTerminalActivity[] = [];
+      const pane = { screen: '' as string | null };
+      const stop = followAgyConversation({
+        session: fakeServerSession().session,
+        statePath,
+        conversationIndexPath: noIndex(statePath),
+        initialConversationId: null,
+        authenticatingCounts,
+        pane: { readScreen: async () => pane.screen },
+        reportActivity: (activity) => reported.push(activity),
+        intervalMs: 5,
+      });
+      try {
+        await showState(statePath, { conversation_id: '', agent_state: 'authenticating' });
+        await vi.waitFor(() => expect(reported).toEqual([{ kind: 'unknown' }]));
+        await showState(statePath, { conversation_id: '', agent_state: 'initializing' });
+        // agy's state does not change for the question, only its screen does.
+        pane.screen = AGY_TRUST_SCREEN;
+        await vi.waitFor(() => expect(reported.at(-1)).toEqual(WAITING));
+        pane.screen = null;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(reported.at(-1)).toEqual(WAITING);
+        // Answered while agy still starts: nothing waits, and agy does not count as unused yet.
+        pane.screen = 'Loading';
+        await vi.waitFor(() => expect(reported.slice(-3)).toEqual([WAITING, { kind: 'idle' }, { kind: 'unknown' }]));
+
+        pane.screen = AGY_TRUST_SCREEN;
+        await vi.waitFor(() => expect(reported.at(-1)).toEqual(WAITING));
+        await showState(statePath, { conversation_id: '', agent_state: 'authenticating', step: 2 });
+        await vi.waitFor(() => expect(reported.slice(-3)).toEqual([WAITING, { kind: 'idle' }, { kind: 'unknown' }]));
+
+        // A list the user opens later looks the same and is theirs.
+        await showState(statePath, { conversation_id: FIRST, agent_state: 'idle' });
+        await vi.waitFor(() => expect(reported.at(-1)).toEqual({ kind: 'idle' }));
+        await showState(statePath, { conversation_id: FIRST, agent_state: 'initializing' });
+        await vi.waitFor(() => expect(reported.at(-1)).toEqual({ kind: 'unknown' }));
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(reported.at(-1)).toEqual({ kind: 'unknown' });
+      } finally {
+        await stop();
+      }
+    }
+  });
+
   it('names the session after the title agy gives the conversation in its index, which no state change brings', async () => {
     const dir = await tempDir();
     const statePath = join(dir, 'state.json');
@@ -535,7 +584,9 @@ describe('agy native terminal launch on a login', () => {
     const launch = await provider.planLaunch({ ...planArgs, controls: { ...NO_CONTROLS, modelId: 'gemini-4-neon-high' } });
     expect(launch.cli.command).toBe('/opt/agy');
     expect(launch.cli.args).toContain('--model=gemini-4-neon-high');
-    expect(deps.requestLaunchAccount).toHaveBeenCalledWith({ runnerKey: expect.any(String), modelId: 'gemini-4-neon-high' });
+    expect(deps.requestLaunchAccount).toHaveBeenCalledWith({
+      runnerKey: expect.any(String), modelId: 'gemini-4-neon-high', requestedModelId: 'gemini-4-neon-high',
+    });
     expect(launch.switcher).toBeDefined();
   });
 
@@ -654,7 +705,9 @@ describe('agy native terminal launch on a login', () => {
       requestLaunchAccount: vi.fn(async () => ({ ok: true as const, accountId: 'a', accountHomeDir: '/logins/a', accountEntry: 'uid-a', unavailable: [] })),
       createPane: () => ({
         readScreen: async () => signInFrameZero,
-        typeLine: async () => true,
+        typeLine: async () => ({ success: true }),
+        pressEscape: async () => true,
+        clear: async () => true,
       }),
     });
     const launch = await provider.planLaunch(planArgs);
@@ -683,6 +736,43 @@ describe('agy native terminal launch on a login', () => {
       await stopSwitcher();
       await rm(statePath.replace(/state\.json$/, ''), { recursive: true, force: true });
     }
+  });
+});
+
+describe('followAgyConversation read on demand', () => {
+  it('reads the state anew when it is asked for, never taking an older one after it', async () => {
+    const statePath = join(await tempDir(), 'state.json');
+    const stateOf = (conversationId: string) => JSON.stringify({ agent_state: 'idle', conversation_id: conversationId });
+    let state = stateOf(FIRST);
+    let release: () => void = () => undefined;
+    const reads: string[] = [];
+    const shown: Array<string | null> = [];
+    let readNow: (() => Promise<void>) | undefined;
+    const stop = followAgyConversation({
+      session: fakeServerSession().session,
+      statePath,
+      conversationIndexPath: noIndex(statePath),
+      initialConversationId: null,
+      onState: (fields) => shown.push(fields.conversationId),
+      onFollowed: (read) => { readNow = read; },
+      // The first read is slow: it answers with what the file held when it began.
+      readState: async () => {
+        const content = state;
+        reads.push(content);
+        if (reads.length === 1) await new Promise<void>((resolve) => { release = resolve; });
+        return content;
+      },
+      intervalMs: 60_000,
+    });
+    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    state = stateOf(NEXT);
+    const asked = readNow!();
+    release();
+    await asked;
+    expect(shown).toEqual([FIRST, NEXT]);
+    await stop();
+    await readNow!();
+    expect(shown).toEqual([FIRST, NEXT]);
   });
 });
 

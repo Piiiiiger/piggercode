@@ -1,14 +1,12 @@
 import { existsSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 import type { TerminalControlCapture } from '@piggercode/agents';
 import { readSpawnConfigOptionOverrideValue, type TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
-import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
 import { AUDIT_SETTLED_DISCUSSION_RULES } from '@/agent/auditDiscussion/auditPrompts';
 import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
-import { collectCodexSessionRolloutFiles } from '@/backends/codex/directSessions/collectCodexSessionRolloutFiles';
-import { readCodexSessionMetaFromRollout } from '@/backends/codex/localControl/rolloutDiscovery';
+import { addCodexSessionMcpServers, CODEX_AUDIT_MCP_SERVER_NAME } from '@/backends/codex/utils/codexSessionMcpServers';
 import { resolveCodexCliPermissionArgs } from '@/backends/codex/utils/permissionModePolicy';
 import { resolveConfiguredCodexHome } from '@/backends/codex/utils/resolveConfiguredCodexHome';
 import { sendDaemonTerminalAccountSession } from '@/daemon/controlClient';
@@ -22,18 +20,16 @@ import {
   stripInheritedConnectedServiceEnvironment,
 } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
 import { PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR } from '@/daemon/spawn/spawnExplicitEnvKeysMarker';
-import { TmuxUtilities } from '@/integrations/tmux';
 import { requireProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
-import { createJsonlFileTail } from '@/terminal/nativeTerminal/jsonlFileTail';
-import type { NativeTerminalActivity } from '@/terminal/nativeTerminal/nativeTerminalActivityReporter';
 import { createOwnTerminalPane } from '@/terminal/nativeTerminal/ownTerminalPane';
 import type { NativeTerminalControls, NativeTerminalProvider } from '@/terminal/nativeTerminal/runNativeTerminal';
-import type { NativeTerminalCliSpec, NativeTerminalSessionClient } from '@/terminal/nativeTerminal/runNativeTerminalSession';
+import type { NativeTerminalCliSpec } from '@/terminal/nativeTerminal/runNativeTerminalSession';
 import {
   createTerminalConnectedAccountSwitcher,
   type TerminalChildPlan,
   type TerminalScreenInspection,
 } from '@/terminal/nativeTerminal/terminalConnectedAccountSwitcher';
+import { CODEX_STATUSLINE_MCP_SERVER_NAME } from '@/terminal/statusline/codexMcpServerName';
 import {
   buildCodexStatuslineOverrideArgs,
   ensureCodexStatuslineConfigToml,
@@ -43,11 +39,9 @@ import {
 import { logger } from '@/ui/logger';
 import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSessionDetectionEnv';
 
-import { isCodexScreenStarted, readCodexInputBox, readCodexLimitNotices } from './codexScreen';
-
-/** How often the session reads the terminal's window title (one tmux call). */
-const FOLLOW_INTERVAL_MS = 3_000;
-const STARTUP_POLL_MS = 500;
+import { watchCodexFolderTrust } from './codexFolderTrust';
+import { readCodexInputBox } from './codexScreen';
+import { CODEX_WINDOW_TITLE_OVERRIDE, followCodexTerminal } from './codexTerminalFollower';
 
 const CODEX_SUBSCRIPTION_STRIPPED_ENV_KEYS = [
   'OPENAI_API_KEY',
@@ -76,13 +70,9 @@ export function codexNativeTerminalEnv(params: Readonly<{
 }
 
 export function inspectCodexTerminalScreen(capture: TerminalControlCapture): TerminalScreenInspection {
-  const raw = capture.styledText || capture.text;
-  const composer = readCodexInputBox(raw);
-  return {
-    composer,
-    nonLimitOverlayOpen: composer !== 'empty',
-    limitNotices: readCodexLimitNotices(raw),
-  };
+  const composer = readCodexInputBox(capture.styledText || capture.text);
+  // That a turn was refused is told by the conversation's own file (`onLimitHit`).
+  return { composer, nonLimitOverlayOpen: composer !== 'empty', limitNotices: [] };
 }
 
 function captureInitialConnectedEnv(sourceEnv: NodeJS.ProcessEnv): Readonly<{
@@ -138,9 +128,10 @@ export const codexNativeTerminal: NativeTerminalProvider = {
       }
       activeChildEnv = env;
       const codexHome = resolveConfiguredCodexHome(env);
+      const promptToEnter = plan.conversationId && pane ? plan.firstPrompt : null;
       const launch = planCodexNativeTerminalLaunch({
         resumeThreadId: plan.conversationId,
-        firstPrompt: plan.firstPrompt,
+        firstPrompt: promptToEnter ? null : plan.firstPrompt,
         controls,
         accountLogin,
         statuslineProvider,
@@ -150,88 +141,58 @@ export const codexNativeTerminal: NativeTerminalProvider = {
       if (launch.threadId) {
         plan.hooks.onConversationId?.(launch.threadId);
       }
+      const { commitBeforeSpawn } = plan;
+      let paneWasEmptied = true;
+      let rememberFolderTrust: () => Promise<void> = async () => undefined;
 
       return {
         cli: { command: codex.command, args: [...codex.args, ...launch.args] },
         env,
         beforeStart: async () => {
-          if (!accountLogin && statuslineProvider) {
+          if (accountLogin) {
+            rememberFolderTrust = await watchCodexFolderTrust({ accountCodexHome: codexHome, directory });
+          } else if (statuslineProvider) {
             ensureCodexStatuslineConfigToml(codexHome, statuslineProvider);
           }
+          await addCodexSessionMcpServers(codexHome, [
+            ...(childAudit ? [CODEX_AUDIT_MCP_SERVER_NAME] : []),
+            ...(accountLogin && statuslineProvider ? [CODEX_STATUSLINE_MCP_SERVER_NAME] : []),
+          ]);
         },
-        ...(plan.commitBeforeSpawn ? { beforeSpawn: plan.commitBeforeSpawn } : {}),
+        ...(commitBeforeSpawn
+          ? {
+              beforeSpawn: async () => {
+                await commitBeforeSpawn();
+                // The last Codex left its screen and its title, which say nothing about the next one.
+                paneWasEmptied = await pane?.clear().catch(() => false) ?? true;
+                if (!paneWasEmptied) logger.infoFile('[codex-terminal] Could not empty the terminal for the next Codex: only its own title will tell that it started');
+              },
+            }
+          : {}),
         follow: ({ session, childPid, reportActivity, reportStarted }) => {
           plan.hooks.onChildPid?.(childPid);
-          let startedMarked = false;
-          let idleSeededFromScreen = false;
-          const markStarted = () => {
-            if (startedMarked) return;
-            startedMarked = true;
-            reportStarted();
-            plan.hooks.onStarted();
-          };
-
-          let startupTimer: NodeJS.Timeout | null = null;
-          let startupStopped = false;
-          const pollStartupScreen = async () => {
-            if (startupStopped || startedMarked || !pane) return;
-            const screen = await pane.readScreen().catch(() => null);
-            if (startupStopped || startedMarked) return;
-            if (screen && isCodexScreenStarted(screen)) {
-              markStarted();
-              if (!idleSeededFromScreen && readCodexInputBox(screen) !== 'unknown') {
-                idleSeededFromScreen = true;
-                plan.hooks.onActivity({ kind: 'idle' });
-              }
-              return;
-            }
-            startupTimer = setTimeout(() => void pollStartupScreen(), STARTUP_POLL_MS);
-            startupTimer.unref?.();
-          };
-          void pollStartupScreen();
-
-          const stopThread = followCodexThread({
+          return followCodexTerminal({
             session,
             codexHome,
-            directory,
             initialThreadId: launch.threadId,
+            promptToEnter,
+            // A Codex after the first one goes on with what the account switcher says.
+            isPromptFromUser: plan.childEpoch === 1,
+            pane,
+            paneWasEmptied,
+            isSwitchInProgress: () => plan.isSwitchInProgress?.() ?? false,
             reportActivity: (activity) => {
               reportActivity(activity);
-              if (activity.kind !== 'unknown' || !pane) {
-                plan.hooks.onActivity(activity);
-                return;
-              }
-              void pane.readScreen()
-                .then((screen) => {
-                  if (startupStopped) return;
-                  if (screen === null) {
-                    plan.hooks.onActivity({ kind: 'unknown' });
-                    return;
-                  }
-                  if (/\besc to interrupt\b/i.test(screen)) {
-                    plan.hooks.onActivity({ kind: 'working' });
-                  } else if (readCodexInputBox(screen) !== 'unknown') {
-                    plan.hooks.onActivity({ kind: 'idle' });
-                  } else {
-                    plan.hooks.onActivity({ kind: 'unknown' });
-                  }
-                })
-                .catch(() => {
-                  plan.hooks.onActivity({ kind: 'unknown' });
-                });
+              plan.hooks.onActivity(activity);
             },
-            onThreadId: (threadId) => {
-              plan.hooks.onConversationId?.(threadId);
-              markStarted();
+            onConversationId: (threadId) => plan.hooks.onConversationId?.(threadId),
+            onLimitHit: (atMs) => plan.hooks.onLimitHit?.(atMs),
+            onStarted: () => {
+              reportStarted();
+              plan.hooks.onStarted();
             },
-            onDefiniteCodexTitle: markStarted,
+            onMainScreen: () => void rememberFolderTrust(),
           });
-
-          return async () => {
-            startupStopped = true;
-            if (startupTimer) clearTimeout(startupTimer);
-            await stopThread();
-          };
         },
       };
     };
@@ -245,6 +206,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
       initialAssignment: terminalAccountAssignment ?? null,
       pane,
       inspectScreen: inspectCodexTerminalScreen,
+      drawsInputBoxFirst: true,
       doesTranscriptExist: (_selection, conversationId) => {
         if (!conversationId) return false;
         const codexHome = resolveConfiguredCodexHome(activeChildEnv);
@@ -302,24 +264,27 @@ function buildCodexAuditOverrideArgs(audit: CodexNativeTerminalAuditLaunchConfig
     ...(audit.mcpBridgeEnv ?? {}),
     PIGGERCODE_MCP_REMOTE_BRIDGE_CONFIG_FILE: audit.mcpBridgeConfigFilePath,
   };
+  const server = `mcp_servers.${CODEX_AUDIT_MCP_SERVER_NAME}`;
   const args: string[] = [
     '-c',
-    `mcp_servers.piggercode.command=${JSON.stringify(audit.mcpBridgeCommand)}`,
+    `${server}.enabled=true`,
     '-c',
-    `mcp_servers.piggercode.args=${JSON.stringify([...audit.mcpBridgeArgs])}`,
+    `${server}.command=${JSON.stringify(audit.mcpBridgeCommand)}`,
+    '-c',
+    `${server}.args=${JSON.stringify([...audit.mcpBridgeArgs])}`,
   ];
   for (const [key, value] of Object.entries(bridgeEnv)) {
-    args.push('-c', `mcp_servers.piggercode.env.${key}=${JSON.stringify(value)}`);
+    args.push('-c', `${server}.env.${key}=${JSON.stringify(value)}`);
   }
   for (const toolName of CODEX_AUTO_APPROVED_AUDIT_TOOLS) {
-    args.push('-c', `mcp_servers.piggercode.tools.${toolName}.approval_mode="approve"`);
+    args.push('-c', `${server}.tools.${toolName}.approval_mode="approve"`);
   }
   return args;
 }
 
 export function planCodexNativeTerminalLaunch(params: Readonly<{
   resumeThreadId: string | null;
-  /** Typed in the new-session screen; after `--` so text that starts with a dash stays text. */
+  /** Typed in the new-session screen, or what a reopened conversation goes on with; after `--` so text that starts with a dash stays text. */
   firstPrompt: string | null;
   controls: NativeTerminalControls;
   /** The session runs with a connected account's own Codex home (not the machine's native login). */
@@ -337,6 +302,7 @@ export function planCodexNativeTerminalLaunch(params: Readonly<{
 
   const choices = [
     '--no-alt-screen',
+    '-c', CODEX_WINDOW_TITLE_OVERRIDE,
     ...codexControlArgs(params.controls),
     ...(params.audit ? buildCodexAuditOverrideArgs(params.audit) : []),
     ...(combinedDeveloperInstructions
@@ -350,9 +316,11 @@ export function planCodexNativeTerminalLaunch(params: Readonly<{
         ]
       : []),
   ];
-  const resume = params.resumeThreadId?.trim() ?? '';
-  if (resume) return { threadId: resume, args: [...choices, 'resume', resume] };
-  return { threadId: null, args: [...choices, ...(params.firstPrompt ? ['--', params.firstPrompt] : [])] };
+  const resume = params.resumeThreadId?.trim() || null;
+  return {
+    threadId: resume,
+    args: [...choices, ...(resume ? ['resume', resume] : []), ...(params.firstPrompt ? ['--', params.firstPrompt] : [])],
+  };
 }
 
 function codexControlArgs(controls: NativeTerminalControls): string[] {
@@ -366,162 +334,4 @@ function codexControlArgs(controls: NativeTerminalControls): string[] {
     args.push('-c', 'service_tier="fast"');
   }
   return args;
-}
-
-export function followCodexThread(params: Readonly<{
-  session: NativeTerminalSessionClient;
-  codexHome: string;
-  /** The session's folder, where Codex runs. */
-  directory: string;
-  /** The conversation the terminal reopened, already recorded on the session. */
-  initialThreadId: string | null;
-  /** Told what Codex shows (working, waiting for an approval, idle), from the same window title. */
-  reportActivity?: (activity: NativeTerminalActivity) => void;
-  onThreadId?: (threadId: string) => void;
-  onDefiniteCodexTitle?: () => void;
-  readWindowTitle?: () => Promise<string | null>;
-  intervalMs?: number;
-}>): () => Promise<void> {
-  const { session } = params;
-  const readWindowTitle = params.readWindowTitle ?? readTmuxPaneTitle;
-  const threads = createCodexThreadIndex(params.codexHome);
-  const folderName = basename(params.directory);
-  let threadId = params.initialThreadId;
-  let recordedThreadId = params.initialThreadId;
-  let recordedTitle: string | null = null;
-
-  const look = async (): Promise<void> => {
-    const shown = readCodexWindowTitle(await readWindowTitle(), folderName);
-    params.reportActivity?.(shown.activity ?? { kind: 'unknown' });
-    if (
-      shown.conversationTitle !== null
-      || (shown.activity !== null && shown.activity.kind !== 'idle')
-    ) {
-      params.onDefiniteCodexTitle?.();
-    }
-    const title = shown.conversationTitle;
-    if (!title) return;
-    const shownThreadId = await threads.find({ title, directory: params.directory, current: threadId });
-    if (!shownThreadId) return;
-    if (shownThreadId !== threadId) recordedTitle = null;
-    threadId = shownThreadId;
-    params.onThreadId?.(shownThreadId);
-    if (shownThreadId !== recordedThreadId) {
-      await session.updateMetadata((metadata) => ({ ...metadata, codexSessionId: shownThreadId }));
-      recordedThreadId = shownThreadId;
-    }
-    if (title === recordedTitle) return;
-    await session.updateMetadata((metadata) => applyProviderSessionInfoUpdate({
-      metadata,
-      provider: 'codex',
-      sessionId: shownThreadId,
-      observedAt: Date.now(),
-      update: { title },
-      titlePolicy: 'follow',
-    }));
-    recordedTitle = title;
-  };
-
-  let stopped = false;
-  let running: Promise<void> | null = null;
-  let timer: NodeJS.Timeout | null = null;
-  const schedule = () => {
-    timer = setTimeout(() => {
-      running = look()
-        .catch((error) => {
-          logger.debug('[codex-terminal] Could not follow the Codex conversation', error);
-        })
-        .finally(() => {
-          running = null;
-          if (!stopped) schedule();
-        });
-    }, params.intervalMs ?? FOLLOW_INTERVAL_MS);
-    timer.unref?.();
-  };
-  schedule();
-
-  return async () => {
-    stopped = true;
-    if (timer) clearTimeout(timer);
-    await running;
-  };
-}
-
-const CODEX_WORKING_PREFIX = /^[\u2800-\u28ff] /;
-const CODEX_ACTION_REQUIRED_PREFIX = /^\[ [.!] \] Action Required(?: \| |$)/;
-
-export function readCodexWindowTitle(windowTitle: string | null, folderName: string): Readonly<{
-  activity: NativeTerminalActivity | null;
-  conversationTitle: string | null;
-}> {
-  const shown = windowTitle?.trim() ?? '';
-  if (!shown || !folderName) return { activity: null, conversationTitle: null };
-  let rest = shown;
-  let activity: NativeTerminalActivity = { kind: 'idle' };
-  if (CODEX_ACTION_REQUIRED_PREFIX.test(rest)) {
-    activity = { kind: 'waiting', on: 'permission' };
-    rest = rest.replace(CODEX_ACTION_REQUIRED_PREFIX, '');
-  } else if (CODEX_WORKING_PREFIX.test(rest)) {
-    activity = { kind: 'working' };
-    rest = rest.replace(CODEX_WORKING_PREFIX, '');
-  }
-  const suffix = ` | ${folderName}`;
-  if (rest === folderName || rest === '') return { activity, conversationTitle: null };
-  if (!rest.endsWith(suffix)) return { activity: null, conversationTitle: null };
-  return { activity, conversationTitle: rest.slice(0, -suffix.length).trim() || null };
-}
-
-async function readTmuxPaneTitle(): Promise<string | null> {
-  const pane = process.env.TMUX_PANE;
-  if (!pane || !process.env.TMUX) return null;
-  const result = await new TmuxUtilities().executeTmuxCommand(['display-message', '-p', '-t', pane, '#{pane_title}']);
-  return result?.returncode === 0 ? result.stdout.replace(/\r?\n$/, '') : null;
-}
-
-function createCodexThreadIndex(codexHome: string) {
-  const tail = createJsonlFileTail(join(codexHome, 'session_index.jsonl'));
-  const names = new Map<string, string>();
-  const folders = new Map<string, string>();
-
-  const folderOf = async (threadId: string): Promise<string | null> => {
-    const known = folders.get(threadId);
-    if (known) return known;
-    for (const rollout of await collectCodexSessionRolloutFiles({ codexHome, remoteSessionId: threadId })) {
-      const cwd = (await readCodexSessionMetaFromRollout(rollout.filePath))?.cwd;
-      if (typeof cwd === 'string' && cwd.trim()) {
-        folders.set(threadId, cwd.trim());
-        return cwd.trim();
-      }
-    }
-    return null;
-  };
-  const lastWrittenAt = async (threadId: string): Promise<number> => {
-    const rollouts = await collectCodexSessionRolloutFiles({ codexHome, remoteSessionId: threadId });
-    return Math.max(0, ...rollouts.map((rollout) => rollout.mtimeMs));
-  };
-
-  return {
-    find: async (params: Readonly<{ title: string; directory: string; current: string | null }>): Promise<string | null> => {
-      await tail.readNew((value) => {
-        if (!value || typeof value !== 'object') return;
-        const record = value as Record<string, unknown>;
-        if (typeof record.id !== 'string' || typeof record.thread_name !== 'string') return;
-        names.set(record.id, record.thread_name.trim());
-      });
-      const inFolder: string[] = [];
-      for (const [candidate, name] of names) {
-        if (name === params.title && sameFolder(await folderOf(candidate), params.directory)) inFolder.push(candidate);
-      }
-      if (params.current && inFolder.includes(params.current)) return params.current;
-      if (inFolder.length <= 1) return inFolder[0] ?? null;
-      const written = await Promise.all(inFolder.map(async (candidate) => ({ candidate, at: await lastWrittenAt(candidate) })));
-      return written.sort((a, b) => b.at - a.at)[0]!.candidate;
-    },
-  };
-}
-
-function sameFolder(a: string | null, b: string): boolean {
-  if (!a) return false;
-  const trim = (path: string) => path.replace(/[\\/]+$/, '') || path;
-  return trim(a) === trim(b);
 }

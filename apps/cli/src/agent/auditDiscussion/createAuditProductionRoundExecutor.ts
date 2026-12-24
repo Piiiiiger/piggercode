@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import {
@@ -9,14 +8,10 @@ import {
 } from '@piggercode/protocol';
 import { prepareExecutionRunConnectedServices } from '@/agent/executionRuns/runtime/prepareExecutionRunConnectedServices';
 import { runEphemeralExecutionRunTextPrompt } from '@/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt';
-import { isAgyHomeAdopted, resolveAgyAccountsDir } from '@/backends/agy/accounts/agyHomeAdoption';
-import { createAgyAccountUsageOwner } from '@/backends/agy/accounts/agyAccountUsageOwner';
+import { AGY_LOGIN_MODELS_MAX_AGE_MS } from '@/backends/agy/accounts/agyLoginModels';
+import { agyMachineAccounts } from '@/backends/agy/accounts/agyMachineAccounts';
 import { PIGGERCODE_AGY_LOGIN_HOME_ENV_VAR } from '@/backends/agy/executionRuns/agyExecutionRunIsolation';
-import { expandAgyModelEffortVariants } from '@/backends/agy/models/agyModelEffort';
-import { probeAgentModelsBestEffort } from '@/capabilities/probes/agentModelsProbe';
-import { configuration } from '@/configuration';
 import type { Credentials } from '@/persistence';
-import { resolveProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
 
 import type { AuditRoundExecutor } from './AuditDiscussionService';
 import {
@@ -49,21 +44,22 @@ export function createAuditProductionRoundExecutor(params: Readonly<{
     return known.length > 0 ? Math.max(...known) : null;
   };
 
-  const agyAccountsDir = resolveAgyAccountsDir();
-  const agyUsageOwner = createAgyAccountUsageOwner({
-    storePath: join(configuration.activeServerDir, 'agy-account-usage.json'),
-    defaultHomeDir: homedir(),
-    accountsDir: agyAccountsDir,
-    isAgyInstalled: () => resolveProviderCliLaunchSpec('agy', { processEnv: process.env }) !== null,
-    isHomeAdopted: () => isAgyHomeAdopted(agyAccountsDir),
-    // Passive read only — never launch background tmux probes during audit scheduling.
-    probe: async () => null,
-  });
+  // Only what is known of the logins' limits is read here: an audit starts no agy to renew them.
+  const { accountsDir: agyAccountsDir, usage: agyUsage, models: agyModels } = agyMachineAccounts();
+
+  /** The models agy lists on this login, which its plan decides; none when agy does not answer there. */
+  const readAgyModels = async (accountId: string): Promise<ReadonlyArray<Readonly<{ id: string; name: string }>>> => {
+    const home = (await agyUsage.listHomes()).find((listed) => listed.accountId === accountId);
+    if (!home && accountId !== AGY_DEFAULT_ACCOUNT_ID) return [];
+    const login = { accountId, homeDir: home?.homeDir ?? null, entry: home?.entry ?? null };
+    await agyModels.read([login], { maxAgeMs: AGY_LOGIN_MODELS_MAX_AGE_MS });
+    return agyModels.known(login)?.models ?? [];
+  };
 
   const leaseAdapter: AuditAccountLeaseAdapter = {
     listCandidates: async (agentId) => {
       if (agentId === 'agy') {
-        const accounts = await agyUsageOwner.read().catch(() => []);
+        const accounts = await agyUsage.read().catch(() => []);
         const candidates: AuditAccountCandidate[] = accounts.map((acct) => ({
           accountId: acct.accountId,
           lowestRemainingPercent: bestAgyGroupRemainingPercent(acct.meters),
@@ -84,7 +80,7 @@ export function createAuditProductionRoundExecutor(params: Readonly<{
 
     acquireLease: async ({ agentId, preferredAccountId, sessionId }) => {
       if (agentId === 'agy') {
-        const accounts = await agyUsageOwner.read().catch(() => []);
+        const accounts = await agyUsage.read().catch(() => []);
         const chosen =
           (preferredAccountId ? accounts.find((a) => a.accountId === preferredAccountId) : null)
           ?? accounts[0]
@@ -92,10 +88,9 @@ export function createAuditProductionRoundExecutor(params: Readonly<{
         const accountId = chosen?.accountId ?? preferredAccountId ?? AGY_DEFAULT_ACCOUNT_ID;
         const meters = chosen?.meters ?? [];
         const lowestRemainingPercent = bestAgyGroupRemainingPercent(meters);
-        // The ids agy runs (`agy models`, cached by the probe), so the router can pick a model of another vendor
-        // than the primary's instead of leaving agy on its unchecked default.
-        const probed = await probeAgentModelsBestEffort({ agentId: 'agy', cwd: params.cwd });
-        const availableModels = expandAgyModelEffortVariants(probed.availableModels);
+        // What this login lists, so the router can pick a model of another vendor than the primary's instead of leaving
+        // agy on its unchecked default.
+        const availableModels = await readAgyModels(accountId);
         const env =
           accountId !== AGY_DEFAULT_ACCOUNT_ID
             ? { [PIGGERCODE_AGY_LOGIN_HOME_ENV_VAR]: join(agyAccountsDir, accountId) }

@@ -129,7 +129,7 @@ function listAgyModelsOutsideVendor(
 
 /**
  * A saved agy model may be a picker card id without its effort (e.g. `gemini-4-neon`); agy runs the listed variant
- * (`gemini-4-neon-high`). Picks the tier's effort when listed, else the card's first variant.
+ * (`gemini-4-neon-high`). Picks the tier's effort when listed, else the variant agy lists first.
  */
 function resolveAgyListedVariant(
   modelId: string,

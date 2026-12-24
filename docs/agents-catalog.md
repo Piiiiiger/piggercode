@@ -48,7 +48,7 @@ What belongs here:
 - bounded `ExecutionRun` support (`executionRuns.supported`, queried via `isAgentExecutionRunsSupported`)
 - cloud-connect mapping (when applicable): `cloudConnect`
 
-In development source, `claude`, `codex`, and `agy` declare `executionRuns: { supported: true }` while `agy` retains `terminalOnly: true` for primary sessions. Generic writable or chat-backed `execution.runs` surfaces continue to gate on `!isAgentTerminalOnly(agentId)`, whereas `executionRunBackendRegistry` and read-only session audit discussion rounds consume `isAgentExecutionRunsSupported` (`apps/cli/src/backends/agy/executionRuns/executionRunBackendFactory.ts` enforces `permissionMode === 'read-only'` and runs `agy acp --stdio --sandbox --process-per-session --add-dir=<workspaceRoot>` from an isolated empty `cwd` so `--continue` workspace history is untouched).
+In development source, `claude`, `codex`, and `agy` declare `executionRuns: { supported: true }` while `agy` retains `terminalOnly: true` for primary sessions. Generic writable or chat-backed `execution.runs` surfaces continue to gate on `!isAgentTerminalOnly(agentId)`, whereas `executionRunBackendRegistry` and read-only session audit discussion rounds consume `isAgentExecutionRunsSupported` (`apps/cli/src/backends/agy/executionRuns/executionRunBackendFactory.ts` enforces `permissionMode === 'read-only'` and runs `agy acp --stdio --sandbox --process-per-session --add-dir=<workspaceRoot>` from an isolated empty `cwd` so `--continue` workspace history is untouched). Over ACP agy answers a turn refused for a used-up quota like any other, with only its notice as the text; the backend turns such an answer into a `usage_limit` failure.
 
 What does **not** belong here:
 - app-only visual assets (images/icons)

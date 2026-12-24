@@ -1,146 +1,112 @@
+import { plainTextOf, readStyledLines, type StyledText } from '@/integrations/terminalHost/styledText';
+
 /**
  * Reads Codex's `--no-alt-screen` terminal output from a colour-preserving tmux capture (`capture-pane -e`;
- * Codex 0.167–0.172). The composer starts with `›` (`\u203a`); an empty composer renders either nothing or
- * a dim/grey placeholder ("Ask Codex to do anything", SGR `2` / `90`), whereas any typed draft renders in
- * normal foreground colour. Choosers/approvals (`› 1. ...`) fail closed as `'unknown'`.
+ * Codex 0.167–0.180). The composer starts with `›` (`\u203a`), or `»` (`\u00bb`) with the reasoning effort ultra. Only while
+ * nothing is typed there, Codex shows words of its own in it, dim ("Ask Codex to do anything"); the colours of both go by
+ * the terminal's and tell nothing. Choosers/approvals (`› 1. ...`) fail closed as `'unknown'`.
  */
-
-// eslint-disable-next-line no-control-regex
-const SGR = /\u001b\[([0-9;]*)m/g;
-// eslint-disable-next-line no-control-regex
-const ANY_ESCAPE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
-
-const stripEscapes = (text: string): string => text.replace(ANY_ESCAPE, '');
-
-type Style = { dim: boolean; foreground: string | null };
-
-function applySgr(style: Style, params: string): void {
-  const codes = params === '' ? [0] : params.split(';').map((code) => Number(code));
-  for (let index = 0; index < codes.length; index += 1) {
-    const code = codes[index]!;
-    if (code === 0) {
-      style.dim = false;
-      style.foreground = null;
-    } else if (code === 2) {
-      style.dim = true;
-    } else if (code === 22) {
-      style.dim = false;
-    } else if (code === 39) {
-      style.foreground = null;
-    } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) {
-      style.foreground = String(code);
-    } else if (code === 38) {
-      if (codes[index + 1] === 5) {
-        style.foreground = `38;5;${codes[index + 2]}`;
-        index += 2;
-      } else if (codes[index + 1] === 2) {
-        style.foreground = 'rgb';
-        index += 4;
-      }
-    }
-  }
-}
-
-function isGrey(style: Style): boolean {
-  if (style.dim || style.foreground === '90' || style.foreground === '38;5;8') return true;
-  const ramp = /^38;5;(\d+)$/.exec(style.foreground ?? '');
-  return ramp !== null && Number(ramp[1]) >= 232;
-}
-
-function hasNonGreyText(rawLine: string): boolean {
-  const style: Style = { dim: false, foreground: null };
-  let found = false;
-  let last = 0;
-  const check = (text: string): void => {
-    if (text.trim() !== '' && !isGrey(style)) found = true;
-  };
-  for (const match of rawLine.matchAll(SGR)) {
-    check(stripEscapes(rawLine.slice(last, match.index)));
-    applySgr(style, match[1] ?? '');
-    last = match.index + match[0].length;
-  }
-  check(stripEscapes(rawLine.slice(last)));
-  return found;
-}
 
 export type CodexInputBox = 'empty' | 'draft' | 'unknown';
 
-const CODEX_FOOTER_LINE = /(?:\b\d+%\s+(?:context\s+)?left\b|\?\s+for\s+shortcuts|\bshift\+tab\b|\bmodel:\s|\b(?:Ctx|Context)\s+[━─]{4,}\s+\d+%)/i;
-const CUSTOM_STATUSLINE_BAR = /\b(?:Ctx|Context)\s+[━─]{4,}\s+\d+%/;
+type ScreenLine = Readonly<{ pieces: readonly StyledText[]; plain: string }>;
+
+const readLines = (screen: string): ScreenLine[] => (
+  readStyledLines(screen).map((pieces) => ({ pieces, plain: plainTextOf(pieces) }))
+);
+
 const NUMBERED_CHOOSER_OPTION = /^(?:›\s*)?\d+\.\s+\S/;
 const SLASH_PICKER_ROW = /^\s*\/[a-z0-9_-]+\s{2,}\S/i;
 
-function findComposerStart(plainLines: readonly string[]): number {
-  let lastNonEmpty = plainLines.length - 1;
-  while (lastNonEmpty >= 0 && plainLines[lastNonEmpty]!.trim() === '') {
-    lastNonEmpty -= 1;
-  }
-  if (lastNonEmpty < 0) return -1;
+/**
+ * What codex (0.172.0–0.180.0) shows in place of its input box while another one has the conversation open, under
+ * "🔒 This conversation is open in another app"; there `r` tries again and `f` goes on in a copy. A narrow terminal wraps it.
+ */
+const OPEN_ELSEWHERE_NOTICE = /Close\s+it\s+there\s+and\s+press\s+R\s+to\s+continue\s+here\b/;
 
-  // Search only near the bottom of the visible pane where the active composer lives.
-  const minLine = Math.max(0, lastNonEmpty - 14);
-  for (let index = lastNonEmpty; index >= minLine; index -= 1) {
-    const trimmed = plainLines[index]!.trimStart();
-    if (!/^›(?:\s|$)/.test(trimmed)) continue;
-    // Numbered approval / chooser cursor (`› 1. Yes`) is a dialog, not an idle composer.
-    if (NUMBERED_CHOOSER_OPTION.test(trimmed)) return -1;
-    return index;
-  }
-  return -1;
+/**
+ * The last line that begins with the marker of the input box or the one before a message of the conversation; -1 without
+ * one. These two stand at the very left; the text of answers and the further lines of a draft are indented.
+ */
+function findLastMarker(lines: readonly ScreenLine[]): number {
+  let index = lines.length - 1;
+  while (index >= 0 && !/^[›»](?:\s|$)/.test(lines[index]!.plain)) index -= 1;
+  return index;
+}
+
+/** The notice stands under the conversation and is dim. Above an input box, or in a draft (never dim), its words are quoted. */
+const isNoticeBelow = (lines: readonly ScreenLine[], index: number): boolean => OPEN_ELSEWHERE_NOTICE.test(
+  lines.slice(index + 1).flatMap(({ pieces }) => pieces).filter(({ style }) => style.dim).map(({ text }) => text).join(' '),
+);
+
+function readHolder(lines: readonly ScreenLine[], lastMarker: number): 'here' | 'elsewhere' | null {
+  if (isNoticeBelow(lines, lastMarker)) return 'elsewhere';
+  // Codex draws the marker before a message dim, and the one of an input box that takes text, or of a choice, not.
+  return lastMarker >= 0 && !lines[lastMarker]!.pieces[0]!.style.dim ? 'here' : null;
+}
+
+/** The line of the input box's marker; -1 while Codex shows no input box that takes text. */
+function findComposerStart(lines: readonly ScreenLine[]): number {
+  const index = findLastMarker(lines);
+  if (readHolder(lines, index) !== 'here') return -1;
+  // Numbered approval / chooser cursor (`› 1. Yes`) is a dialog, not an idle composer.
+  return NUMBERED_CHOOSER_OPTION.test(lines[index]!.plain) ? -1 : index;
 }
 
 export function readCodexInputBox(screen: string): CodexInputBox {
-  const rawLines = screen.split('\n');
-  const plainLines = rawLines.map(stripEscapes);
-  const promptIndex = findComposerStart(plainLines);
+  const lines = readLines(screen);
+  const promptIndex = findComposerStart(lines);
   if (promptIndex < 0) return 'unknown';
 
   // Fail closed when a numbered chooser or `/slash` completion menu sits below the prompt.
-  for (let index = promptIndex + 1; index < plainLines.length; index += 1) {
-    const trimmed = plainLines[index]!.trim();
-    if (!trimmed) continue;
-    if (NUMBERED_CHOOSER_OPTION.test(trimmed) || SLASH_PICKER_ROW.test(plainLines[index]!)) {
-      return 'unknown';
-    }
-  }
+  const isMenuShown = lines.slice(promptIndex + 1).some(({ plain }) => (
+    NUMBERED_CHOOSER_OPTION.test(plain.trim()) || SLASH_PICKER_ROW.test(plain)
+  ));
+  if (isMenuShown) return 'unknown';
 
-  // Strip the leading `›` prompt marker while preserving SGR sequences before the text.
-  const firstRawWithoutPrompt = rawLines[promptIndex]!.replace(/^(\s*(?:\u001b\[[0-9;]*m)*)›/, '$1');
-  if (hasNonGreyText(firstRawWithoutPrompt)) return 'draft';
-
-  // Inspect continuation lines between the prompt and the status footer.
-  for (let index = promptIndex + 1; index < rawLines.length; index += 1) {
-    const plain = plainLines[index]!.trim();
-    if (!plain) continue;
-    if (CUSTOM_STATUSLINE_BAR.test(plain)) break;
-    if (CODEX_FOOTER_LINE.test(plain) && !hasNonGreyText(rawLines[index]!)) break;
-    if (CODEX_FOOTER_LINE.test(plain)) continue;
-    if (hasNonGreyText(rawLines[index]!)) return 'draft';
-  }
-
-  return 'empty';
+  const [marker, ...rest] = lines[promptIndex]!.pieces;
+  const words = [{ ...marker!, text: marker!.text.slice(1) }, ...rest].filter(({ text }) => text.trim() !== '');
+  // An empty box shows Codex's words. With nothing there, an indented line right below belongs to a draft that begins with an empty one.
+  if (words.length === 0) return /^ {2}.*\S/.test(lines[promptIndex + 1]?.plain ?? '') ? 'draft' : 'unknown';
+  return words.every(({ style }) => style.dim) ? 'empty' : 'draft';
 }
 
-export function isCodexScreenStarted(screen: string): boolean {
-  const plain = stripEscapes(screen);
-  if (/OpenAI Codex/i.test(plain)) return true;
-  return readCodexInputBox(screen) !== 'unknown';
+/**
+ * Which Codex has the conversation open to write to it: this one, which then shows an input box in it or asks something, or
+ * another one, which this one then says. Null when the screen tells neither: `esc` and `^t` hide the notice as well.
+ */
+export function readCodexConversationHolder(screen: string): 'here' | 'elsewhere' | null {
+  const lines = readLines(screen);
+  return readHolder(lines, findLastMarker(lines));
 }
 
-const CODEX_LIMIT_LINE = /(?:you(?:'ve| have)\s+(?:hit|reached)\s+your\s+(?:codex\s+)?usage\s+limit|usage[_\s]+limit[_\s]+(?:reached|exceeded)|rate\s+limit\s+(?:reached|exceeded)|limit_reached"\s*:\s*true)/i;
+/** Where a chooser's cursor is: `› 1. Trust and continue`; the sign-in menu draws it as `>`. */
+const CHOOSER_CURSOR_LINE = /^[›>]\s*\d+\.\s+\S/;
+const SIGN_IN_OPTION = /^(?:[›>]\s*)?\d+\.\s+Sign in with ChatGPT\b/i;
 
-export function readCodexLimitNotices(screen: string): string[] {
-  const rawLines = screen.split('\n');
-  const plainLines = rawLines.map((line) => stripEscapes(line).trim());
-  const promptIndex = findComposerStart(rawLines.map(stripEscapes));
-  const end = promptIndex >= 0 ? promptIndex : plainLines.length;
-  const notices: string[] = [];
-  for (let index = 0; index < end; index += 1) {
-    const line = plainLines[index]!;
-    if (!line || !CODEX_LIMIT_LINE.test(line)) continue;
-    const next = index + 1 < end ? plainLines[index + 1]! : '';
-    const combined = next && /(?:try again|resets?\s+(?:in|at))/i.test(next) ? `${line}\n${next}` : line;
-    notices.push(combined);
-  }
-  return notices;
+/**
+ * What Codex asks before its main screen: `sign_in`, or another `question` (whether to trust the folder, an update).
+ * Null on the main screen and for a screen without a chooser. Only for a Codex that is starting: its approvals
+ * during a turn are choosers too.
+ */
+export function readCodexStartupPrompt(screen: string): 'sign_in' | 'question' | null {
+  if (readCodexInputBox(screen) !== 'unknown') return null;
+  const lines = readLines(screen).map(({ plain }) => plain.trim());
+  if (!lines.some((line) => CHOOSER_CURSOR_LINE.test(line))) return null;
+  return lines.some((line) => SIGN_IN_OPTION.test(line)) ? 'sign_in' : 'question';
+}
+
+/** A turn's status line, `• Working (3s • esc to interrupt)`; a narrow terminal cuts its end. */
+const TURN_STATUS_LINE = /^[•◦]\s.*\(\d[\dhms ]*\s•\s/;
+
+/**
+ * Whether Codex shows a turn the user could interrupt: in its status line or, while it writes the answer and that line
+ * is gone, under its input box.
+ */
+export function isCodexTurnShown(screen: string): boolean {
+  const lines = readLines(screen);
+  const inputBox = findComposerStart(lines);
+  return lines.some(({ plain }, index) => (
+    TURN_STATUS_LINE.test(plain.trim()) || (inputBox >= 0 && index > inputBox && /\besc to interrupt\b/i.test(plain))
+  ));
 }

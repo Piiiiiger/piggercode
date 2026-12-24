@@ -12,6 +12,7 @@ import {
 import { codexConnectedServiceStateSharingDescriptor } from '@/backends/codex/connectedServices/codexConnectedServiceStateSharingDescriptor';
 import { resolveConfiguredCodexHome } from '@/backends/codex/utils/resolveConfiguredCodexHome';
 import { isMatchingCodexRolloutFileName, normalizeCodexVendorResumeId } from '@/backends/codex/utils/codexSessionFiles';
+import { CODEX_SESSION_MCP_SERVER_NAMES, withCodexSessionMcpServers } from '@/backends/codex/utils/codexSessionMcpServers';
 import { resolveConnectedServiceHomesDir } from '@/daemon/connectedServices/homes/resolveConnectedServiceHomeDir';
 import { isConnectedServiceStateRootWithin } from '@/daemon/connectedServices/materialize/resolveConnectedServicePreviousStateRoot';
 import { ConnectedServiceSharedStateLinkUnavailableError } from '@/daemon/connectedServices/stateSharing/createSharedStateLink';
@@ -39,6 +40,7 @@ const CODEX_IMPORTABLE_SESSION_HOME_ENTRIES = Object.freeze([
 const CODEX_SHARED_STATE_DIRECTORY_ENTRIES = Object.freeze([
   'sessions',
   'archived_sessions',
+  'thread-writer-locks',
   'memories',
 ] as const);
 
@@ -357,8 +359,10 @@ export async function syncCodexConnectedServiceHome(params: Readonly<{
         existingManifest: manifest,
         configEntryNames,
         copyTransformByEntry: {
-          'config.toml': (content) => mergeCodexHookState(content, hookState, sourceCodexHome,
-            resolve(params.destinationCodexHome)),
+          'config.toml': (content) => withCodexSessionMcpServers(
+            mergeCodexHookState(content, hookState, sourceCodexHome, resolve(params.destinationCodexHome)),
+            CODEX_SESSION_MCP_SERVER_NAMES,
+          ),
         },
         stateEntryNames,
         prepareSharedStateSource: preflightSourceCodexHome ? async () => {
@@ -431,7 +435,12 @@ export async function syncCodexConnectedServiceHome(params: Readonly<{
         });
       }
     }
-    await writeConnectedServiceStateSharingManifest(params.destinationCodexHome, applyResult.manifest);
+    const configComesFromSource = configuredSourceCodexHome !== null && settings.configMode !== 'isolated'
+      && applyResult.manifest.configEntries.includes('config.toml');
+    await writeConnectedServiceStateSharingManifest(params.destinationCodexHome, {
+      ...applyResult.manifest,
+      ...(configComesFromSource ? { configSourceHome: configuredSourceCodexHome } : {}),
+    });
     await removeLegacyConnectedServiceStateSharingManifest(params.destinationCodexHome);
 
     return {

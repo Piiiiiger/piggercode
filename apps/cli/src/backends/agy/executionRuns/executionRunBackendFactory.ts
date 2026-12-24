@@ -10,6 +10,7 @@ import { createAcpBackend } from '@/agent/acp/createAcpBackend';
 import { AgyReasoningEffortOverrideError } from '@/agent/auditDiscussion/auditModelRouting';
 import { shellQuoteSingle } from '@/agent/auditDiscussion/materializeAuditPromptHook';
 import type { AgentBackend, SessionId, StartSessionResult } from '@/agent/core/AgentBackend';
+import { reconcileModelOutput } from '@/agent/core/reconcileModelOutput';
 import { resolveExecutionRunPermissionDecision } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
 import type { ExecutionRunBackendFactory } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import { withExecutionRunBackendModelOptions } from '@/agent/executionRuns/runtime/applyExecutionRunBackendModelOptions';
@@ -19,6 +20,8 @@ import { requireJavaScriptRuntimeExecutable } from '@/runtime/js/requireJavaScri
 import { resolveJavaScriptRuntimeExecutable } from '@/runtime/js/resolveJavaScriptRuntimeExecutable';
 import { requireProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
 import { isBun } from '@/utils/runtime';
+
+import { isAgyLimitNotice } from '../nativeTerminal/agyScreen';
 
 export { resolveIsolation } from './agyExecutionRunIsolation';
 
@@ -192,8 +195,8 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
   }
 
   const acpArgs = [...launch.args, 'acp', '--stdio', '--sandbox', '--process-per-session'];
-  const createAgyAcpBackend = (args: string[]) =>
-    createAcpBackend({
+  const createAgyAcpBackend = (args: string[]): AcpBackend => {
+    const backend = createAcpBackend({
       agentName: 'agy',
       cwd: isolatedCwd,
       command: launch.command,
@@ -206,6 +209,33 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
       permissionHandler: opts.permissionHandler,
       transportHandler: new AgyAcpTransport(),
     });
+
+    // A used-up quota is a `usage_limit` error whichever way agy tells it. Over ACP it ends the turn normally (agy
+    // 1.6.3), with its notice as the whole answer.
+    let answer = { turnText: '', segmentText: '' };
+    backend.onMessage((message) => {
+      if (message.type === 'model-output') reconcileModelOutput(answer, message);
+    });
+    const rawSendPrompt = backend.sendPrompt.bind(backend);
+    backend.sendPrompt = async (sessionId: SessionId, prompt: string): Promise<void> => {
+      answer = { turnText: '', segmentText: '' };
+      try {
+        await rawSendPrompt(sessionId, prompt);
+      } catch (err) {
+        throw normalizeAgyError(err);
+      }
+    };
+    const rawWait = backend.waitForResponseComplete.bind(backend);
+    backend.waitForResponseComplete = async (timeoutMs?: number | null): Promise<void> => {
+      try {
+        await rawWait(timeoutMs);
+      } catch (err) {
+        throw normalizeAgyError(err);
+      }
+      if (isAgyLimitNotice(answer.turnText)) throw new Error(`usage_limit: ${answer.turnText.trim()}`);
+    };
+    return backend;
+  };
   const acpBackend = createAgyAcpBackend([...acpArgs, `--add-dir=${opts.cwd}`]);
 
   const normalizedModelId = typeof opts.modelId === 'string' ? opts.modelId.trim() : '';
@@ -298,26 +328,6 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
   acpBackend.startSession = (initialPrompt?: string) => openSession(() => rawStartSession(initialPrompt));
   const rawLoadSession = acpBackend.loadSession.bind(acpBackend);
   acpBackend.loadSession = (sessionId: SessionId) => openSession(() => rawLoadSession(sessionId));
-
-  const rawSendPrompt = acpBackend.sendPrompt.bind(acpBackend);
-  acpBackend.sendPrompt = async (sessionId: SessionId, prompt: string): Promise<void> => {
-    try {
-      await rawSendPrompt(sessionId, prompt);
-    } catch (err) {
-      throw normalizeAgyError(err);
-    }
-  };
-
-  if (typeof acpBackend.waitForResponseComplete === 'function') {
-    const rawWait = acpBackend.waitForResponseComplete.bind(acpBackend);
-    acpBackend.waitForResponseComplete = async (timeoutMs?: number | null): Promise<void> => {
-      try {
-        await rawWait(timeoutMs);
-      } catch (err) {
-        throw normalizeAgyError(err);
-      }
-    };
-  }
 
   const rawDispose = acpBackend.dispose.bind(acpBackend);
   acpBackend.dispose = async (): Promise<void> => {

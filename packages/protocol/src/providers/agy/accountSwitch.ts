@@ -83,6 +83,11 @@ export const AgyLaunchAccountRequestV1Schema = z.object({
   /** One per runner; the daemon counts the launch against the chosen login until this runner reports. */
   runnerKey: z.string().trim().min(1),
   modelId: z.string().trim().min(1).nullable(),
+  /**
+   * The model, with its thinking level, that a login must offer for the session to get what it asks agy for. Absent
+   * when any login will do, and from an older runner.
+   */
+  requestedModelId: z.string().trim().min(1).optional(),
   assignment: AgyAccountAssignmentV1Schema.optional(),
 });
 export type AgyLaunchAccountRequestV1 = z.infer<typeof AgyLaunchAccountRequestV1Schema>;
@@ -136,6 +141,8 @@ export const AgyAccountSessionRequestV1Schema = z.discriminatedUnion('kind', [
     childEpoch: z.number().int().positive(),
     /** The model agy shows now; null when unknown. */
     modelId: z.string().trim().min(1).nullable(),
+    /** As in the launch request: what agy is asked for again when the session moves to another login. */
+    requestedModelId: z.string().trim().min(1).optional(),
     conversationId: z.string().trim().min(1).nullable(),
     /** agy's quota-reached line appeared on screen since this process started and nothing was typed since. */
     limitHit: z.boolean(),

@@ -51,7 +51,7 @@ export function resolveTmuxCommandEnvironmentForHostHandle(
   return tmuxTmpDir ? { TMUX_TMPDIR: tmuxTmpDir } : undefined;
 }
 
-function createTmuxPromptBufferName(): string {
+export function createTmuxPromptBufferName(): string {
   return `happier_prompt_${randomUUID().replace(/-/g, '')}`;
 }
 

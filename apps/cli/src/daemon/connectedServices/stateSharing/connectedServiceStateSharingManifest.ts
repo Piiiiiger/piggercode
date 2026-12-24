@@ -20,6 +20,8 @@ export type ConnectedServiceStateSharingManifestV1 = Readonly<{
   effectiveStateMode: ConnectedServiceStateSharingMode;
   lastSyncAtMs: number;
   configEntries: readonly string[];
+  /** The user's own home the config was made from, while it is made from one: where a choice the CLI records in this home's copy has to go to last. */
+  configSourceHome?: string;
   stateEntries: readonly string[];
   sessionFileMappings: readonly ConnectedServiceStateSharingSessionFileMappingV1[];
   diagnostics: readonly ConnectedServicesMaterializationDiagnostic[];
@@ -111,6 +113,9 @@ function parseManifest(value: unknown): ConnectedServiceStateSharingManifestV1 {
     configEntries: Array.isArray(record.configEntries)
       ? record.configEntries.filter(isSafeConnectedServiceStateSharingEntry)
       : [],
+    ...(typeof record.configSourceHome === 'string' && isAbsolute(record.configSourceHome)
+      ? { configSourceHome: record.configSourceHome }
+      : {}),
     stateEntries: Array.isArray(record.stateEntries)
       ? record.stateEntries.filter(isSafeConnectedServiceStateSharingEntry)
       : [],

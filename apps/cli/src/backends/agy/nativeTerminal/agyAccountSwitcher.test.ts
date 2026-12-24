@@ -16,9 +16,14 @@ const ESC = '\u001b';
 const RULE = '─'.repeat(100);
 const EMPTY_BOX = [`header`, RULE, `${ESC}[94m>${ESC}[39m ${ESC}[90mAuto mode: edits & safe commands auto-approved`, `${ESC}[90m${RULE}`, '? for shortcuts'].join('\n');
 const DRAFT_BOX = [`header`, RULE, `${ESC}[94m>${ESC}[39m half a message`, `${ESC}[90m${RULE}`, '? for shortcuts'].join('\n');
-const LIMIT_NOTICE = ['⚠ Individual quota reached. Resets in 3h 12m.', 'Error ID: abc-1'];
-/** agy prints its notice above the input box. */
-const withNotice = (box: string): string => box.replace('header', ['header', ...LIMIT_NOTICE].join('\n'));
+/** agy prints its notice above the input box; the id counts up through a conversation's refusals. */
+const withNotice = (box: string, ...steps: number[]): string => box.replace('header', ['header', ...(steps.length > 0 ? steps : [1]).flatMap((step) => [
+  '⚠ You\'ve reached your Google AI Pro quota limit. Resets 5:34 AM.',
+  `Error ID: 6f1c2a9e-1b2c-4d5e-8f90-0a1b2c3d4e5f-${step}`,
+  '',
+])].join('\n'));
+/** With the notice agy opens a menu under the input box, which gets what is typed until it is closed. */
+const withMenu = (box: string): string => box.replace('? for shortcuts', ['Quota limit reached  (Google AI Pro)', '', '> Switch model', '  Not now'].join('\n'));
 const CONTINUE = 'Usage limits are lifted. Continue where you left off.';
 const CONVERSATION = '6f1c2a9e-1b2c-4d5e-8f90-0a1b2c3d4e5f';
 
@@ -42,6 +47,9 @@ afterEach(async () => {
 /** The runner around the switcher: the session, the terminal's pane, the daemon, and agy processes that start or fail. */
 function harness(options: Readonly<{
   account?: string;
+  requestedModelId?: string;
+  /** The conversation the first agy opens; null for a new one. */
+  opens?: string | null;
   pane?: 'present' | 'none';
   /** Whether each replacement agy shows its first state, in order. */
   startsOk?: readonly boolean[];
@@ -60,12 +68,20 @@ function harness(options: Readonly<{
   const daemon = { signals: { ok: true, decision: { action: 'none' } } as AgyAccountSessionResponseV1, confirmValid: true };
   const screen = { text: EMPTY_BOX };
   const typed: string[] = [];
+  /** What Escape does to agy, and how often it was pressed. */
+  const escape = { act: () => undefined as void, presses: 0 };
   const pane: OwnTerminalPane | null = options.pane === 'none' ? null : {
     readScreen: async () => screen.text,
     typeLine: async (text) => {
       typed.push(text);
+      return { success: true };
+    },
+    pressEscape: async () => {
+      escape.presses += 1;
+      escape.act();
       return true;
     },
+    clear: async () => true,
   };
   const input = { lastInputAt: 0 as number | null };
   const ending = { value: false };
@@ -105,8 +121,9 @@ function harness(options: Readonly<{
   const { switcher, firstChildHooks } = createAgySessionSwitcher({
     runnerKey: 'runner-1',
     launchModelId: null,
+    requestedModelId: options.requestedModelId ?? null,
     initialAccount: { accountId: options.account ?? 'default', homeDir: options.account && options.account !== 'default' ? `/logins/${options.account}` : null },
-    initialConversationId: 'resume-1',
+    initialConversationId: options.opens === undefined ? 'resume-1' : options.opens,
     initialFirstPrompt: 'first prompt',
     chooseAccount: async () => (options.next === undefined ? { accountId: 'default', homeDir: null } : options.next),
     fallbackAccount: options.fallback === undefined ? { accountId: 'default', homeDir: null } : options.fallback,
@@ -140,6 +157,7 @@ function harness(options: Readonly<{
     daemon,
     screen,
     typed,
+    escape,
     input,
     ending,
     plans,
@@ -184,6 +202,14 @@ describe('the agy login on the session', () => {
       conversationId: CONVERSATION,
       limitHit: false,
     });
+  });
+
+  it('tells the daemon which model a login must offer for the session to move there', async () => {
+    const h = harness({ account: 'b', requestedModelId: 'gemini-4-neon-high' });
+    h.started();
+    h.state({ ...IDLE, modelId: 'Gemini Neon (High)' });
+    await vi.waitFor(() => expect(h.signals()).not.toHaveLength(0));
+    expect(h.signals()[0]).toMatchObject({ modelId: 'Gemini Neon (High)', requestedModelId: 'gemini-4-neon-high' });
   });
 
   it('says nothing to the daemon before agy showed a state it can read', async () => {
@@ -361,6 +387,153 @@ describe('the continuation after a limit', () => {
     expect(h.signals().every((request) => request.kind === 'signals' && request.limitHit === false)).toBe(true);
   });
 
+  it('follows a refusal of the first turn, whether agy was first seen working or only after it', async () => {
+    // agy draws the notice, a moment later its menu, and only then its state names the new conversation.
+    const fresh = harness({ opens: null });
+    fresh.screen.text = withNotice(EMPTY_BOX);
+    fresh.started();
+    fresh.state({ ...IDLE, conversationId: null });
+    await vi.waitFor(() => expect(fresh.signals()).not.toHaveLength(0));
+    fresh.screen.text = withMenu(withNotice(EMPTY_BOX));
+    await vi.waitFor(() => expect(fresh.signals().at(-1)).toMatchObject({ limitHit: true }));
+    fresh.state(IDLE);
+    await vi.waitFor(() => expect(fresh.signals().at(-1)).toMatchObject({ conversationId: CONVERSATION }));
+    expect(fresh.signals().at(-1)).toMatchObject({ limitHit: true });
+
+    const reopened = harness();
+    reopened.started();
+    reopened.state(WORKING);
+    await vi.waitFor(() => expect(reopened.signals()).not.toHaveLength(0));
+    reopened.screen.text = withNotice(EMPTY_BOX);
+    reopened.state(IDLE);
+    await vi.waitFor(() => expect(reopened.signals().at(-1)).toMatchObject({ limitHit: true }));
+
+    // Refused before the first look at the reopened conversation: agy opens its menu for a new refusal only.
+    const refusedAtOnce = harness();
+    refusedAtOnce.screen.text = withMenu(withNotice(EMPTY_BOX));
+    refusedAtOnce.started();
+    refusedAtOnce.state(IDLE);
+    await vi.waitFor(() => expect(refusedAtOnce.signals().at(-1)).toMatchObject({ limitHit: true }));
+
+    // That look came just before the menu.
+    const beforeItsMenu = harness();
+    beforeItsMenu.screen.text = withNotice(EMPTY_BOX);
+    beforeItsMenu.started();
+    beforeItsMenu.state(IDLE);
+    await vi.waitFor(() => expect(beforeItsMenu.signals().at(-1)).toMatchObject({ limitHit: false }));
+    beforeItsMenu.screen.text = withMenu(withNotice(EMPTY_BOX));
+    await vi.waitFor(() => expect(beforeItsMenu.signals().at(-1)).toMatchObject({ limitHit: true }));
+  });
+
+  it('takes the refusals of a conversation opened in the terminal for its history, and one agy opens its menu for as new', async () => {
+    /** `/resume` in agy: another conversation, whose last turn was refused on another day. */
+    async function openEarlier(screen: string) {
+      const h = harness();
+      h.started();
+      h.state(IDLE);
+      await vi.waitFor(() => expect(h.signals()).not.toHaveLength(0));
+      h.state({ ...IDLE, conversationId: 'earlier' });
+      h.screen.text = screen;
+      await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ conversationId: 'earlier' }));
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return h;
+    }
+    const h = await openEarlier(withNotice(EMPTY_BOX, 7));
+    expect(h.signals().at(-1)).toMatchObject({ limitHit: false });
+    h.screen.text = withNotice(EMPTY_BOX, 7, 9);
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ limitHit: true }));
+
+    const refusedAtOnce = await openEarlier(withMenu(withNotice(EMPTY_BOX, 7, 9)));
+    expect(refusedAtOnce.signals().at(-1)).toMatchObject({ limitHit: true });
+  });
+
+  it.each([
+    { from: 'another conversation', opens: CONVERSATION },
+    { from: 'a terminal nothing was asked in', opens: null },
+  ])('takes them for its history too when they are on the screen before the runner has read which conversation it is, coming from $from', async ({ opens }) => {
+    const h = harness({ opens });
+    // agy writes that it goes to another conversation, and then which one, before anybody reads either.
+    const unread: AgyStateFields[] = [];
+    h.firstChildHooks.onFollowed?.(async () => {
+      const next = unread.shift();
+      if (next) h.state(next);
+    });
+    h.started();
+    h.state({ ...IDLE, conversationId: opens });
+    await vi.waitFor(() => expect(h.signals()).not.toHaveLength(0));
+    const wasLimitHit = () => h.signals().some((request) => request.kind === 'signals' && request.limitHit);
+
+    unread.push({ ...IDLE, conversationId: null }, { ...IDLE, conversationId: 'earlier' });
+    h.screen.text = withNotice(EMPTY_BOX, 7);
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ conversationId: 'earlier' }));
+    // A long one is drawn only some looks after agy left the last one.
+    h.screen.text = EMPTY_BOX;
+    unread.push({ ...IDLE, conversationId: null });
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ conversationId: null }));
+    unread.push({ ...IDLE, conversationId: 'long' });
+    h.screen.text = withNotice(EMPTY_BOX, 8);
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ conversationId: 'long' }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    // Left and opened again: another terminal had it refused meanwhile.
+    unread.push({ ...IDLE, conversationId: null });
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ conversationId: null }));
+    h.screen.text = withNotice(EMPTY_BOX, 8, 5);
+    unread.push({ ...IDLE, conversationId: 'long' });
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ conversationId: 'long' }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(wasLimitHit()).toBe(false);
+
+    h.screen.text = withNotice(EMPTY_BOX, 8, 9);
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ limitHit: true, conversationId: 'long' }));
+  });
+
+  it('keeps a refusal agy has its menu open for when it only then learns which conversation that is', async () => {
+    const h = harness();
+    h.started();
+    h.state(IDLE);
+    await vi.waitFor(() => expect(h.signals()).not.toHaveLength(0));
+    h.screen.text = withMenu(withNotice(EMPTY_BOX, 9));
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ limitHit: true }));
+    h.state({ ...IDLE, conversationId: 'next' });
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ limitHit: true, conversationId: 'next' }));
+
+    // Once the menu is closed the user can go to another conversation: the limit was this one's.
+    h.screen.text = withNotice(EMPTY_BOX, 9);
+    h.state({ ...IDLE, conversationId: 'other' });
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ limitHit: false, conversationId: 'other' }));
+  });
+
+  /** The session moves to `b`, whose agy then shows `screen`. */
+  async function moved(h: ReturnType<typeof harness>, decision: AgyAccountSessionResponseV1, screen: string) {
+    await cutOff(h);
+    const replace = vi.mocked(h.control.replace);
+    const start = replace.getMockImplementation()!;
+    replace.mockImplementation(async (spec) => {
+      h.screen.text = screen;
+      return start(spec);
+    });
+    h.daemon.signals = decision;
+    h.clock.now += 6_000;
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ accountId: 'b', childEpoch: 2 }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return h.signals().filter((request) => request.kind === 'signals' && request.childEpoch === 2 && request.limitHit).length > 0;
+  }
+
+  it('goes on past a login that refuses the continuation at once', async () => {
+    const h = harness();
+    expect(await moved(h, SWITCH_TO_B, withMenu(withNotice(EMPTY_BOX, 1, 3)))).toBe(true);
+    expect(h.plans[0]!.firstPrompt).toBe(CONTINUE);
+  });
+
+  it('takes what the reopened conversation shows for its history, also an older refusal this session had not seen', async () => {
+    const byHand = { ok: true, decision: { action: 'switch', request: { requestId: 'r3', toAccountId: 'b', toAccountHomeDir: '/logins/b', reason: 'manual' } } } as const;
+    for (const [decision, firstPrompt] of [[SWITCH_TO_B, CONTINUE], [byHand, null]] as const) {
+      const h = harness();
+      expect(await moved(h, decision, withNotice(EMPTY_BOX, 0, 1))).toBe(false);
+      expect(h.plans[0]!.firstPrompt).toBe(firstPrompt);
+    }
+  });
+
   it('is forgotten once something is typed, and a notice that stays on screen does not come back', async () => {
     const h = harness();
     await cutOff(h);
@@ -386,6 +559,7 @@ describe('the continuation after a limit', () => {
     await vi.waitFor(() => expect(h.typed).toEqual([CONTINUE]));
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(h.typed).toEqual([CONTINUE]);
+    expect(h.escape.presses).toBe(0);
 
     const drafted = harness();
     await cutOff(drafted);
@@ -396,6 +570,44 @@ describe('the continuation after a limit', () => {
     await vi.waitFor(() => expect(drafted.signals().length).toBeGreaterThan(before));
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(drafted.typed).toEqual([]);
+  });
+
+  /** The own login recovers while agy's menu is open; Escape does `act`. */
+  async function recoveredUnderMenu(act: (h: ReturnType<typeof harness>) => void) {
+    const h = harness();
+    await cutOff(h);
+    h.screen.text = withMenu(withNotice(EMPTY_BOX));
+    h.escape.act = () => act(h);
+    h.daemon.signals = { ok: true, decision: { action: 'recovered', continuationPrompt: CONTINUE } };
+    h.clock.now += 6_000;
+    await vi.waitFor(() => expect(h.escape.presses).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return h;
+  }
+
+  it('is typed only once the menu agy opened under its notice is closed', async () => {
+    const closed = await recoveredUnderMenu((h) => {
+      expect(h.typed).toEqual([]);
+      h.screen.text = withNotice(EMPTY_BOX);
+    });
+    expect(closed.typed).toEqual([CONTINUE]);
+    expect(closed.escape.presses).toBe(1);
+
+    expect((await recoveredUnderMenu(() => undefined)).typed).toEqual([]);
+  });
+
+  it('is not typed when the user or agy went on while the menu closed', async () => {
+    const typedMeanwhile = await recoveredUnderMenu((h) => {
+      h.screen.text = withNotice(EMPTY_BOX);
+      h.input.lastInputAt = h.clock.now + 1_000;
+    });
+    expect(typedMeanwhile.typed).toEqual([]);
+
+    const working = await recoveredUnderMenu((h) => {
+      h.screen.text = withNotice(EMPTY_BOX);
+      h.state(WORKING);
+    });
+    expect(working.typed).toEqual([]);
   });
 
   it('is not typed when no turn was cut off', async () => {
@@ -460,6 +672,7 @@ describe('a login that needs signing in', () => {
     const { switcher, firstChildHooks } = createAgySessionSwitcher({
       runnerKey: 'rk-late-start',
       launchModelId: null,
+      requestedModelId: null,
       initialAccount: { accountId: 'a', homeDir: '/logins/a', entry: 'uid-a' },
       initialConversationId: null,
       initialFirstPrompt: 'hello',
@@ -504,6 +717,7 @@ describe('a login that needs signing in', () => {
     const slowValid = createAgySessionSwitcher({
       runnerKey: 'rk-slow-valid',
       launchModelId: null,
+      requestedModelId: null,
       initialAccount: { accountId: 'a', homeDir: '/logins/a' },
       initialConversationId: CONVERSATION,
       initialFirstPrompt: null,
@@ -516,7 +730,7 @@ describe('a login that needs signing in', () => {
         if (req.kind === 'result') slowValidDaemon.signals = { ok: true, decision: { action: 'none' } };
         return { ok: true };
       },
-      pane: { readScreen: async () => EMPTY_BOX, typeLine: async () => true },
+      pane: { readScreen: async () => EMPTY_BOX, typeLine: async () => ({ success: true }), pressEscape: async () => true, clear: async () => true },
       buildChild: (plan) => {
         slowValidPlans.push(plan);
         return { cli: { command: 'agy', args: [] }, env: {}, follow: () => async () => undefined };
@@ -569,6 +783,7 @@ describe('a login that needs signing in', () => {
     const slowSignedOut = createAgySessionSwitcher({
       runnerKey: 'rk-slow-signed-out',
       launchModelId: null,
+      requestedModelId: null,
       initialAccount: { accountId: 'a', homeDir: '/logins/a' },
       initialConversationId: CONVERSATION,
       initialFirstPrompt: null,
@@ -581,7 +796,7 @@ describe('a login that needs signing in', () => {
         if (req.kind === 'result') slowSignedOutDaemon.signals = { ok: true, decision: { action: 'none' } };
         return { ok: true };
       },
-      pane: { readScreen: async () => EMPTY_BOX, typeLine: async () => true },
+      pane: { readScreen: async () => EMPTY_BOX, typeLine: async () => ({ success: true }), pressEscape: async () => true, clear: async () => true },
       buildChild: (plan) => {
         slowSignedOutPlans.push(plan);
         return { cli: { command: 'agy', args: [] }, env: {}, follow: () => async () => undefined };
@@ -830,12 +1045,15 @@ describe('safety of the switch (review round 1)', () => {
 
   it("reads the tmux screen once per tick while a switch request waits on a draft", async () => {
     let screenReads = 0;
+    let ticks = 0;
     const wrappedPane: OwnTerminalPane = {
       readScreen: async () => {
         screenReads += 1;
         return DRAFT_BOX;
       },
-      typeLine: async () => true,
+      typeLine: async () => ({ success: true }),
+      pressEscape: async () => true,
+      clear: async () => true,
     };
     // Rebuild switcher with wrappedPane to count per-tick screen reads
     const server = fakeServerSession();
@@ -844,6 +1062,7 @@ describe('safety of the switch (review round 1)', () => {
         const { switcher, firstChildHooks } = createAgySessionSwitcher({
       runnerKey: "rk-dedup",
       launchModelId: null,
+      requestedModelId: null,
       initialAccount: { accountId: "a", homeDir: "/logins/a" },
       initialConversationId: CONVERSATION,
       initialFirstPrompt: null,
@@ -859,7 +1078,11 @@ describe('safety of the switch (review round 1)', () => {
     });
     const control: NativeTerminalCliControl = {
       session: server.session,
-      current: () => ({ exited: new Promise(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined }),
+      // Every tick asks once whether agy still runs.
+      current: () => {
+        ticks += 1;
+        return { exited: new Promise(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined };
+      },
       replace: vi.fn() as any,
       readLastInputAt: async () => 0,
       isEnding: () => false,
@@ -870,11 +1093,11 @@ describe('safety of the switch (review round 1)', () => {
 
     // Wait for first tick to receive SWITCH_TO_B and publish waitingFor=draft
     await vi.waitFor(() => expect(server.metadata().agyAccountSwitchV1).toMatchObject({ state: "waiting", waitingFor: "draft" }));
-    const afterFirst = screenReads;
+    const before = { screenReads, ticks };
     clock.now += 500; // within SIGNAL_HEARTBEAT_MS (5_000)
-    await new Promise((r) => setTimeout(r, 30));
-    // One subsequent tick ran: it must read screen ONCE, not twice!
-    expect(screenReads - afterFirst).toBe(1);
+    await vi.waitFor(() => expect(ticks).toBeGreaterThan(before.ticks));
+    // Each tick reads the screen once, not twice, however many ran.
+    expect(screenReads - before.screenReads).toBe(ticks - before.ticks);
   });
 
 });

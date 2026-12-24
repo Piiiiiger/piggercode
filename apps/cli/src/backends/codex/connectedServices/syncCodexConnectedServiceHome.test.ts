@@ -171,6 +171,32 @@ describe('syncCodexConnectedServiceHome', () => {
     }
   });
 
+  it('has every account and the user\'s own Codex keep the locks of who writes a conversation in one folder', async () => {
+    const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
+    try {
+      const otherAccountHome = join(root, 'other-account-home');
+      // Codex made this one itself, before it was shared.
+      await mkdir(join(destinationCodexHome, 'thread-writer-locks'), { recursive: true });
+      await writeFile(join(destinationCodexHome, 'thread-writer-locks', '01a2a53d-39b1-7352-8ab2-346f25bff305.lock'), '');
+      const syncCodexConnectedServiceHome = await loadSyncCodexConnectedServiceHome();
+      for (const accountHome of [destinationCodexHome, otherAccountHome]) {
+        await syncCodexConnectedServiceHome({
+          destinationCodexHome: accountHome,
+          accountSettings: settings('linked', 'shared'),
+          processEnv: { CODEX_HOME: sourceCodexHome },
+        });
+      }
+
+      await writeFile(join(destinationCodexHome, 'thread-writer-locks', 'held.lock'), '');
+
+      for (const home of [sourceCodexHome, otherAccountHome]) {
+        expect(await readdir(join(home, 'thread-writer-locks'))).toEqual(['held.lock']);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('adopts isolated rollouts, memories and history without a previous home while retaining private SQLite state', async () => {
     const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
     try {
@@ -619,6 +645,56 @@ describe('syncCodexConnectedServiceHome', () => {
       });
       expect((config.hooks as { state: Record<string, unknown> }).state[unrelatedId]).toBeUndefined();
       expect((await lstat(join(destinationCodexHome, 'config.toml'))).mode & 0o777).toBe(0o600);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('gives every account home the servers a session brings on the command line, beside the hook decisions it keeps', async () => {
+    const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
+    try {
+      const own = 'model = "source"\n[mcp_servers.piggercode]\ncommand = "mine"\n';
+      await writeFile(join(sourceCodexHome, 'config.toml'), own);
+      const syncCodexConnectedServiceHome = await loadSyncCodexConnectedServiceHome();
+      const sync = async () => {
+        await syncCodexConnectedServiceHome({
+          destinationCodexHome,
+          accountSettings: settings('linked', 'isolated'),
+          processEnv: { CODEX_HOME: sourceCodexHome },
+        });
+        return parse(await readFile(join(destinationCodexHome, 'config.toml'), 'utf8')).mcp_servers;
+      };
+      const servers = { piggercode: { command: 'mine' }, piggercode_statusline: { command: 'piggercode', enabled: false } };
+      expect(await sync()).toEqual(servers);
+      expect(await sync()).toEqual(servers);
+      await expect(readFile(join(sourceCodexHome, 'config.toml'), 'utf8')).resolves.toBe(own);
+
+      await rm(join(sourceCodexHome, 'config.toml'));
+      expect(await sync()).toEqual({
+        piggercode: { command: 'piggercode', enabled: false },
+        piggercode_statusline: { command: 'piggercode', enabled: false },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('records where the account\'s config comes from only while it comes from there', async () => {
+    const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
+    try {
+      const syncCodexConnectedServiceHome = await loadSyncCodexConnectedServiceHome();
+      const recordedSource = async (configMode: 'linked' | 'isolated') => {
+        await syncCodexConnectedServiceHome({
+          destinationCodexHome,
+          accountSettings: settings(configMode, 'isolated'),
+          processEnv: { CODEX_HOME: sourceCodexHome },
+        });
+        const manifest = JSON.parse(await readFile(join(destinationCodexHome, '.happier-state-sharing.json'), 'utf8')) as Record<string, unknown>;
+        return manifest.configSourceHome;
+      };
+      // Also when the user has no config of their own yet: the first answer given in a session makes it.
+      expect(await recordedSource('linked')).toBe(sourceCodexHome);
+      expect(await recordedSource('isolated')).toBeUndefined();
     } finally {
       await rm(root, { recursive: true, force: true });
     }

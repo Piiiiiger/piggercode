@@ -4,9 +4,9 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { CODEX_STATUSLINE_MCP_SERVER_NAME } from './codexMcpServerName';
 import {
   buildCodexStatuslineOverrideArgs,
-  CODEX_STATUSLINE_MCP_SERVER_NAME,
   collectConfigReferencedManagedCliVersionIds,
   ensureCodexStatuslineConfigToml,
   formatStatuslineShellCommand,

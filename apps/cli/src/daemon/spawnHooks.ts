@@ -42,6 +42,10 @@ export type DaemonSpawnRuntimeSelection = Readonly<{
   environmentVariables?: NodeJS.ProcessEnv;
   /** Preflight queries may observe prerequisites without installing or updating them. */
   readinessOnly?: boolean;
+  /** What a session that does not exist yet asks its agent for; absent when an existing one is opened again. */
+  newSession?: Readonly<Pick<SpawnSessionOptions, 'modelId'> & {
+    configOptionOverrides?: SpawnSessionOptions['sessionConfigOptionOverrides'];
+  }>;
 }>;
 
 export function resolveDaemonSpawnRuntimeCodexBackendMode(selection: DaemonSpawnRuntimeSelection): CodexBackendMode | undefined {

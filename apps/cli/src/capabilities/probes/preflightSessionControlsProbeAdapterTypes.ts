@@ -38,7 +38,7 @@ export type PreflightSessionControlsProbeParams = Readonly<{
  * Models may return an array or { availableModels, source?, observedAt?, refreshError? } when the
  * provider owns cached observation provenance. Null means discovery failed.
  * A models hook owns its complete provider fallback; null does not trigger generic
- * CLI or ACP discovery. Providers without a hook retain the generic discovery path.
+ * ACP discovery. Providers without a hook retain the generic discovery path.
  * Callers must normalize/validate all raw payloads.
  */
 export type PreflightSessionControlsProbeAdapter = Readonly<{
@@ -53,9 +53,6 @@ export type PreflightSessionControlsProbeAdapter = Readonly<{
   modelProbeCachePolicy?: PreflightModelsProbeCachePolicy;
   failureCacheStrategy?: PreflightSessionControlsProbeFailureCacheStrategy;
   probeModelsRaw?: (params: PreflightSessionControlsProbeParams) => Promise<unknown | null>;
-  cliModelsCommandArgs?: ReadonlyArray<string>;
-  /** Optional provider post-processing for rows parsed from `cliModelsCommandArgs` (e.g. grouping effort tiers). */
-  transformCliModels?: (models: ReadonlyArray<Readonly<{ id: string; name: string; description?: string }>>) => ReadonlyArray<unknown>;
   probeModesRaw?: (params: PreflightSessionControlsProbeParams) => Promise<unknown | null>;
   probeConfigOptionsRaw?: (params: PreflightSessionControlsProbeParams) => Promise<unknown | null>;
   /** Catalog hooks own discovery. Unsupported channels are null; unavailable discovery throws. */

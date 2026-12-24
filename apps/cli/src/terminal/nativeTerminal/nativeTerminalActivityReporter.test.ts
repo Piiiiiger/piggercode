@@ -136,6 +136,23 @@ describe('createNativeTerminalActivityReporter', () => {
     expect(push.sent[0]).toMatchObject({ title: 'Fix the login page', data: { sessionId: 'session-1' } });
   });
 
+  it('marks and pushes a question the CLI asks before its main screen, and says nothing finished once it is answered', async () => {
+    const { server, push, reporter } = setup();
+
+    reporter.report({ kind: 'waiting', on: 'question', atStartup: true });
+    await reporter.flush();
+    await vi.waitFor(() => expect(push.sent).toHaveLength(1));
+    expect(server.agentState().terminalWaiting).toMatchObject({ on: 'question' });
+    expect(server.turns).toEqual([]);
+
+    reporter.report({ kind: 'idle' });
+    await reporter.flush();
+    expect(server.agentState().terminalWaiting).toBeNull();
+    expect(server.turns).toEqual([]);
+    expect(server.events).toEqual([]);
+    expect(push.sent).toHaveLength(1);
+  });
+
   it('marks the session as waiting while the CLI asks for permission, without approve buttons on the phone', async () => {
     const { server, push, reporter } = setup();
 

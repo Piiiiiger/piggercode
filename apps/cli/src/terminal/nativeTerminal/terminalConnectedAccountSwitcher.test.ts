@@ -1,3 +1,8 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   TERMINAL_ACCOUNT_ASSIGN_RPC_METHOD,
   TERMINAL_ACCOUNT_SWITCH_CONFIRM_RPC_METHOD,
@@ -12,12 +17,14 @@ import type { OwnTerminalPane } from './ownTerminalPane';
 import type { NativeTerminalCliControl, NativeTerminalCliSpec } from './runNativeTerminalSession';
 import {
   createTerminalConnectedAccountSwitcher,
+  type TerminalChildHooks,
   type TerminalChildPlan,
   type TerminalScreenInspection,
 } from './terminalConnectedAccountSwitcher';
 
 const stops: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(stops.splice(0).map((stop) => stop()));
 });
 
@@ -53,7 +60,9 @@ describe('createTerminalConnectedAccountSwitcher', () => {
     const pane: OwnTerminalPane = {
       readScreen: async () => '› ',
       readCapture: async () => ({ text: '› ', styledText: '› ', hostKind: 'tmux', capturedAtMs: 1000 }),
-      typeLine: async () => true,
+      typeLine: async () => ({ success: true }),
+      pressEscape: async () => true,
+      clear: async () => true,
     };
 
     const control: NativeTerminalCliControl = {
@@ -182,7 +191,9 @@ describe('createTerminalConnectedAccountSwitcher', () => {
     const pane: OwnTerminalPane = {
       readScreen: async () => '› ',
       readCapture: async () => ({ text: '› ', styledText: '› ', hostKind: 'tmux', capturedAtMs: 1000 }),
-      typeLine: async () => true,
+      typeLine: async () => ({ success: true }),
+      pressEscape: async () => true,
+      clear: async () => true,
     };
 
     const control: NativeTerminalCliControl = {
@@ -301,7 +312,9 @@ describe('createTerminalConnectedAccountSwitcher', () => {
     const pane: OwnTerminalPane = {
       readScreen: async () => '› ',
       readCapture: async () => ({ text: '› ', styledText: '› ', hostKind: 'tmux', capturedAtMs: 1000 }),
-      typeLine: async () => true,
+      typeLine: async () => ({ success: true }),
+      pressEscape: async () => true,
+      clear: async () => true,
     };
 
     const control: NativeTerminalCliControl = {
@@ -444,7 +457,7 @@ describe('createTerminalConnectedAccountSwitcher', () => {
 
   it('captures the terminal pane once per tick while a switch request waits on a draft', async () => {
     const server = fakeServerSession();
-    let captureReads = 0;
+    let [ticks, captureReads] = [0, 0];
     const clock = { now: 1_800_000_000_000 };
     const pane: OwnTerminalPane = {
       readScreen: async () => '› draft text',
@@ -452,7 +465,9 @@ describe('createTerminalConnectedAccountSwitcher', () => {
         captureReads += 1;
         return { text: '› draft text', styledText: '› draft text', hostKind: 'tmux', capturedAtMs: clock.now };
       },
-      typeLine: async () => true,
+      typeLine: async () => ({ success: true }),
+      pressEscape: async () => true,
+      clear: async () => true,
     };
     const control: NativeTerminalCliControl = {
       session: server.session,
@@ -463,7 +478,10 @@ describe('createTerminalConnectedAccountSwitcher', () => {
         settle: () => undefined,
       }),
       replace: vi.fn() as unknown as NativeTerminalCliControl['replace'],
-      readLastInputAt: async () => 0,
+      readLastInputAt: async () => {
+        ticks += 1;
+        return 0;
+      },
       isEnding: () => false,
     };
     const { switcher, firstChildHooks } = createTerminalConnectedAccountSwitcher({
@@ -497,9 +515,267 @@ describe('createTerminalConnectedAccountSwitcher', () => {
     await vi.waitFor(() => {
       expect(server.metadata().terminalAccountSwitchV1).toMatchObject({ state: 'waiting', waitingFor: 'draft' });
     });
-    const afterFirst = captureReads;
     clock.now += 500;
-    await new Promise((r) => setTimeout(r, 30));
-    expect(captureReads - afterFirst).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(captureReads).toBe(ticks);
+  });
+});
+
+describe('the conversation a switch goes on with', () => {
+  const NOW = 1_800_000_000_000;
+  const NO_SWITCH: TerminalAccountSessionResponseV1 = { ok: true, decision: { action: 'none' } };
+  const toAccountB = (
+    reason: 'low' | 'exhausted',
+    continuationPrompt?: string,
+  ): TerminalAccountSessionResponseV1 => ({
+    ok: true,
+    decision: {
+      action: 'switch',
+      request: { requestId: `req-${reason}`, toSelection: PROFILE_B, reason },
+      ...(continuationPrompt ? { continuationPrompt } : {}),
+    },
+  });
+
+  /** A Codex terminal on account A, idle, with nobody typing: the daemon and the CLI processes are the fakes. */
+  function codexOnAccountA(options: Readonly<{
+    conversationId: string | null;
+    daemon: (request: TerminalAccountSessionRequestV1, hooks: TerminalChildHooks) => TerminalAccountSessionResponseV1;
+    /** Whether the new Codex says that it runs; one that does not still shows its input box, unless it asks to sign in. */
+    childStarts?: boolean;
+    asksToSignIn?: () => boolean;
+    /** The CLI's process, for what it runs in the background. */
+    pid?: number;
+    /** When something was last typed in the terminal. */
+    lastInputAt?: () => number;
+  }>) {
+    const server = fakeServerSession();
+    const requests: TerminalAccountSessionRequestV1[] = [];
+    const plans: TerminalChildPlan[] = [];
+    const childStarts = options.childStarts ?? true;
+    const cliOf = (started: boolean) => ({
+      exited: new Promise<number>(() => undefined),
+      started: started ? Promise.resolve(true) : new Promise<boolean>(() => undefined),
+      isRunning: () => true,
+      settle: () => undefined,
+    });
+    const { switcher, firstChildHooks } = createTerminalConnectedAccountSwitcher({
+      agentId: 'codex',
+      cwd: '/repo',
+      runnerPid: 4244,
+      initialSelection: PROFILE_A,
+      initialConversationId: options.conversationId,
+      pane: {
+        readScreen: async () => '› ',
+        readCapture: async () => ({ text: '› ', styledText: '› ', hostKind: 'tmux', capturedAtMs: 1000 }),
+        typeLine: async () => ({ success: true }),
+        pressEscape: async () => true,
+        clear: async () => true,
+      },
+      inspectScreen: () => ({ composer: options.asksToSignIn?.() ? 'unknown' : 'empty', limitNotices: [] }),
+      drawsInputBoxFirst: true,
+      doesTranscriptExist: (_selection, conversationId) => conversationId !== null,
+      requireConversationForAutoSwitch: true,
+      ...(options.pid === undefined ? { hasChildSubprocesses: async () => false } : {}),
+      sendToDaemon: async (request) => {
+        requests.push(request);
+        return options.daemon(request, firstChildHooks);
+      },
+      buildChild: (plan) => {
+        plans.push(plan);
+        return {
+          cli: { command: 'codex', args: [] },
+          env: plan.preparedEnv,
+          beforeSpawn: plan.commitBeforeSpawn,
+          follow: () => async () => undefined,
+        };
+      },
+      now: () => NOW,
+      tickMs: 5,
+      startupMs: 30,
+    });
+    stops.push(switcher.start({
+      session: server.session,
+      current: () => cliOf(true),
+      replace: async (spec) => {
+        await spec.beforeSpawn?.();
+        const plan = plans.at(-1)!;
+        if (childStarts) {
+          plan.hooks.onStarted();
+          plan.hooks.onActivity({ kind: 'idle' });
+        }
+        return { kind: 'running', cli: cliOf(childStarts) };
+      },
+      readLastInputAt: async () => options.lastInputAt?.() ?? 0,
+      isEnding: () => false,
+    }));
+    firstChildHooks.onChildPid?.(options.pid ?? null);
+    firstChildHooks.onActivity({ kind: 'idle' });
+    firstChildHooks.onStarted();
+    const banner = () => server.metadata().terminalAccountSwitchV1;
+    return { requests, plans, firstChildHooks, banner };
+  }
+
+  it('prepares again when the terminal moved to another conversation meanwhile', async () => {
+    let prepared = 0;
+    let switched = false;
+    const { requests, plans } = codexOnAccountA({
+      conversationId: 'thread-1',
+      daemon: (request, hooks) => {
+        if (request.kind === 'signals') return switched ? NO_SWITCH : toAccountB('low');
+        if (request.kind === 'prepare_switch') {
+          prepared += 1;
+          // The user starts a new conversation while the daemon prepares the account.
+          if (prepared === 1) hooks.onConversationId?.('thread-2');
+          return { ok: true, preparedEnv: {} };
+        }
+        if (request.kind === 'result') switched = true;
+        return { ok: true };
+      },
+    });
+
+    await vi.waitFor(() => expect(switched).toBe(true));
+    expect(plans.map((plan) => plan.conversationId)).toEqual(['thread-2']);
+    expect(requests.flatMap((request) => (request.kind === 'signals'
+      ? []
+      : [request.kind === 'prepare_switch' ? `prepare ${request.conversationId}` : request.kind]))).toEqual([
+      'prepare thread-1',
+      'abort_switch',
+      'prepare thread-2',
+      'commit_switch',
+      'result',
+    ]);
+  });
+
+  // Without a terminal of its own, as here, only Linux tells a process that left the CLI's.
+  it.runIf(process.platform === 'linux').each([
+    { installed: 'as a program', start: (codex: string) => `exec ${codex}` },
+    { installed: 'by npm, as a script that runs the program', start: (codex: string) => `${codex}; true` },
+  ])('asks about a command left running in the background, not about a helper of a CLI installed $installed', async ({ start }) => {
+    const bin = await mkdtemp(join(tmpdir(), 'codex-program-'));
+    stops.push(() => rm(bin, { recursive: true, force: true }));
+    await symlink('/bin/sh', join(bin, 'codex'));
+    // Claude Code and Codex start a command cut off from their terminal, their MCP servers in it.
+    const cli = spawn('sh', ['-c', start(join(bin, 'codex'))], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    stops.push(async () => void process.kill(-cli.pid!, 'SIGKILL'));
+    const enter = (line: string) => new Promise((resolve) => {
+      cli.stdin.write(`${line}\n`);
+      setTimeout(resolve, 150);
+    });
+    // The first turn starts one before anybody has looked at the CLI.
+    await enter('sleep 301 & setsid sleep 302 & command=$!');
+    const { requests, firstChildHooks, banner } = codexOnAccountA({
+      conversationId: 'thread-1',
+      pid: cli.pid,
+      daemon: (request) => {
+        if (request.kind === 'signals') return request.limitHit ? toAccountB('exhausted') : NO_SWITCH;
+        return request.kind === 'prepare_switch' ? { ok: true, preparedEnv: {} } : { ok: true };
+      },
+    });
+    await vi.waitFor(() => expect(requests).not.toEqual([]));
+
+    // Codex starts its MCP servers again for each new conversation.
+    await enter('sleep 301 &');
+    firstChildHooks.onLimitHit?.(NOW);
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'needs_confirmation' }));
+    // One started by `npx` goes by another command line once it runs.
+    await enter('sleep 303 & kill $command');
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'switched', toAccountId: 'p-b' }));
+  });
+
+  it('asks when it cannot tell what the CLI runs in the background', async () => {
+    const noCommands = await mkdtemp(join(tmpdir(), 'no-commands-'));
+    stops.push(() => rm(noCommands, { recursive: true, force: true }));
+    vi.stubEnv('PATH', noCommands);
+    const { requests, banner } = codexOnAccountA({
+      conversationId: 'thread-1',
+      pid: process.pid,
+      daemon: (request) => (request.kind === 'signals' ? toAccountB('low') : { ok: true }),
+    });
+
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'needs_confirmation' }));
+    expect(requests.map((request) => request.kind)).not.toContain('prepare_switch');
+  });
+
+  it('waits while the terminal shows a conversation that is not found yet', async () => {
+    const { plans, firstChildHooks, banner } = codexOnAccountA({
+      conversationId: 'thread-1',
+      daemon: (request) => (request.kind === 'signals' && plans.length === 0 ? toAccountB('low') : NO_SWITCH),
+    });
+    firstChildHooks.onConversationId?.(null);
+
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'waiting', waitingFor: 'conversation' }));
+    expect(plans).toEqual([]);
+
+    firstChildHooks.onConversationId?.('thread-2');
+    await vi.waitFor(() => expect(plans.map((plan) => plan.conversationId)).toEqual(['thread-2']));
+  });
+
+  it('goes on with the conversation the CLI had a turn refused in, unless the user does something since', async () => {
+    let typedAt = NOW - 1_000;
+    const { requests, firstChildHooks } = codexOnAccountA({
+      conversationId: 'thread-1',
+      lastInputAt: () => typedAt,
+      daemon: () => NO_SWITCH,
+    });
+    const lastSignals = () => requests.filter((request) => request.kind === 'signals').at(-1);
+    firstChildHooks.onConversationId?.('thread-2');
+    firstChildHooks.onLimitHit?.(NOW);
+    await vi.waitFor(() => expect(lastSignals()).toMatchObject({ limitHit: true, conversationId: 'thread-2' }));
+
+    firstChildHooks.onConversationId?.('thread-3');
+    await vi.waitFor(() => expect(lastSignals()).toMatchObject({ limitHit: false, conversationId: 'thread-3' }));
+
+    firstChildHooks.onLimitHit?.(NOW);
+    await vi.waitFor(() => expect(lastSignals()).toMatchObject({ limitHit: true, conversationId: 'thread-3' }));
+    typedAt = NOW + 1_000;
+    await vi.waitFor(() => expect(lastSignals()).toMatchObject({ limitHit: false, conversationId: 'thread-3' }));
+  });
+
+  it('has the account looked at also when the user did something before the refusal was read, and does not go on then', async () => {
+    const { requests, plans, firstChildHooks } = codexOnAccountA({
+      conversationId: 'thread-1',
+      // Such as scrolling through what Codex said, or opening a conversation another terminal just had refused.
+      lastInputAt: () => NOW - 10_000,
+      daemon: (request) => {
+        if (request.kind === 'signals') return request.limitHit ? toAccountB('exhausted', 'Continue.') : NO_SWITCH;
+        return request.kind === 'prepare_switch' ? { ok: true, preparedEnv: {} } : { ok: true };
+      },
+    });
+    await vi.waitFor(() => expect(requests).not.toHaveLength(0));
+    firstChildHooks.onLimitHit?.(NOW - 11_000);
+    await vi.waitFor(() => expect(plans).toHaveLength(1));
+    expect(plans[0]).toMatchObject({ conversationId: 'thread-1', firstPrompt: null });
+    expect(requests.filter((request) => request.kind === 'signals' && request.limitHit)).toHaveLength(1);
+  });
+
+  it('stays with an account whose Codex still reads a long conversation when the time to start is over', async () => {
+    const { plans, requests, banner } = codexOnAccountA({
+      conversationId: 'thread-1',
+      childStarts: false,
+      daemon: (request) => (request.kind === 'signals' && plans.length === 0 ? toAccountB('low') : NO_SWITCH),
+    });
+
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'switched', toAccountId: 'p-b' }));
+    expect(plans).toHaveLength(1);
+    expect(requests.filter((request) => request.kind === 'result')).toMatchObject([{ outcome: 'switched' }]);
+  });
+
+  it('tells a child that does not start whether the switcher is still taking care of it', async () => {
+    let duringSwitch: boolean | undefined;
+    const { plans, banner } = codexOnAccountA({
+      conversationId: 'thread-1',
+      childStarts: false,
+      asksToSignIn: () => plans.length > 0,
+      daemon: (request) => {
+        if (request.kind === 'signals' && plans.length === 0) return toAccountB('low');
+        // The other account did not start, and there is no account to go back to.
+        if (request.kind === 'result') duringSwitch ??= plans[0]!.isSwitchInProgress?.();
+        return NO_SWITCH;
+      },
+    });
+
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'failed', failure: 'source_start_failed' }));
+    expect(duringSwitch).toBe(true);
+    await vi.waitFor(() => expect(plans[0]!.isSwitchInProgress?.()).toBe(false));
   });
 });

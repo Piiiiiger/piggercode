@@ -16,9 +16,10 @@ function parseRolloutTimestampFromFilename(filePath: string): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** When a conversation began, from its (time-ordered) id or from the start of one that holds the time. */
 function parseRemoteSessionTimestampMs(remoteSessionId: string): number | null {
   const normalized = String(remoteSessionId ?? '').replace(/-/g, '').trim().toLowerCase();
-  if (!/^[0-9a-f]{32}$/.test(normalized)) return null;
+  if (!/^[0-9a-f]{12,32}$/.test(normalized)) return null;
   try {
     const ms = Number.parseInt(normalized.slice(0, 12), 16);
     if (!Number.isFinite(ms) || ms <= 0) return null;
@@ -120,6 +121,30 @@ async function isMatchingRolloutFile(filePath: string, remoteSessionId: string):
   if (isMatchingCodexRolloutFileName(filePath.split(/[/\\\\]/).pop() ?? '', remoteSessionId)) return true;
   if (parseCodexRolloutFilename(filePath)?.threadId) return false;
   return isMatchingRolloutMetadata(filePath, remoteSessionId);
+}
+
+/**
+ * The conversation whose id starts with `idPrefix` (Codex's window title cuts the id short), with its first rollout
+ * file. Null when Codex has not written it yet (a new conversation has no file before its first message) or when the
+ * start fits more than one. Reads only the day the id is from, on the local calendar as Codex names it.
+ */
+export async function findCodexThreadByIdPrefix(
+  params: Readonly<{ codexHome: string; idPrefix: string }>,
+): Promise<Readonly<{ threadId: string; filePath: string }> | null> {
+  const prefix = params.idPrefix.trim().toLowerCase();
+  const beganAtMs = parseRemoteSessionTimestampMs(prefix);
+  if (beganAtMs === null) return null;
+  const files = (await Promise.all([-1, 0, 1].map(async (days) => {
+    const dir = join(params.codexHome, 'sessions', ...toDayDirParts(new Date(beganAtMs + days * 86_400_000)));
+    return (await readdir(dir).catch(() => [])).map((name) => join(dir, name));
+  }))).flat().sort();
+  const found = new Map<string, string>();
+  for (const filePath of files) {
+    const threadId = parseCodexRolloutFilename(filePath)?.threadId;
+    if (threadId?.toLowerCase().startsWith(prefix) && !found.has(threadId)) found.set(threadId, filePath);
+  }
+  const [only] = found;
+  return found.size === 1 && only ? { threadId: only[0], filePath: only[1] } : null;
 }
 
 export async function collectCodexSessionRolloutFiles(params: Readonly<{ codexHome: string; remoteSessionId: string }>): Promise<CodexRolloutFile[]> {

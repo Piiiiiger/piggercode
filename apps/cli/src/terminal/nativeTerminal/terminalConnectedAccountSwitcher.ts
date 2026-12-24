@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { promisify } from 'node:util';
 
 import {
@@ -49,7 +49,10 @@ export type TerminalScreenInspection = Readonly<{
   passiveLimitWait?: boolean;
   /** True when a non-limit dialog/chooser/slash-picker/queued-banner blocks switching even during R4b limit stall. */
   nonLimitOverlayOpen?: boolean;
-  /** Limit notice strings visible above the composer (used to latch `limitHit` for R4b). */
+  /**
+   * Limit notice strings visible above the composer (used to latch `limitHit` for R4b); none for a CLI that tells of a
+   * refused turn by itself (`onLimitHit`).
+   */
   limitNotices: readonly string[];
 }>;
 
@@ -57,7 +60,10 @@ export type TerminalChildHooks = Readonly<{
   onActivity: (activity: NativeTerminalActivity) => void;
   onStarted: () => void;
   onChildPid?: (pid: number | null) => void;
+  /** The conversation the terminal shows; null while it shows another one whose id is not known yet. */
   onConversationId?: (conversationId: string | null) => void;
+  /** When that conversation had a turn refused because the account has nothing left. */
+  onLimitHit?: (atMs: number) => void;
 }>;
 
 export type TerminalChildPlan = Readonly<{
@@ -68,6 +74,8 @@ export type TerminalChildPlan = Readonly<{
   childEpoch: number;
   hooks: TerminalChildHooks;
   commitBeforeSpawn?: () => Promise<void>;
+  /** True while the switcher still takes care of a child that does not start (it goes back by itself). */
+  isSwitchInProgress?: () => boolean;
 }>;
 
 export type TerminalSessionSwitcherResult = Readonly<{
@@ -80,12 +88,14 @@ type ChildState = {
   readonly selection: TerminalRuntimeAccountSelectionV1;
   started: boolean;
   childPid: number | null;
-  baselineChildPids: Set<number> | null;
   activity: NativeTerminalActivity | null;
   conversationId: string | null;
   seededNotices: boolean;
   seenNotices: Set<string>;
+  /** The turn a limit cut off, to go on with after a switch; gone once something is typed or another conversation shows. */
   latch: Readonly<{ atMs: number; inputAt: number; conversationId: string | null }> | null;
+  /** The CLI told of a refusal, and the daemon has not been: it looks at the account, whatever the user did since. */
+  isRefusalUntold: boolean;
 };
 
 type PendingRequest = Readonly<{
@@ -105,48 +115,25 @@ function formatAccountId(selection: TerminalRuntimeAccountSelectionV1): string {
   return selection.kind === 'native' ? TERMINAL_NATIVE_ACCOUNT_ID : selection.profileId;
 }
 
-export async function listDirectChildPids(pid: number): Promise<number[]> {
-  if (!Number.isInteger(pid) || pid <= 0) return [];
-  if (process.platform === 'linux') {
-    try {
-      const tids = await readdir(`/proc/${pid}/task`);
-      const found = new Set<number>();
-      for (const tid of tids) {
-        try {
-          const raw = await readFile(`/proc/${pid}/task/${tid}/children`, 'utf8');
-          for (const token of raw.trim().split(/\s+/)) {
-            const parsed = Number.parseInt(token, 10);
-            if (Number.isInteger(parsed) && parsed > 0) found.add(parsed);
-          }
-        } catch {
-          // Thread may exit while scanning `/proc/<pid>/task`.
-        }
-      }
-      return Array.from(found);
-    } catch {
-      // Fall back to pgrep when procfs task directory is unavailable.
-    }
-  }
-  try {
-    const { stdout } = await execFileAsync('pgrep', ['-P', String(pid)], { timeout: 1_500 });
-    const out: number[] = [];
-    for (const token of stdout.trim().split(/\s+/)) {
-      const parsed = Number.parseInt(token, 10);
-      if (Number.isInteger(parsed) && parsed > 0) out.push(parsed);
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-export async function defaultHasChildSubprocesses(
-  pid: number,
-  baselinePids?: ReadonlySet<number> | null,
-): Promise<boolean> {
-  const pids = await listDirectChildPids(pid);
-  if (!baselinePids || baselinePids.size === 0) return pids.length > 0;
-  return pids.some((childPid) => !baselinePids.has(childPid));
+/**
+ * Whether a CLI still runs a command for the user. Claude Code (2.1.357) and Codex (0.180.0) cut each one off from their
+ * terminal (`setsid`). Their helpers, such as the MCP servers a new conversation starts again, stay in it. Rejects when
+ * the processes cannot be listed.
+ */
+async function hasBackgroundCommand(pid: number, agentId: TerminalSwitchAgentId): Promise<boolean> {
+  // Linux names a process's session; macOS, whose `ps` does not know it, the terminal itself.
+  const place = process.platform === 'linux' ? 'sid=' : 'tty=';
+  const { stdout } = await execFileAsync('ps', ['-Aww', '-o', `pid=,ppid=,stat=,${place},comm=`], { timeout: 1_500 });
+  const processes = stdout.trim().split('\n').map((line) => {
+    const [id, parent, state = '', terminal, ...name] = line.trim().split(/\s+/);
+    return { id: Number(id), parent: Number(parent), hasEnded: state.startsWith('Z'), terminal, name: basename(name.join(' ')) };
+  });
+  const cli = processes.find((entry) => entry.id === pid);
+  // What npm installs as Codex is a script, which runs the program itself as its child.
+  const own = processes.filter((entry) => entry === cli || (entry.parent === pid && entry.name === agentId));
+  return processes.some((entry) => (
+    !entry.hasEnded && entry.terminal !== cli?.terminal && own.some((parent) => parent.id === entry.parent)
+  ));
 }
 
 export function createTerminalConnectedAccountSwitcher(params: Readonly<{
@@ -158,6 +145,11 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
   initialAssignment?: TerminalAccountAssignmentV1 | null;
   pane: OwnTerminalPane | null;
   inspectScreen: (capture: TerminalControlCapture) => TerminalScreenInspection;
+  /**
+   * The CLI draws its input box before it has read its login and the conversation (Codex). One that shows it when the
+   * time to start is over is only slow and counts as started: with a login that does not work it quits, or asks to sign in.
+   */
+  drawsInputBoxFirst?: boolean;
   doesTranscriptExist: (selection: TerminalRuntimeAccountSelectionV1, conversationId: string | null, env?: NodeJS.ProcessEnv) => boolean;
   /** Whether this agent requires a conversationId before automatic quota failover (`true` for Codex, `false` when Claude pre-assigns `--session-id`). */
   requireConversationForAutoSwitch: boolean;
@@ -171,7 +163,6 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
   const now = params.now ?? Date.now;
   const runnerPid = params.runnerPid ?? process.pid;
   const primaryServiceId: ConnectedServiceId = resolvePrimarySubscriptionServiceForTerminalAgent(params.agentId);
-  const hasSubprocesses = params.hasChildSubprocesses ?? defaultHasChildSubprocesses;
   const startupMs = params.startupMs ?? DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
 
   let control: NativeTerminalCliControl | null = null;
@@ -196,12 +187,12 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     selection,
     started: false,
     childPid: null,
-    baselineChildPids: null,
     activity: null,
     conversationId,
     seededNotices: false,
     seenNotices: new Set(),
     latch: null,
+    isRefusalUntold: false,
   });
 
   let child = newChild(params.initialSelection, 1, params.initialConversationId);
@@ -240,20 +231,6 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
 
   const publishCurrent = (): void => publish(banner);
 
-  const captureBaselineChildPids = (state: ChildState): void => {
-    if (params.hasChildSubprocesses || state.baselineChildPids !== null || !state.started || state.childPid === null) {
-      return;
-    }
-    const pid = state.childPid;
-    void listDirectChildPids(pid)
-      .then((pids) => {
-        if (child === state && state.baselineChildPids === null) {
-          state.baselineChildPids = new Set(pids);
-        }
-      })
-      .catch(() => undefined);
-  };
-
   const hooksFor = (state: ChildState): TerminalChildHooks => ({
     onActivity: (activity) => {
       if (child !== state) return;
@@ -263,17 +240,20 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
       if (child !== state) return;
       if (state.started) return;
       state.started = true;
-      captureBaselineChildPids(state);
       publishCurrent();
     },
     onChildPid: (pid) => {
       if (child !== state) return;
       state.childPid = pid;
-      captureBaselineChildPids(state);
     },
     onConversationId: (conversationId) => {
       if (child !== state) return;
-      if (conversationId) state.conversationId = conversationId;
+      state.conversationId = conversationId;
+    },
+    onLimitHit: (atMs) => {
+      if (child !== state) return;
+      state.latch = { atMs, inputAt: atMs, conversationId: state.conversationId };
+      state.isRefusalUntold = true;
     },
   });
 
@@ -290,6 +270,26 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
       hostKind: 'tmux',
       capturedAtMs: now(),
     };
+  };
+
+  let processCheckFailure: string | null = null;
+  const hasBackgroundWork = async (pid: number): Promise<boolean> => {
+    try {
+      const hasIt = await (params.hasChildSubprocesses?.(pid) ?? hasBackgroundCommand(pid, params.agentId));
+      processCheckFailure = null;
+      return hasIt;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message !== processCheckFailure) logger.infoFile(`[${params.agentId}-terminal] Could not look for background commands: the user is asked`, message);
+      processCheckFailure = message;
+      return true;
+    }
+  };
+
+  const isSlowStart = async (cli: Readonly<{ isRunning: () => boolean }>): Promise<boolean> => {
+    if (!params.drawsInputBoxFirst) return false;
+    const capture = await readPaneCapture();
+    return cli.isRunning() && capture !== null && params.inspectScreen(capture).composer !== 'unknown';
   };
 
   const updateLatch = (
@@ -317,20 +317,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
           conversationId: state.conversationId,
         };
       }
-      if (atFirstIdle) {
-        state.seededNotices = true;
-        if (!params.hasChildSubprocesses && state.childPid !== null) {
-          const pid = state.childPid;
-          void listDirectChildPids(pid)
-            .then((pids) => {
-              if (child !== state) return;
-              const merged = new Set(state.baselineChildPids ?? []);
-              for (const id of pids) merged.add(id);
-              state.baselineChildPids = merged;
-            })
-            .catch(() => undefined);
-        }
-      }
+      if (atFirstIdle) state.seededNotices = true;
     }
     const latch = state.latch;
     if (!latch) return;
@@ -399,10 +386,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
 
     const backgroundShell = activity?.kind === 'idle' && activity.background === true;
     const backgroundChildren = child.childPid !== null
-      ? await (params.hasChildSubprocesses
-          ? hasSubprocesses(child.childPid)
-          : defaultHasChildSubprocesses(child.childPid, child.baselineChildPids)
-        ).catch(() => false)
+      ? await hasBackgroundWork(child.childPid)
       : false;
     if ((backgroundShell || backgroundChildren) && (!requestId || !confirmed.has(requestId))) {
       return { ok: false, needsConfirmation: true };
@@ -466,7 +450,11 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     }
 
     if (!input.isRollback) {
-      const recheck = await checkSafe(input.reason, input.requestId);
+      const safe = await checkSafe(input.reason, input.requestId);
+      // The account was prepared for `input.conversationId`: the terminal may show another conversation by now.
+      const recheck: Verdict = safe.ok && child.conversationId !== input.conversationId
+        ? { ok: false, waitingFor: 'conversation' }
+        : safe;
       if (!recheck.ok) {
         await params.sendToDaemon({
           kind: 'abort_switch',
@@ -490,6 +478,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
       firstPrompt: input.firstPrompt,
       childEpoch: input.epoch,
       hooks: hooksFor(state),
+      isSwitchInProgress: () => switching,
       commitBeforeSpawn: async () => {
         const commitReply = await params.sendToDaemon({
           kind: 'commit_switch',
@@ -522,12 +511,13 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     }
 
     let timer: NodeJS.Timeout | null = null;
-    const deadline = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), startupMs);
+    const deadline = new Promise<'time over'>((resolve) => {
+      timer = setTimeout(() => resolve('time over'), startupMs);
       timer.unref?.();
     });
-    const started = await Promise.race([result.cli.started, deadline]);
+    const outcome = await Promise.race([result.cli.started, deadline]);
     if (timer) clearTimeout(timer);
+    const started = outcome === 'time over' ? await isSlowStart(result.cli) : outcome;
     return { kind: 'running', started, settle: result.cli.settle };
   };
 
@@ -809,7 +799,8 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     if (inputAt > 0 && now() - inputAt < INPUT_QUIET_MS) return;
     if (inspection.composer !== 'empty' || inspection.limitDialogOpen) return;
     state.latch = null;
-    await params.pane.typeLine(prompt).catch(() => false);
+    const entered = await params.pane.typeLine(prompt);
+    if (!entered.success) logger.infoFile(`[${params.agentId}-terminal] Could not enter the continuation`, entered.reason);
   };
 
   const syncAssignmentFromMetadata = (cli: NativeTerminalCliControl): void => {
@@ -901,7 +892,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
       currentSelection: state.selection,
       conversationId: state.conversationId,
       transcriptExists,
-      limitHit: state.latch !== null,
+      limitHit: state.latch !== null || state.isRefusalUntold,
       ...(currentAssignment ? { assignment: currentAssignment } : {}),
       handledAssignedAtMs,
     };
@@ -917,6 +908,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     const response = await params.sendToDaemon(signals);
     if (stopped || child !== state || switching) return;
     if ('error' in response || !response.ok) return;
+    if (signals.limitHit) state.isRefusalUntold = false;
     await onDecision(response.decision ?? { action: 'none' }, signals.assignment?.assignedAtMs ?? 0, sample);
   };
 

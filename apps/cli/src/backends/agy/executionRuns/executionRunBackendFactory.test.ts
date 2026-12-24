@@ -10,6 +10,8 @@ import { createExecutionRunBackend } from '@/agent/executionRuns/runtime/createE
 import { runEphemeralExecutionRunTextPrompt } from '@/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt';
 import { getExecutionRunBackendDescriptor } from '@/agent/executionRuns/registry/executionRunBackendRegistry';
 
+const QUOTA_NOTICE = '⚠ Individual quota reached. Contact your administrator to enable overages. Resets in 3h12m0s.';
+
 describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only ExecutionRun backend', () => {
   let tempDir: string;
   let workspaceRoot: string;
@@ -131,6 +133,7 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
         'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });',
         'let currentModel = "default";',
         'let currentMode = "agent";',
+        `const quotaNotice = ${JSON.stringify(QUOTA_NOTICE)};`,
         'for await (const line of rl) {',
         '  if (!line.trim()) continue;',
         '  const msg = JSON.parse(line);',
@@ -152,6 +155,12 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
         '    const promptText = JSON.stringify(msg.params);',
         '    if (promptText.includes("TRIGGER_QUOTA")) {',
         '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "RESOURCE_EXHAUSTED: Individual quota reached for model" } }) + "\\n");',
+        '      continue;',
+        '    }',
+        '    const answer = { ANSWER_QUOTA: "\\n" + quotaNotice + "\\n", QUOTE_QUOTA: "The log says:\\n" + quotaNotice }[msg.params.prompt[0].text];',
+        '    if (answer) {',
+        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "agy-conv-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: answer } } } }) + "\\n");',
+        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } }) + "\\n");',
         '      continue;',
         '    }',
         '    const payload = JSON.stringify({ args, cwd, home, currentMode, currentModel });',
@@ -233,6 +242,18 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
           prompt: 'TRIGGER_QUOTA',
         }),
       ).rejects.toThrow(/usage_limit/i);
+
+      // Over ACP agy 1.6.3 gives the refusal as the turn's answer, with no error.
+      const ask = (prompt: string) => runEphemeralExecutionRunTextPrompt({
+        cwd: workspaceRoot,
+        sessionId: 'sess-agy-3',
+        backendId: 'agy',
+        permissionMode: 'read-only',
+        intent: 'audit',
+        prompt,
+      });
+      await expect(ask('ANSWER_QUOTA')).rejects.toThrow(/usage_limit/i);
+      expect(await ask('QUOTE_QUOTA')).toContain(QUOTA_NOTICE);
     } finally {
       if (prevOverride === undefined) delete process.env.PIGGERCODE_AGY_PATH;
       else process.env.PIGGERCODE_AGY_PATH = prevOverride;
@@ -324,8 +345,9 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
   // Fake agy over ACP for the shared-folder guard tests. It records each process start ("main" when started with
   // --add-dir, so the shared folder is in its workspace, otherwise "probe"), each model and mode switch, and each
   // prompt, which makes one read_file call. When `loadsHooks` is set, the call first runs the PreToolUse commands from
-  // <cwd>/.agents/hooks.json with agy's hook input, as agy does when it loads the file.
-  const writeFakeAgy = (name: string, loadsHooks: boolean): { bin: string; record: string } => {
+  // <cwd>/.agents/hooks.json with agy's hook input, as agy does when it loads the file. With `answer` a prompt gets
+  // only that text back.
+  const writeFakeAgy = (name: string, loadsHooks: boolean, answer: string | null = null): { bin: string; record: string } => {
     const script = join(tempDir, `${name}.mjs`);
     const record = join(tempDir, `${name}.record`);
     writeFileSync(
@@ -350,6 +372,12 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
         '    appendFileSync(record, (msg.method === "session/set_model" ? "model " + role + " " + msg.params.modelId : "mode " + role + " " + msg.params.modeId) + "\\n");',
         '    send({ jsonrpc: "2.0", id: msg.id, result: {} });',
         '  } else if (msg.method === "session/prompt") {',
+        `    const answer = ${JSON.stringify(answer)};`,
+        '    if (answer !== null) {',
+        '      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: answer } } } });',
+        '      send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });',
+        '      return;',
+        '    }',
         `    if (${loadsHooks ? 'true' : 'false'}) {`,
         '      const hooks = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));',
         '      for (const entry of Object.values(hooks)) for (const group of entry.PreToolUse ?? []) for (const hook of group.hooks ?? []) {',
@@ -422,6 +450,13 @@ describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only Ex
     const unguarded = writeFakeAgy('fake-agy-ignores-hooks', false);
     await expect(withFakeAgy(unguarded.bin, () => runSharedFolderTurn(startNew))).rejects.toThrow(/shared-folder guard hook/);
     expect(readFileSync(unguarded.record, 'utf8')).toBe('start probe\nmode probe plan\ntool probe\n');
+  });
+
+  it('tells a used-up quota during the guard check from a guard that did not load', async () => {
+    const refused = writeFakeAgy('fake-agy-quota', true, `\n${QUOTA_NOTICE}\n`);
+    const startNew = async (backend: AgentBackend) => (await backend.startSession()).sessionId;
+    await expect(withFakeAgy(refused.bin, () => runSharedFolderTurn(startNew))).rejects.toThrow(/^usage_limit/);
+    expect(readFileSync(refused.record, 'utf8')).toBe('start probe\nmode probe plan\n');
   });
 
   it('confirms the guard the same way before a shared-folder run resumes its agy session', async () => {

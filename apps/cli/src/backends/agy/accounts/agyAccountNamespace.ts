@@ -60,6 +60,40 @@ export function wrapAgyLaunchInLoginNamespace(params: Readonly<{
 }
 
 /**
+ * agy's command and environment on a login, for everything that runs there as a session does. The default login runs
+ * as it is; another one in the namespace above, with its token in the file instead of a desktop keyring, and only
+ * while the folder still is the login named by `linkPath` and `entry`.
+ */
+export function agyCommandOnLogin(params: Readonly<{
+  /** The login's own folder; null for the default login. */
+  accountHomeDir: string | null;
+  /** Where the login is listed; its link may be pointed elsewhere, or removed, before agy starts. */
+  linkPath: string | null;
+  entry: string | null;
+  cli: Readonly<{ command: string; args: readonly string[] }>;
+  env: NodeJS.ProcessEnv;
+  stripPwd?: boolean;
+}>): Readonly<{ cli: Readonly<{ command: string; args: readonly string[] }>; env: NodeJS.ProcessEnv }> {
+  const env = { ...params.env };
+  delete env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR];
+  delete env[AGY_LOGIN_LINK_ENV_VAR];
+  delete env[AGY_LOGIN_UID_ENV_VAR];
+  if (!params.accountHomeDir) return { cli: params.cli, env };
+  env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR] = '1';
+  delete env.DBUS_SESSION_BUS_ADDRESS;
+  if (params.linkPath) env[AGY_LOGIN_LINK_ENV_VAR] = params.linkPath;
+  if (params.entry) env[AGY_LOGIN_UID_ENV_VAR] = params.entry;
+  return {
+    cli: wrapAgyLaunchInLoginNamespace({
+      accountHomeDir: params.accountHomeDir,
+      cli: params.cli,
+      ...(params.stripPwd ? { stripPwd: true } : {}),
+    }),
+    env,
+  };
+}
+
+/**
  * Makes sure the real home has something for the login's files to be bound over: an empty token file where the
  * default login never signed in (agy reads an empty file as "not signed in"; nothing is written to it), and the
  * credential folder. Existing files are not touched.

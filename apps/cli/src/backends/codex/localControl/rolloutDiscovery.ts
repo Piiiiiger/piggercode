@@ -51,7 +51,7 @@ function isSessionMetaFreshForStart(opts: { sessionMeta: CodexSessionMetaPayload
     return ts >= opts.startedAtMs - CODEX_SESSION_META_CLOCK_SKEW_MS;
 }
 
-function isSubagentRollout(sessionMeta: CodexSessionMetaPayload): boolean {
+export function isSubagentRollout(sessionMeta: CodexSessionMetaPayload): boolean {
     const source = sessionMeta.source;
     return Boolean(
         source
