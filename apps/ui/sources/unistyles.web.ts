@@ -53,6 +53,21 @@ StyleSheet.configure({
     themes: appThemes,
 });
 
+/**
+ * The library reads the system's light or dark state from the two media query lists it listens on, and every render does.
+ * Chromium before 162 reports no change on a list that was read between the switch and the report (crbug.com/592283575):
+ * the page then keeps half of its old colors. With lists of their own for reading, nothing touches the ones listened on.
+ * Can go once no Chromium before 162 is in use.
+ */
+const readSystemSchemeFromOwnLists = (): void => {
+    const runtime = UnistylesRuntime as unknown as { lightMedia?: MediaQueryList | null; darkMedia?: MediaQueryList | null };
+    if (!runtime.lightMedia || !runtime.darkMedia) return;
+    runtime.lightMedia = window.matchMedia(runtime.lightMedia.media);
+    runtime.darkMedia = window.matchMedia(runtime.darkMedia.media);
+};
+
+readSystemSchemeFromOwnLists();
+
 const setRootBackgroundColor = () => {
     const color = startupThemes.backgroundColor;
     UnistylesRuntime.setRootViewBackgroundColor(color);
