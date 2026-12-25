@@ -168,7 +168,7 @@ describe('SessionItem as a row of the groups above the explorer', () => {
         });
         expect(failed.titleColor()).toBe(lightTheme.colors.text.primary);
 
-        const seen = await renderRow('recent', { ...offline, lastViewedSessionSeq: 4 });
+        const seen = await renderRow('idle', { ...offline, lastViewedSessionSeq: 4 });
         expect(seen.titleColor()).toBe(lightTheme.colors.text.tertiary);
     });
 
@@ -190,15 +190,15 @@ describe('SessionItem as a row of the groups above the explorer', () => {
         expect(row.sign()?.props.accessibilityLabel).toBe('status.running');
     });
 
-    it('shows a recent session on one line, with its agent for a mark and how long ago it was used', async () => {
-        const row = await renderRow('recent', { ...online, seq: 4, latestReadyEventSeq: 4, lastViewedSessionSeq: 4 });
+    it('shows an idle session on one line, with its agent for a mark and how long ago it was used', async () => {
+        const row = await renderRow('idle', { ...online, seq: 4, latestReadyEventSeq: 4, lastViewedSessionSeq: 4 });
 
         expect(row.second()).toBeNull();
         expect(row.project()).toBe('piggercode');
         expect(row.time()).toBe('time.minutesShort(4)');
         expect(row.kind('agent')).not.toBeNull();
 
-        const noLogo = await renderRow('recent', online, { identityDisplay: 'none' });
+        const noLogo = await renderRow('idle', online, { identityDisplay: 'none' });
         expect(noLogo.kind('agent')).toBeNull();
         expect(noLogo.kind('idle')).not.toBeNull();
     });
@@ -210,10 +210,10 @@ describe('SessionItem as a row of the groups above the explorer', () => {
         expect(running.project()).toBeNull();
         expect(running.time()).toBe('0:42');
 
-        const seen = await renderRow('recent', { ...online, seq: 4, latestReadyEventSeq: 4, lastViewedSessionSeq: 4 });
+        const seen = await renderRow('idle', { ...online, seq: 4, latestReadyEventSeq: 4, lastViewedSessionSeq: 4 });
         expect(seen.second()).toBe('status.reviewed · agentInput.agent.claude · piggercode');
 
-        const quiet = await renderRow('recent', online);
+        const quiet = await renderRow('idle', online);
         expect(quiet.second()).toBe('agentInput.agent.claude · piggercode');
     });
 

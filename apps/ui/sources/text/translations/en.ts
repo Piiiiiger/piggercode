@@ -6909,7 +6909,7 @@ export const en = {
             noPresets: 'No saved presets', noPresetsMessage: 'Save one the next time you choose a custom reminder.',
         },
         workingSectionTitle: 'Working',
-        recentSectionTitle: 'Recent',
+        idleSectionTitle: 'Idle',
         overviewShowMore: ({ count }: { count: number }) => `Show ${count} more`,
         hideInactiveSessions: 'Hide inactive sessions',
         showInactiveSessions: 'Show inactive sessions',

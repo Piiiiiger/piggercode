@@ -17,7 +17,7 @@ afterEach(async () => {
 const ids = (rows: SessionOverviewRows) => ({
     needsYou: rows.needsYou.map((row) => row.session.id),
     working: rows.working.map((row) => row.session.id),
-    recent: rows.recent.map((row) => row.session.id),
+    idle: rows.idle.map((row) => row.session.id),
 });
 
 describe('useSessionOverviewGroups', () => {
@@ -30,7 +30,7 @@ describe('useSessionOverviewGroups', () => {
         storage.setState({ sessionListRenderables: { quiet, later } } as never);
 
         const hook = await renderHook(() => useSessionOverviewGroups(rows, { enabled: true }));
-        expect(ids(hook.getCurrent())).toEqual({ needsYou: [], working: [], recent: ['quiet', 'later'] });
+        expect(ids(hook.getCurrent())).toEqual({ needsYou: [], working: [], idle: ['quiet', 'later'] });
 
         await act(async () => {
             storage.setState({
@@ -41,9 +41,9 @@ describe('useSessionOverviewGroups', () => {
             } as never);
         });
 
-        expect(ids(hook.getCurrent())).toEqual({ needsYou: [], working: ['later'], recent: ['quiet'] });
+        expect(ids(hook.getCurrent())).toEqual({ needsYou: [], working: ['later'], idle: ['quiet'] });
         // Each is shown as a flat row of its group, wherever its folder is.
-        expect(hook.getCurrent().recent[0]).toMatchObject({ groupKey: 'recent', groupKind: 'overview', folderDepth: 0, session: quiet });
+        expect(hook.getCurrent().idle[0]).toMatchObject({ groupKey: 'recent', groupKind: 'overview', folderDepth: 0, session: quiet });
         expect(hook.getCurrent().working[0]).toMatchObject({ groupKey: 'overview:working', groupKind: 'overview' });
     });
 
@@ -68,7 +68,7 @@ describe('useSessionOverviewGroups', () => {
         } as never);
 
         const hook = await renderHook(() => useSessionOverviewGroups([overviewTestRow(failed)], { enabled: true }));
-        expect(ids(hook.getCurrent())).toEqual({ needsYou: ['failed'], working: [], recent: [] });
+        expect(ids(hook.getCurrent())).toEqual({ needsYou: ['failed'], working: [], idle: [] });
     });
 
     it('follows a change of what the user asked to keep', async () => {
@@ -82,10 +82,10 @@ describe('useSessionOverviewGroups', () => {
             (props: { kept: boolean }) => useSessionOverviewGroups(rows, { enabled: true, attentionStandingPolicy: props.kept ? kept : undefined }),
             { initialProps: { kept: false } },
         );
-        expect(ids(hook.getCurrent()).recent).toEqual(['quiet']);
+        expect(ids(hook.getCurrent()).idle).toEqual(['quiet']);
 
         await hook.rerender({ kept: true });
-        expect(ids(hook.getCurrent())).toEqual({ needsYou: ['quiet'], working: [], recent: [] });
+        expect(ids(hook.getCurrent())).toEqual({ needsYou: ['quiet'], working: [], idle: [] });
     });
 
     it('keeps what it showed while the list is not the one in use', async () => {
@@ -104,7 +104,7 @@ describe('useSessionOverviewGroups', () => {
                 sessionListRenderables: { quiet: { ...quiet, latestTurnStatus: 'in_progress', latestTurnStatusObservedAt: Date.now() } },
             } as never);
         });
-        expect(ids(hook.getCurrent()).recent).toEqual(['quiet']);
+        expect(ids(hook.getCurrent()).idle).toEqual(['quiet']);
 
         await hook.rerender({ enabled: true });
         expect(ids(hook.getCurrent()).working).toEqual(['quiet']);

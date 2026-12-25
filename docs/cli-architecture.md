@@ -2144,8 +2144,9 @@ showed as running. The sidebar's explorer has three groups above the folder tree
 they replaced the one 「最近」 box in app 0.3.97): 「待处理」, the sessions whose row has something for the user (a
 request, a failure not yet looked at, a finished turn not yet opened) or that they asked to keep there (offered here
 whatever `sessionListAttentionPromotionModeV1` says, which is about the List layout's band), the most pressing reason
-first; 「运行中」, the sessions at work, the longest turn first; 「最近」, the five used last of all the others, stopped ones
-included. A session's group follows the mark its row shows (`rankSessionOverviewCandidate` over
+first; 「运行中」, the sessions at work, the longest turn first; 「空闲」, all the others, stopped ones included, the one used
+last first (「最近」, five at most, in app 0.3.97 and 0.3.98). Every session is in one group, so the counts beside the
+titles add up to all of them. A session's group follows the mark its row shows (`rankSessionOverviewCandidate` over
 `resolveSessionListRowAttention`), so the two never disagree. A group shows five rows, and 20 more with each press on
 「再显示 N 个」; an empty one is not drawn. Its row has the mark, title, project and time on one line, and says below what a
 waiting session waits for, by which agent and where (on a phone every row has the second line). In the tree a

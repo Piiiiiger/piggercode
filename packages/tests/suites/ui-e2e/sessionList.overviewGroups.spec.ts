@@ -219,28 +219,29 @@ test.describe('ui e2e: the groups above the tree', () => {
 
       await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/?happier_hmr=0`, 300_000);
       await waitForInitialAppUi({ page, timeoutMs: 180_000 });
-      const group = (name: 'needsYou' | 'working' | 'recent') => page.getByTestId(`session-overview-group-${name}`);
-      const rowIds = async (name: 'needsYou' | 'recent') => await group(name).locator('[data-testid^="session-list-item-"]').evaluateAll((nodes) =>
+      const group = (name: 'needsYou' | 'working' | 'idle') => page.getByTestId(`session-overview-group-${name}`);
+      const rowIds = async (name: 'needsYou' | 'idle') => await group(name).locator('[data-testid^="session-list-item-"]').evaluateAll((nodes) =>
         nodes.map((node) => (node.getAttribute('data-testid') ?? '').slice('session-list-item-'.length)));
       await expect(page.getByTestId('session-list-overview')).toHaveCount(1, { timeout: 180_000 });
 
-      // The one never opened waits for the user, and says it in words; the five looked at are the ones used last.
+      // The one never opened waits for the user, and says it in words; the five looked at have nothing for them.
       await expect(group('needsYou').getByTestId(`session-list-item-${unopened}`)).toHaveCount(1, { timeout: 120_000 });
       await expect(group('needsYou').getByTestId(`session-overview-second-line-${unopened}`)).toContainText('待查阅', { timeout: 60_000 });
-      await expect.poll(async () => await rowIds('recent'), { timeout: 60_000 }).toEqual([...seen].reverse());
+      await expect.poll(async () => await rowIds('idle'), { timeout: 60_000 }).toEqual([...seen].reverse());
       await expect(group('working')).toHaveCount(0);
       await page.screenshot({ path: join(screenshotDir, 'overview-1-needs-you.png') });
       await page.screenshot({ path: join(screenshotDir, 'overview-1-sidebar.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
 
-      // Opening it is looking at it. It is older than those five, so it is in its folder only.
+      // Opening it is looking at it. It was used before those five, so it is counted with them and listed at a press.
       await group('needsYou').getByTestId(`session-list-item-${unopened}`).click();
       // A hovered row shows its actions where the time is, and the next new session lands under the pointer.
       await page.mouse.move(1000, 700);
       await expect(group('needsYou')).toHaveCount(0, { timeout: 120_000 });
-      await expect.poll(async () => await rowIds('recent')).toEqual([...seen].reverse());
+      await expect.poll(async () => await rowIds('idle')).toEqual([...seen].reverse());
+      await expect(page.getByTestId('session-overview-header-idle')).toContainText('6');
       await page.screenshot({ path: join(screenshotDir, 'overview-2-after-opening.png') });
 
-      // A turn that finishes while the list is open waits there until the user opens it, then replaces the oldest of the five.
+      // A turn that finishes while the list is open waits there until the user opens it, then leads the idle ones.
       await pause();
       const fresh = await seed('检查回收站');
       await finishTurn(fresh);
@@ -249,7 +250,9 @@ test.describe('ui e2e: the groups above the tree', () => {
       await group('needsYou').getByTestId(`session-list-item-${fresh}`).click();
       await page.mouse.move(1000, 700);
       await expect(group('needsYou')).toHaveCount(0, { timeout: 120_000 });
-      await expect.poll(async () => await rowIds('recent')).toEqual([fresh, ...seen.slice(1).reverse()]);
+      await expect.poll(async () => await rowIds('idle')).toEqual([fresh, ...seen.slice(1).reverse()]);
+      await page.getByTestId('session-overview-more-idle').click();
+      await expect.poll(async () => await rowIds('idle')).toEqual([fresh, ...[...seen].reverse(), unopened]);
       await page.screenshot({ path: join(screenshotDir, 'overview-4-reviewed.png'), clip: { x: 0, y: 0, width: 420, height: 520 } });
     } catch (error) {
       throw appendBrowserDiagnostics(error, diagnostics());

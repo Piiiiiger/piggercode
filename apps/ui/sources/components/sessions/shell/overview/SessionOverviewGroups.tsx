@@ -43,7 +43,7 @@ const ignoreRowEvent = () => {};
 const TITLE_KEYS = {
     needsYou: 'sessionsList.attentionSectionTitle',
     working: 'sessionsList.workingSectionTitle',
-    recent: 'sessionsList.recentSectionTitle',
+    idle: 'sessionsList.idleSectionTitle',
 } as const satisfies Record<SessionOverviewGroup, string>;
 
 const stylesheet = StyleSheet.create((theme) => ({
@@ -84,8 +84,8 @@ export type SessionOverviewRowProps = Pick<
 >;
 
 /**
- * The groups above the folder tree: the sessions waiting for the user, the ones at work, and the few used last, out
- * of every session the list holds, whichever agent it is showing. Each is its own list row, so what it says and
+ * The groups above the folder tree: the sessions waiting for the user, the ones at work, and all the others: every
+ * session the list holds, whichever agent it is showing. Each is its own list row, so what it says and
  * does is the list's; a press opens the session. They scroll with the list, and their titles fold them.
  */
 export const SessionOverviewGroups = React.memo(function SessionOverviewGroups(props: Readonly<{

@@ -17,7 +17,7 @@ const candidate = (key: string, fields: Fields = {}) => {
 const group = (candidates: ReadonlyArray<ReturnType<typeof candidate>>, options: SessionOverviewRankOptions = {}) => {
     const keys = groupSessionOverviewCandidates(candidates, NOW, options);
     const names = (list: ReadonlyArray<string>) => list.map((key) => key.replace('server-1:', ''));
-    return { needsYou: names(keys.needsYou), working: names(keys.working), recent: names(keys.recent) };
+    return { needsYou: names(keys.needsYou), working: names(keys.working), idle: names(keys.idle) };
 };
 
 const activeAt = (minutesAgo: number): Fields => ({ meaningfulActivityAt: NOW - minutesAgo * MINUTE });
@@ -47,7 +47,7 @@ const keep = (keys: Readonly<Record<string, boolean | { standing: boolean; remin
 });
 
 describe('groupSessionOverviewCandidates', () => {
-    it('sorts sessions by what their rows tell the user: something for them, at work, or just used last', () => {
+    it('sorts sessions by what their rows tell the user: something for them, at work, or neither', () => {
         expect(group([
             candidate('seen', finished(3, true)),
             candidate('to-review', finished(20, false)),
@@ -57,7 +57,7 @@ describe('groupSessionOverviewCandidates', () => {
         ])).toEqual({
             needsYou: ['asks', 'to-review'],
             working: ['working'],
-            recent: ['seen', 'stopped'],
+            idle: ['seen', 'stopped'],
         });
     });
 
@@ -96,13 +96,13 @@ describe('groupSessionOverviewCandidates', () => {
                 expect(group(list)).toEqual({
                     needsYou: ['asks', 'to-review'],
                     working: ['run-long', 'run-mid', 'run-short'],
-                    recent: ['seen-new', 'seen-mid', 'seen-old'],
+                    idle: ['seen-new', 'seen-mid', 'seen-old'],
                 });
             }
         }
     });
 
-    it('shows five recent sessions at most, newest first, and every one of the other two groups', () => {
+    it('holds every session once, however many there are of a kind, the idle ones newest first', () => {
         const many = (name: string, fields: (index: number) => Fields) =>
             Array.from({ length: 7 }, (_, index) => candidate(`${name}-${index}`, fields(index)));
         const groups = group([
@@ -111,7 +111,7 @@ describe('groupSessionOverviewCandidates', () => {
             ...many('running', (index) => running(index + 1)),
         ]);
 
-        expect(groups.recent).toEqual(['seen-0', 'seen-1', 'seen-2', 'seen-3', 'seen-4']);
+        expect(groups.idle).toEqual(['seen-0', 'seen-1', 'seen-2', 'seen-3', 'seen-4', 'seen-5', 'seen-6']);
         expect(groups.needsYou).toHaveLength(7);
         expect(groups.working).toHaveLength(7);
     });
@@ -121,7 +121,7 @@ describe('groupSessionOverviewCandidates', () => {
             candidate('failed-new', failed(10, 3)),
             candidate('failed-seen', failed(20, 6)),
             candidate('failed-never-opened', failed(30, undefined)),
-        ])).toMatchObject({ needsYou: ['failed-new', 'failed-never-opened'], recent: ['failed-seen'] });
+        ])).toMatchObject({ needsYou: ['failed-new', 'failed-never-opened'], idle: ['failed-seen'] });
     });
 
     it('keeps what the user asked to keep, whatever its own state, but not what only the account default keeps', () => {
@@ -138,7 +138,7 @@ describe('groupSessionOverviewCandidates', () => {
             expect(group(sessions, { attentionStandingPolicy: keep(standing, defaultStanding) })).toEqual({
                 needsYou: ['quiet', 'failed-seen'],
                 working: ['busy'],
-                recent: ['let-go', 'other'],
+                idle: ['let-go', 'other'],
             });
         }
     });
@@ -154,8 +154,8 @@ describe('groupSessionOverviewCandidates', () => {
         const session = [candidate('later', finished(10, true))];
         const remindAt = (at: number) => ({ attentionStandingPolicy: keep({ later: { standing: false, remindAt: at } }) });
 
-        expect(group(session, remindAt(NOW + MINUTE))).toMatchObject({ needsYou: [], recent: ['later'] });
-        expect(group(session, remindAt(NOW - MINUTE))).toMatchObject({ needsYou: ['later'], recent: [] });
+        expect(group(session, remindAt(NOW + MINUTE))).toMatchObject({ needsYou: [], idle: ['later'] });
+        expect(group(session, remindAt(NOW - MINUTE))).toMatchObject({ needsYou: ['later'], idle: [] });
     });
 
     it('counts work left in the background as running, as its row does', () => {
@@ -178,14 +178,14 @@ describe('groupSessionOverviewCandidates', () => {
             presence: NOW - 10 * MINUTE,
         };
 
-        expect(group([candidate('gone', { ...activeAt(200), ...gone })])).toMatchObject({ working: [], recent: ['gone'] });
+        expect(group([candidate('gone', { ...activeAt(200), ...gone })])).toMatchObject({ working: [], idle: ['gone'] });
     });
 
     it('keeps a session where it was while it is being archived', () => {
         expect(group([
             candidate('reviewed', { ...finished(10, true), archiving: true }),
             candidate('to-review', { ...finished(10, false), archiving: true }),
-        ])).toEqual({ needsYou: ['to-review'], working: [], recent: ['reviewed'] });
+        ])).toEqual({ needsYou: ['to-review'], working: [], idle: ['reviewed'] });
     });
 
     it('reads unread messages from the row\'s loaded transcript, like the row', () => {

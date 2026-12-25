@@ -29,9 +29,6 @@ import { SESSION_OVERVIEW_GROUP_KEYS, type SessionOverviewGroup } from './sessio
 
 type SessionRow = Extract<SessionListViewItem, { type: 'session' }>;
 
-/** How many sessions 「最近」 shows (the owner chose five, 2026-11-14). */
-export const RECENT_SESSIONS_LIMIT = 5;
-
 /** A session the groups may show, by its list key (`<serverId>:<sessionId>`, or the id alone). */
 export type SessionOverviewCandidate = Readonly<{
     key: string;
@@ -78,7 +75,7 @@ const REASON_BY_INDICATOR: Partial<Record<SessionRowAttentionIndicator, SessionL
  * - its row shows it at work: `working`;
  * - its row has something for the user, or they asked to keep it here, or its reminder is due: `needsYou`. A
  *   failure stops counting once they have opened the session: nothing else would ever end it;
- * - anything else (looked at, stopped, messages queued for it): `recent`.
+ * - anything else (looked at, stopped, messages queued for it): `idle`.
  */
 export function rankSessionOverviewCandidate(
     candidate: SessionOverviewCandidate,
@@ -112,7 +109,7 @@ export function rankSessionOverviewCandidate(
         ?? (kept ? 'standing' : undefined);
     return reason
         ? { key: candidate.key, group: 'needsYou', priority: SESSION_LIST_ATTENTION_REASON_PRIORITY[reason], at: lastActiveAt }
-        : { key: candidate.key, group: 'recent', priority: 0, at: lastActiveAt };
+        : { key: candidate.key, group: 'idle', priority: 0, at: lastActiveAt };
 }
 
 /** The order inside one group. */
@@ -123,7 +120,7 @@ function compareRanks(a: SessionOverviewRank, b: SessionOverviewRank): number {
         || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 }
 
-/** The keys each group shows, in order: every session waiting for the user or at work, and the five used last. */
+/** The keys of each group, in order. Every session is in one of them, so their counts add up to all sessions. */
 export function orderSessionOverviewKeys(ranks: ReadonlyArray<SessionOverviewRank>): SessionOverviewKeys {
     const keysOf = (group: SessionOverviewGroup) => (
         ranks.filter((rank) => rank.group === group).sort(compareRanks).map((rank) => rank.key)
@@ -131,7 +128,7 @@ export function orderSessionOverviewKeys(ranks: ReadonlyArray<SessionOverviewRan
     return {
         needsYou: keysOf('needsYou'),
         working: keysOf('working'),
-        recent: keysOf('recent').slice(0, RECENT_SESSIONS_LIMIT),
+        idle: keysOf('idle'),
     };
 }
 

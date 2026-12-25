@@ -19,7 +19,7 @@ import {
 type SessionRow = Extract<SessionListViewItem, { type: 'session' }>;
 export type SessionOverviewRows = Readonly<Record<SessionOverviewGroup, ReadonlyArray<SessionRow>>>;
 
-const NO_ROWS: SessionOverviewRows = { needsYou: [], working: [], recent: [] };
+const NO_ROWS: SessionOverviewRows = { needsYou: [], working: [], idle: [] };
 
 /** A session's last rank, with what it was computed from: the rank holds while none of them changed. */
 type RankedCandidate = Readonly<{
@@ -96,7 +96,7 @@ export function useSessionOverviewGroups(
     return React.useMemo(() => {
         if (!keys) return NO_ROWS;
         const byKey = new Map(rows.map((row) => [sessionOverviewKey(row), row] as const));
-        const shown: Record<SessionOverviewGroup, SessionRow[]> = { needsYou: [], working: [], recent: [] };
+        const shown: Record<SessionOverviewGroup, SessionRow[]> = { needsYou: [], working: [], idle: [] };
         keys.split('\n').forEach((line, index) => {
             const group = SESSION_OVERVIEW_GROUPS[index]!;
             for (const key of line.split('\t')) {

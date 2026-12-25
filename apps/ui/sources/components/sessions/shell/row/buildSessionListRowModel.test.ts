@@ -733,12 +733,12 @@ describe('buildSessionListRowModel', () => {
     });
 
     it('gives a row of a group above the explorer its group and its state in words, whatever the density of the list', () => {
-        const build = (group: 'needsYou' | 'recent', settings: Partial<SessionListRowPresentationSettings> = {}) => buildSessionListRowModel({
+        const build = (group: 'needsYou' | 'idle', settings: Partial<SessionListRowPresentationSettings> = {}) => buildSessionListRowModel({
             item: toSessionOverviewRow(createSessionItem(createRenderable('s1', {
                 presence: 'online',
                 seq: 4,
                 latestReadyEventSeq: 4,
-                lastViewedSessionSeq: group === 'recent' ? 4 : 1,
+                lastViewedSessionSeq: group === 'idle' ? 4 : 1,
             }), { attentionPromotionReason: 'standing' }), group),
             state: {},
             isFirst: true,
@@ -754,11 +754,11 @@ describe('buildSessionListRowModel', () => {
         });
         // Looked at: the list's default density leaves that to the path line, a group's row says it. What the list
         // kept it for does not count, only what the user asked for.
-        expect(build('recent').presentation).toMatchObject({ attentionIndicator: 'reviewed', statusTextKey: 'status.reviewed' });
-        expect(build('recent', {
+        expect(build('idle').presentation).toMatchObject({ attentionIndicator: 'reviewed', statusTextKey: 'status.reviewed' });
+        expect(build('idle', {
             attentionStandingPolicy: { defaultStanding: true, overridesBySessionKey: {} },
         }).presentation.attentionIndicator).toBe('reviewed');
-        expect(build('recent', {
+        expect(build('idle', {
             attentionStandingPolicy: { defaultStanding: false, overridesBySessionKey: { 'server-a:s1': true } },
         }).presentation).toMatchObject({ attentionIndicator: 'standing', statusTextKey: 'status.keptInAttention' });
     });

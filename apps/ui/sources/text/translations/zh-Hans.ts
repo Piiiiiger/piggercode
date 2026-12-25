@@ -7045,7 +7045,7 @@ export const zhHans: TranslationStructure = {
       noPresets: '没有已保存的预设', noPresetsMessage: '下次选择自定义提醒时即可保存。',
     },
     workingSectionTitle: '运行中',
-    recentSectionTitle: '最近',
+    idleSectionTitle: '空闲',
     overviewShowMore: ({ count }: { count: number }) => `再显示 ${count} 个`,
     hideInactiveSessions: '隐藏非活动会话',
     showInactiveSessions: '显示非活动会话',

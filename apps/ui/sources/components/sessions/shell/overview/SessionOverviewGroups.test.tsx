@@ -177,7 +177,7 @@ describe('SessionOverviewGroups', () => {
 
         expect(groups.header('needsYou')).toBe('sessionsList.attentionSectionTitle1');
         expect(groups.header('working')).toBeNull();
-        expect(groups.header('recent')).toBe('sessionsList.recentSectionTitle2');
+        expect(groups.header('idle')).toBe('sessionsList.idleSectionTitle2');
         expect(groups.text('session-overview-line-asks')).toContain('Title of asks');
         expect(groups.text('session-overview-second-line-asks')).toBe('status.permissionRequired · agentInput.agent.claude · piggercode');
         expect(groups.text('session-overview-line-quiet')).toContain('Title of quiet');
@@ -198,6 +198,15 @@ describe('SessionOverviewGroups', () => {
         await groups.screen.pressByTestIdAsync('session-overview-more-needsYou');
         expect(shown()).toBe(28);
         expect(groups.text('session-overview-more-needsYou')).toBeNull();
+    });
+
+    it('counts every idle session in the title, also those it does not list at first', async () => {
+        const groups = await renderGroups(Array.from({ length: 7 }, (_, index) => session(`quiet${index}`, index + 1)));
+
+        expect(groups.header('idle')).toBe('sessionsList.idleSectionTitle7');
+        expect(groups.text('session-overview-line-quiet4')).not.toBeNull();
+        expect(groups.text('session-overview-line-quiet5')).toBeNull();
+        expect(groups.text('session-overview-more-idle')).toBe('sessionsList.overviewShowMore(2)');
     });
 
     it('folds a group on its title, which keeps saying how many it holds', async () => {
