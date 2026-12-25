@@ -103,11 +103,11 @@ const AuditPointRow = React.memo(function AuditPointRow(
         {point.pointId} · {point.title} · {translatePointStatus(point.status)}
       </Text>
       <Text style={styles.resolvedPointClaim}>
-        {auditorTitle}: {point.claim}
+        {t('common.labeled', { label: auditorTitle, value: point.claim })}
       </Text>
       {primarySummary ? (
         <Text style={styles.primaryReplySummary}>
-          {t('auditDiscussion.panel.primaryStanceLabel')}: {primarySummary}
+          {t('common.labeled', { label: t('auditDiscussion.panel.primaryStanceLabel'), value: primarySummary })}
         </Text>
       ) : null}
     </View>

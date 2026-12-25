@@ -40,8 +40,8 @@ export const ThemeColorTokenRow = React.memo(function ThemeColorTokenRow(props: 
     return (
         <View testID={`settings-theme-color-token-${props.mode}-${props.token.id}`}>
             <Item
-                title={props.token.label}
-                subtitle={props.token.description}
+                title={t(`settingsAppearance.themeProfiles.tokens.${props.token.id}.label`)}
+                subtitle={t(`settingsAppearance.themeProfiles.tokens.${props.token.id}.description`)}
                 mode="info"
                 rightElement={(
                     <View style={styles.controls}>

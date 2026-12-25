@@ -36,6 +36,15 @@ type MachineRunStatus =
     | { status: 'ready' }
     | { status: 'error'; detail: string };
 
+type PastedDiagnosis = Readonly<{ snapshot: DoctorSnapshot | null; invalid: boolean }>;
+
+/** An empty field is not a mistake: pasting a diagnosis is optional. */
+function readPasted(text: string): PastedDiagnosis {
+    if (!text.trim()) return { snapshot: null, invalid: false };
+    const result = parseDoctorSnapshotSafe(text);
+    return result.ok ? { snapshot: result.snapshot, invalid: false } : { snapshot: null, invalid: true };
+}
+
 function normalizeUrl(raw: string): string {
     const sanitized = sanitizeBugReportUrl(raw) ?? raw;
     return sanitized.replace(/\/+$/, '');
@@ -154,7 +163,7 @@ async function probeServerDiagnostics(timeoutMs: number): Promise<ServerDiagnost
         return { state: 'http_error', httpStatus: response.status };
     } catch (error) {
         if (controller.signal.aborted) return { state: 'timeout' };
-        return { state: 'unknown', detail: error instanceof Error ? error.message : 'unknown error' };
+        return { state: 'unknown', detail: error instanceof Error ? error.message : t('errors.unknownError') };
     } finally {
         clearTimeout(timeout);
     }
@@ -182,11 +191,15 @@ export const DiagnosisView = React.memo(function DiagnosisView() {
     }, [activeServerSnapshot.generation]);
 
     const [pastedJson, setPastedJson] = React.useState<string>('');
-    const [pastedParseError, setPastedParseError] = React.useState<string | null>(null);
+    const [pastedInvalid, setPastedInvalid] = React.useState(false);
     const [pastedSnapshot, setPastedSnapshot] = React.useState<DoctorSnapshot | null>(null);
+    const showPasted = (pasted: PastedDiagnosis) => {
+        setPastedInvalid(pasted.invalid);
+        setPastedSnapshot(pasted.snapshot);
+    };
 
     const [machineRunById, setMachineRunById] = React.useState<Record<string, MachineRunStatus>>({});
-    const [serverDiagnostics, setServerDiagnostics] = React.useState<ServerDiagnosticsStatus>({ state: 'ok' });
+    const [serverDiagnostics, setServerDiagnostics] = React.useState<ServerDiagnosticsStatus | null>(null);
     const [report, setReport] = React.useState<DiagnosisReport | null>(null);
 
     const onlineMachinesActiveServer = React.useMemo(() => {
@@ -228,20 +241,8 @@ export const DiagnosisView = React.memo(function DiagnosisView() {
         const serverStatus = await probeServerDiagnostics(4_000);
         setServerDiagnostics(serverStatus);
 
-        const parsedPasted = (() => {
-            const result = parseDoctorSnapshotSafe(pastedJson);
-            if (!pastedJson.trim()) return { ok: true as const, snapshot: null as DoctorSnapshot | null };
-            if (result.ok) return { ok: true as const, snapshot: result.snapshot };
-            return { ok: false as const, error: result.error };
-        })();
-
-        if (!parsedPasted.ok) {
-            setPastedParseError(parsedPasted.error);
-            setPastedSnapshot(null);
-        } else {
-            setPastedParseError(null);
-            setPastedSnapshot(parsedPasted.snapshot);
-        }
+        const parsedPasted = readPasted(pastedJson);
+        showPasted(parsedPasted);
 
         const diagnosisReport = buildDiagnosisReport({
             ui: {
@@ -255,7 +256,7 @@ export const DiagnosisView = React.memo(function DiagnosisView() {
                     .map(([serverId, list]) => [serverId, Array.isArray(list) ? list.map((m) => ({ id: m.id, active: m.active })) : []]),
             ),
             machineDoctorSnapshots: collected,
-            pastedDoctorSnapshots: parsedPasted.ok && parsedPasted.snapshot ? [parsedPasted.snapshot] : [],
+            pastedDoctorSnapshots: parsedPasted.snapshot ? [parsedPasted.snapshot] : [],
             serverDiagnostics: serverStatus,
             nowMs: Date.now(),
         });
@@ -264,20 +265,8 @@ export const DiagnosisView = React.memo(function DiagnosisView() {
     });
 
     const [parsing, parsePasted] = useHappyAction(async () => {
-        const result = parseDoctorSnapshotSafe(pastedJson);
-        if (result.ok) {
-            setPastedParseError(null);
-            setPastedSnapshot(result.snapshot);
-        } else {
-            setPastedParseError(result.error);
-            setPastedSnapshot(null);
-        }
+        showPasted(readPasted(pastedJson));
     });
-
-    React.useEffect(() => {
-        parsePasted();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
 
     const cachedAttributionCount = React.useMemo(() => {
         const list = machineListByServerId[activeServerSnapshot.serverId];
@@ -346,7 +335,7 @@ export const DiagnosisView = React.memo(function DiagnosisView() {
                             value={pastedJson}
                             onChangeText={(value) => {
                                 setPastedJson(value);
-                                setPastedParseError(null);
+                                setPastedInvalid(false);
                             }}
                             multiline
                             autoCapitalize="none"
@@ -362,8 +351,8 @@ export const DiagnosisView = React.memo(function DiagnosisView() {
                             density="compact"
                             showChevron={false}
                         />
-                        {pastedParseError ? (
-                            <Text style={styles.errorText}>{t('diagnosis.pasteDoctorJson.error', { error: pastedParseError })}</Text>
+                        {pastedInvalid ? (
+                            <Text style={styles.errorText}>{t('diagnosis.pasteDoctorJson.error')}</Text>
                         ) : pastedSnapshot ? (
                             <Text style={styles.okText}>{t('diagnosis.pasteDoctorJson.ok')}</Text>
                         ) : (
@@ -410,8 +399,8 @@ export const DiagnosisView = React.memo(function DiagnosisView() {
                 <ItemGroup title={t('diagnosis.sections.serverProbe')}>
                     <Item
                         title={t('diagnosis.serverProbe.title')}
-                        detail={serverDiagnostics.state}
-                        subtitle={serverDiagnostics.state === 'http_error' ? t('diagnosis.serverProbe.httpError', { status: (serverDiagnostics as any).httpStatus ?? '' }) : undefined}
+                        detail={serverDiagnostics ? t(`diagnosis.serverProbe.states.${serverDiagnostics.state}`) : t('diagnosis.machineRuns.idle')}
+                        subtitle={serverDiagnostics?.state === 'http_error' ? t('diagnosis.serverProbe.httpError', { status: String(serverDiagnostics.httpStatus) }) : undefined}
                         icon={<Icon name="cloud" size={24} color={theme.colors.accent.blue} />}
                     />
                 </ItemGroup>

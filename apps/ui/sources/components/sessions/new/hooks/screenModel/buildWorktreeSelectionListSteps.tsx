@@ -599,7 +599,7 @@ export function buildWorktreeSelectionListSteps(params: WorktreeSelectionListBui
             options: [
                 {
                     id: PENDING_GIT_WORKTREE_OPTION_ID,
-                    label: `${t('newSession.checkout.newWorktree')}: ${params.pendingWorktreeName}`,
+                    label: t('common.labeled', { label: t('newSession.checkout.newWorktree'), value: params.pendingWorktreeName }),
                     subtitle: pendingSubtitle,
                     icon: <Icon name="plus-circle" size={WORKTREE_ROW_ICON_SIZE} color={params.rowIconColor} />,
                     onSelect: params.onSelectPendingWorktree ?? (() => {}),

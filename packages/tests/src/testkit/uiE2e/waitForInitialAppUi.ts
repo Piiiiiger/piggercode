@@ -16,7 +16,6 @@ async function countVisible(page: InitialAppUiPage): Promise<number> {
     + (await page.getByTestId('welcome-mtls-login').count())
     + (await page.getByTestId('restore-open-manual').count())
     + (await page.getByTestId('setup.continueToAuth').count())
-    + (await page.getByRole('button', { name: /First time here/ }).count())
     + (await page.getByRole('button', { name: 'Create account' }).count())
     + (await page.getByTestId('nav-new-session').count())
     + (await page.getByTestId('main-header-start-new-session').count())

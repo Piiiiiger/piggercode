@@ -3,7 +3,7 @@ import { t } from '@/text';
 
 /** What a picker says about a failed probe: the machine's own reason when it gave one. */
 export function describeOptionPickerProbeFailure(probe: OptionPickerProbeState | null | undefined): string | null {
-    return probe?.error === true ? probe.errorMessage ?? t('errors.unknownError') : null;
+    return probe?.error === true ? probe.errorMessage ?? t('modelPickerOverlay.loadFailed') : null;
 }
 
 /**

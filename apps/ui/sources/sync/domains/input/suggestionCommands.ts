@@ -4,9 +4,10 @@
  */
 
 import Fuse from 'fuse.js';
-import { listActionSpecs } from '@piggercode/protocol';
+import { listActionSpecs, type ActionId } from '@piggercode/protocol';
 import { storage } from '../state/storage';
 import { isActionEnabledInState } from '@/sync/domains/settings/actionsSettings';
+import { actionTextKeys } from '@/sync/domains/settings/actionTexts';
 import { BUILT_IN_PROMPTS } from './slashCommands/builtInPrompts';
 import type { PromptInvocationSuggestionMetadata } from './slashCommands/promptInvocationSuggestion';
 import { t } from '@/text';
@@ -24,21 +25,23 @@ interface SearchOptions {
 }
 
 // Default commands always available
-const DEFAULT_COMMANDS: CommandItem[] = [
-    { command: 'compact', description: 'Compact the conversation history' },
-    { command: 'clear', description: 'Clear the conversation' },
-    { command: 'goal', description: t('session.workState.commandDescription') },
-];
+function defaultCommands(): CommandItem[] {
+    return [
+        { command: 'compact', description: t('slashCommands.compact') },
+        { command: 'clear', description: t('slashCommands.clear') },
+        { command: 'goal', description: t('session.workState.commandDescription') },
+    ];
+}
 
-function describeActionSlashToken(token: string, fallbackTitle: string): string {
-    if (token === '/h.review') return 'Start a code review run';
-    if (token === '/h.plan') return 'Start a planning run';
-    if (token === '/h.delegate') return 'Start a delegation run';
-    if (token === '/h.voice') return 'Start a voice agent run';
-    if (token === '/h.runs') return 'List execution runs';
-    if (token === '/h.voice.reset') return 'Reset the global voice agent';
+function describeActionSlashToken(token: string, actionId: ActionId): string {
+    if (token === '/review' || token === '/h.review') return t('slashCommands.review');
+    if (token === '/h.plan') return t('slashCommands.plan');
+    if (token === '/h.delegate') return t('slashCommands.delegate');
+    if (token === '/h.voice') return t('slashCommands.voice');
+    if (token === '/h.runs') return t('slashCommands.runs');
+    if (token === '/h.voice.reset') return t('slashCommands.voiceReset');
     if (token === '/pet' || token === '/h.pet') return t('commandPalette.pets.chooseSubtitle');
-    return fallbackTitle;
+    return t(actionTextKeys(actionId).description);
 }
 
 function buildActionSlashCommands(state: any): CommandItem[] {
@@ -55,7 +58,7 @@ function buildActionSlashCommands(state: any): CommandItem[] {
             if (out.find((c) => c.command === command)) continue;
             out.push({
                 command,
-                description: describeActionSlashToken(token, spec.title),
+                description: describeActionSlashToken(token, spec.id),
             });
         }
     }
@@ -116,24 +119,13 @@ function buildPromptInvocationSlashCommands(state: any): CommandItem[] {
     return out;
 }
 
-// Command descriptions for known tools/commands
-const COMMAND_DESCRIPTIONS: Record<string, string> = {
-    // Default commands
-    compact: 'Compact the conversation history',
-    
-    // Common tool commands
-    help: 'Show available commands',
-    clear: 'Clear the conversation',
-    reset: 'Reset the session',
-    export: 'Export conversation',
-    debug: 'Show debug information',
-    status: 'Show connection status',
-    stop: 'Stop current operation',
-    abort: 'Abort current operation',
-    cancel: 'Cancel current operation',
-    
-    // Add more descriptions as needed
-};
+/** What the well-known commands of the agents do, for a command that comes without a description. */
+const KNOWN_COMMANDS = ['compact', 'help', 'clear', 'reset', 'export', 'debug', 'status', 'stop', 'abort', 'cancel'] as const;
+
+function describeKnownCommand(command: string): string | undefined {
+    const known = KNOWN_COMMANDS.find((candidate) => candidate === command);
+    return known ? t(`slashCommands.${known}`) : undefined;
+}
 
 // Get commands from session metadata.
 // Before a session exists, built-in, action and default commands remain available. A host
@@ -149,7 +141,7 @@ function getCommandsFromSession(
     const commands: CommandItem[] = [
         ...buildActionSlashCommands(state),
         ...buildBuiltInSlashCommands(),
-        ...DEFAULT_COMMANDS,
+        ...defaultCommands(),
     ];
 
     // Add prompt template tokens (never overriding action/built-in/default commands).
@@ -170,7 +162,7 @@ function getCommandsFromSession(
             command: cmd,
             description: typeof d.description === 'string' && d.description.trim().length > 0
                 ? d.description
-                : COMMAND_DESCRIPTIONS[cmd]
+                : describeKnownCommand(cmd)
         });
     }
     

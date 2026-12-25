@@ -3,12 +3,13 @@ import { ConnectedServiceBindingsV1Schema, RELEASED_CONNECTED_SERVICE_IDS, type 
 import { machineCapabilitiesInvoke } from './capabilities';
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
 import type { ServerScopedMachineRpcParams } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedRpcTypes';
+import { t } from '@/text';
 
 const releasedServiceIds: ReadonlySet<string> = new Set(RELEASED_CONNECTED_SERVICE_IDS);
 
 export class ConnectedServiceAuthSelectionUnsupportedError extends Error {
     constructor() {
-        super('The daemon cannot launch this connected account selection. Update or reconnect the CLI on the selected machine.');
+        super(t('newSession.launchErrors.accountUnsupported'));
         this.name = 'ConnectedServiceAuthSelectionUnsupportedError';
     }
 }

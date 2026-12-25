@@ -97,7 +97,7 @@ async function selectDirectoryFromPathBrowser(
         allowRootFallback?: boolean;
     }>,
 ): Promise<string> {
-    const inlinePathTextbox = page.getByRole('textbox', { name: 'Enter a path...' }).first();
+    const inlinePathTextbox = page.getByRole('textbox', { name: 'Enter a path…' }).first();
     if (await inlinePathTextbox.count()) {
         const inlineCandidates = ['/Users/leeroy/Documents', '/Users/leeroy/Desktop', '/Users/leeroy'] as const;
         for (const candidate of inlineCandidates) {

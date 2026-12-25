@@ -101,6 +101,7 @@ describe('SystemStatusView app details', () => {
             expect(rowsTitled(screen, title), title).toHaveLength(0);
         }
         expectNoOtaRows(screen);
+        expect(rowDetail(screen, 'systemStatus.ui.socket')).toBe('status.disconnected');
 
         screen.pressByTestId('system-status-open-updates');
         expect(routerPush).toHaveBeenCalledWith(UPDATES_ROUTE);

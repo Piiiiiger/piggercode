@@ -16,6 +16,7 @@ import { actionOperationReentry } from '@/sync/domains/actionOperations/actionOp
 import {
     resolveActionOperationDetailContent,
     resolveActionOperationPresentation,
+    resolveActionOperationTitle,
     type ActionOperationObservationPresentation,
     type ActionOperationPresentationStatus,
 } from './actionOperationPresentation';
@@ -164,7 +165,7 @@ export const ActionOperationDetail = React.memo(function ActionOperationDetail(p
                         accessibilityRole="header"
                         style={styles.title}
                     >
-                        {props.operation.title}
+                        {resolveActionOperationTitle(props.operation)}
                     </Text>
                     <Text style={styles.actionId}>{props.operation.actionId}</Text>
                 </View>

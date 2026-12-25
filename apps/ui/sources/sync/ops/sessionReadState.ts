@@ -8,6 +8,7 @@ import { runtimeFetchWithServerReachability } from '@/sync/runtime/connectivity/
 import { resolvePreferredServerIdForSessionId } from '@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId';
 import { resolveServerScopedSessionContext } from '@/sync/runtime/orchestration/serverScopedRpc/resolveServerScopedSessionContext';
 import { nowServerMs } from '@/sync/runtime/time';
+import { t } from '@/text';
 
 export type SessionManualReadState = 'read' | 'unread';
 
@@ -127,7 +128,7 @@ export async function sessionSetManualReadStateWithServerScope(
         const response = await requestSessionReadState({ sessionId, readState, serverId: opts?.serverId ?? null });
         if (!response.ok) {
             const message = await response.text().catch(() => '');
-            return { success: false, message: message || 'Failed to update session read state' };
+            return { success: false, message: message || t(readState === 'unread' ? 'sessionInfo.failedToMarkSessionUnread' : 'sessionInfo.failedToMarkSessionRead') };
         }
 
         const json = await response.json().catch(() => ({}));

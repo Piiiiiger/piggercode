@@ -198,10 +198,10 @@ export async function storeConnectedServiceCredentialForAccount(
     readProfiles: () => fetchConnectedServiceProfiles(credentials, params.serviceId),
   });
   if (conflict?.kind === 'duplicate') {
-    throw new HappyError(`This account is already connected as "${conflict.existingProfileId}"; re-authorize that profile instead.`, false);
+    throw new HappyError(t('connectedServices.enrollmentErrors.duplicate', { name: conflict.existingProfileId }), false);
   }
   if (conflict?.kind === 'unidentified') {
-    throw new HappyError('The provider did not say which account this login belongs to, so it cannot be checked against the accounts already connected. Authorize again.', false);
+    throw new HappyError(t('connectedServices.enrollmentErrors.unidentified'), false);
   }
   const mode = await fetchAccountEncryptionMode(credentials, { retry: 'none' });
   const reconnect = opts?.allowProviderIdentityChange

@@ -4,6 +4,7 @@ import { HappyError } from '@/utils/errors/errors';
 
 import { isAuthenticationResponseStatus } from './authErrors';
 import { buildRetryLaterProbeResultFromResponse } from './retryLaterProbeResult';
+import { t } from '@/text';
 
 export function shouldReportEndpointFailure(params: { init?: RequestInit; error: unknown }): boolean {
     if (params.init?.signal?.aborted) return false;
@@ -46,10 +47,10 @@ export async function waitForEndpointSupervisorToSettle(
 
 export function assertEndpointOnlineOrThrow(state: ManagedEndpointSupervisorState): void {
     if (state.phase === 'auth_failed') {
-        throw new HappyError('Authentication required', false, { kind: 'auth', code: 'endpoint_auth_failed' });
+        throw new HappyError(t('errors.signInRequired'), false, { kind: 'auth', code: 'endpoint_auth_failed' });
     }
     if (state.phase !== 'online') {
-        throw new HappyError('Server is currently unreachable', true, { kind: 'network', code: 'endpoint_offline' });
+        throw new HappyError(t('errors.serverUnreachable'), true, { kind: 'network', code: 'endpoint_offline' });
     }
 }
 
@@ -62,12 +63,12 @@ export function assertEndpointReadyForRequestOrThrow(
     const requireAuth = opts?.requireAuth !== false;
     if (state.phase === 'auth_failed') {
         if (requireAuth) {
-            throw new HappyError('Authentication required', false, { kind: 'auth', code: 'endpoint_auth_failed' });
+            throw new HappyError(t('errors.signInRequired'), false, { kind: 'auth', code: 'endpoint_auth_failed' });
         }
         return;
     }
     if (state.phase !== 'online') {
-        throw new HappyError('Server is currently unreachable', true, { kind: 'network', code: 'endpoint_offline' });
+        throw new HappyError(t('errors.serverUnreachable'), true, { kind: 'network', code: 'endpoint_offline' });
     }
 }
 

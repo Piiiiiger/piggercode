@@ -15,6 +15,7 @@ import {
   type ConnectedServiceId,
   type SealedConnectedServiceCredentialV1,
 } from '@piggercode/protocol';
+import { t } from '@/text';
 
 const ConnectedServiceCredentialMetadataResponseSchema = z.object({
   kind: z.enum(['oauth', 'token']),
@@ -82,11 +83,11 @@ export async function registerConnectedServiceCredentialSealed(
     }
     const parsed = ConnectedServiceCredentialCompatibleMutationSuccessV1Schema.safeParse(json);
     if (!parsed.success) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
     const revision = readConnectedServiceCredentialRevisionBoundaryV1(parsed.data);
     if (!revision) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
     return revision;
 }
@@ -134,7 +135,7 @@ export async function deleteConnectedServiceCredential(
 
     const json = await response.json().catch(() => null);
     if (!json || (json as any).success !== true) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
   });
 }
@@ -173,13 +174,13 @@ export async function getConnectedServiceCredentialSealed(
 
     const parsed = ConnectedServiceCredentialSealedResponseSchema.safeParse(json);
     if (!parsed.success) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
     const revision = readConnectedServiceCredentialRevisionBoundaryV1(
       json && typeof json === 'object' ? json as { credentialRevision?: unknown } : {},
     );
     if (!revision) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
     return {
       ...revision,
@@ -235,7 +236,7 @@ export async function exchangeConnectedServiceOauthViaProxy(
   const json = await response.json().catch(() => null);
   const bundle = json && typeof (json as any).bundle === 'string' ? String((json as any).bundle) : '';
   if (!bundle) {
-    throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+    throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
   }
 
   return { bundle };
@@ -308,7 +309,7 @@ export async function startOpenAiCodexDeviceAuthViaProxy(
 
     const parsed = OpenAiCodexDeviceAuthStartResponseSchema.safeParse(json);
     if (!parsed.success) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
 
     return 'transactionId' in parsed.data
@@ -373,7 +374,7 @@ export async function pollOpenAiCodexDeviceAuthViaProxy(
 
     const parsed = OpenAiCodexDeviceAuthPollResponseSchema.safeParse(json);
     if (!parsed.success) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
     return parsed.data;
   });

@@ -22,6 +22,7 @@ import {
     type SessionBulkReadState,
     type SessionBulkServerGroup,
 } from './sessionBulkActionTypes';
+import { t } from '@/text';
 
 export {
     SESSION_BULK_ACTION_IDS,
@@ -39,10 +40,6 @@ export {
 } from './sessionBulkActionTypes';
 
 const DEFAULT_CONCURRENCY_LIMIT = 4;
-const DEFAULT_STOP_ERROR_MESSAGE = 'Failed to stop session';
-const DEFAULT_ARCHIVE_ERROR_MESSAGE = 'Failed to archive session';
-const DEFAULT_DELETE_ERROR_MESSAGE = 'Failed to delete session';
-const PERMISSION_DENIED_REASON = 'Insufficient session permissions';
 
 function normalizeConcurrencyLimit(value: number | undefined): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_CONCURRENCY_LIMIT;
@@ -194,7 +191,7 @@ async function executeNetworkTargets(params: Readonly<{
         } catch (error) {
             tracker.fail();
             return createTargetResult(target, 'failed', {
-                reason: reasonFromUnknown(error, 'Action failed'),
+                reason: reasonFromUnknown(error, t('errors.operationFailed')),
             });
         }
     });
@@ -266,7 +263,7 @@ async function executeAttentionStandingAction(params: Readonly<{
             if (typeof target.standing !== 'boolean') {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'attention_standing_unavailable',
-                    reason: 'Session attention standing is unavailable',
+                    reason: t('sessionActionErrors.attentionUnavailable'),
                 });
             }
             await setSessionAttentionStanding({ target, standing });
@@ -346,20 +343,20 @@ async function executeStopAction(params: Readonly<{
             if (target.active === false) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'session_inactive',
-                    reason: 'Session is already inactive',
+                    reason: t('sessionActionErrors.alreadyInactive'),
                 });
             }
             if (target.canStop !== true) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'permission_denied',
-                    reason: PERMISSION_DENIED_REASON,
+                    reason: t('sessionActionErrors.noPermission'),
                 });
             }
             const result = await stopSession(target);
             if (result.success) return createTargetResult(target, 'succeeded');
             return createTargetResult(target, 'failed', {
                 reasonCode: result.code,
-                reason: resolveSessionStopFailureMessage(result, DEFAULT_STOP_ERROR_MESSAGE),
+                reason: resolveSessionStopFailureMessage(result, t('sessionInfo.failedToStopSession')),
             });
         },
     });
@@ -384,14 +381,14 @@ async function executeArchiveAction(params: Readonly<{
             if (target.archived === true) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'already_archived',
-                    reason: 'Session is already archived',
+                    reason: t('sessionActionErrors.alreadyArchived'),
                 });
             }
 
             if (target.canArchive !== true) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'permission_denied',
-                    reason: PERMISSION_DENIED_REASON,
+                    reason: t('sessionActionErrors.noPermission'),
                 });
             }
 
@@ -399,7 +396,7 @@ async function executeArchiveAction(params: Readonly<{
             if (isSessionArchivePending(target.sessionId, target.serverId)) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'archive_in_progress',
-                    reason: 'Session is already being archived',
+                    reason: t('sessionActionErrors.archiving'),
                 });
             }
 
@@ -407,7 +404,7 @@ async function executeArchiveAction(params: Readonly<{
                 if (!stopSession || !stopSessionAndMaybeArchive) {
                     return createTargetResult(target, 'failed', {
                         reasonCode: 'missing_active_archive_adapter',
-                        reason: 'Active archive requires stop-and-archive support',
+                        reason: t('sessionActionErrors.stopFirst'),
                     });
                 }
 
@@ -419,19 +416,19 @@ async function executeArchiveAction(params: Readonly<{
                     archiveAfterStop: 'always',
                     stopSession: () => stopSession(target),
                     archiveSession: (options) => archiveSession(target, options),
-                    stopErrorMessage: params.context.stopErrorMessage ?? DEFAULT_STOP_ERROR_MESSAGE,
-                    archiveErrorMessage: params.context.archiveErrorMessage ?? DEFAULT_ARCHIVE_ERROR_MESSAGE,
+                    stopErrorMessage: params.context.stopErrorMessage ?? t('sessionInfo.failedToStopSession'),
+                    archiveErrorMessage: params.context.archiveErrorMessage ?? t('sessionInfo.failedToArchiveSession'),
                 });
-                if (result === false) return createTargetResult(target, 'skipped', { reasonCode: 'archive_in_progress', reason: 'Session is already being archived' });
+                if (result === false) return createTargetResult(target, 'skipped', { reasonCode: 'archive_in_progress', reason: t('sessionActionErrors.archiving') });
                 return createTargetResult(target, 'succeeded');
             }
 
             const result = await archiveSessionWithPendingState(target.sessionId, async () => await archiveSession(target), target.serverId);
-            if (result === false) return createTargetResult(target, 'skipped', { reasonCode: 'archive_in_progress', reason: 'Session is already being archived' });
+            if (result === false) return createTargetResult(target, 'skipped', { reasonCode: 'archive_in_progress', reason: t('sessionActionErrors.archiving') });
             return resultFromMutation(
                 target,
                 result,
-                params.context.archiveErrorMessage ?? DEFAULT_ARCHIVE_ERROR_MESSAGE,
+                params.context.archiveErrorMessage ?? t('sessionInfo.failedToArchiveSession'),
             );
         },
     });
@@ -450,19 +447,19 @@ async function executeUnarchiveAction(params: Readonly<{
             if (target.archived !== true) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'not_archived',
-                    reason: 'Session is not archived',
+                    reason: t('sessionActionErrors.notArchived'),
                 });
             }
             if (target.hasAdminAccess !== true) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'permission_denied',
-                    reason: PERMISSION_DENIED_REASON,
+                    reason: t('sessionActionErrors.noPermission'),
                 });
             }
             return resultFromMutation(
                 target,
                 await unarchiveSession(target),
-                'Failed to unarchive session',
+                t('sessionInfo.failedToUnarchiveSession'),
             );
         },
     });
@@ -483,7 +480,7 @@ async function executeReadStateAction(params: Readonly<{
             if (target.readState !== 'read' && target.readState !== 'unread') {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'read_state_unavailable',
-                    reason: 'Session read state is unavailable',
+                    reason: t('sessionActionErrors.readStateUnavailable'),
                 });
             }
             if (target.readState === readState) {
@@ -492,7 +489,7 @@ async function executeReadStateAction(params: Readonly<{
             return resultFromMutation(
                 target,
                 await setManualReadState(target, readState),
-                'Failed to update session read state',
+                t(readState === 'unread' ? 'sessionInfo.failedToMarkSessionUnread' : 'sessionInfo.failedToMarkSessionRead'),
             );
         },
     });
@@ -508,7 +505,7 @@ async function executeMoveToFolderAction(params: Readonly<{
             actionId: SESSION_BULK_ACTION_IDS.moveToFolder,
             targets: params.targets,
             reasonCode: 'feature_disabled',
-            reason: 'Session folders are disabled',
+            reason: t('sessionActionErrors.foldersOff'),
         });
     }
 
@@ -525,7 +522,7 @@ async function executeMoveToFolderAction(params: Readonly<{
             if (target.canMoveToFolder === false) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'folder_assignment_unavailable',
-                    reason: 'Session folder assignment is unavailable',
+                    reason: t('sessionActionErrors.folderUnavailable'),
                 });
             }
             await setSessionFolderAssignment({
@@ -557,7 +554,7 @@ async function executeDeleteAction(params: Readonly<{
             if (target.canDelete !== true) {
                 return createTargetResult(target, 'skipped', {
                     reasonCode: 'permission_denied',
-                    reason: PERMISSION_DENIED_REASON,
+                    reason: t('sessionActionErrors.noPermission'),
                 });
             }
             try {
@@ -565,21 +562,21 @@ async function executeDeleteAction(params: Readonly<{
             } catch (error) {
                 return createTargetResult(target, 'failed', {
                     reasonCode: 'load_failed',
-                    reason: reasonFromUnknown(error, DEFAULT_DELETE_ERROR_MESSAGE),
+                    reason: reasonFromUnknown(error, t('sessionInfo.failedToDeleteSession')),
                 });
             }
             if (target.stopsBeforeDelete === true) {
                 const problem = await stopSessionAndWaitUntilEnded({
                     sessionId: target.sessionId,
                     stopSession: async () => await requireOperation(stopSession, 'stopSession')(target),
-                    stopErrorMessage: params.context.stopErrorMessage ?? DEFAULT_STOP_ERROR_MESSAGE,
+                    stopErrorMessage: params.context.stopErrorMessage ?? t('sessionInfo.failedToStopSession'),
                     ...(isSessionActive ? { isActive: isSessionActive } : {}),
                 });
                 if (problem !== null) {
                     return createTargetResult(target, 'failed', { reasonCode: 'stop_failed', reason: problem });
                 }
             }
-            return resultFromMutation(target, await deleteSession(target), DEFAULT_DELETE_ERROR_MESSAGE);
+            return resultFromMutation(target, await deleteSession(target), t('sessionInfo.failedToDeleteSession'));
         },
     });
 }

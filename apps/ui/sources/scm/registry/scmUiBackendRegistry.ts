@@ -1,5 +1,5 @@
 import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
-import type { ScmUiBackendPlugin } from './scmUiBackendPlugin';
+import { resolveCommitLabel, type ScmUiBackendPlugin } from './scmUiBackendPlugin';
 import { gitScmUiPlugin } from '@/scm/backends/git/plugin';
 import { saplingScmUiPlugin } from '@/scm/backends/sapling/plugin';
 import { inferScmRemoteTarget } from '@piggercode/protocol';
@@ -33,7 +33,7 @@ const fallbackPlugin: ScmUiBackendPlugin = {
     },
     commitActionConfig(snapshot) {
         return {
-            label: snapshot?.capabilities?.operationLabels?.commit ?? 'Commit',
+            label: resolveCommitLabel(snapshot?.capabilities),
             supportsPathScopedCommit: true,
             supportsLineSelection: snapshot?.capabilities?.writeInclude === true
                 && snapshot?.capabilities?.writeExclude === true,

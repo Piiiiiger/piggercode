@@ -2,7 +2,36 @@ import { describe, expect, it } from 'vitest';
 
 import { ActionsSettingsV1Schema, DEFAULT_ACTIONS_SETTINGS_V1 } from '@piggercode/protocol';
 
+import { setPreferredLanguageFromSettings, t } from '@/text';
+
 describe('buildActionSettingsEntries', () => {
+    it('names and finds the actions in the language of the app', async () => {
+        const { buildActionSettingsEntries } = await import('./buildActionSettingsEntries');
+        const availability = {
+            executionRunsEnabled: true,
+            memorySearchEnabled: true,
+            voiceEnabled: true,
+            sessionHandoffEnabled: true,
+            mcpServersEnabled: true,
+            voiceShareDeviceInventory: true,
+        };
+        setPreferredLanguageFromSettings('zh-Hans');
+        try {
+            const build = (query: string) => buildActionSettingsEntries({
+                query, settings: DEFAULT_ACTIONS_SETTINGS_V1, availability, translate: t,
+            });
+            expect(build('').find((entry) => entry.actionId === 'session.archive')).toMatchObject({
+                title: t('settingsActions.list.session_archive.title'),
+                description: t('settingsActions.list.session_archive.description'),
+            });
+            expect(build(t('settingsActions.list.session_archive.title')).map((entry) => entry.actionId)).toContain('session.archive');
+            // The id stays findable in every language.
+            expect(build('session.archive').map((entry) => entry.actionId)).toContain('session.archive');
+        } finally {
+            setPreferredLanguageFromSettings(null);
+        }
+    });
+
     it('marks inventory voice surfaces unavailable when device inventory sharing is disabled', async () => {
         const { buildActionSettingsEntries } = await import('./buildActionSettingsEntries');
 

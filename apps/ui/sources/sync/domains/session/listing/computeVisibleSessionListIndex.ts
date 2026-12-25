@@ -48,6 +48,7 @@ import {
     type SessionWorkspaceOrderV1,
 } from './sessionWorkspaceOrderStateV1';
 import type { SessionListWorkingRetentionKeySource } from './placement/sessionListWorkingRetention';
+import { t } from '@/text';
 
 export type { SessionListOrderingModeV1 } from './sessionListIndexOrdering';
 
@@ -492,7 +493,7 @@ function computeVisibleSessionListIndexUnmeasured(
 
     const pinnedHeader: Extract<SessionListIndexItem, { type: 'header' }> | null =
         pinnedSessions.length > 0
-            ? { type: 'header', title: 'Pinned', headerKind: 'pinned', groupKey: PINNED_GROUP_KEY_V1 }
+            ? { type: 'header', title: t('sessionsList.pinnedSectionTitle'), headerKind: 'pinned', groupKey: PINNED_GROUP_KEY_V1 }
             : null;
 
     const pinnedOrdered = orderPinnedSessionListIndexItems({

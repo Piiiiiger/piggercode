@@ -235,7 +235,7 @@ export function useScmRemoteOperations(input: {
                         surface,
                         tracking,
                     });
-                    setScmRemoteOperationStatusSafe('Refreshing repository status…');
+                    setScmRemoteOperationStatusSafe(t('sourceControl.remote.refreshing'));
                     if (kind === 'pull' || kind === 'push') {
                         await awaitScmRemotePostOperationRefresh(async () => {
                             await scmStatusSync.invalidateFromMutationAndAwait(sessionId);

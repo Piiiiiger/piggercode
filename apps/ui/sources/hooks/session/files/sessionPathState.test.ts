@@ -22,7 +22,7 @@ describe('resolveSessionPathState', () => {
         });
 
         expect(result.status).toBe('error');
-        expect(result.error).toBe('Session path is unavailable');
+        expect(result.error).toBe('Session path is unavailable.');
     });
 
     it('returns ready when the session path is available', () => {

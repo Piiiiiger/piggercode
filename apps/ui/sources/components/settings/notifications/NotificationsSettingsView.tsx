@@ -391,7 +391,7 @@ export const NotificationsSettingsView = React.memo(function NotificationsSettin
             >
                 <Item
                     testID="settings-notifications-local-enabled"
-                    title={t('common.enabled')}
+                    title={t('settingsNotifications.local.enabledTitle')}
                     subtitle={t('settingsNotifications.local.enabledSubtitle')}
                     icon={<Icon name="device-mobile" size={29} color={theme.colors.accent.blue} />}
                     rightElement={(
@@ -493,7 +493,7 @@ export const NotificationsSettingsView = React.memo(function NotificationsSettin
             >
                 <Item
                     testID="settings-notifications-push-enabled"
-                    title={t('common.enabled')}
+                    title={t('settingsNotifications.push.enabledTitle')}
                     subtitle={t('settingsNotifications.push.enabledSubtitle')}
                     icon={<Icon name="bell" size={29} color={theme.colors.accent.blue} />}
                     rightElement={(

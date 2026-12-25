@@ -1,8 +1,8 @@
 import * as React from 'react';
-import { getActionSpec, type ActionId } from '@piggercode/protocol';
 import { useUnistyles } from 'react-native-unistyles';
 
 import type { DecryptedArtifact } from '@/sync/domains/artifacts/artifactTypes';
+import { resolveActionTitle } from '@/sync/domains/settings/actionTexts';
 import { t } from '@/text';
 import { Icon } from '@/components/ui/icons/Icon';
 import { Item } from '@/components/ui/lists/Item';
@@ -23,14 +23,7 @@ export const ApprovalInboxCard = React.memo((props: Readonly<{
   const title = props.artifact.header?.title ?? props.artifact.title ?? t('approvals.untitled');
   const actionIdRaw = typeof props.artifact.header?.actionId === 'string' ? String(props.artifact.header.actionId).trim() : '';
 
-  const actionTitle = React.useMemo(() => {
-    if (!actionIdRaw) return null;
-    try {
-      return getActionSpec(actionIdRaw as ActionId).title;
-    } catch {
-      return actionIdRaw;
-    }
-  }, [actionIdRaw]);
+  const actionTitle = resolveActionTitle(actionIdRaw) ?? actionIdRaw;
 
   const subtitle = [
     actionTitle,

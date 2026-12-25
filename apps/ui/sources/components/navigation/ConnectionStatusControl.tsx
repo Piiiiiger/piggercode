@@ -564,7 +564,7 @@ export const ConnectionStatusControl = React.memo(function ConnectionStatusContr
 
                                 <View style={styles.popoverRow}>
                                     <Text style={styles.popoverLabel}>{t('connectionStatus.labels.socket')}</Text>
-                                    <Text style={styles.popoverValue}>{socketStatus.status}</Text>
+                                    <Text style={styles.popoverValue}>{t(`status.${socketStatus.status}`)}</Text>
                                 </View>
 
                                 <View style={styles.popoverRow}>

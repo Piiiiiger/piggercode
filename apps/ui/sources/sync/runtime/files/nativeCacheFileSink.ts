@@ -98,7 +98,7 @@ export async function createNativeCacheFileSink(input: Readonly<{
             try {
                 file.delete();
             } catch (cleanupError) {
-                throw Object.assign(new Error(`${error instanceof Error ? error.message : String(error)}; ${t('files.fileCleanupFailed')}: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`), {
+                throw Object.assign(new Error(`${error instanceof Error ? error.message : String(error)}; ${t('common.labeled', { label: t('files.fileCleanupFailed'), value: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) })}`), {
                     errors: [error, cleanupError],
                 });
             }

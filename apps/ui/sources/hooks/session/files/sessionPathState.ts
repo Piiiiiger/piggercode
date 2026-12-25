@@ -1,3 +1,5 @@
+import { t } from '@/text';
+
 type SessionPathState =
     | { status: 'ready'; error: null }
     | { status: 'waiting'; error: null }
@@ -11,7 +13,7 @@ export function resolveSessionPathState(input: {
     const { sessionId, sessionPath, sessionsReady } = input;
 
     if (!sessionId) {
-        return { status: 'error', error: 'Session path is unavailable' };
+        return { status: 'error', error: t('sourceControl.blocked.pathUnavailable') };
     }
 
     if (sessionPath) {
@@ -22,5 +24,5 @@ export function resolveSessionPathState(input: {
         return { status: 'waiting', error: null };
     }
 
-    return { status: 'error', error: 'Session path is unavailable' };
+    return { status: 'error', error: t('sourceControl.blocked.pathUnavailable') };
 }

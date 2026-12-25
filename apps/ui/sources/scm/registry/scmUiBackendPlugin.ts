@@ -1,6 +1,7 @@
 import type { ScmDiffArea } from '@piggercode/protocol';
 
 import type { ScmCapabilities, ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
+import { t } from '@/text';
 
 export type ScmUiPolicy = {
     supportsIncludeExclude: boolean;
@@ -45,6 +46,11 @@ export type ScmUiBackendPlugin = {
     errorNormalizer: (input: unknown) => string;
     statusSummaryMapper: (snapshot: ScmWorkingSnapshot | null) => ScmStatusSummary | null;
 };
+
+/** The words for committing: a repository with a staging area commits what is staged, any other all changes. */
+export function resolveCommitLabel(capabilities: ScmCapabilities | null | undefined): string {
+    return t(resolveChangeSetModel(capabilities) === 'index' ? 'sourceControl.commit.staged' : 'sourceControl.commit.changes');
+}
 
 export function resolveChangeSetModel(capabilities: ScmCapabilities | null | undefined): 'index' | 'working-copy' {
     if (capabilities?.changeSetModel === 'index') return 'index';

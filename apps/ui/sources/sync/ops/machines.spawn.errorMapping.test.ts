@@ -1322,7 +1322,7 @@ describe('machineSpawnNewSession error mapping', () => {
     expect(result.type).toBe('error');
     if (result.type !== 'error') throw new Error('expected an error result');
     expect(result.errorCode).toBe(SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST);
-    expect(result.errorMessage).toContain('Update the PiggerCode CLI');
+    expect(result.errorMessage).toContain('Update the Happier CLI');
     // No blank Session is created behind the user's back.
     expect(machineRpcWithServerScopeMock).not.toHaveBeenCalled();
   });

@@ -616,7 +616,7 @@ function recordTerminalAuthSyncError(
     const scopedServerId = String(options?.serverId ?? '').trim();
     const serverId = scopedServerId || activeServerId;
     storage.getState().setSyncError({
-        message: error instanceof Error ? error.message : 'Authentication required',
+        message: error instanceof Error ? error.message : t('errors.signInRequired'),
         retryable: false,
         kind: 'auth',
         at: Date.now(),
@@ -2395,7 +2395,7 @@ class Sync {
                         const missingCause = mapSessionByIdTerminalCodeToMissingCause(code);
                         if (missingCause) {
                             if (missingCause === 'unauthorized') {
-                                recordTerminalAuthSyncError(new Error('Authentication required'), { serverId: scopedServerId });
+                                recordTerminalAuthSyncError(new Error(t('errors.signInRequired')), { serverId: scopedServerId });
                             }
                             return createEnsureSessionVisibleMissingResult(
                                 normalized,

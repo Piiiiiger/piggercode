@@ -7,6 +7,7 @@ import {
     AccountEncryptionModeResponseSchema,
     type AccountEncryptionModeResponse,
 } from '@piggercode/protocol';
+import { t } from '@/text';
 
 type AccountEncryptionMode = AccountEncryptionModeResponse['mode'];
 type AccountEncryptionModeResult = Readonly<{ mode: AccountEncryptionMode; updatedAt: number }>;
@@ -81,7 +82,7 @@ export async function fetchAccountEncryptionMode(
 
         if (!response.ok) {
             if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-                throw new HappyError('Failed to load encryption setting', false, { status: response.status, kind: 'server' });
+                throw new HappyError(t('settingsAccount.encryptionErrors.loadFailed'), false, { status: response.status, kind: 'server' });
             }
             throw new Error(`Failed to load account encryption mode: ${response.status}`);
         }
@@ -160,10 +161,10 @@ export async function updateAccountEncryptionMode(
 
         if (!response.ok) {
             if (response.status === 404) {
-                throw new HappyError('Encryption opt-out is not enabled on this server', false, { status: response.status, kind: 'config' });
+                throw new HappyError(t('settingsAccount.encryptionErrors.notAllowed'), false, { status: response.status, kind: 'config' });
             }
             if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-                throw new HappyError('Failed to update encryption setting', false, { status: response.status, kind: 'server' });
+                throw new HappyError(t('settingsAccount.encryptionErrors.updateFailed'), false, { status: response.status, kind: 'server' });
             }
             throw new Error(`Failed to update account encryption mode: ${response.status}`);
         }

@@ -20,7 +20,7 @@ export function resolveSessionRowTitleColorRole(input: Readonly<{
     isSessionActive: boolean;
     attentionState: SessionRowAttentionState;
     titleTone: SessionRowTitleTone;
-    /** The row stands in 「需要你处理」, which nothing in it may fade out of. */
+    /** The row stands in 「待处理」, which nothing in it may fade out of. */
     needsUser: boolean;
 }>): SessionRowTitleColorRole {
     if (input.selected || input.needsUser) return 'primary';

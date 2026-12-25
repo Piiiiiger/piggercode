@@ -256,7 +256,7 @@ export const SessionRepositoryTreeBrowserView = React.memo((props: SessionReposi
             relativePath: entry.relativePath,
         }));
         const res = await transfers.startUploads({ entries, destinationDir: webDropState.dropDestinationDir });
-        if (!res.ok) {
+        if (!res.ok && !res.canceled) {
             Modal.alert(t('common.error'), res.error);
         }
     }, [transfers.startUploads, webDropState.dropDestinationDir]);
@@ -380,7 +380,7 @@ export const SessionRepositoryTreeBrowserView = React.memo((props: SessionReposi
             relativePath: (file as any).webkitRelativePath || file.name,
         }));
         const res = await transfers.startUploads({ entries, destinationDir });
-        if (!res.ok) {
+        if (!res.ok && !res.canceled) {
             Modal.alert(t('common.error'), res.error);
         }
     }, [transfers.startUploads]);
@@ -398,7 +398,7 @@ export const SessionRepositoryTreeBrowserView = React.memo((props: SessionReposi
             relativePath: p.name,
         }));
         const res = await transfers.startUploads({ entries, destinationDir: uploadDestinationDir });
-        if (!res.ok) {
+        if (!res.ok && !res.canceled) {
             Modal.alert(t('common.error'), res.error);
         }
     }, [transfers.startUploads, uploadDestinationDir]);

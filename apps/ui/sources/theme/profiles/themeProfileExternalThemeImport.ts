@@ -1,5 +1,6 @@
 import type { ThemeProfileV1 } from './themeProfileTypes';
 import { VS_CODE_THEME_IMPORT_ADAPTER } from './themeProfileExternalThemeImportVsCode';
+import type { TranslationKeyNoParams } from '@/text';
 
 export type ThemeProfileExternalImportOptions = Readonly<{
     now: string;
@@ -9,16 +10,14 @@ export type ThemeProfileExternalImportOptions = Readonly<{
 
 export type ThemeProfileExternalImportAdapter = Readonly<{
     id: string;
-    label: string;
-    description: string;
+    labelKey: TranslationKeyNoParams;
     detect: (value: unknown) => number;
     parse: (value: Record<string, unknown>, options: ThemeProfileExternalImportOptions) => ThemeProfileV1 | null;
 }>;
 
 export type ThemeProfileImportFormatSummary = Readonly<{
     id: string;
-    label: string;
-    description: string;
+    labelKey: TranslationKeyNoParams;
 }>;
 
 const THEME_PROFILE_EXTERNAL_IMPORT_ADAPTERS: readonly ThemeProfileExternalImportAdapter[] = [
@@ -47,13 +46,11 @@ const resolveBestExternalThemeImportAdapter = (value: unknown): ThemeProfileExte
 export const getSupportedThemeProfileImportFormats = (): readonly ThemeProfileImportFormatSummary[] => [
     {
         id: 'happier-theme-profile-json',
-        label: 'PiggerCode theme JSON',
-        description: 'Themes exported from PiggerCode.',
+        labelKey: 'settingsAppearance.themeProfiles.importFormats.happier',
     },
     ...THEME_PROFILE_EXTERNAL_IMPORT_ADAPTERS.map((adapter) => ({
         id: adapter.id,
-        label: adapter.label,
-        description: adapter.description,
+        labelKey: adapter.labelKey,
     })),
 ];
 

@@ -22,21 +22,16 @@ function resolveDefaultCopy(): ConnectedServiceOauthPasteCopy {
 
 type ConnectedServiceOauthPasteCopyOverride = Readonly<Partial<ConnectedServiceOauthPasteCopy>>;
 
-const SERVICE_OVERRIDES: Readonly<Partial<Record<ConnectedServiceId, ConnectedServiceOauthPasteCopyOverride>>> = Object.freeze({
-  'claude-subscription': Object.freeze({
+// Read when asked, not when the file is loaded: the language can be chosen later.
+const SERVICE_OVERRIDES: Readonly<Partial<Record<ConnectedServiceId, () => ConnectedServiceOauthPasteCopyOverride>>> = {
+  'claude-subscription': () => ({
     connectWebDescription: t('connectedServices.oauthPaste.providerOverrides.claudeSubscription.connectWebDescription'),
     pasteRedirectUrlPromptBody: t('connectedServices.oauthPaste.providerOverrides.claudeSubscription.pasteRedirectUrlPromptBody'),
     pasteRedirectUrlPlaceholder: t('connectedServices.oauthPaste.providerOverrides.claudeSubscription.pasteRedirectUrlPlaceholder'),
     missingStateError: t('connectedServices.oauthPaste.providerOverrides.claudeSubscription.errors.missingState'),
   }),
-});
+};
 
 export function resolveConnectedServiceOauthPasteCopy(serviceId: ConnectedServiceId): ConnectedServiceOauthPasteCopy {
-  const base = resolveDefaultCopy();
-  const override = SERVICE_OVERRIDES[serviceId];
-  if (!override) return base;
-  return {
-    ...base,
-    ...override,
-  };
+  return { ...resolveDefaultCopy(), ...SERVICE_OVERRIDES[serviceId]?.() };
 }

@@ -901,8 +901,8 @@ describe('PetsSettingsScreen', () => {
         expect(screen.findByTestId('settings-pets-account-library-list')).toBeNull();
         expect(screen.findByTestId('settings-pets-local-library-list')).toBeNull();
         expect(screen.findByTestId('settings-pets-import-to-account')).toBeNull();
-        expect(screen.getTextContent()).toContain('Pets are disabled by this server');
-        expect(screen.getTextContent()).toContain('Your administrator has turned off pet companions for this server.');
+        expect(screen.getTextContent()).toContain('Pets are disabled on this relay');
+        expect(screen.getTextContent()).toContain('An administrator turned off pets for this relay.');
     });
 
     it('uses the feature-toggle disabled copy when pets are locally disabled', async () => {
@@ -915,7 +915,7 @@ describe('PetsSettingsScreen', () => {
         expect(screen.findByTestId('settings-pets-disabled')).not.toBeNull();
         expect(screen.getTextContent()).toContain('Pets are disabled');
         expect(screen.getTextContent()).toContain('Enable Pets in Features to use companions on this device.');
-        expect(screen.getTextContent()).not.toContain('Pets are disabled by this server');
+        expect(screen.getTextContent()).not.toContain('Pets are disabled on this relay');
     });
 
     it('renders synced account pets as selectable account default sources', async () => {

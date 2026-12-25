@@ -60,7 +60,6 @@ const CREATE_ACCOUNT_CTA_TEST_IDS = [
 
 const CREATE_ACCOUNT_ROLE_BUTTON_NAMES: readonly (string | RegExp)[] = [
   'Create account',
-  /First time here/,
 ] as const;
 
 async function countReadySignals(page: EnsureAccountReadyForConnectPage): Promise<number> {

@@ -7,6 +7,7 @@ import {
     getEditableThemeColorTokenDefinition,
     resolveThemeColorTokenBaseValue,
 } from './themeColorTokenDefinitions';
+import { setPreferredLanguageFromSettings, t } from '@/text';
 
 type ThemeColorTokenClassification = Readonly<{
     path: readonly string[];
@@ -180,10 +181,20 @@ describe('editable theme color token definitions', () => {
         }
     });
 
+    it('names and describes every editable token in the language of the app', () => {
+        setPreferredLanguageFromSettings('zh-Hans');
+        try {
+            for (const { id } of EDITABLE_THEME_COLOR_TOKEN_DEFINITIONS) {
+                expect(t(`settingsAppearance.themeProfiles.tokens.${id}.label`)).toMatch(/[\u4e00-\u9fff]|YOLO/);
+                expect(t(`settingsAppearance.themeProfiles.tokens.${id}.description`)).toMatch(/[\u4e00-\u9fff]/);
+            }
+        } finally {
+            setPreferredLanguageFromSettings(null);
+        }
+    });
+
     it('maps every editable public token to concrete light and dark base theme values', () => {
         for (const definition of EDITABLE_THEME_COLOR_TOKEN_DEFINITIONS) {
-            expect(definition.label).toBeTruthy();
-            expect(definition.description).toBeTruthy();
             expect(definition.group).toBeTruthy();
             expect(definition.path.length).toBeGreaterThan(0);
             expect(resolveThemeColorTokenBaseValue(lightTheme, definition.id)).toEqual(expect.any(String));

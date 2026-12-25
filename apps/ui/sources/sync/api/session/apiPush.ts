@@ -5,6 +5,7 @@ import { HappyError } from '@/utils/errors/errors';
 import { serverFetch } from '@/sync/http/client';
 import { runtimeFetchWithServerReachability } from '@/sync/runtime/connectivity/serverReachabilityRuntimeFetch';
 import { z } from 'zod';
+import { t } from '@/text';
 
 export async function registerPushToken(
     credentials: AuthCredentials,
@@ -141,7 +142,7 @@ export async function fetchPushTokens(
 
     if (!response.ok) {
         if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-            throw new HappyError('Failed to load push tokens', false);
+            throw new HappyError(t('settingsNotifications.pushTroubleshooting.devices.loadError'), false);
         }
         throw new Error(`Failed to load push tokens: ${response.status}`);
     }
@@ -184,7 +185,7 @@ export async function deletePushToken(
 
     if (!response.ok) {
         if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-            throw new HappyError('Failed to delete push token', false);
+            throw new HappyError(t('settingsNotifications.pushTroubleshooting.remove.error'), false);
         }
         throw new Error(`Failed to delete push token: ${response.status}`);
     }
@@ -209,5 +210,5 @@ export async function deletePushToken(
         return;
     }
 
-    throw new Error('Failed to delete push token');
+    throw new Error(t('settingsNotifications.pushTroubleshooting.remove.error'));
 }

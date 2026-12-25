@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setPreferredLanguageFromSettings } from '@/text';
 import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
 import { evaluateScmOperationPreflight } from './operationPolicy';
 
@@ -547,5 +548,18 @@ describe('evaluateScmOperationPreflight', () => {
         if (!pullResult.allowed) {
             expect(pullResult.reason).toBe('upstream_required');
         }
+    });
+});
+
+describe('evaluateScmOperationPreflight in the language of the app', () => {
+    afterEach(() => setPreferredLanguageFromSettings(null));
+
+    it('gives the reason in Chinese', () => {
+        setPreferredLanguageFromSettings('zh-Hans');
+        const input = { scmWriteEnabled: true, sessionPath: '/repo' } as const;
+        expect(evaluateScmOperationPreflight({ ...input, intent: 'commit', snapshot: makeSnapshot({ hasConflicts: true }) }))
+            .toMatchObject({ allowed: false, message: '请先解决冲突。' });
+        expect(evaluateScmOperationPreflight({ ...input, intent: 'push', snapshot: makeSnapshot({ branch: { head: 'main', upstream: 'origin/main', ahead: 1, behind: 2, detached: false } }) }))
+            .toMatchObject({ allowed: false, message: '请先拉取远程更改，再推送。' });
     });
 });

@@ -9,6 +9,7 @@ import {
   AccountEncryptionMigrateAnyErrorResponseSchema,
   type AccountEncryptionMigrateRequest,
 } from '@piggercode/protocol';
+import { t } from '@/text';
 
 export { AccountEncryptionMigrateRequestSchema, type AccountEncryptionMigrateRequest } from '@piggercode/protocol';
 
@@ -41,20 +42,20 @@ export async function migrateAccountEncryptionMode(
     if (parsedError.success) {
       const err = parsedError.data;
       if (err.error === 'not_found') {
-        throw new HappyError('Encryption opt-out is not enabled on this server', false, {
+        throw new HappyError(t('settingsAccount.encryptionErrors.notAllowed'), false, {
           status: response.status,
           kind: 'config',
           code: err.error,
         });
       }
       if (err.error === 'invalid-params' && err.reason) {
-        throw new HappyError('Failed to update encryption setting', false, {
+        throw new HappyError(t('settingsAccount.encryptionErrors.updateFailed'), false, {
           status: response.status,
           kind: 'server',
           code: err.reason,
         });
       }
-      throw new HappyError('Failed to update encryption setting', false, {
+      throw new HappyError(t('settingsAccount.encryptionErrors.updateFailed'), false, {
         status: response.status,
         kind: 'server',
         code: err.error,
@@ -62,13 +63,13 @@ export async function migrateAccountEncryptionMode(
     }
 
     if (response.status === 404) {
-      throw new HappyError('Encryption opt-out is not enabled on this server', false, {
+      throw new HappyError(t('settingsAccount.encryptionErrors.notAllowed'), false, {
         status: response.status,
         kind: 'config',
       });
     }
 
-    throw new HappyError('Failed to update encryption setting', false, { status: response.status, kind: 'server' });
+    throw new HappyError(t('settingsAccount.encryptionErrors.updateFailed'), false, { status: response.status, kind: 'server' });
   });
 }
 
@@ -86,6 +87,6 @@ export async function fetchAccountEncryptionMigrationMachines(credentials: AuthC
   const response = await serverFetch('/v1/machines', {
     headers: { Authorization: `Bearer ${credentials.token}` },
   }, { includeAuth: false });
-  if (!response.ok) throw new HappyError('Failed to fetch Machines for encryption migration', false, { status: response.status, kind: 'server' });
+  if (!response.ok) throw new HappyError(t('settingsAccount.encryptionErrors.machinesFailed'), false, { status: response.status, kind: 'server' });
   return z.array(AccountEncryptionMachineMigrationCandidateSchema).parse(await response.json());
 }

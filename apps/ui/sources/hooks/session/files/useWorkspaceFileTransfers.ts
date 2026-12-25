@@ -96,14 +96,14 @@ export async function buildUploadEntryPlan(input: WorkspaceUploadDestination & R
     sessionId: string;
     entries: readonly WorkspaceUploadEntry[];
     onResolveConflicts?: ((params: Readonly<{ conflictCount: number; totalCount: number }>) => Promise<UploadConflictStrategy>) | null;
-}>): Promise<{ ok: true; tasks: Array<{ entry: WorkspaceUploadEntry; targetPath: string; overwrite: boolean; sizeBytes: number }> } | { ok: false; error: string }> {
+}>): Promise<{ ok: true; tasks: Array<{ entry: WorkspaceUploadEntry; targetPath: string; overwrite: boolean; sizeBytes: number }> } | { ok: false; error: string; canceled?: boolean }> {
     const destinationDir = String(input.destinationDir ?? '').trim().replace(/\\/g, '/').replace(/\/+$/g, '');
     const tasks: Array<{ entry: WorkspaceUploadEntry; targetPath: string; overwrite: boolean; sizeBytes: number }> = [];
 
     const invalidPaths: string[] = [];
     const absoluteDestination = input.destinationIsAbsolute === true;
     if (absoluteDestination && !destinationDir.startsWith('/')) {
-        return { ok: false, error: 'No valid files to upload' };
+        return { ok: false, error: t('files.transferErrors.nothingToUpload') };
     }
     for (const entry of input.entries) {
         const relativePath = String(entry.relativePath ?? '').trim();
@@ -127,7 +127,7 @@ export async function buildUploadEntryPlan(input: WorkspaceUploadDestination & R
         }
 
         if (sizeBytes == null || sizeBytes < 0 || !Number.isFinite(sizeBytes)) {
-            return { ok: false, error: 'Unable to resolve upload file size' };
+            return { ok: false, error: t('files.transferErrors.sizeUnknown') };
         }
 
         tasks.push({ entry, targetPath, overwrite: false, sizeBytes: Math.floor(sizeBytes) });
@@ -137,7 +137,7 @@ export async function buildUploadEntryPlan(input: WorkspaceUploadDestination & R
         // Skip invalid paths, but keep the remaining valid uploads.
     }
     if (tasks.length === 0) {
-        return { ok: false, error: 'No valid files to upload' };
+        return { ok: false, error: t('files.transferErrors.nothingToUpload') };
     }
 
     const usedPaths = new Set<string>();
@@ -182,7 +182,7 @@ export async function buildUploadEntryPlan(input: WorkspaceUploadDestination & R
         : 'keep_both';
 
     if (strategy === 'cancel') {
-        return { ok: false, error: 'Upload canceled' };
+        return { ok: false, error: t('files.transferErrors.uploadCanceled'), canceled: true };
     }
 
     if (strategy === 'skip') {
@@ -252,7 +252,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
 
     const startUploads = React.useCallback(async (input: WorkspaceUploadDestination & Readonly<{ entries: readonly WorkspaceUploadEntry[] }>): Promise<TransferResult> => {
         if (uploadAbortRef.current) {
-            return { ok: false, error: 'Uploads already in progress' };
+            return { ok: false, error: t('files.transferErrors.uploadRunning') };
         }
 
         const controller = new AbortController();
@@ -275,8 +275,8 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                 onResolveConflicts: onResolveUploadConflicts ?? null,
             });
             if (!plan.ok) {
-                setUploadState(plan.error === 'Upload canceled' ? { status: 'canceled' } : { status: 'error', error: plan.error });
-                return { ok: false, error: plan.error };
+                setUploadState(plan.canceled ? { status: 'canceled' } : { status: 'error', error: plan.error });
+                return plan;
             }
 
             const tasks = plan.tasks;
@@ -294,12 +294,8 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                 : 3;
 
             let nextIndex = 0;
-            let cancelled = false;
-            const cancelOnce = () => {
-                if (cancelled) return;
-                cancelled = true;
-                controller.abort();
-            };
+            // The first failure stops the other files too, which then end as aborted: only it is reported.
+            const failures: string[] = [];
 
             const workers = Array.from({ length: Math.min(resolvedMaxConcurrentUploads, tasks.length) }, () => (async () => {
                 while (true) {
@@ -335,8 +331,10 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                     });
 
                     if (result.success !== true) {
-                        cancelOnce();
-                        setUploadState(controller.signal.aborted ? { status: 'canceled' } : { status: 'error', error: result.error });
+                        if (!controller.signal.aborted) {
+                            failures.push(result.error);
+                            controller.abort();
+                        }
                         return;
                     }
 
@@ -352,9 +350,13 @@ export function useWorkspaceFileTransfers(params: Readonly<{
 
             await Promise.all(workers);
 
+            if (failures.length > 0) {
+                setUploadState({ status: 'error', error: failures[0] });
+                return { ok: false, error: failures[0] };
+            }
             if (controller.signal.aborted) {
                 setUploadState({ status: 'canceled' });
-                return { ok: false, error: 'Upload canceled' };
+                return { ok: false, error: t('files.transferErrors.uploadCanceled'), canceled: true };
             }
 
             setUploadState({ status: 'done', totalFiles: tasks.length, totalBytes });
@@ -367,7 +369,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
 
     const startDownload = React.useCallback(async (input: WorkspaceFileDownloadInput): Promise<TransferResult> => {
         if (downloadOperationRef.current) {
-            return { ok: false, error: 'Download already in progress' };
+            return { ok: false, error: t('files.transferErrors.downloadRunning') };
         }
 
         const controller = new AbortController();
@@ -429,7 +431,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                             }
 
                             if (!nativeSinkRef.current) {
-                                throw new Error('Download sink unavailable');
+                                throw new Error(t('files.transferErrors.cannotSave'));
                             }
                             await nativeSinkRef.current.writeBytes(bytes);
                         },
@@ -462,7 +464,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                             if (init.sizeBytes > webDownloadMaxBytes) {
                                 return {
                                     success: false,
-                                    error: 'File exceeds the web download size limit',
+                                    error: t('files.transferErrors.tooLargeForWeb'),
                                 };
                             }
                             webBufferedBytes = 0;
@@ -487,8 +489,8 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                 });
 
                 if (Platform.OS === 'web' && webExceededLimit) {
-                    setDownloadState({ status: 'error', error: 'File exceeds the web download size limit' });
-                    return { ok: false, error: 'File exceeds the web download size limit' };
+                    setDownloadState({ status: 'error', error: t('files.transferErrors.tooLargeForWeb') });
+                    return { ok: false, error: t('files.transferErrors.tooLargeForWeb') };
                 }
 
                 if (!res.ok) {
@@ -516,12 +518,12 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                 } else if (nativeSinkRef.current) {
                     if (controller.signal.aborted) {
                         setDownloadState({ status: 'canceled' });
-                        return { ok: false, error: 'Download canceled', canceled: true };
+                        return { ok: false, error: t('files.transferErrors.downloadCanceled'), canceled: true };
                     }
                     const action = input.action ?? 'save';
                     if (Platform.OS === 'android' && action !== 'share') {
                         const { performAndroidFileAction } = await import('@/sync/runtime/files/nativeFileActions');
-                        if (!beginNativeHandoff()) return { ok: false, error: 'Download canceled', canceled: true };
+                        if (!beginNativeHandoff()) return { ok: false, error: t('files.transferErrors.downloadCanceled'), canceled: true };
                         const result = await performAndroidFileAction({
                             fileUri: nativeSinkRef.current.fileUri,
                             name: res.name || 'download',
@@ -529,7 +531,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                         });
                         if (result.canceled) {
                             setDownloadState({ status: 'canceled' });
-                            return { ok: false, error: 'Download canceled', canceled: true };
+                            return { ok: false, error: t('files.transferErrors.downloadCanceled'), canceled: true };
                         }
                         keepNativeSink = action === 'open';
                     } else {
@@ -541,14 +543,14 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                         });
                         if (result.status === 'canceled') {
                             setDownloadState({ status: 'canceled' });
-                            return { ok: false, error: 'Download canceled', canceled: true };
+                            return { ok: false, error: t('files.transferErrors.downloadCanceled'), canceled: true };
                         }
                         if (result.status === 'unavailable') throw new Error(t('files.fileSharingUnavailable'));
                         keepNativeSink = result.retainCacheFile;
                     }
                 } else {
-                    setDownloadState({ status: 'error', error: 'Download sink unavailable' });
-                    return { ok: false, error: 'Download sink unavailable' };
+                    setDownloadState({ status: 'error', error: t('files.transferErrors.cannotSave') });
+                    return { ok: false, error: t('files.transferErrors.cannotSave') };
                 }
 
                 if (controller.signal.aborted && operation.cancelable) {
@@ -556,7 +558,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                         await nativeSinkRef.current.cleanup();
                     }
                     setDownloadState({ status: 'canceled' });
-                    return { ok: false, error: 'Download canceled', canceled: true };
+                    return { ok: false, error: t('files.transferErrors.downloadCanceled'), canceled: true };
                 }
 
                 setDownloadState((prev) => prev.status === 'downloading'
@@ -577,7 +579,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                 if (nativeSinkRef.current && !keepNativeSink) await nativeSinkRef.current.cleanup();
             } catch (error) {
                 const cleanupMessage = error instanceof Error ? error.message : t('files.fileCleanupFailed');
-                const message = failureMessage ? `${failureMessage}; ${t('files.fileCleanupFailed')}: ${cleanupMessage}` : cleanupMessage;
+                const message = failureMessage ? `${failureMessage}; ${t('common.labeled', { label: t('files.fileCleanupFailed'), value: cleanupMessage })}` : cleanupMessage;
                 setDownloadState({ status: 'error', error: message });
                 cleanupResult = { ok: false, error: message };
             } finally {

@@ -90,6 +90,42 @@ describe('useWorkspaceFileTransfers upload pipeline', () => {
         expect(uploadDaemonSessionFileFromReaderMock).toHaveBeenCalledTimes(1);
     });
 
+    it('reports why an upload failed instead of calling it canceled', async () => {
+        uploadDaemonSessionFileFromReaderMock.mockResolvedValue({ success: false, error: 'No space left on device' });
+        const { useWorkspaceFileTransfers } = await import('./useWorkspaceFileTransfers');
+        const hook = await renderHook(() => useWorkspaceFileTransfers({ sessionId: 'session-1' }));
+        const file = new File([new TextEncoder().encode('hello')], 'hello.txt', { type: 'text/plain' });
+
+        let result: unknown = null;
+        await act(async () => {
+            result = await hook.getCurrent().startUploads({ destinationDir: 'files', entries: [{ kind: 'web', file, relativePath: 'hello.txt' }] });
+        });
+
+        expect(result).toEqual({ ok: false, error: 'No space left on device' });
+        expect(hook.getCurrent().uploadState).toEqual({ status: 'error', error: 'No space left on device' });
+    });
+
+    it('marks an upload that was canceled while running as canceled', async () => {
+        uploadDaemonSessionFileFromReaderMock.mockImplementation(async (params: { signal: AbortSignal }) => {
+            await new Promise<void>((resolve) => params.signal.addEventListener('abort', () => resolve(), { once: true }));
+            return { success: false, error: 'Upload canceled' };
+        });
+        const { useWorkspaceFileTransfers } = await import('./useWorkspaceFileTransfers');
+        const hook = await renderHook(() => useWorkspaceFileTransfers({ sessionId: 'session-1' }));
+        const file = new File([new TextEncoder().encode('hello')], 'hello.txt', { type: 'text/plain' });
+
+        let result: unknown = null;
+        await act(async () => {
+            const upload = hook.getCurrent().startUploads({ destinationDir: 'files', entries: [{ kind: 'web', file, relativePath: 'hello.txt' }] });
+            await vi.waitFor(() => expect(uploadDaemonSessionFileFromReaderMock).toHaveBeenCalled());
+            hook.getCurrent().cancelUploads();
+            result = await upload;
+        });
+
+        expect(result).toMatchObject({ ok: false, canceled: true });
+        expect(hook.getCurrent().uploadState).toEqual({ status: 'canceled' });
+    });
+
     it('keeps the idle transfer API stable across unchanged parent rerenders', async () => {
         const { useWorkspaceFileTransfers } = await import('./useWorkspaceFileTransfers');
 

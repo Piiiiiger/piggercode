@@ -1,5 +1,6 @@
 import type { AgentId } from '@/agents/catalog/catalog';
 import type { Metadata } from '@/sync/domains/state/storageTypes';
+import { t, type TranslationKeyNoParams } from '@/text';
 
 import {
     readSessionConfigOptionOverridesState,
@@ -19,11 +20,30 @@ function normalizeValueId(raw: unknown): SessionConfigOptionValueId | null {
     return readSessionControlValueId(raw);
 }
 
+/**
+ * Options the machines name in English, by option id and by the ids of their choices. The levels of
+ * `reasoning_effort` keep the names the command line programs use for them.
+ */
+const CONFIG_OPTION_TEXT_KEYS: Readonly<Record<string, Readonly<{
+    name?: TranslationKeyNoParams;
+    description?: TranslationKeyNoParams;
+    choices?: Readonly<Record<string, TranslationKeyNoParams>>;
+}>>> = {
+    reasoning_effort: { name: 'agentInput.model.options.thinking' },
+    service_tier: {
+        name: 'agentInput.model.options.speed',
+        choices: { standard: 'agentInput.model.options.speedStandard', fast: 'agentInput.model.options.speedFast' },
+    },
+    ultracode: { description: 'agentInput.model.options.ultracodeDescription' },
+};
+
 function normalizeConfigOptionChoiceDisplayName(params: Readonly<{
     optionId: string;
     value: SessionConfigOptionValueId;
     name: string;
 }>): string {
+    const textKey = CONFIG_OPTION_TEXT_KEYS[params.optionId]?.choices?.[params.value];
+    if (textKey) return t(textKey);
     const normalizedName = params.name.trim().toLowerCase().replace(/[\s_-]+/g, '-');
     if (normalizedName === 'extra-high') return 'XHigh';
     const normalizedId = params.optionId.trim().toLowerCase().replace(/[\s_-]+/g, '-');
@@ -218,10 +238,13 @@ function buildSessionConfigOptionControls(params: Readonly<{
             })
             .filter((value): value is SessionConfigOptionSelectOption => value !== null);
 
-        const description = typeof entry.description === 'string' ? entry.description.trim() : '';
+        const textKeys = CONFIG_OPTION_TEXT_KEYS[id];
+        const description = textKeys?.description
+            ? t(textKeys.description)
+            : typeof entry.description === 'string' ? entry.description.trim() : '';
         const option: SessionConfigOption = {
             id,
-            name,
+            name: textKeys?.name ? t(textKeys.name) : name,
             type,
             currentValue,
             ...(description ? { description } : {}),

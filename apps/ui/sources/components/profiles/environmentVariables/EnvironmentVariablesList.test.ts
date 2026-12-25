@@ -1,7 +1,7 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProfileDocumentation } from '@/sync/domains/profiles/profileUtils';
+import type { ProfileDocumentation } from '@/sync/domains/profiles/profileDocumentation';
 import type { EnvPreviewSecretsPolicy, PreviewEnvValue } from '@/sync/ops';
 import { renderScreen } from '@/dev/testkit';
 import { flushHookEffects } from '@/dev/testkit/hooks/flushHookEffects';

@@ -3,6 +3,7 @@ import { backoff } from '@/utils/timing/time';
 import { Artifact, ArtifactCreateRequest, ArtifactUpdateRequest, ArtifactUpdateResponse } from '@/sync/domains/artifacts/artifactTypes';
 import { HappyError } from '@/utils/errors/errors';
 import { serverFetch } from '@/sync/http/client';
+import { t } from '@/text';
 
 /**
  * Fetch all artifacts for the account
@@ -62,7 +63,7 @@ export async function fetchArtifact(
 
         if (!response.ok) {
             if (response.status === 404) {
-                throw new HappyError('Artifact not found', false);
+                throw new HappyError(t('artifacts.notFound'), false);
             }
             if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
                 let message = 'Failed to fetch artifact';
@@ -108,7 +109,7 @@ export async function createArtifact(
 
         if (!response.ok) {
             if (response.status === 409) {
-                throw new HappyError('Artifact ID already exists', false);
+                throw new HappyError(t('artifacts.createError'), false);
             }
             if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
                 let message = 'Failed to create artifact';
@@ -155,7 +156,7 @@ export async function updateArtifact(
 
         if (!response.ok) {
             if (response.status === 404) {
-                throw new HappyError('Artifact not found', false);
+                throw new HappyError(t('artifacts.notFound'), false);
             }
             if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
                 let message = 'Failed to update artifact';
@@ -199,7 +200,7 @@ export async function deleteArtifact(
 
         if (!response.ok) {
             if (response.status === 404) {
-                throw new HappyError('Artifact not found', false);
+                throw new HappyError(t('artifacts.notFound'), false);
             }
             if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
                 let message = 'Failed to delete artifact';

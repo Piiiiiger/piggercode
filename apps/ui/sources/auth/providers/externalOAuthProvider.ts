@@ -70,7 +70,7 @@ export function createExternalOAuthProvider(params: {
                 if (response.status === 400) {
                     const error = await response.json().catch(() => null);
                     if (error?.error === OAUTH_NOT_CONFIGURED_ERROR) {
-                        throw new HappyError(`${providerName} OAuth is not configured on this server.`, false, {
+                        throw new HappyError(t('errors.oauthNotConfigured', { provider: providerName }), false, {
                             status: 400,
                             kind: 'config',
                         });
@@ -131,7 +131,7 @@ export function createExternalOAuthProvider(params: {
 
                 const data = (await response.json()) as any;
                 if (!data?.url) {
-                    throw new HappyError(`Failed to get ${providerName} OAuth params`, false, { status: 500, kind: 'config' });
+                    throw new HappyError(t('errors.oauthInitializationFailed'), false, { status: 500, kind: 'config' });
                 }
                 return String(data.url);
             });
@@ -160,7 +160,7 @@ export function createExternalOAuthProvider(params: {
                         if (json?.error === 'provider-already-linked') {
                             throw new HappyError('provider-already-linked', false, { status: 409, kind: 'auth' });
                         }
-                        throw new HappyError(`Failed to finalize ${providerName} connection`, false, { status: 409, kind: 'auth' });
+                        throw new HappyError(t('errors.authenticationFailed'), false, { status: 409, kind: 'auth' });
                     }
                     if (response.status === 400) {
                         const json = await response.json().catch(() => ({}));
@@ -170,7 +170,7 @@ export function createExternalOAuthProvider(params: {
                         if (json?.error === 'invalid-pending') {
                             throw new HappyError('invalid-pending', false, { status: 400, kind: 'auth' });
                         }
-                        throw new HappyError(`Failed to finalize ${providerName} connection`, false, { status: 400, kind: 'auth' });
+                        throw new HappyError(t('errors.authenticationFailed'), false, { status: 400, kind: 'auth' });
                     }
                     throw new Error(`Failed to finalize ${providerName} connect: ${response.status}`);
                 }

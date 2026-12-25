@@ -203,7 +203,7 @@ describe('RemoteWelcomeDecisionPanel', () => {
         expect(screen.findByTestId('welcome-secondary-login-title')).toBeTruthy();
         expect(screen.findByTestId('welcome-secondary-login-subtitle')).toBeTruthy();
         expect(screen.findByTestId('welcome-secondary-login-icon')).toBeTruthy();
-        expect(screen.findByTestId('welcome-primary-start-title')?.props.children).toBe('First time here — let\'s start');
+        expect(screen.findByTestId('welcome-primary-start-title')?.props.children).toBe('Create account');
         expect(screen.findByTestId('welcome-secondary-login-subtitle')?.props.children).toBe('Scan a QR code, or enter your secret key');
         const primaryStyle = flattenStyle(screen.findByTestId('welcome-primary-start')?.props.style);
         const textBlockStyle = flattenStyle(screen.findByTestId('welcome-primary-start-text')?.props.style);

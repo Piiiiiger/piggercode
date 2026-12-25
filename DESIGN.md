@@ -27,7 +27,7 @@ This is a direction and decision framework, not permission to redesign unrelated
 
 It should feel:
 
-- warm, welcoming, and human;
+- warm and welcoming in how it looks and moves, while its words stay short and neutral;
 - calm and confident rather than noisy or anxious;
 - premium, crafted, and unmistakably intentional;
 - fluid, responsive, and alive;
@@ -53,7 +53,7 @@ Important flows should help people feel:
 2. **Confident** — I understand what Happier is doing and what will happen next.
 3. **In control** — I can interrupt, reverse, retry, skip, undo, defer, or choose an advanced path when appropriate.
 4. **Capable** — sophisticated workflows feel approachable without being reduced to toy functionality.
-5. **Accompanied** — copy and feedback feel like a thoughtful colleague, not a machine issuing instructions.
+5. **Informed** — feedback is timely, specific, and worded in standard product terms.
 6. **Delighted** — coherent motion, polished details, and moments of genuine charm reward attention without obstructing work.
 
 When visual beauty conflicts with orientation, truth, control, accessibility, or responsiveness, resolve the underlying design rather than trading those qualities away.
@@ -136,7 +136,7 @@ Delight can come from:
 
 - immediate and tactile response;
 - a transition that preserves focus perfectly;
-- warm contextual copy;
+- short copy that fits the context;
 - a thoughtfully animated state change;
 - an elegant visual reveal at a signature moment;
 - a useful detail appearing exactly when needed;
@@ -368,39 +368,40 @@ Do not allow nested surfaces to create competing Back, Next, Skip, or Done decis
 
 ### Voice
 
-Happier sounds like a warm, capable collaborator:
+Interface words read like those of established products (macOS, VS Code, Feishu), not like an assistant talking. They are short, standard, and neutral:
 
-- direct but not abrupt;
-- confident but not boastful;
-- technically credible but not needlessly technical;
-- encouraging but not saccharine;
-- concise but not cryptic;
-- calm during failure;
-- respectful of the user’s time and expertise.
+- **Buttons and menu items:** the usual term, verb first, two to four Chinese characters or one to three English words: 隐藏说明 / Hide descriptions, 编辑文本 / Edit text, 清空 / Empty. A button is understood on its own, without the screen around it.
+- **Titles, sections, and states:** a noun or the usual status word: 待处理 / Pending, 已保存 / Saved, 暂无会话 / No sessions.
+- **Explanations:** one sentence that states the effect or the consequence, without an introduction or a pitch.
+- **Confirmations:** the action as a question, then the consequence: 清空回收站？将永久删除 3 个会话，此操作无法撤销。
 
-Prefer language such as:
+Do not use:
 
-- “Already running sessions? They’re already here.”
-- “You love the terminal? We do too.”
-- “Let’s wake this machine up.”
-- “Ready when you are.”
+- small talk, greetings beyond a plain 欢迎回来 / Welcome back, encouragement, slogans, jokes, or exclamation marks;
+- spoken phrases where a standard term exists: 打不开, 连不上, 换一台, 没成功, 它, 这里, 那台;
+- a description of the mechanism where the name of the result is enough;
+- two words for one thing. The form of address is 你, and the established Chinese terms are:
+  - sessions: 代理 (agent), 子代理 (subagent, execution run), 提供商 (provider), 会话 (session), 本轮 / 一轮 (turn), 对话记录 (transcript), 待发送队列 (pending queue);
+  - computers and accounts: 机器 (machine), 此电脑 (this computer), Relay (the relay server, never 服务器), 账号 (account), 账号池 (account pool), 自动切换 (automatic account switch), 登录 (sign in, authenticate), 额度 (quota, usage limit), 密钥 (secret, key);
+  - code: 源代码管理 (source control), 更改 (change), 差异 (diff), 工作树 (worktree), 拉取请求 (pull request), 储藏 (stash);
+  - actions: 新建 (a file, folder, session, or task), 共享 (share), 停用 (turn off), 点击 (tap, click).
+- Chinese texts use Chinese punctuation, and put names, page paths, and quoted words in “ ”: 在“设置 → 功能”中启用. A label before a value goes through `common.labeled`, not through a colon in the code. Commands stand as they are typed, without backticks.
 
-These work because they recognize context, communicate a benefit, and invite action without hype.
+Read every new text once by itself, as someone who sees it for the first time. If it needs the text beside it or an explanation, use the standard term instead.
 
 ### Copy structure
 
 When more than a label is needed:
 
-1. Recognize the situation or desired outcome.
-2. State the benefit in plain language.
-3. Explain the concrete behavior or consequence.
-4. Offer a specific action.
+1. State what the control does, or what happened.
+2. State the consequence when it is not obvious.
+3. Offer a specific action.
 
 Use direct labels that describe the destination or consequence. “Review changes” is better than “Continue” when review is what will happen.
 
 ### Error and recovery copy
 
-- Say what failed in language the user can act on.
+- Say what failed, then what to do: one short sentence each (无法连接此电脑。请重试。).
 - Preserve and acknowledge any work that remains safe.
 - State whether the operation can be retried, requires reconnection, needs permission, or must wait.
 - Avoid blaming the user.
@@ -411,8 +412,7 @@ Use direct labels that describe the destination or consequence. “Review change
 ### Copy constraints
 
 - Use `t(...)` and canonical translation keys for all user-visible text and accessibility labels.
-- Do not randomize operational, security, error, destructive, or compliance-sensitive copy.
-- Harmless welcome variation may be used sparingly if every combination is coherent and translations remain reviewed.
+- Do not randomize or vary copy.
 - Avoid unsupported absolutes such as “always,” “never,” “instant,” or “unlimited.”
 - Avoid vague AI language, inflated superlatives, and claims that obscure the real behavior.
 
@@ -589,7 +589,7 @@ For substantive work, record the applicable dimensions rather than implying whol
 | Accessibility | Screen reader semantics, focus order, text scaling, contrast, non-color meaning, and reduced motion were checked. |
 | Motion | Immediate response, spatial origin, interruption, reversal, exit, repetition, and reduced-motion behavior were inspected. |
 | Performance | Input latency, rerenders, scrolling, layout shift, frame behavior, memory, and representative data were measured according to risk. |
-| Copy | Language is warm, specific, localized, honest about state, and appropriate to the consequence. |
+| Copy | Language is short, standard, specific, localized, honest about state, and understood without its surroundings. |
 | Ownership | Canonical primitives and state owners are reused; no same-concept UI, motion, copy, or token split-brain remains. |
 
 For motion, inspect at normal speed and frame-by-frame or slowed down. Look for flashes, jumps, stale frames, mismatched origins, velocity discontinuities, clipped shadows, late focus, and input lockout.
@@ -637,7 +637,7 @@ Reject or revisit designs that exhibit:
 A user-facing change is design-complete only when:
 
 - its purpose and action hierarchy are clear;
-- it follows the Warm and Fluid Companion voice and experience principles;
+- it follows the product voice and the Warm and Fluid Companion experience principles;
 - canonical components, tokens, owners, and copy patterns were reused or intentionally evolved;
 - mobile, web, and desktop implications were considered and affected surfaces validated;
 - meaningful loading, empty, populated, pending, success, failure, offline, permission, and recovery states are handled;

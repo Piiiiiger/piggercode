@@ -2,6 +2,7 @@ import type { AuthCredentials } from '@/auth/storage/tokenStorage';
 import { backoff } from '@/utils/timing/time';
 import { HappyError } from '@/utils/errors/errors';
 import { serverFetch } from '@/sync/http/client';
+import { t } from '@/text';
 
 export interface UsageDataPoint {
     timestamp: number;
@@ -40,7 +41,7 @@ export async function queryUsage(
 
         if (!response.ok) {
             if (response.status === 404 && params.sessionId) {
-                throw new HappyError('Session not found', false, { status: 404, kind: 'config' });
+                throw new HappyError(t('errors.sessionNotFound'), false, { status: 404, kind: 'config' });
             }
             if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
                 let message = 'Failed to query usage';

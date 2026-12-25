@@ -1,4 +1,4 @@
-import { EDITABLE_THEME_COLOR_TOKEN_DEFINITIONS, type ThemeColorTokenGroup } from '../tokens/themeColorTokenDefinitions';
+import { EDITABLE_THEME_COLOR_TOKEN_DEFINITIONS, type ThemeColorTokenGroup, type ThemeColorTokenId } from '../tokens/themeColorTokenDefinitions';
 import { getBaseTheme } from './baseThemeCatalog';
 import { readThemeProfilePathValue, type ThemeProfilePath } from './themeProfilePathAccess';
 import type { ThemeProfileMode, ThemeProfilePublicTokenId } from './themeProfileTypes';
@@ -12,11 +12,9 @@ export type ThemeProfileContrastPair = Readonly<{
 }>;
 
 export type ThemeProfileTokenDefinition = Readonly<{
-    id: ThemeProfilePublicTokenId;
+    id: ThemeColorTokenId;
     path: ThemeProfilePath;
     group: ThemeColorTokenGroup;
-    label: string;
-    description: string;
     editable: true;
     exportable: true;
     valueKind: ThemeProfileTokenValueKind;
@@ -28,8 +26,6 @@ export const THEME_PROFILE_TOKEN_DEFINITIONS: readonly ThemeProfileTokenDefiniti
     id: definition.id,
     path: definition.path,
     group: definition.group,
-    label: definition.label,
-    description: definition.description,
     editable: true,
     exportable: true,
     valueKind: definition.valueKind,

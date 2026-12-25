@@ -2,6 +2,7 @@ import type {
     BeginScmProjectOperationResult,
     ScmProjectOperationKind,
 } from '@/sync/runtime/orchestration/projectManager';
+import { t } from '@/text';
 
 type ScmOperationLockState = {
     beginSessionProjectScmOperation: (
@@ -40,10 +41,9 @@ export async function withSessionProjectScmOperationLock<T>(input: {
 
 function toBlockedMessage(start: Extract<BeginScmProjectOperationResult, { started: false }>): string {
     if (start.reason === 'missing_project') {
-        return 'Session project context is unavailable.';
+        return t('sourceControl.errors.projectUnavailable');
     }
-    if (start.inFlight) {
-        return `Another source-control operation is already running (${start.inFlight.operation}).`;
-    }
-    return 'Another source-control operation is already running.';
+    return start.inFlight
+        ? t('sourceControl.errors.operationRunning', { operation: t(`sourceControl.operations.${start.inFlight.operation}`) })
+        : t('sourceControl.errors.busy');
 }

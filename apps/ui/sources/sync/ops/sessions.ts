@@ -249,7 +249,7 @@ async function runResumeSession(
                 return {
                     type: 'error',
                     errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-                    errorMessage: unarchiveResult.message ?? 'Failed to unarchive session',
+                    errorMessage: unarchiveResult.message ?? t('sessionInfo.failedToUnarchiveSession'),
                 };
             }
         }
@@ -298,7 +298,7 @@ async function runResumeSession(
             return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-                errorMessage: 'No reachable machine target found to resume session',
+                errorMessage: t('files.sharedFolder.unavailableMessage'),
             };
         }
 
@@ -317,7 +317,7 @@ async function runResumeSession(
             return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-                errorMessage: 'Update the PiggerCode CLI on this machine to open terminal sessions.',
+                errorMessage: t('newSession.launchErrors.updateCli'),
             };
         }
 
@@ -386,7 +386,7 @@ async function runResumeSession(
             return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.ACCOUNT_SCOPE_CHANGED,
-                errorMessage: 'Account changed while syncing settings. Please retry from the current account.',
+                errorMessage: t('newSession.launchErrors.accountChanged'),
             };
         }
         if (isRpcMethodNotAvailableError(error as any) || readSessionRpcErrorCode(error) === RPC_ERROR_CODES.METHOD_NOT_AVAILABLE) {
@@ -402,13 +402,13 @@ async function runResumeSession(
             return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT,
-                errorMessage: 'Session startup timed out',
+                errorMessage: t('newSession.sessionTimeout'),
             };
         }
         return {
             type: 'error',
             errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-            errorMessage: error instanceof Error ? error.message : 'Failed to resume session'
+            errorMessage: error instanceof Error ? error.message : t('session.resumeFailed')
         };
     }
 }
@@ -836,7 +836,6 @@ export interface SessionArchiveResponse {
     code?: string;
 }
 
-const SESSION_ACTIVE_ARCHIVE_MESSAGE = 'Cannot archive an active session';
 
 type ArchiveRequestParams = Readonly<{
     sessionId: string;
@@ -916,9 +915,9 @@ export async function sessionArchiveWithServerScope(
                         const message = await response.text().catch(() => '');
                         throwIfSessionArchiveAborted(signal);
                         if (response.status === 409) {
-                            return { success: false, message: SESSION_ACTIVE_ARCHIVE_MESSAGE, code: 'session_active' };
+                            return { success: false, message: t('sessionActionErrors.stopFirst'), code: 'session_active' };
                         }
-                        return { success: false, message: message || 'Failed to archive session' };
+                        return { success: false, message: message || t('sessionInfo.failedToArchiveSession') };
                     }
                     const json: unknown = await response.json().catch(() => null);
                     throwIfSessionArchiveAborted(signal);
@@ -958,7 +957,7 @@ export async function sessionUnarchiveWithServerScope(
         const response = await archiveRequestWithContext({ sessionId, serverId, action: 'unarchive' });
         if (!response.ok) {
             const message = await response.text().catch(() => '');
-            return { success: false, message: message || 'Failed to unarchive session' };
+            return { success: false, message: message || t('sessionInfo.failedToUnarchiveSession') };
         }
         await response.json().catch(() => null);
         await applyArchivedAtToLocalSession(sessionId, null, serverId);
@@ -1045,7 +1044,7 @@ export async function sessionDeleteWithServerScope(
                 return { success: true };
             }
             const error = await response.text().catch(() => '');
-            return { success: false, message: error || 'Failed to delete session' };
+            return { success: false, message: error || t('sessionInfo.failedToDeleteSession') };
         }
 
         const response = await runtimeFetchWithServerReachability({
@@ -1064,7 +1063,7 @@ export async function sessionDeleteWithServerScope(
             return { success: true };
         }
         const error = await response.text().catch(() => '');
-        return { success: false, message: error || 'Failed to delete session' };
+        return { success: false, message: error || t('sessionInfo.failedToDeleteSession') };
     } catch (error) {
         return {
             success: false,
@@ -1092,8 +1091,8 @@ async function requestTrashTransition(
                 return { success: true } as const;
             }
             const message = await response.text().catch(() => '');
-            if (response.status === 409) return { success: false, sessionActive: true, message: SESSION_ACTIVE_TRASH_MESSAGE } as const;
-            return { success: false, message: message || (action === 'trash' ? 'Failed to delete session' : 'Failed to restore session') } as const;
+            if (response.status === 409) return { success: false, sessionActive: true, message: t('sessionInfo.stopSessionStillRunning') } as const;
+            return { success: false, message: message || t(action === 'trash' ? 'sessionInfo.failedToDeleteSession' : 'sessionActionErrors.restoreFailed') } as const;
         })
     );
     try {
@@ -1108,12 +1107,10 @@ async function requestTrashTransition(
             return result;
         });
     } catch (error) {
-        if (error instanceof AsyncTimeoutError) return { success: false, message: SESSION_ACTIVE_TRASH_MESSAGE };
+        if (error instanceof AsyncTimeoutError) return { success: false, message: t('sessionInfo.stopSessionStillRunning') };
         return { success: false, message: error instanceof Error ? error.message : 'Unknown error' };
     }
 }
-
-const SESSION_ACTIVE_TRASH_MESSAGE = 'The session is still running';
 
 type SessionServerPresence = 'present' | 'absent' | 'unknown';
 

@@ -77,7 +77,7 @@ vi.mock('@/components/ui/status/StatusDot', () => ({
 }));
 
 vi.mock('@/components/ui/popover', () => ({
-    Popover: () => null,
+    Popover: ({ open, children }: any) => (open ? React.createElement(React.Fragment, null, typeof children === 'function' ? children({ maxHeight: 400 }) : children) : null),
     PopoverScope: ({ children }: any) => React.createElement(React.Fragment, null, children),
 }));
 
@@ -159,6 +159,14 @@ describe('ConnectionStatusControl (label)', () => {
         expect(screen.getTextContent()).toContain('connectionStatus.summary.noMachines');
         expect(screen.getTextContent()).not.toContain('Happier Cloud');
         expect(screen.findByTestId('connection-status-button')!.props.accessibilityLabel).toContain('Happier Cloud');
+    });
+
+    it('names the state of the live connection in words', async () => {
+        const { ConnectionStatusControl } = await import('./ConnectionStatusControl');
+
+        const screen = await renderScreen(React.createElement(ConnectionStatusControl, { variant: 'header' }));
+        await screen.pressByTestIdAsync('connection-status-button');
+        expect(screen.getTextContent()).toContain('connectionStatus.labels.socket status.connected');
     });
 
     it('stays on one line beside the icons, however long the words are', async () => {

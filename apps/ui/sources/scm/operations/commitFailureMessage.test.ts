@@ -21,6 +21,7 @@ describe('buildScmCommitFailureMessage', () => {
         });
 
         expect(message).toContain('Commit 1234567890ab was created');
-        expect(message).toContain('virtual selection is preserved');
+        expect(message).toContain('Your selection is kept');
+        expect(message).toContain('Source control command failed');
     });
 });

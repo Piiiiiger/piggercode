@@ -17,26 +17,10 @@ async function installFirstLaunchOverlayBypass(page: Page): Promise<void> {
 }
 
 async function dismissBlockingStoryDeckIfPresent(page: Page): Promise<void> {
-    const candidates = [
-        page.getByRole('button', { name: "Let's go!" }).first(),
-        page.getByText("Let's go!", { exact: true }).last(),
-        page.getByTestId('onboarding-showcase-primary').first(),
-        page.getByTestId('release-notes-primary').first(),
-    ];
-    for (const candidate of candidates) {
-        if ((await candidate.count()) <= 0) continue;
-        await candidate.click({ timeout: 10_000, force: true }).catch(() => {});
-        await page.waitForTimeout(500);
-        if ((await page.getByRole('button', { name: "Let's go!" }).count()) <= 0) return;
-    }
-    const clicked = await page.evaluate(() => {
-        const controls = Array.from(document.querySelectorAll('button, [role="button"]'));
-        const target = controls.find((control) => control.textContent?.includes("Let's go!"));
-        if (!(target instanceof HTMLElement)) return false;
-        target.click();
-        return true;
-    });
-    if (clicked) {
+    for (const testId of ['onboarding-showcase-primary', 'release-notes-primary']) {
+        const primary = page.getByTestId(testId).first();
+        if ((await primary.count()) <= 0) continue;
+        await primary.click({ timeout: 10_000, force: true }).catch(() => {});
         await page.waitForTimeout(500);
     }
 }

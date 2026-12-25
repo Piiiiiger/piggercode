@@ -11,7 +11,7 @@ describe('StoryDeckFooterActions', () => {
             <StoryDeckFooterActions isLastSlide onPrimary={vi.fn()} testID="story-footer" />,
         );
 
-        expect(screen.getTextContent()).toContain("Let's go!");
+        expect(screen.getTextContent()).toContain('Start');
         expect(screen.getTextContent()).not.toContain('Done');
     });
 });

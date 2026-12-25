@@ -61,6 +61,7 @@ import { prepareAccountSettingsForDaemonSpawnIfNeeded } from './accountSettingsD
 import { isAccountSettingsScopeChangedDuringSpawnPreparationError } from '@/sync/engine/settings/accountSettingsSpawnPreparationError';
 import { delay } from '@/utils/timing/time';
 import { ConnectedServiceAuthSelectionUnsupportedError, machineRpcWithConnectedServiceAuthAdmission, requireMachineConnectedServiceAuthSelection } from './connectedServiceAuthSupport';
+import { t } from '@/text';
 
 export type { SpawnHappySessionRpcParams, SpawnSessionOptions } from '../domains/session/spawn/spawnSessionPayload';
 export { buildSpawnHappySessionRpcParams } from '../domains/session/spawn/spawnSessionPayload';
@@ -210,7 +211,7 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
             return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-                errorMessage: 'Update the PiggerCode CLI on this machine to open terminal sessions.',
+                errorMessage: t('newSession.launchErrors.updateCli'),
             };
         }
 
@@ -228,7 +229,7 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
             return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-                errorMessage: 'The selected machine home directory is unavailable. Refresh the machine list before starting a session.',
+                errorMessage: t('newSession.launchErrors.homeUnavailable'),
             };
         }
         const userAttemptId = normalizeSpawnUserAttemptId(preparedOptions.userAttemptId);
@@ -435,7 +436,7 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
             return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.ACCOUNT_SCOPE_CHANGED,
-                errorMessage: 'Account changed while syncing settings. Please retry from the current account.',
+                errorMessage: t('newSession.launchErrors.accountChanged'),
             };
         }
         const rpcErrorCode = readRpcErrorCode(error);
@@ -488,7 +489,7 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
             return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT,
-                errorMessage: 'Session startup timed out',
+                errorMessage: t('newSession.sessionTimeout'),
             };
         }
         if (!spawnSubmitted) await clearCustody();
@@ -596,14 +597,14 @@ function buildPendingSpawnResolutionError(
         errorMessage: (() => {
             switch (resolution.status) {
                 case 'pending':
-                    return 'Session startup is still pending. Please retry in a moment.';
+                    return t('newSession.launchErrors.pending');
                 case 'unsupported':
-                    return 'Session startup is still pending and this daemon cannot resolve the launch attempt.';
+                    return t('newSession.launchErrors.pendingUnsupported');
                 case 'transport_error':
-                    return 'Session startup is still pending and the daemon could not be reached to resolve the launch attempt.';
+                    return t('newSession.launchErrors.pendingUnreachable');
                 case 'not_found':
                 default:
-                    return 'Session startup is still pending before the created session could be confirmed.';
+                    return t('newSession.launchErrors.pendingUnconfirmed');
             }
         })(),
     };
@@ -1362,7 +1363,7 @@ export async function machineReadSessionLogTail(
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Failed to read session log tail',
+            error: error instanceof Error ? error.message : t('sessionLog.readFailed'),
         };
     }
 }

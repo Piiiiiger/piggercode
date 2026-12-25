@@ -251,7 +251,7 @@ function PetCompanionActivityTrayItemCard(props: Readonly<{
             data-pet-collapsed={active ? 'false' : 'true'}
             data-pet-reply-expanded={replyOpen ? 'true' : 'false'}
             accessibilityRole="button"
-            accessibilityLabel={`${statusLabel}: ${props.item.title}`}
+            accessibilityLabel={t('common.labeled', { label: statusLabel, value: props.item.title })}
             onHoverIn={() => props.onActiveChange(props.item, true)}
             onHoverOut={() => props.onActiveChange(props.item, false)}
             onFocus={() => props.onActiveChange(props.item, true)}

@@ -1,3 +1,5 @@
+import { t } from '@/text';
+
 export type SessionGettingStartedDecisionKind =
     | 'loading'
     | 'connect_machine'
@@ -118,7 +120,7 @@ function resolveTargetLabel(input: SessionGettingStartedViewModelInput, activeSe
     const groupId = String(target.groupId ?? target.id ?? '').trim();
     const groups = input.serverSelectionGroups ?? [];
     const match = groups.find((g) => String(g.id ?? '').trim() === groupId) ?? null;
-    return match?.name ?? 'Selected servers';
+    return match?.name ?? t('server.selectedServers');
 }
 
 export function buildSessionGettingStartedViewModel(input: SessionGettingStartedViewModelInput): SessionGettingStartedViewModel {

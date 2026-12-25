@@ -175,9 +175,9 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
       // Create + checkout a new branch via the branch dropdown search/create affordance.
       await expect(rightPane.getByTestId('scm-branch-menu-trigger')).toHaveCount(1, { timeout: 120_000 });
       await rightPane.getByTestId('scm-branch-menu-trigger').click();
-      await expect(page.getByPlaceholder('Search branches...')).toHaveCount(1, { timeout: 60_000 });
+      await expect(page.getByPlaceholder('Search branches…')).toHaveCount(1, { timeout: 60_000 });
       const newBranch = 'feature/ui-e2e';
-      await page.getByPlaceholder('Search branches...').fill(newBranch);
+      await page.getByPlaceholder('Search branches…').fill(newBranch);
       await page.keyboard.press('Enter');
 
       await expect(rightPane.getByTestId('scm-branch-menu-trigger')).toContainText(newBranch, { timeout: 120_000 });
@@ -208,7 +208,7 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
 
       // Switch back to main -> choose "leave changes" (stash) prompt.
       await rightPane.getByTestId('scm-branch-menu-trigger').click();
-      await page.getByPlaceholder('Search branches...').fill('main');
+      await page.getByPlaceholder('Search branches…').fill('main');
       await page.getByText('main', { exact: true }).first().click();
 
       await expect(page.getByTestId('switch-branch-leave-changes')).toHaveCount(1, { timeout: 120_000 });
@@ -233,7 +233,7 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
 
       // Switching to a target branch with its own README commit should require the bring-changes path.
       await rightPane.getByTestId('scm-branch-menu-trigger').click();
-      await page.getByPlaceholder('Search branches...').fill(targetBranch);
+      await page.getByPlaceholder('Search branches…').fill(targetBranch);
       await page.getByText(targetBranch, { exact: true }).first().click();
 
       await expect(page.getByTestId('switch-branch-bring-changes')).toHaveCount(1, { timeout: 120_000 });
@@ -255,7 +255,7 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
       await expect(rightPane.getByTestId(`scm-change-row-${toTestIdSafeValue(changedPath)}`)).toHaveCount(1, { timeout: 180_000 });
 
       await rightPane.getByTestId('scm-branch-menu-trigger').click();
-      await page.getByPlaceholder('Search branches...').fill('main');
+      await page.getByPlaceholder('Search branches…').fill('main');
       await page.getByText('main', { exact: true }).first().click();
 
       await expect(page.getByTestId('switch-branch-leave-changes')).toHaveCount(1, { timeout: 120_000 });
@@ -273,7 +273,7 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
 
       await expect(rightPane.getByTestId('scm-stash-summary-row')).toHaveCount(0, { timeout: 180_000 });
       await rightPane.getByTestId('scm-branch-menu-trigger').click();
-      await page.getByPlaceholder('Search branches...').fill(targetBranch);
+      await page.getByPlaceholder('Search branches…').fill(targetBranch);
       await page.getByText(targetBranch, { exact: true }).first().click();
       await expect(rightPane.getByTestId('scm-branch-menu-trigger')).toContainText(targetBranch, { timeout: 120_000 });
       await expect(rightPane.getByTestId(`scm-change-row-${toTestIdSafeValue(changedPath)}`)).toHaveCount(0, { timeout: 180_000 });

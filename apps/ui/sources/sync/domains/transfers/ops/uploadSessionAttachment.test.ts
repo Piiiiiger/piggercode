@@ -495,7 +495,7 @@ describe('uploadSessionAttachment', () => {
             },
         });
 
-        expect(res).toEqual({ success: false, error: 'Unknown attachment size' });
+        expect(res).toEqual({ success: false, error: 'Unable to resolve file size' });
         expect(sessionRPCSpy).not.toHaveBeenCalled();
         expect(uploadBulkPayloadFromFileSpy).not.toHaveBeenCalled();
     });

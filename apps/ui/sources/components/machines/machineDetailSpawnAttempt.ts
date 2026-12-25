@@ -7,6 +7,7 @@ import {
     machineSpawnNewSessionUntilResolved,
     type MachineSpawnNewSessionUntilResolvedResult,
 } from '@/sync/ops/machines';
+import { t } from '@/text';
 
 export type MachineDetailSpawnAttempt = Readonly<{
     userAttemptId: string;
@@ -45,7 +46,7 @@ export async function runMachineDetailSpawnAttempt(params: Readonly<{
         return {
             type: 'error',
             errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-            errorMessage: 'The completed session launch did not match this machine-detail launch attempt.',
+            errorMessage: t('newSession.launchErrors.otherLaunch'),
         };
     }
 
@@ -58,7 +59,7 @@ export async function runMachineDetailSpawnAttempt(params: Readonly<{
         return {
             type: 'error',
             errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-            errorMessage: 'The session started, but its launch recovery state could not be completed. Please retry.',
+            errorMessage: t('newSession.launchErrors.recordFailed'),
             spawnAttemptCustody: custody,
         };
     }

@@ -53,6 +53,7 @@ describe('suggestionCommands', () => {
         const commands = getAllCommands('s1');
         expect(commands.some((c) => c.command === 'review')).toBe(true);
         expect(commands.some((c) => c.command === 'h.review')).toBe(true);
+        expect(commands.find((c) => c.command === 'review')?.description).toBe(t('slashCommands.review'));
         expect(commands.find((c) => c.command === 'pet')?.description).toBe(t('commandPalette.pets.chooseSubtitle'));
         expect(commands.find((c) => c.command === 'h.pet')?.description).toBe(t('commandPalette.pets.chooseSubtitle'));
         expect(commands.find((c) => c.command === 'goal')?.description).toBe(t('session.workState.commandDescription'));

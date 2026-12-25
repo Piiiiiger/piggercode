@@ -10,7 +10,7 @@ import { getActiveServerSnapshot } from '@/sync/domains/server/serverRuntime';
 import { UpdatesPopoverButton } from './UpdatesPopoverButton';
 import { UpdateRow } from './UpdateRow';
 import { UpdatesContent } from './UpdatesContent';
-import type { UpdatesContentModel } from '@/updates/useUpdatesContentModel';
+import { useUpdatesContentModel, type UpdatesContentModel } from '@/updates/useUpdatesContentModel';
 
 vi.mock('react-native', async () => {
     const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
@@ -207,5 +207,21 @@ describe('UpdatesPopoverButton', () => {
         expect(hasNote()).toBe(true);
         await screen.update(<UpdatesContent model={{ ...model, sessionsRunningOn: new Set(['unrelated-group-id']) }} presentation="popover" />);
         expect(hasNote()).toBe(false);
+    });
+
+    it('leads to What’s new only when this build has something to read there', async () => {
+        const Page = () => <UpdatesContent model={useUpdatesContentModel()} presentation="screen" />;
+        const row = async () => (await renderScreen(<Page />)).findAllByTestId('updates.whatsNew').length;
+        expect(await row()).toBeGreaterThan(0);
+
+        // The released app ships without the changelog: the row would open an empty page.
+        const before = process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY;
+        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'app.ui.changelog,app.ui.releaseNotes';
+        try {
+            expect(await row()).toBe(0);
+        } finally {
+            if (before === undefined) delete process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY;
+            else process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = before;
+        }
     });
 });

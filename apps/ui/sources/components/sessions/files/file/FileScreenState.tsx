@@ -162,7 +162,7 @@ export function FileBinaryState({ theme, filePath, imagePreviewUri, imagePreview
                 <Pressable
                     testID="file-image-preview"
                     accessibilityRole="imagebutton"
-                    accessibilityLabel={`${t('common.open')}: ${filePath}`}
+                    accessibilityLabel={t('common.labeled', { label: t('common.open'), value: filePath })}
                     disabled={!sessionId}
                     onPress={async () => {
                         if (!sessionId) return;

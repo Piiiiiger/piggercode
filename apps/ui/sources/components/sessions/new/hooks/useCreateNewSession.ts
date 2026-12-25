@@ -989,7 +989,7 @@ export function useCreateNewSession(params: Readonly<{
             } else if (result.type === 'requestToApproveDirectoryCreation') {
                 launchAttemptRef.current = null;
                 const rollbackErrorMessage = await rollbackSpawnArtifacts();
-                const rollbackDetail = rollbackErrorMessage ? `\n\n${t('common.details')}: ${rollbackErrorMessage}` : '';
+                const rollbackDetail = rollbackErrorMessage ? `\n\n${t('common.labeled', { label: t('common.details'), value: rollbackErrorMessage })}` : '';
                 Modal.alert(t('common.error'), `${t('newSession.failedToStart')}${rollbackDetail}`);
                 current.setIsCreating(false);
             } else if (result.type === 'error') {
@@ -1090,17 +1090,17 @@ export function useCreateNewSession(params: Readonly<{
                 const extraDetail = (() => {
                     switch (result.errorCode) {
                         case SPAWN_SESSION_ERROR_CODES.RESUME_NOT_SUPPORTED:
-                            return 'Resume is not supported for this agent on this machine.';
+                            return t('newSession.launchErrors.resumeUnsupported');
                         case SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK:
-                            return 'The agent process exited before it could connect. Check that the agent CLI is installed and available to the daemon (PATH).';
+                            return t('newSession.launchErrors.agentExited');
                         case SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT:
-                            return 'Session startup timed out. The machine may be slow or the agent CLI may be stuck starting.';
+                            return t('newSession.launchErrors.agentTimedOut');
                         default:
                             return null;
                     }
                 })();
-                const detail = extraDetail ? `\n\n${t('common.details')}: ${extraDetail}` : '';
-                const rollbackDetail = rollbackErrorMessage ? `\n\n${t('common.details')}: ${rollbackErrorMessage}` : '';
+                const detail = extraDetail ? `\n\n${t('common.labeled', { label: t('common.details'), value: extraDetail })}` : '';
+                const rollbackDetail = rollbackErrorMessage ? `\n\n${t('common.labeled', { label: t('common.details'), value: rollbackErrorMessage })}` : '';
                 Modal.alert(t('common.error'), `${result.errorMessage}${detail}${rollbackDetail}`);
                 current.setIsCreating(false);
             } else {
@@ -1170,12 +1170,12 @@ export function useCreateNewSession(params: Readonly<{
             });
             let errorMessage = error instanceof Error
                 ? error.message
-                : 'Failed to start session. Make sure the daemon is running on the target machine.';
+                : t('newSession.failedToStart');
             if (error instanceof Error) {
                 if (error.message.includes('timeout')) {
-                    errorMessage = 'Session startup timed out. The machine may be slow or the daemon may not be responding.';
+                    errorMessage = t('newSession.sessionTimeout');
                 } else if (error.message.includes('Socket not connected')) {
-                    errorMessage = 'Not connected to server. Check your internet connection.';
+                    errorMessage = t('newSession.notConnectedToServer');
                 }
             }
             if (confirmedCreatedSessionId) {
@@ -1183,7 +1183,7 @@ export function useCreateNewSession(params: Readonly<{
                 if (mountedRef.current) {
                     Modal.alert(
                         t('newSession.createdWithSetupIssueTitle'),
-                        `${t('newSession.createdWithSetupIssueBody')}\n\n${t('common.details')}: ${errorMessage}`,
+                        `${t('newSession.createdWithSetupIssueBody')}\n\n${t('common.labeled', { label: t('common.details'), value: errorMessage })}`,
                     );
                 }
             } else if (mountedRef.current) {

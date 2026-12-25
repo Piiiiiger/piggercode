@@ -20,6 +20,7 @@ import { actionOperationReentry } from '@/sync/domains/actionOperations/actionOp
 import {
     buildActionOperationLedgerSections,
     resolveActionOperationPresentation,
+    resolveActionOperationTitle,
     type ActionOperationObservationPresentation,
     type ActionOperationPresentationStatus,
 } from './actionOperationPresentation';
@@ -112,6 +113,7 @@ const ActionOperationRow = React.memo(function ActionOperationRow(props: Readonl
 }>) {
     const { theme } = useUnistyles();
     const presentation = resolveActionOperationPresentation(props.operation, props.observation, props.nowMs);
+    const title = resolveActionOperationTitle(props.operation);
     const status = statusLabel(presentation.status);
     const progress = [presentation.progressLabel, presentation.progressValue].filter(Boolean).join('  ');
     const subtitle = props.presentationMode === 'inbox'
@@ -140,7 +142,7 @@ const ActionOperationRow = React.memo(function ActionOperationRow(props: Readonl
     return (
         <Item
             testID={`action-operation-row-${props.operation.operationId}`}
-            title={props.operation.title}
+            title={title}
             subtitle={subtitle}
             subtitleLines={3}
             density="compact"
@@ -201,7 +203,7 @@ const ActionOperationRow = React.memo(function ActionOperationRow(props: Readonl
             rightElementOutsidePressable={true}
             keepChevronWithRightElement={true}
             showDivider={props.showDivider}
-            accessibilityLabel={`${props.operation.title}, ${status}`}
+            accessibilityLabel={`${title}, ${status}`}
             accessibilityHint={t('inbox.actionOperations.openHint')}
             accessibilityState={{ busy: !presentation.terminal }}
             onPress={() => props.onOpenOperation(props.operation.operationId)}

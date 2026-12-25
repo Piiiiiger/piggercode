@@ -115,11 +115,12 @@ function InlineStat(props: Readonly<{
     theme: SourceControlBranchSummaryProps['theme'];
 }>) {
     const { theme } = props;
+    const description = t('common.labeled', { label: props.label, value: String(props.value) });
     return (
         <View
             accessible
-            accessibilityLabel={`${props.label}: ${props.value}`}
-            {...(Platform.OS === 'web' ? { title: `${props.label}: ${props.value}` } : {})}
+            accessibilityLabel={description}
+            {...(Platform.OS === 'web' ? { title: description } : {})}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
         >
             <Icon name={props.iconName as any} size={14} color={theme.colors.text.secondary} />

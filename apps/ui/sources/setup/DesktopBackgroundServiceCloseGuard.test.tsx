@@ -457,7 +457,7 @@ describe('DesktopBackgroundServiceCloseGuard', () => {
     });
 
     it('keeps the tray when the person keeps services that start at login running (C8 a)', async () => {
-        // "Stop background services and quit", then "Leave it running": the services keep running
+        // "Stop background services and quit", then "Keep running": the services keep running
         // and start at login, which is exactly what the tray is kept for (R16 a).
         state.autostart = 'at-login';
         setSessions({ a: { machineId: 'machine-local-1' } });

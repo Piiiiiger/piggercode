@@ -274,7 +274,7 @@ export const AddPhoneSettingsView = React.memo(function AddPhoneSettingsView() {
                                     <Text style={styles.requestTitle}>{t('connect.pairingRequestTitle')}</Text>
                                     {status.requestedDeviceLabel ? (
                                         <Text style={styles.requestBody}>
-                                            {t('connect.deviceLabel')}: <Text testID="add-phone-request-device-label">{status.requestedDeviceLabel}</Text>
+                                            {t('common.labeled', { label: t('connect.deviceLabel'), value: '' })}<Text testID="add-phone-request-device-label">{status.requestedDeviceLabel}</Text>
                                         </Text>
                                     ) : null}
                                     <Text style={[styles.requestBody, { marginTop: status.requestedDeviceLabel ? 10 : 0 }]}>

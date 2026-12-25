@@ -1,11 +1,12 @@
 import { HappyError } from '@/utils/errors/errors';
+import { t } from '@/text';
 
 export function createNotAuthenticatedError(
     options?: Readonly<{
         status?: 401 | 403;
     }>,
 ): HappyError {
-    return new HappyError('Authentication required', false, {
+    return new HappyError(t('errors.signInRequired'), false, {
         ...(typeof options?.status === 'number' ? { status: options.status } : {}),
         kind: 'auth',
         code: 'not_authenticated',

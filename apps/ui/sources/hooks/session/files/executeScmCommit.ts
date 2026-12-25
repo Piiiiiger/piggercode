@@ -159,7 +159,7 @@ export async function executeScmCommit(input: {
                 }
                 const fallbackMessage = getScmUserFacingError({
                     error: error instanceof Error ? error.message : String(error ?? ''),
-                    fallback: 'Failed to create commit',
+                    fallback: t('sourceControl.commit.failed'),
                 });
                 reportSessionScmOperation({
                     state: storage.getState(),

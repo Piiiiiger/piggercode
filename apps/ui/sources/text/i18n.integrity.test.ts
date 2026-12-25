@@ -17,67 +17,37 @@ const IGNORED_UNTRANSLATED_KEYS = new Set([
     'settingsSession.handoff.includeIgnoredMode.globsPlaceholder',
     'connectedServices.detail.prompts.accessTokenPlaceholder',
     'connectedServices.serviceNames.github',
-    // Provider product name, shared across locales.
-    'deps.installable.githubCli.title',
     // Product name, shared across locales.
     'deps.installable.difftastic.title',
     'newSession.githubCliBanner.title',
     'files.markdown',
-    'settingsSession.sessionCreation.modalModeSimpleTitle',
-    'settingsSession.sessionCreation.wizardPresentationAutoTitle',
-    'settingsSession.promptPersonalization.title',
-    'settingsSession.promptPersonalization.footer',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsTitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsNeverTitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsNeverSubtitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsInitialTitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsInitialSubtitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsOngoingTitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsOngoingSubtitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsInitialSelectedSubtitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsOngoingSelectedSubtitle',
-    'settingsSession.promptPersonalization.askAgentToRenameSessionsDisabledSubtitle',
-    'settingsSession.promptPersonalization.askAgentToSuggestReplyOptionsTitle',
-    'settingsSession.promptPersonalization.askAgentToSuggestReplyOptionsEnabledSubtitle',
-    'settingsSession.promptPersonalization.askAgentToSuggestReplyOptionsDisabledSubtitle',
-    'newSession.worktree.backToRoot',
-    'welcome.welcomeFooterRelay',
-    'settingsSession.sessionList.narrowWorkingIndicatorSpinnerTitle',
-    'settingsSession.sessionList.workingIndicatorSpinnerTitle',
-    'settingsSession.sessionList.identityDisplayAvatarTitle',
     'settingsSession.transcript.messageActions.template.placeholder',
-    // Release channel names, the installer's own `--channel` vocabulary (R11/RV-9). Stable is
-    // translated where the language has a word for it; Preview and Dev read as channel names.
-    'machine.thisComputer.cliChannelPreview',
-    'machine.thisComputer.cliChannelDev',
     // The product name of Happier's own command line (R13 (e) Updates rows).
     'updates.happierCliTitle',
+    // The names of the agents' command lines.
+    'profiles.aiBackend.claudeSubtitle',
+    'profiles.aiBackend.codexSubtitle',
+    'profiles.aiBackend.agySubtitle',
+    // The relay is called Relay in every language.
+    'connectionStatus.labels.server',
+    'settingsAccount.server',
+    'runs.serverTitle',
+    // The name of Codex's own interface.
+    'settingsProviders.plugins.codex.fields.codexBackendMode.options.appServer.title',
     // Literal terminal multiplexer executable names.
     'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalHost.options.tmux.title',
     'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalHost.options.zellij.title',
+    'settingsKeyboard.setShortcutPromptPlaceholder',
+    'settingsAppearance.themeProfiles.previewCode',
+    // Commands, which are typed the same in every language.
+    'connect.unsupported.command',
+    'sessionInfo.resumeCommand',
 ]);
-const IGNORED_UNTRANSLATED_KEYS_BY_LOCALE: Readonly<Record<string, ReadonlySet<string>>> = {};
+/** The names of the themes. */
 const IGNORED_UNTRANSLATED_KEY_PREFIXES = [
-    'settingsAppearance.themeProfiles.',
-    'settingsKeyboard.',
-    'settingsSession.sessionCreation.',
-    'settingsSession.promptPersonalization.',
-    'commandPalette.commands.',
-    'releaseNotes.onboardingShowcase.',
-    'sessionsList.',
+    'settingsAppearance.themeProfiles.pairs.',
+    'settingsAppearance.themeProfiles.presets.',
 ];
-const UNTRANSLATED_PREFIX_BASELINE_COUNTS: Record<string, Record<string, number>> = {
-    'zh-Hans': {
-        'settingsAppearance.themeProfiles.': 106,
-        'settingsKeyboard.': 21,
-        'settingsSession.sessionCreation.': 1,
-        'settingsSession.promptPersonalization.': 15,
-        'commandPalette.commands.': 35,
-        'releaseNotes.onboardingShowcase.': 0,
-        'sessionsList.': 22,
-    },
-};
-
 // This test is a drift-stopper: it fails if we introduce any *new* untranslated English strings outside
 // of explicitly allowlisted scopes in `apps/ui/tools/i18n/translationAudit.ts`.
 const MAX_UNTRANSLATED_STRINGS = 0;
@@ -125,27 +95,9 @@ describe('i18n integrity', () => {
 
         const allUntranslated = Object.entries(report)
             .flatMap(([locale, r]) => r.untranslatedStrings.map((u) => ({ ...u, locale })));
-        const baselineIncreases = Object.entries(UNTRANSLATED_PREFIX_BASELINE_COUNTS)
-            .flatMap(([locale, counts]) => Object.entries(counts).map(([prefix, max]) => {
-                const count = allUntranslated.filter((entry) => entry.locale === locale && entry.key.startsWith(prefix)).length;
-                return { locale, prefix, count, max };
-            }))
-            .filter((entry) => entry.count > entry.max);
-        if (baselineIncreases.length > 0) {
-            throw new Error(
-                [
-                    'Found new untranslated strings inside prefix-scoped i18n baselines.',
-                    'Translate the new keys or intentionally update the fixed baseline count.',
-                    '',
-                    ...baselineIncreases.map((entry) => `${entry.locale}: ${entry.prefix} ${entry.count}/${entry.max}`),
-                ].join('\n')
-            );
-        }
-
         const untranslated = allUntranslated
             .filter((entry) => {
                 if (IGNORED_UNTRANSLATED_KEYS.has(entry.key)) return false;
-                if (IGNORED_UNTRANSLATED_KEYS_BY_LOCALE[entry.locale]?.has(entry.key)) return false;
                 return !IGNORED_UNTRANSLATED_KEY_PREFIXES.some((prefix) => entry.key.startsWith(prefix));
             });
 
@@ -268,5 +220,17 @@ describe('i18n integrity', () => {
                 ].join('\n')
             );
         }
+    });
+
+    it('leaves no text with placeholders in English', () => {
+        const english = new Map(flattenTranslationLeaves(en).map((leaf) => [leaf.key, leaf]));
+        const left = flattenTranslationLeaves(zhHans).filter((leaf) => {
+            const source = english.get(leaf.key);
+            if (leaf.kind !== 'function' || source?.kind !== 'function' || IGNORED_UNTRANSLATED_KEYS.has(leaf.key)) return false;
+            // What is written around the values; HTTP and MCP are the same in every language.
+            const written = (String(leaf.value).match(/`[^`]*`|'[^']*'|"[^"]*"/g) ?? []).join('\n').replace(/\$\{[^}]*\}/g, ' ');
+            return String(leaf.value) === String(source.value) && /[a-z]{2,}/.test(written);
+        });
+        expect(left.map(({ key }) => key)).toEqual([]);
     });
 });

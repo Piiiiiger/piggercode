@@ -137,6 +137,11 @@ export type AgentCoreConfig = Readonly<{
      * UI may still prefer dynamic ACP lists (`metadata.acpSessionModelsV1`) when present.
      */
     model: AgentModelConfig;
+    /**
+     * What the pickers say about a curated model, by model id. The descriptions in the model catalog
+     * are English; the machines send them too.
+     */
+    modelDescriptionKeys?: Readonly<Record<string, TranslationKeyNoParams>>;
     resume: Readonly<{
         /**
          * Field in session metadata containing the vendor resume id, if supported.

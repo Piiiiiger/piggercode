@@ -22,7 +22,7 @@ export function GitActionRailTooltip({ scmStatus }: Readonly<{ scmStatus: ScmSta
     return (
         <View style={styles.content}>
             <Text style={styles.label}>{scmStatus
-                ? `${t('settingsAppearance.tabBarBadges.gitChangedFiles')}: ${formatBadgeCount(diff?.modifiedCount ?? 0, Infinity)}`
+                ? t('common.labeled', { label: t('settingsAppearance.tabBarBadges.gitChangedFiles'), value: formatBadgeCount(diff?.modifiedCount ?? 0, Infinity) })
                 : t('session.rightPanel.tabs.git')}</Text>
             {diff && scmStatus?.isComplete !== false && (diff.added > 0 || diff.removed > 0) ? (
                 <View style={styles.lines}>
@@ -32,8 +32,8 @@ export function GitActionRailTooltip({ scmStatus }: Readonly<{ scmStatus: ScmSta
             ) : null}
             {(scmStatus?.aheadCount !== undefined || scmStatus?.behindCount !== undefined) ? (
                 <View style={styles.lines}>
-                    {scmStatus?.aheadCount !== undefined ? <Text style={styles.branch}>{`${t('files.branchSummary.ahead')}: ${formatBadgeCount(scmStatus.aheadCount, Infinity)}`}</Text> : null}
-                    {scmStatus?.behindCount !== undefined ? <Text style={styles.branch}>{`${t('files.branchSummary.behind')}: ${formatBadgeCount(scmStatus.behindCount, Infinity)}`}</Text> : null}
+                    {scmStatus?.aheadCount !== undefined ? <Text style={styles.branch}>{t('common.labeled', { label: t('files.branchSummary.ahead'), value: formatBadgeCount(scmStatus.aheadCount, Infinity) })}</Text> : null}
+                    {scmStatus?.behindCount !== undefined ? <Text style={styles.branch}>{t('common.labeled', { label: t('files.branchSummary.behind'), value: formatBadgeCount(scmStatus.behindCount, Infinity) })}</Text> : null}
                 </View>
             ) : null}
             {scmStatus?.branch ? <Text style={styles.branch}>{t('newSession.checkout.detailBranch', { branch: scmStatus.branch })}</Text> : null}

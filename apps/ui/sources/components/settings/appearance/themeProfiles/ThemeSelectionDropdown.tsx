@@ -137,8 +137,8 @@ export const ThemeSelectionDropdown = React.memo(function ThemeSelectionDropdown
                 subtitle: props.variant === 'current'
                     ? t('settingsAppearance.themeDescription')
                     : props.mode === 'dark'
-                    ? t('settingsAppearance.themeDescriptions.dark')
-                    : t('settingsAppearance.themeDescriptions.light'),
+                    ? t('settingsAppearance.themeSlots.dark')
+                    : t('settingsAppearance.themeSlots.light'),
                 icon: (
                     <Icon
                         name={props.variant === 'current'

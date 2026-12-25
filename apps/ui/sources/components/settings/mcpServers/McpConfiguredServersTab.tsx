@@ -108,7 +108,7 @@ export const McpConfiguredServersTab = React.memo(function McpConfiguredServersT
                 ))}
             </ItemGroup>
 
-            <ItemGroup title={t('settings.mcpServersAdvancedTitle')} footer={t('settings.mcpServersAdvancedSubtitle')}>
+            <ItemGroup title={t('settings.mcpServersAdvancedTitle')}>
                 <Item
                     testID="settings.mcpServers.strictMode"
                     title={t('settings.mcpServersStrictMode')}

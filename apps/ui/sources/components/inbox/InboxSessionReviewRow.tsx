@@ -66,7 +66,7 @@ export const InboxSessionReviewRow = React.memo(function InboxSessionReviewRow(p
             iconBoxSize={props.identityDisplay !== 'none'
                 ? SESSION_LIST_ROW_IDENTITY_METRICS.compact.slotSize
                 : undefined}
-            accessibilityLabel={`${props.statusLabel}: ${props.title}`}
+            accessibilityLabel={t('common.labeled', { label: props.statusLabel, value: props.title })}
             onPress={props.onOpen}
             accessibilityState={props.pending ? { busy: true } : undefined}
             accessibilityActions={Platform.OS !== 'web' && props.onMarkRead

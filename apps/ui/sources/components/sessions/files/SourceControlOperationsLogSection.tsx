@@ -89,7 +89,7 @@ export function SourceControlOperationsLogSection(props: SourceControlOperations
                     >
                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                             <Text style={{ flex: 1, fontSize: 11, color: theme.colors.text.primary, ...Typography.default('semiBold') }}>
-                                {entry.operation} · {formatOperationActor(entry.sessionId)}
+                                {t(`sourceControl.operations.${entry.operation}`)} · {formatOperationActor(entry.sessionId)}
                             </Text>
                             <View
                                 style={{
@@ -100,7 +100,7 @@ export function SourceControlOperationsLogSection(props: SourceControlOperations
                                 }}
                             >
                                 <Text style={{ fontSize: 10, color: 'white', ...Typography.default('semiBold') }}>
-                                    {entry.status.toUpperCase()}
+                                    {t(`files.sourceControlOperationsLog.status.${entry.status}`)}
                                 </Text>
                             </View>
                         </View>

@@ -1,11 +1,14 @@
 import * as React from 'react';
+import type { FeatureId } from '@piggercode/protocol';
 import { useRouter } from 'expo-router';
 
+import { getChangelogEntries } from '@/changelog';
 import { useReleaseNotesLauncher, useReleaseNotesUnread } from '@/changelog/releaseNotes';
 import { useActiveServerSnapshot } from '@/hooks/server/useActiveServerSnapshot';
 import { ensureMachineUpdateFactsBackground } from '@/capabilities/ensureAgentInstallablesBackground';
 import { useActiveServerAccountScope, useAllMachines } from '@/sync/domains/state/storage';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
+import { getFeatureBuildPolicyDecision } from '@/sync/domains/features/featureBuildPolicy';
 import { storage } from '@/sync/domains/state/storageStore';
 import { resolveSessionMachineId } from '@/sync/domains/session/directSessions/resolveSessionMachineId';
 
@@ -20,6 +23,12 @@ import { useCheckForUpdatesNow } from './useCheckForUpdatesNow';
 import { useThisComputerCliUpdate } from './useThisComputerCliUpdate';
 
 export type { UpdatesGroup };
+
+const CHANGELOG_FEATURE_ID = 'app.ui.changelog' as const satisfies FeatureId;
+
+function hasReadableChangelog(): boolean {
+    return getFeatureBuildPolicyDecision(CHANGELOG_FEATURE_ID) !== 'deny' && getChangelogEntries().length > 0;
+}
 
 export type { UpdateAllProgress } from './machineUpdateRuns';
 
@@ -40,8 +49,8 @@ export type UpdatesContentModel = Readonly<{
     /** A "Check for updates" (from here or Settings) is still running. */
     checking: boolean;
     skipAppVersion: (() => void) | null;
-    /** Release notes stay reachable from the This app group (R13 (e)). */
-    openWhatsNew: () => void;
+    /** Release notes stay reachable from the This app group (R13 (e)); null when this build ships none. */
+    openWhatsNew: (() => void) | null;
     whatsNewUnread: boolean;
 }>;
 
@@ -144,10 +153,11 @@ export function useUpdatesContentModel(): UpdatesContentModel {
         void checkEverythingNow();
     }, [checkEverythingNow]);
 
-    const openWhatsNew = React.useCallback(() => {
+    const hasWhatsNew = releaseNotes.hasUnread || hasReadableChangelog();
+    const openWhatsNew = React.useMemo(() => (hasWhatsNew ? () => {
         if (releaseNotesLauncher.open()) return;
         router.push('/(app)/changelog');
-    }, [releaseNotesLauncher, router]);
+    } : null), [hasWhatsNew, releaseNotesLauncher, router]);
 
     const sessionsRunningKey = storage(selectSessionsRunningKey);
     const sessionsRunningOn = React.useMemo(

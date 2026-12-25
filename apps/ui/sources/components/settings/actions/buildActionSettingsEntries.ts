@@ -18,6 +18,7 @@ import {
 import type { TranslationKey } from '@/text';
 import { isExecutionRunsFeatureAction } from '@/sync/domains/actions/isExecutionRunsFeatureAction';
 import { isInventoryPrivacyAction } from '@/sync/domains/settings/actionSettingsPolicy';
+import { actionTextKeys } from '@/sync/domains/settings/actionTexts';
 import { isActionSettingsTargetSupportedInUiApp } from './actionSettingsTargetSupport';
 
 export type ActionSettingsAvailability = Readonly<{
@@ -47,7 +48,7 @@ type ActionSettingsReasonKey = Extract<TranslationKey, `settingsActions.reasons.
 export type ActionSettingsEntry = Readonly<{
     actionId: ActionId;
     title: string;
-    description: string | null;
+    description: string;
     enabled: boolean;
     targets: readonly ActionSettingsTargetEntry[];
 }>;
@@ -78,18 +79,17 @@ function matchesSearchText(searchText: string, normalizedQuery: string): boolean
 function buildSearchText(params: Readonly<{
     actionId: ActionId;
     title: string;
-    description: string | null;
+    description: string;
     targetDefinitions: readonly ActionSettingsTargetDefinition[];
-    translate?: ((key: TranslationKey) => string) | undefined;
+    translate: (key: TranslationKey) => string;
 }>): string {
     const parts = [
         params.actionId,
         params.title,
-        params.description ?? '',
-        ...params.targetDefinitions.map((target) => {
-            const translate = params.translate ?? ((key: TranslationKey) => key);
-            return `${target.id} ${translate(target.titleKey)} ${translate(target.subtitleKey)}`;
-        }),
+        params.description,
+        ...params.targetDefinitions.map((target) => (
+            `${target.id} ${params.translate(target.titleKey)} ${params.translate(target.subtitleKey)}`
+        )),
     ];
     return parts.join(' ').trim().toLowerCase();
 }
@@ -179,22 +179,25 @@ function buildTargetEntries(params: Readonly<{
 
 export function buildActionSettingsEntries(params: BuildActionSettingsEntriesParams): readonly ActionSettingsEntry[] {
     const normalizedQuery = normalizeQuery(params.query);
+    const translate = params.translate ?? ((key: TranslationKey) => key);
 
     return listActionSpecs()
         .map((spec) => {
             const targetDefinitions = listActionSettingsTargetDefinitions(spec);
-            const description = spec.description ?? spec.inputHints?.description ?? null;
+            const textKeys = actionTextKeys(spec.id);
+            const title = translate(textKeys.title);
+            const description = translate(textKeys.description);
             return {
                 actionId: spec.id,
-                title: spec.title,
+                title,
                 description,
                 enabled: params.settings.actions[spec.id]?.enabled !== false,
                 searchText: buildSearchText({
                     actionId: spec.id,
-                    title: spec.title,
+                    title,
                     description,
                     targetDefinitions,
-                    translate: params.translate,
+                    translate,
                 }),
                 targets: buildTargetEntries({
                     actionId: spec.id,

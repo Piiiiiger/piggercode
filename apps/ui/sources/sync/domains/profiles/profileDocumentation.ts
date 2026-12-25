@@ -1,3 +1,5 @@
+import { t } from '@/text';
+
 export interface ProfileDocumentation {
     setupGuideUrl?: string; // Link to official setup documentation
     description: string; // Clear description of what this profile does
@@ -18,7 +20,7 @@ export const getBuiltInProfileDocumentation = (id: string): ProfileDocumentation
     switch (id) {
         case 'anthropic':
             return {
-                description: 'Official Anthropic backend (Claude Code). Requires being logged in on the selected machine.',
+                description: t('profiles.documentation.anthropic'),
                 environmentVariables: [],
                 shellConfigExample: `# No additional environment variables needed.
 # Make sure you are logged in to Claude Code on the target machine:
@@ -31,7 +33,7 @@ export const getBuiltInProfileDocumentation = (id: string): ProfileDocumentation
         case 'codex':
             return {
                 setupGuideUrl: 'https://developers.openai.com/codex/get-started',
-                description: 'Codex CLI using machine-local login (recommended). No API key env vars required.',
+                description: t('profiles.documentation.codex'),
                 environmentVariables: [],
                 shellConfigExample: `# No additional environment variables needed.
 # Make sure you are logged in to Codex on the target machine:
@@ -40,42 +42,42 @@ export const getBuiltInProfileDocumentation = (id: string): ProfileDocumentation
         case 'deepseek':
             return {
                 setupGuideUrl: 'https://api-docs.deepseek.com/',
-                description: 'DeepSeek Reasoner API proxied through Anthropic-compatible interface',
+                description: t('profiles.documentation.viaAnthropic', { name: 'DeepSeek Reasoner' }),
                 environmentVariables: [
                     {
                         name: 'DEEPSEEK_BASE_URL',
                         expectedValue: 'https://api.deepseek.com/anthropic',
-                        description: 'DeepSeek API endpoint (Anthropic-compatible)',
+                        description: t('profiles.documentation.anthropicEndpoint', { name: 'DeepSeek' }),
                         isSecret: false,
                     },
                     {
                         name: 'DEEPSEEK_AUTH_TOKEN',
                         expectedValue: 'sk-...',
-                        description: 'Your DeepSeek API key',
+                        description: t('profiles.documentation.apiKey', { name: 'DeepSeek' }),
                         isSecret: true,
                     },
                     {
                         name: 'DEEPSEEK_API_TIMEOUT_MS',
                         expectedValue: '600000',
-                        description: 'API timeout (10 minutes for reasoning models)',
+                        description: t('profiles.documentation.timeout', { count: 10 }),
                         isSecret: false,
                     },
                     {
                         name: 'DEEPSEEK_MODEL',
                         expectedValue: 'deepseek-reasoner',
-                        description: 'Default model (reasoning model for complex debugging/algorithms, use deepseek-chat for faster general tasks)',
+                        description: t('profiles.documentation.deepseekModel'),
                         isSecret: false,
                     },
                     {
                         name: 'DEEPSEEK_SMALL_FAST_MODEL',
                         expectedValue: 'deepseek-chat',
-                        description: 'Fast model for quick responses',
+                        description: t('profiles.documentation.fastModel'),
                         isSecret: false,
                     },
                     {
                         name: 'DEEPSEEK_CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
                         expectedValue: '1',
-                        description: 'Disable non-essential network traffic',
+                        description: t('profiles.documentation.quietTraffic'),
                         isSecret: false,
                     },
                 ],
@@ -94,48 +96,48 @@ export DEEPSEEK_CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1"
         case 'zai':
             return {
                 setupGuideUrl: 'https://docs.z.ai/devpack/tool/claude',
-                description: 'Z.AI GLM-4.6 API proxied through Anthropic-compatible interface',
+                description: t('profiles.documentation.viaAnthropic', { name: 'Z.AI GLM-4.6' }),
                 environmentVariables: [
                     {
                         name: 'Z_AI_BASE_URL',
                         expectedValue: 'https://api.z.ai/api/anthropic',
-                        description: 'Z.AI API endpoint (Anthropic-compatible)',
+                        description: t('profiles.documentation.anthropicEndpoint', { name: 'Z.AI' }),
                         isSecret: false,
                     },
                     {
                         name: 'Z_AI_AUTH_TOKEN',
                         expectedValue: 'sk-...',
-                        description: 'Your Z.AI API key',
+                        description: t('profiles.documentation.apiKey', { name: 'Z.AI' }),
                         isSecret: true,
                     },
                     {
                         name: 'Z_AI_API_TIMEOUT_MS',
                         expectedValue: '3000000',
-                        description: 'API timeout (50 minutes)',
+                        description: t('profiles.documentation.timeout', { count: 50 }),
                         isSecret: false,
                     },
                     {
                         name: 'Z_AI_MODEL',
                         expectedValue: 'GLM-4.6',
-                        description: 'Default model',
+                        description: t('profiles.documentation.defaultModel'),
                         isSecret: false,
                     },
                     {
                         name: 'Z_AI_OPUS_MODEL',
                         expectedValue: 'GLM-4.6',
-                        description: 'Model for "Opus" tasks (maps to GLM-4.6)',
+                        description: t('profiles.documentation.tierModel', { tier: 'Opus' }),
                         isSecret: false,
                     },
                     {
                         name: 'Z_AI_SONNET_MODEL',
                         expectedValue: 'GLM-4.6',
-                        description: 'Model for "Sonnet" tasks (maps to GLM-4.6)',
+                        description: t('profiles.documentation.tierModel', { tier: 'Sonnet' }),
                         isSecret: false,
                     },
                     {
                         name: 'Z_AI_HAIKU_MODEL',
                         expectedValue: 'GLM-4.5-Air',
-                        description: 'Model for "Haiku" tasks (maps to GLM-4.5-Air)',
+                        description: t('profiles.documentation.tierModel', { tier: 'Haiku' }),
                         isSecret: false,
                     },
                 ],
@@ -151,60 +153,60 @@ export Z_AI_HAIKU_MODEL="GLM-4.5-Air"`,
         case 'minimax':
             return {
                 setupGuideUrl: 'https://platform.minimax.io/docs/api-reference/api-overview',
-                description: 'MiniMax M3.1 Flash through the Anthropic-compatible endpoint (global). Use a key issued on api.minimax.io — China keys are not valid here.',
+                description: t('profiles.documentation.minimaxGlobal'),
                 environmentVariables: [
                     {
                         name: 'MINIMAX_BASE_URL',
                         expectedValue: 'https://api.minimax.io/anthropic',
-                        description: 'MiniMax Anthropic-compatible API endpoint (global)',
+                        description: t('profiles.documentation.anthropicEndpoint', { name: 'MiniMax' }),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_AUTH_TOKEN',
                         expectedValue: '',
-                        description: 'Your MiniMax API key (global account)',
+                        description: t('profiles.documentation.apiKey', { name: 'MiniMax' }),
                         isSecret: true,
                     },
                     {
                         name: 'MINIMAX_API_TIMEOUT_MS',
                         expectedValue: '600000',
-                        description: 'API timeout (10 minutes)',
+                        description: t('profiles.documentation.timeout', { count: 10 }),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_AUTO_COMPACT_WINDOW',
                         expectedValue: '1000000',
-                        description: 'Context capacity used for auto-compaction. Matches Flash\'s 1M context window.',
+                        description: t('profiles.documentation.compactWindow'),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_MODEL',
                         expectedValue: 'MiniMax-M3.1-Flash',
-                        description: 'Default model with a 1M-token context window.',
+                        description: t('profiles.documentation.defaultLargeModel'),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_OPUS_MODEL',
                         expectedValue: 'MiniMax-M3.1-Flash',
-                        description: 'Model used when the session selects the Opus tier',
+                        description: t('profiles.documentation.tierModel', { tier: 'Opus' }),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_SONNET_MODEL',
                         expectedValue: 'MiniMax-M3.1-Flash',
-                        description: 'Model used when the session selects the Sonnet tier',
+                        description: t('profiles.documentation.tierModel', { tier: 'Sonnet' }),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_HAIKU_MODEL',
                         expectedValue: 'MiniMax-M3.1-Flash',
-                        description: 'Fast model used for background tasks and the Haiku tier',
+                        description: t('profiles.documentation.backgroundModel'),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
                         expectedValue: '1',
-                        description: 'Disable non-essential network traffic',
+                        description: t('profiles.documentation.quietTraffic'),
                         isSecret: false,
                     },
                 ],
@@ -227,60 +229,60 @@ export MINIMAX_CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1"
         case 'minimax-cn':
             return {
                 setupGuideUrl: 'https://platform.minimaxi.com/docs/api-reference/api-overview',
-                description: 'MiniMax M3.1 Flash through the Anthropic-compatible endpoint (China). Use a key issued on api.minimaxi.com — global keys are not valid here.',
+                description: t('profiles.documentation.minimaxChina'),
                 environmentVariables: [
                     {
                         name: 'MINIMAX_CN_BASE_URL',
                         expectedValue: 'https://api.minimaxi.com/anthropic',
-                        description: 'MiniMax Anthropic-compatible API endpoint (China)',
+                        description: t('profiles.documentation.anthropicEndpoint', { name: 'MiniMax' }),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_CN_AUTH_TOKEN',
                         expectedValue: '',
-                        description: 'Your MiniMax API key (China account)',
+                        description: t('profiles.documentation.apiKey', { name: 'MiniMax' }),
                         isSecret: true,
                     },
                     {
                         name: 'MINIMAX_CN_API_TIMEOUT_MS',
                         expectedValue: '600000',
-                        description: 'API timeout (10 minutes)',
+                        description: t('profiles.documentation.timeout', { count: 10 }),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_CN_AUTO_COMPACT_WINDOW',
                         expectedValue: '1000000',
-                        description: 'Context capacity used for auto-compaction. Matches Flash\'s 1M context window.',
+                        description: t('profiles.documentation.compactWindow'),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_CN_MODEL',
                         expectedValue: 'MiniMax-M3.1-Flash',
-                        description: 'Default model with a 1M-token context window.',
+                        description: t('profiles.documentation.defaultLargeModel'),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_CN_OPUS_MODEL',
                         expectedValue: 'MiniMax-M3.1-Flash',
-                        description: 'Model used when the session selects the Opus tier',
+                        description: t('profiles.documentation.tierModel', { tier: 'Opus' }),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_CN_SONNET_MODEL',
                         expectedValue: 'MiniMax-M3.1-Flash',
-                        description: 'Model used when the session selects the Sonnet tier',
+                        description: t('profiles.documentation.tierModel', { tier: 'Sonnet' }),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_CN_HAIKU_MODEL',
                         expectedValue: 'MiniMax-M3.1-Flash',
-                        description: 'Fast model used for background tasks and the Haiku tier',
+                        description: t('profiles.documentation.backgroundModel'),
                         isSecret: false,
                     },
                     {
                         name: 'MINIMAX_CN_CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
                         expectedValue: '1',
-                        description: 'Disable non-essential network traffic',
+                        description: t('profiles.documentation.quietTraffic'),
                         isSecret: false,
                     },
                 ],
@@ -298,30 +300,30 @@ export MINIMAX_CN_CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1"`,
         case 'openai':
             return {
                 setupGuideUrl: 'https://platform.openai.com/docs/api-reference',
-                description: 'OpenAI GPT-5 Codex API for code generation and completion',
+                description: t('profiles.documentation.openai'),
                 environmentVariables: [
                     {
                         name: 'OPENAI_BASE_URL',
                         expectedValue: 'https://api.openai.com/v1',
-                        description: 'OpenAI API endpoint',
+                        description: t('profiles.documentation.endpoint', { name: 'OpenAI' }),
                         isSecret: false,
                     },
                     {
                         name: 'OPENAI_API_KEY',
                         expectedValue: '',
-                        description: 'Your OpenAI API key',
+                        description: t('profiles.documentation.apiKey', { name: 'OpenAI' }),
                         isSecret: true,
                     },
                     {
                         name: 'OPENAI_MODEL',
                         expectedValue: 'gpt-5-codex-high',
-                        description: 'Default model for code tasks',
+                        description: t('profiles.documentation.defaultCodeModel'),
                         isSecret: false,
                     },
                     {
                         name: 'OPENAI_SMALL_FAST_MODEL',
                         expectedValue: 'gpt-5-codex-low',
-                        description: 'Fast model for quick responses',
+                        description: t('profiles.documentation.fastModel'),
                         isSecret: false,
                     },
                 ],
@@ -334,18 +336,18 @@ export OPENAI_SMALL_FAST_MODEL="gpt-5-codex-low"`,
         case 'azure-openai':
             return {
                 setupGuideUrl: 'https://learn.microsoft.com/en-us/azure/ai-services/openai/',
-                description: 'Azure OpenAI for Codex (configure your provider/base URL in ~/.codex/config.toml or ~/.codex/config.json).',
+                description: t('profiles.documentation.azureOpenai'),
                 environmentVariables: [
                     {
                         name: 'AZURE_OPENAI_API_KEY',
                         expectedValue: 'your-azure-key',
-                        description: 'Your Azure OpenAI API key',
+                        description: t('profiles.documentation.apiKey', { name: 'Azure OpenAI' }),
                         isSecret: true,
                     },
                     {
                         name: 'AZURE_OPENAI_API_VERSION',
                         expectedValue: '2024-02-15-preview',
-                        description: 'Azure OpenAI API version (optional)',
+                        description: t('profiles.documentation.apiVersion', { name: 'Azure OpenAI' }),
                         isSecret: false,
                     },
                 ],

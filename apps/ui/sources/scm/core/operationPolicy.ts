@@ -8,6 +8,7 @@ import {
     type ScmRemoteMutationReason,
 } from '@piggercode/protocol';
 import { mapUiSnapshotToRemotePolicySnapshot } from '@/scm/core/snapshotMappers';
+import { t } from '@/text';
 
 export type ScmOperationIntent =
     | 'fetch'
@@ -66,92 +67,92 @@ export function evaluateScmOperationPreflight(input: {
     } = input;
 
     if (!sessionPath) {
-        return blocked('missing_session_path', 'Session path is unavailable.');
+        return blocked('missing_session_path', t('sourceControl.blocked.pathUnavailable'));
     }
 
     if (!scmWriteEnabled) {
-        return blocked('write_disabled', 'Enable experimental source control write operations in Settings.');
+        return blocked('write_disabled', t('sourceControl.blocked.writeDisabled'));
     }
 
     if (!snapshot?.repo.isRepo) {
-        return blocked('not_repository', 'The selected path is not a source control repository.');
+        return blocked('not_repository', t('sourceControl.errors.notRepository'));
     }
 
     const policy = scmUiBackendRegistry.getPluginForSnapshot(snapshot).mapCapabilitiesToUiPolicy(snapshot);
     if (!supportsOperation(snapshot, intent)) {
-        return blocked('feature_unsupported', 'This operation is not supported by the active source control backend.');
+        return blocked('feature_unsupported', t('sourceControl.errors.unsupported'));
     }
 
     if (isAtomicCommitStrategy(commitStrategy) && (intent === 'stage' || intent === 'unstage')) {
-        return blocked('feature_unsupported', 'Live staging is disabled while atomic commit strategy is enabled.');
+        return blocked('feature_unsupported', t('sourceControl.blocked.stagingOff'));
     }
     if (
         isAtomicCommitStrategy(commitStrategy)
         && intent === 'line_selection'
         && snapshot.capabilities?.writeCommitLineSelection !== true
     ) {
-        return blocked('feature_unsupported', 'Line selection is not supported by the active source control backend.');
+        return blocked('feature_unsupported', t('sourceControl.blocked.lineSelection'));
     }
 
     if (requiresConflictFree(intent) && snapshot.hasConflicts) {
-        return blocked('conflicts_present', 'Resolve conflicts before continuing.');
+        return blocked('conflicts_present', t('sourceControl.blocked.conflicts'));
     }
 
     if (intent === 'commit') {
         if (isAtomicCommitStrategy(commitStrategy)) {
             const hasSelection = hasSelectedPendingChanges(snapshot, commitSelectionPaths);
             if (hasSelection === false) {
-                return blocked('included_changes_required', 'No selected changes to commit.');
+                return blocked('included_changes_required', t('sourceControl.blocked.nothingSelected'));
             }
             if (hasSelection === null && !hasAnyPendingChanges(snapshot)) {
-                return blocked('included_changes_required', 'No pending changes to commit.');
+                return blocked('included_changes_required', t('sourceControl.blocked.nothingPending'));
             }
         } else if (policy.changeSetModel === 'index') {
             if (snapshot.totals.includedFiles === 0) {
-                return blocked('included_changes_required', 'Include at least one change before committing.');
+                return blocked('included_changes_required', t('sourceControl.blocked.nothingIncluded'));
             }
         } else if (!hasAnyPendingChanges(snapshot)) {
-            return blocked('included_changes_required', 'No pending changes to commit.');
+            return blocked('included_changes_required', t('sourceControl.blocked.nothingPending'));
         }
     }
 
     if (intent === 'revert') {
         if (!isCleanWorktree(snapshot)) {
-            return blocked('clean_worktree_required', 'Operation requires a clean working tree.');
+            return blocked('clean_worktree_required', t('sourceControl.blocked.cleanTree'));
         }
     }
 
     if (intent === 'branch_merge' || intent === 'branch_rebase') {
         if (snapshot.operationState) {
-            return blocked('operation_in_progress', 'Finish the current merge or rebase before starting another operation.');
+            return blocked('operation_in_progress', t('sourceControl.blocked.operationInProgress'));
         }
         if (snapshot.branch.detached || !snapshot.branch.head) {
-            return blocked('detached_head', 'Operation is unavailable while HEAD is detached.');
+            return blocked('detached_head', t('sourceControl.errors.detachedHead'));
         }
         if (!isCleanWorktree(snapshot)) {
-            return blocked('clean_worktree_required', 'Operation requires a clean working tree.');
+            return blocked('clean_worktree_required', t('sourceControl.blocked.cleanTree'));
         }
         const normalizedSourceRef = sourceRef?.trim() ?? '';
         if (!normalizedSourceRef) {
-            return blocked('source_ref_required', 'Select a source branch before continuing.');
+            return blocked('source_ref_required', t('sourceControl.blocked.sourceBranch'));
         }
         if (normalizedSourceRef === snapshot.branch.head) {
-            return blocked('same_branch', 'Choose a different branch.');
+            return blocked('same_branch', t('sourceControl.blocked.sameBranch'));
         }
     }
 
     if (intent === 'branch_operation_continue' || intent === 'branch_operation_abort') {
         if (!snapshot.operationState) {
-            return blocked('operation_not_in_progress', 'No merge or rebase is currently in progress.');
+            return blocked('operation_not_in_progress', t('sourceControl.blocked.noOperation'));
         }
         if (operation && snapshot.operationState.kind !== operation) {
-            return blocked('operation_not_in_progress', 'No matching merge or rebase is currently in progress.');
+            return blocked('operation_not_in_progress', t('sourceControl.blocked.otherOperation'));
         }
         if (intent === 'branch_operation_continue' && snapshot.operationState.canContinue !== true) {
-            return blocked('operation_not_in_progress', 'This operation cannot continue yet.');
+            return blocked('operation_not_in_progress', t('sourceControl.blocked.cannotContinue'));
         }
         if (intent === 'branch_operation_abort' && snapshot.operationState.canAbort !== true) {
-            return blocked('operation_not_in_progress', 'This operation cannot be aborted.');
+            return blocked('operation_not_in_progress', t('sourceControl.blocked.cannotAbort'));
         }
     }
 
@@ -176,7 +177,7 @@ export function evaluateScmOperationPreflight(input: {
     }
 
     if ((intent === 'revert') && snapshot.branch.detached) {
-        return blocked('detached_head', 'Operation is unavailable while HEAD is detached.');
+        return blocked('detached_head', t('sourceControl.errors.detachedHead'));
     }
 
     return { allowed: true };
@@ -276,16 +277,16 @@ function blocked(reason: ScmOperationBlockReason, message: string): ScmOperation
 function blockFromRemotePolicyReason(reason: ScmRemoteMutationReason): ScmOperationPreflightResult {
     switch (reason) {
         case 'conflicts_present':
-            return blocked('conflicts_present', 'Resolve conflicts before continuing.');
+            return blocked('conflicts_present', t('sourceControl.blocked.conflicts'));
         case 'upstream_required':
-            return blocked('upstream_required', 'Set a tracking target before pull or push.');
+            return blocked('upstream_required', t('sourceControl.errors.upstreamRequired'));
         case 'detached_head':
-            return blocked('detached_head', 'Operation is unavailable while HEAD is detached.');
+            return blocked('detached_head', t('sourceControl.errors.detachedHead'));
         case 'branch_behind_remote':
-            return blocked('branch_behind_remote', 'Pull remote changes before pushing local commits.');
+            return blocked('branch_behind_remote', t('sourceControl.blocked.behindRemote'));
         case 'clean_worktree_required':
-            return blocked('clean_worktree_required', 'Operation requires a clean working tree.');
+            return blocked('clean_worktree_required', t('sourceControl.blocked.cleanTree'));
         default:
-            return blocked('feature_unsupported', 'This operation is not supported by the active source control backend.');
+            return blocked('feature_unsupported', t('sourceControl.errors.unsupported'));
     }
 }

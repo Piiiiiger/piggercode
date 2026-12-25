@@ -12,11 +12,14 @@ function formatWebCryptoGateDetails(snapshot: WebCryptoSupportSnapshot): string 
         `- ${t('webCryptoGate.fixTunnel')}`,
         `- ${t('webCryptoGate.fixLocalhost')}`,
         '',
-        `${t('webCryptoGate.currentOrigin')}: ${snapshot.origin ?? '—'}`,
-        `${t('webCryptoGate.secureContext')}: ${typeof snapshot.isSecureContext === 'boolean' ? String(snapshot.isSecureContext) : '—'}`,
+        t('common.labeled', { label: t('webCryptoGate.currentOrigin'), value: snapshot.origin ?? '—' }),
+        t('common.labeled', {
+            label: t('webCryptoGate.secureContext'),
+            value: typeof snapshot.isSecureContext !== 'boolean' ? '—' : snapshot.isSecureContext ? t('common.yes') : t('common.no'),
+        }),
     ];
     if (snapshot.missing.length > 0) {
-        lines.push(`missing: ${snapshot.missing.join(',')}`);
+        lines.push(t('common.labeled', { label: t('webCryptoGate.missing'), value: snapshot.missing.join(', ') }));
     }
     return lines.join('\n');
 }

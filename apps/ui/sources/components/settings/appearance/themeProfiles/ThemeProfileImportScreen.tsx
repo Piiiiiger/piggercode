@@ -33,7 +33,7 @@ export const ThemeProfileImportScreen = React.memo(function ThemeProfileImportSc
     const [error, setError] = React.useState<string | null>(null);
     const [warnings, setWarnings] = React.useState(0);
     const supportedImportFormats = React.useMemo(
-        () => getSupportedThemeProfileImportFormats().map((format) => format.label).join(', '),
+        () => getSupportedThemeProfileImportFormats().map((format) => t(format.labelKey)).join(', '),
         [],
     );
 

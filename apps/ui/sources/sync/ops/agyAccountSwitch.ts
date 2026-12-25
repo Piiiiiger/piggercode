@@ -21,7 +21,7 @@ import { sync } from '@/sync/sync';
 export type AgyAccountSwitchConfirmResult = 'done' | 'stale' | 'unsupported' | 'failed';
 export type SessionAccountAssignResult = 'done' | 'saved_for_reopen' | 'unsupported' | 'failed';
 
-/** 「确认换号」: skips only the background-task check of a pending switch (CONTRACT: agy-autoswitch, D9). */
+/** 「切换账号」: skips only the background-task check of a pending switch (CONTRACT: agy-autoswitch, D9). */
 export async function confirmAgyAccountSwitch(input: Readonly<{
     sessionId: string;
     requestId: string;

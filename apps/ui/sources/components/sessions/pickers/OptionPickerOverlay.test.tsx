@@ -92,13 +92,13 @@ describe('OptionPickerOverlay', () => {
         );
         const screen = await renderScreen(element({ phase: 'idle', error: true, errorMessage: 'No account can run this.' }));
         expect(screen.getTextContent()).toContain('No account can run this.');
-        expect(screen.getTextContent()).not.toContain('errors.unknownError');
+        expect(screen.getTextContent()).not.toContain('modelPickerOverlay.loadFailed');
 
         await screen.update(element({ phase: 'idle', error: true }));
-        expect(screen.getTextContent()).toContain('errors.unknownError');
+        expect(screen.getTextContent()).toContain('modelPickerOverlay.loadFailed');
 
         await screen.update(element({ phase: 'idle' }));
-        expect(screen.getTextContent()).not.toContain('errors.unknownError');
+        expect(screen.getTextContent()).not.toContain('modelPickerOverlay.loadFailed');
     });
 
     it('selects a named option', async () => {

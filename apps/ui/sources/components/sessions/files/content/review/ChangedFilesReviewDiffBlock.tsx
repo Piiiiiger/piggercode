@@ -193,7 +193,7 @@ export const ChangedFilesReviewDiffBlock = React.memo((props: ChangedFilesReview
                         <Pressable
                             testID="scm-review-image-preview"
                             accessibilityRole="imagebutton"
-                            accessibilityLabel={`${t('common.open')}: ${filePath}`}
+                            accessibilityLabel={t('common.labeled', { label: t('common.open'), value: filePath })}
                             onPress={async () => {
                                 const { AttachmentImagePreviewModal } = await import('@/components/sessions/attachments/preview/AttachmentImagePreviewModal');
                                 Modal.show({

@@ -23,6 +23,7 @@ import type {
 } from './types';
 import { recordSessionMessageDeliveryDecision } from './sessionMessageDeliveryTelemetry';
 import { DEFAULT_SESSION_INACTIVE_RESUME_POLICY } from '@/sync/domains/session/control/inactiveResumePolicy';
+import { t } from '@/text';
 
 type ResolvedSubmitDecision = Readonly<{
     decision: SessionMessageDeliveryDecision;
@@ -192,7 +193,7 @@ function rejectUnsupportedPendingQueue(): SubmitSessionUserMessageResult {
         persistence: 'none',
         wake: { attempted: false, state: 'not_needed' },
         errorCode: 'PENDING_QUEUE_UNSUPPORTED',
-        errorMessage: 'The pending queue is unavailable for this session. Update the agent runtime or send this message immediately.',
+        errorMessage: t('session.pendingMessages.unsupported'),
     };
 }
 
@@ -203,8 +204,8 @@ function rejectUnknownPendingQueueSupport(errorMessage?: string): SubmitSessionU
         wake: { attempted: false, state: 'not_needed' },
         errorCode: 'PENDING_QUEUE_SUPPORT_UNKNOWN',
         errorMessage: errorMessage
-            ? `The pending queue could not be confirmed for this session: ${errorMessage}`
-            : 'The pending queue could not be confirmed for this session. Try again after the session refreshes or send this message immediately.',
+            ? t('session.pendingMessages.supportUnknownDetail', { message: errorMessage })
+            : t('session.pendingMessages.supportUnknown'),
     };
 }
 
@@ -437,7 +438,7 @@ async function enqueuePending(
                 persistence: 'none',
                 wake: { attempted: false, state: 'not_needed' },
                 errorCode: 'PENDING_MESSAGE_CANCELLED',
-                errorMessage: 'Pending message was cancelled before dispatch',
+                errorMessage: t('session.pendingMessages.canceled'),
                 localId,
             };
         }

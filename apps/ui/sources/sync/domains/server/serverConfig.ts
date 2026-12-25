@@ -4,6 +4,7 @@ import { setActiveServer, upsertAndActivateServer } from './serverRuntime';
 import { isStackContext } from './serverContext';
 import { canonicalizeServerUrl } from './url/serverUrlCanonical';
 import { readConfiguredServerUrlEnv } from './readConfiguredServerUrlEnv';
+import { t } from '@/text';
 
 function isWebRuntime(): boolean {
     return typeof window !== 'undefined' && typeof document !== 'undefined';
@@ -69,12 +70,12 @@ export function getServerInfo(): { hostname: string; port?: number; isCustom: bo
 
 export function validateServerUrl(url: string): { valid: boolean; error?: string } {
     if (!url || !url.trim()) {
-        return { valid: false, error: 'Server URL cannot be empty' };
+        return { valid: false, error: t('server.enterServerUrl') };
     }
 
     const normalized = normalizeUrl(url);
     if (!normalized) {
-        return { valid: false, error: 'Invalid URL format' };
+        return { valid: false, error: t('server.invalidServerUrl') };
     }
     return { valid: true };
 }

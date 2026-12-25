@@ -647,7 +647,7 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
                     disabled={model.saving}
                     active={open}
                     testID={triggerTestID}
-                    accessibilityLabel={`${t('sessionInfo.sessionAccount')}: ${model.pillLabel}`}
+                    accessibilityLabel={t('common.labeled', { label: t('sessionInfo.sessionAccount'), value: model.pillLabel })}
                     accessibilityState={{ expanded: open, busy: model.saving }}
                     hitSlop={{ top: 8, bottom: 8 }}
                     focusRingRadius={TRIGGER_RADIUS_PX}
@@ -672,7 +672,7 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
         return (
             <View style={styles.endedRow}>
                 <Text style={[styles.endedLabel, { color: theme.colors.text.secondary, ...Typography.default() }]}>
-                    {`${t('sessionInfo.sessionAccount')}:`}
+                    {t('sessionInfo.sessionAccount')}
                 </Text>
                 {dropdown}
             </View>

@@ -6,6 +6,8 @@ import {
     actionOperationReentry,
     type ActionOperationLocalPresentation,
 } from '@/sync/domains/actionOperations/actionOperationReentry';
+import { resolveActionTitle } from '@/sync/domains/settings/actionTexts';
+import { t, type TranslationKeyNoParams } from '@/text';
 
 export type ActionOperationObservationPresentation = 'available' | 'reconnecting' | 'status_unavailable';
 
@@ -103,6 +105,43 @@ const STANDARD_ACTION_OPERATION_DETAIL_ADAPTER: ActionOperationDetailAdapter = {
     iconName: 'tray',
 };
 
+/**
+ * The steps a machine reports, by their name on the wire. Its labels are English; an unknown step
+ * (a newer machine) is shown as it was sent.
+ */
+const STEP_TEXT_KEYS: Readonly<Record<string, TranslationKeyNoParams>> = {
+    creating: 'inbox.actionOperations.steps.creating',
+    custody_confirmed: 'inbox.actionOperations.steps.custody_confirmed',
+    cancelling: 'inbox.actionOperations.steps.cancelling',
+    preparing: 'inbox.actionOperations.steps.preparing',
+    reading: 'inbox.actionOperations.steps.reading',
+    importing: 'inbox.actionOperations.steps.importing',
+    starting: 'inbox.actionOperations.steps.starting',
+    converting: 'inbox.actionOperations.steps.converting',
+    starting_source: 'inbox.actionOperations.steps.starting_source',
+    preparing_target: 'inbox.actionOperations.steps.preparing_target',
+    workspace_scan_source: 'inbox.actionOperations.steps.workspace_scan_source',
+    workspace_plan: 'inbox.actionOperations.steps.workspace_plan',
+    workspace_transfer_blobs: 'inbox.actionOperations.steps.workspace_transfer_blobs',
+    workspace_stage_target: 'inbox.actionOperations.steps.workspace_stage_target',
+    workspace_apply: 'inbox.actionOperations.steps.workspace_apply',
+    workspace_import_session: 'inbox.actionOperations.steps.workspace_import_session',
+    workspace_finalize: 'inbox.actionOperations.steps.workspace_finalize',
+    resuming_target: 'inbox.actionOperations.steps.resuming_target',
+    confirming_target: 'inbox.actionOperations.steps.confirming_target',
+    binding_target: 'inbox.actionOperations.steps.binding_target',
+    committing_target: 'inbox.actionOperations.steps.committing_target',
+    cleaning_source: 'inbox.actionOperations.steps.cleaning_source',
+    finalizing_target: 'inbox.actionOperations.steps.finalizing_target',
+};
+
+/** The machine sends an English title; the app names the actions it knows itself. */
+export function resolveActionOperationTitle(operation: Pick<ActionOperationSnapshotV1, 'actionId' | 'title'>): string {
+    if (operation.actionId === DIRECT_SESSION_TAKEOVER_ACTION_IDS.direct) return t('inbox.actionOperations.takeOver');
+    if (operation.actionId === DIRECT_SESSION_TAKEOVER_ACTION_IDS.persisted) return t('inbox.actionOperations.importHistory');
+    return resolveActionTitle(operation.actionId) ?? operation.title;
+}
+
 export function resolveActionOperationDetailAdapter(actionId: string): ActionOperationDetailAdapter {
     return CORE_ACTION_OPERATION_DETAIL_ADAPTERS[actionId] ?? STANDARD_ACTION_OPERATION_DETAIL_ADAPTER;
 }
@@ -138,12 +177,16 @@ function resolveProgress(operation: ActionOperationSnapshotV1): Readonly<{
     if (!progress) return { progressLabel: null, progressValue: null };
     if (progress.kind === 'determinate') {
         return {
-            progressLabel: progress.label ?? null,
+            // The only counted step of an import; a handoff names the file it is sending.
+            progressLabel: operation.actionId === DIRECT_SESSION_TAKEOVER_ACTION_IDS.persisted
+                ? t('inbox.actionOperations.steps.importing')
+                : progress.label ?? null,
             progressValue: `${progress.current} / ${progress.total}`,
         };
     }
+    const stepTextKey = progress.kind === 'phase' ? STEP_TEXT_KEYS[progress.phase] : undefined;
     return {
-        progressLabel: progress.label ?? null,
+        progressLabel: stepTextKey ? t(stepTextKey) : progress.label ?? null,
         progressValue: null,
     };
 }

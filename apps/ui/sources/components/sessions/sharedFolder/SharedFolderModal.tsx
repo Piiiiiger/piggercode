@@ -97,7 +97,7 @@ export function SharedFolderModal(props: SharedFolderModalProps) {
     const upload = React.useCallback(async (entries: readonly WorkspaceUploadEntry[]) => {
         if (entries.length === 0) return;
         const result = await transfers.startUploads({ entries, destinationDir: folderPath, destinationIsAbsolute: true });
-        if (!result.ok && !result.canceled && result.error !== 'Upload canceled') {
+        if (!result.ok && !result.canceled) {
             Modal.alert(t('common.error'), result.error);
         }
     }, [folderPath, transfers.startUploads]);

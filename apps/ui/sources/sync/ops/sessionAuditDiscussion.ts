@@ -10,6 +10,7 @@ import { RPC_ERROR_CODES, SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
 import { canUseSessionRpc } from '@/sync/ops/sessionMachineTarget';
 import { resolvePreferredServerIdForSessionId } from '@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId';
 import { sessionRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedSessionRpc';
+import { t } from '@/text';
 
 export type SessionAuditRpcErrorResult = Readonly<{
   ok: false;
@@ -26,7 +27,7 @@ export type SessionAuditMutationResult =
 function createUnavailableResult(): SessionAuditRpcErrorResult {
   return {
     ok: false,
-    error: 'Session RPC unavailable for inactive session',
+    error: t('auditDiscussion.errors.toggleFailed'),
     errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
   };
 }
@@ -37,7 +38,7 @@ function normalizeRpcError(raw: unknown): SessionAuditRpcErrorResult | null {
   if (record.ok === false || typeof record.error === 'string') {
     return {
       ok: false,
-      error: typeof record.error === 'string' ? record.error : 'Session audit RPC failed',
+      error: typeof record.error === 'string' ? record.error : t('auditDiscussion.errors.toggleFailed'),
       ...(typeof record.errorCode === 'string' ? { errorCode: record.errorCode } : {}),
     };
   }

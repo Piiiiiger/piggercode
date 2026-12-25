@@ -7,6 +7,7 @@ import type { AgentId } from '@/agents/catalog/catalog';
 import { renderDropdownItemIcon } from '@/components/settings/pickers/renderDropdownItemIcon';
 import type { DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { getModelOptionsForAgentType, type ModelOption } from '@/sync/domains/models/modelOptions';
+import { t } from '@/text';
 
 export const REFRESH_MODELS_DROPDOWN_ITEM_ID = '__refresh_models__';
 
@@ -33,10 +34,10 @@ export function getModelDropdownMenuItems(params: {
     const phase = params.probe.phase;
     const subtitle =
         phase === 'loading'
-            ? 'Loading models…'
+            ? t('modelPickerOverlay.loadingModelsA11y')
             : phase === 'refreshing'
-                ? 'Refreshing models…'
-                : 'Fetch the latest model list.';
+                ? t('modelPickerOverlay.refreshingModelsA11y')
+                : t('modelPickerOverlay.refreshHint');
 
     const icon = phase === 'idle'
         ? renderDropdownItemIcon({
@@ -53,7 +54,7 @@ export function getModelDropdownMenuItems(params: {
     return [
         {
             id: REFRESH_MODELS_DROPDOWN_ITEM_ID,
-            title: 'Refresh models',
+            title: t('modelPickerOverlay.refreshModelsA11y'),
             subtitle,
             icon,
             disabled: phase !== 'idle',

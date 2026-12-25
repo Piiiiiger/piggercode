@@ -115,7 +115,7 @@ const UpdatesGroupSection = React.memo(function UpdatesGroupSection(props: Reado
     // Stable while an app update moves through its states, so the popover does not shrink mid-update.
     const appItem = group.items[0];
     const appUpdateInFlight = appItem != null && (isUpdateItemActionable(appItem) || appItem.state === 'running' || appItem.state === 'ready' || appItem.state === 'failed');
-    const showWhatsNew = appGroup && (!compact || model.whatsNewUnread || appUpdateInFlight);
+    const openWhatsNew = appGroup && (!compact || model.whatsNewUnread || appUpdateInFlight) ? model.openWhatsNew : null;
 
     if (compact && visibleItems.length === 0 && !(appGroup && model.whatsNewUnread) && waitingOffline === 0) return null;
 
@@ -157,12 +157,12 @@ const UpdatesGroupSection = React.memo(function UpdatesGroupSection(props: Reado
                     testID="updates.skipVersion"
                 />
             ) : null}
-            {showWhatsNew ? (
+            {openWhatsNew ? (
                 <Item
                     title={t('updates.action.whatsNew')}
                     density={compact ? 'compact' : undefined}
                     icon={<Icon name="sparkle" size={compact ? ICON_SIZE.sm : ICON_SIZE.xl} color={theme.colors.text.secondary} />}
-                    onPress={model.openWhatsNew}
+                    onPress={openWhatsNew}
                     testID="updates.whatsNew"
                 />
             ) : null}

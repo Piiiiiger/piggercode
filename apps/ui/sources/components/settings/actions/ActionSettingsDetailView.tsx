@@ -244,20 +244,23 @@ export const ActionSettingsDetailContent = React.memo(function ActionSettingsDet
         );
     }
 
+    const hasTargets = entry.targets.length > 0;
     return (
         <View style={styles.screen}>
-            <SearchHeader
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder={t('settingsActions.detailSearchPlaceholder')}
-            />
+            {hasTargets ? (
+                <SearchHeader
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    placeholder={t('settingsActions.detailSearchPlaceholder')}
+                />
+            ) : null}
 
             <ItemList>
                 <ItemGroup>
                     <Item
                         testID={`settings-actions:action:${entry.actionId}:summary`}
                         title={entry.title}
-                        subtitle={entry.description ?? t('settingsActions.noDescription')}
+                        subtitle={entry.description}
                         detail={entry.enabled ? t('common.enabled') : t('common.disabled')}
                         icon={(
                             <Icon
@@ -286,7 +289,7 @@ export const ActionSettingsDetailContent = React.memo(function ActionSettingsDet
                 {targetSections.length === 0 ? (
                     <ItemGroup>
                         <View style={styles.emptyState}>
-                            <Text style={styles.emptyText}>{t('settingsActions.noTargetsMatch')}</Text>
+                            <Text style={styles.emptyText}>{t(hasTargets ? 'settingsActions.noTargetsMatch' : 'settingsActions.noTargets')}</Text>
                         </View>
                     </ItemGroup>
                 ) : null}

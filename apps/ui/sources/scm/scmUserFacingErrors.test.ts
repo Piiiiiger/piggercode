@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
+
+import { setPreferredLanguageFromSettings } from '@/text';
 
 import { getScmUserFacingError } from './scmUserFacingErrors';
 
@@ -164,5 +166,17 @@ describe('getScmUserFacingError', () => {
                 fallback: 'Failed operation',
             })
         ).toContain('not supported');
+    });
+});
+
+describe('getScmUserFacingError in the language of the app', () => {
+    afterEach(() => setPreferredLanguageFromSettings(null));
+
+    it('says every known error in Chinese', () => {
+        setPreferredLanguageFromSettings('zh-Hans');
+        const left = Object.values(SCM_OPERATION_ERROR_CODES)
+            .map((errorCode) => getScmUserFacingError({ errorCode, fallback: '操作失败' }))
+            .filter((message) => /[A-Za-z]+ [a-z]+ [a-z]+/.test(message));
+        expect(left).toEqual([]);
     });
 });

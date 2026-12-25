@@ -1,3 +1,4 @@
+import { t } from '@/text';
 import { resolveConnectedServiceDefaultProfileId } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import type { ConnectedServicesServiceBinding } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
 import type {
@@ -217,25 +218,26 @@ function resolveConnectedBindingLabel(
     const requested = params.bindingPresentation === 'requested';
     if ((requested ? state.requestedSource : state.effectiveSource) !== 'connected') return null;
     const selection = requested ? state.requestedSelection : state.effectiveSelection;
+    const withServiceTitle = (value: string) => t('common.labeled', { label: params.resolveServiceTitle(serviceId), value });
 
     if (selection === 'group' && state.groupId) {
         const group = (params.accountGroupOptionsByServiceId?.[serviceId] ?? []).find((option) =>
             option.groupId === state.groupId
         );
-        if (!group) return requested ? `${params.resolveServiceTitle(serviceId)}: ${state.groupId}` : null;
+        if (!group) return requested ? withServiceTitle(state.groupId) : null;
         const identity = resolveConnectedServiceGroupIdentityDisplay({
             group,
             profiles: params.profileOptionsByServiceId[serviceId] ?? [],
         });
-        return `${params.resolveServiceTitle(serviceId)}: ${identity.compactLabel}`;
+        return withServiceTitle(identity.compactLabel);
     }
 
     if (selection === 'profile' && state.profileId) {
         const profile = (params.profileOptionsByServiceId[serviceId] ?? [])
             .find((option) => (requested || isConnectedServiceProfileOptionSelectable(option)) && option.profileId === state.profileId);
         return profile
-            ? `${params.resolveServiceTitle(serviceId)}: ${resolveConnectedServiceProfileIdentityDisplay(profile).primaryLabel}`
-            : requested ? `${params.resolveServiceTitle(serviceId)}: ${state.profileId}` : null;
+            ? withServiceTitle(resolveConnectedServiceProfileIdentityDisplay(profile).primaryLabel)
+            : requested ? withServiceTitle(state.profileId) : null;
     }
 
     return null;

@@ -22,6 +22,7 @@ import { resolveSubscriptionEndTime } from './resolveSubscriptionEndTime';
 
 import { resolveQuotaGaugeWindowModes, type ConnectedServiceQuotaGaugeWindowMode } from './quotaGaugeWindows';
 import { projectConnectedServiceQuotaSnapshotForLimitSelection } from './projectConnectedServiceQuotaSnapshotForLimitSelection';
+import { t } from '@/text';
 
 export type { ConnectedServiceQuotaGaugeWindowMode } from './quotaGaugeWindows';
 
@@ -468,8 +469,8 @@ export function computeConnectedServiceQuotaGaugeViewModel(_params: Readonly<{
         })
         : null;
     const subscription = sourceSubscription ? {
-        summary: sourceSubscription.status === 'none' ? 'No subscription'
-            : sourceSubscription.status === 'unavailable' ? 'Subscription details unavailable'
+        summary: sourceSubscription.status === 'none' ? t('connectedServices.subscription.none')
+            : sourceSubscription.status === 'unavailable' ? t('connectedServices.subscription.unavailable')
                 : subscriptionEndTime
                     ? sourceSubscription.renewal === 'on'
                         ? subscriptionEndTime.kind === 'relativeDays'
@@ -478,14 +479,14 @@ export function computeConnectedServiceQuotaGaugeViewModel(_params: Readonly<{
                         : subscriptionEndTime.kind === 'relativeDays'
                             ? params.formatter.subscriptionEndsInDays({ days: subscriptionEndTime.days })
                             : params.formatter.subscriptionEnds({ date: subscriptionEndTime.date })
-                    : 'Subscription active',
+                    : t('connectedServices.subscription.active'),
         period: sourceSubscription.currentPeriodStartAtMs && sourceSubscription.currentPeriodEndAtMs
             ? `${new Date(sourceSubscription.currentPeriodStartAtMs).toLocaleDateString()} – ${new Date(sourceSubscription.currentPeriodEndAtMs).toLocaleDateString()}` : null,
         renewal: sourceSubscription.renewal,
-        renewalLabel: sourceSubscription.renewal === 'on' ? 'On' : sourceSubscription.renewal === 'off' ? 'Off' : 'Unknown',
-        checkedLabel: `Checked ${new Date(sourceSubscription.observedAtMs).toLocaleString()}`,
-        notice: sourceSubscription.lastRefreshError ? 'Subscription details may be out of date.' : null,
-        accessUntilLabel: sourceSubscription.currentPeriodEndAtMs ? `Access continues until ${new Date(sourceSubscription.currentPeriodEndAtMs).toLocaleDateString()}` : null,
+        renewalLabel: t(sourceSubscription.renewal === 'on' ? 'connectedServices.subscription.renewalOn' : sourceSubscription.renewal === 'off' ? 'connectedServices.subscription.renewalOff' : 'connectedServices.subscription.renewalUnknown'),
+        checkedLabel: t('connectedServices.subscription.checked', { time: new Date(sourceSubscription.observedAtMs).toLocaleString() }),
+        notice: sourceSubscription.lastRefreshError ? t('connectedServices.subscription.outdated') : null,
+        accessUntilLabel: sourceSubscription.currentPeriodEndAtMs ? t('connectedServices.subscription.accessUntil', { date: new Date(sourceSubscription.currentPeriodEndAtMs).toLocaleDateString() }) : null,
         isLastKnown: sourceSubscription.status === 'unavailable',
     } : undefined;
     return {

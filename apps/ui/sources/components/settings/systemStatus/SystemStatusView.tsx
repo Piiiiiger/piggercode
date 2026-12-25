@@ -336,7 +336,7 @@ export const SystemStatusView = React.memo(function SystemStatusView() {
           />
           <Item
             title={t('systemStatus.ui.socket')}
-            detail={String(socket.status)}
+            detail={t(`status.${socket.status}`)}
             subtitle={
               socket.lastError
                 ? <Text style={{ color: theme.colors.text.secondary }}>{t('systemStatus.ui.socketLastError', { error: socket.lastError })}</Text>

@@ -49,7 +49,7 @@ export async function applyFileStageAction(input: Readonly<{
                 operation: 'unstage',
                 status: 'success',
                 path: filePath,
-                detail: `${filePath} removed from commit selection`,
+                detail: t('files.sourceControlOperationsLog.details.fileRemoved', { path: filePath }),
                 surface,
                 tracking,
             });
@@ -64,7 +64,7 @@ export async function applyFileStageAction(input: Readonly<{
             operation: 'stage',
             status: 'success',
             path: filePath,
-            detail: `${filePath} selected for commit`,
+            detail: t('files.sourceControlOperationsLog.details.fileSelected', { path: filePath }),
             surface,
             tracking,
         });

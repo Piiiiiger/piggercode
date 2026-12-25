@@ -1,5 +1,6 @@
 import type { ScmOperationErrorCode } from '@piggercode/protocol';
 import { classifyScmOperationErrorCode, SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
+import { t } from '@/text';
 
 export function getScmUserFacingError(input: {
     errorCode?: ScmOperationErrorCode;
@@ -10,65 +11,65 @@ export function getScmUserFacingError(input: {
     const rawFallback = input.fallback.toLowerCase();
     switch (input.errorCode) {
         case SCM_OPERATION_ERROR_CODES.NOT_REPOSITORY:
-            return 'The selected path is not a source control repository.';
+            return t('sourceControl.errors.notRepository');
         case SCM_OPERATION_ERROR_CODES.INVALID_PATH:
-            return 'The repository path is invalid.';
+            return t('sourceControl.errors.invalidPath');
         case SCM_OPERATION_ERROR_CODES.INVALID_REQUEST:
             if (rawError.includes('merge commits') || rawError.includes('merge commit')) {
-                return 'Reverting merge commits is not supported yet.';
+                return t('sourceControl.errors.revertMerge');
             }
             if (rawError.includes('head is detached') || rawError.includes('detached')) {
-                return 'Operation is unavailable while HEAD is detached.';
+                return t('sourceControl.errors.detachedHead');
             }
             if (rawError.includes('commit message exceeds maximum length') || rawError.includes('message is too long')) {
-                return 'Commit message is too long. Use a shorter message and try again.';
+                return t('sourceControl.errors.messageTooLong');
             }
-            return 'The source control request is invalid.';
+            return t('sourceControl.errors.invalidRequest');
         case SCM_OPERATION_ERROR_CODES.CHANGE_APPLY_FAILED:
             if (looksLikeLockContention(rawError, rawFallback)) {
-                return 'Another source control operation is in progress (working copy lock). Wait for it to finish and try again.';
+                return t('sourceControl.errors.busy');
             }
-            return 'Diff changed, refresh and reselect your lines.';
+            return t('sourceControl.errors.diffChanged');
         case SCM_OPERATION_ERROR_CODES.COMMIT_REQUIRED:
-            return 'Commit included changes before continuing.';
+            return t('sourceControl.errors.commitRequired');
         case SCM_OPERATION_ERROR_CODES.CONFLICTING_WORKTREE:
-            return 'Resolve local changes and conflicts before continuing.';
+            return t('sourceControl.errors.conflictingWorktree');
         case SCM_OPERATION_ERROR_CODES.REMOTE_AUTH_REQUIRED:
-            return 'Remote authentication is required.';
+            return t('sourceControl.errors.remoteAuthRequired');
         case SCM_OPERATION_ERROR_CODES.REMOTE_UPSTREAM_REQUIRED:
-            return 'Set a tracking target before pull or push.';
+            return t('sourceControl.errors.upstreamRequired');
         case SCM_OPERATION_ERROR_CODES.REMOTE_NON_FAST_FORWARD:
-            return 'Push rejected because remote has newer commits. Fetch/pull first, then push again.';
+            return t('sourceControl.errors.nonFastForward');
         case SCM_OPERATION_ERROR_CODES.REMOTE_FF_ONLY_REQUIRED:
-            return 'Pull requires a fast-forward but branches diverged. Rebase or merge locally, then retry.';
+            return t('sourceControl.errors.fastForwardRequired');
         case SCM_OPERATION_ERROR_CODES.REMOTE_REJECTED:
             if (rawError.includes('gh013') || rawError.includes('repository rule violations')) {
-                return 'Remote rejected the update due to repository rules (GH013). Review the rules and retry.';
+                return t('sourceControl.errors.repositoryRules');
             }
             if (rawError.includes('gh006') || rawError.includes('protected branch')) {
-                return 'Remote rejected the update due to protected-branch rules (GH006).';
+                return t('sourceControl.errors.protectedBranch');
             }
             if (rawError.includes('pre-receive hook declined')) {
-                return 'Remote rejected the update through a pre-receive hook. Review repository policy and retry.';
+                return t('sourceControl.errors.receiveHook');
             }
-            return 'Remote rejected the update (for example by server policy or pre-receive hook).';
+            return t('sourceControl.errors.remoteRejected');
         case SCM_OPERATION_ERROR_CODES.REMOTE_NOT_FOUND:
-            return 'The selected remote was not found in this repository.';
+            return t('sourceControl.errors.remoteNotFound');
         case SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED:
-            return 'This operation is not supported by the active source control backend.';
+            return t('sourceControl.errors.unsupported');
         case SCM_OPERATION_ERROR_CODES.BACKEND_UNAVAILABLE:
-            return 'The active source control backend is unavailable.';
+            return t('sourceControl.errors.toolUnavailable');
         case SCM_OPERATION_ERROR_CODES.COMMAND_FAILED:
             if (looksLikeLockContention(rawError, rawFallback)) {
-                return 'Another source control operation is in progress (working copy lock). Wait for it to finish and try again.';
+                return t('sourceControl.errors.busy');
             }
             if (rawError.includes('would be overwritten by merge')) {
-                return 'Pull would overwrite local changes. Commit, stash, or discard local changes first.';
+                return t('sourceControl.errors.wouldOverwrite');
             }
             return sanitizeCommandFailureFallback(input.error, input.fallback);
         default:
             if (classifyScmOperationErrorCode(input.errorCode) === 'remote') {
-                return 'Remote source control operation failed. Review remote settings and try again.';
+                return t('sourceControl.errors.remoteFailed');
             }
             return sanitizeCommandFailureFallback(input.error, input.fallback);
     }
@@ -76,7 +77,7 @@ export function getScmUserFacingError(input: {
 
 function sanitizeCommandFailureFallback(error: string | undefined, fallback: string): string {
     if (looksLikeRawScmOutput(error) || looksLikeRawScmOutput(fallback)) {
-        return 'Source control command failed. Refresh repository status and try again.';
+        return t('sourceControl.errors.commandFailed');
     }
     return fallback;
 }

@@ -17,6 +17,7 @@ import {
     type ConnectedServiceAuthGroupV1,
     type ConnectedServiceId,
 } from '@piggercode/protocol';
+import { t } from '@/text';
 
 type ConnectedServiceAuthGroupPolicyPatchInput = ConnectedServiceAuthGroupPolicyPatchV1;
 
@@ -65,7 +66,7 @@ async function fetchAuthGroupEnvelope(
 
         const parsed = ConnectedServiceAuthGroupResponseV1Schema.safeParse(json);
         if (!parsed.success) {
-            throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+            throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
         }
         return parsed.data.group;
     });
@@ -126,7 +127,7 @@ export async function listConnectedServiceAuthGroupsV3(
 
         const parsed = ConnectedServiceAuthGroupListResponseV1Schema.safeParse(json);
         if (!parsed.success) {
-            throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+            throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
         }
         return parsed.data.groups;
     });

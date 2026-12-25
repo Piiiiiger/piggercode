@@ -1,4 +1,5 @@
 import { sessionEphemeralTaskRun } from '@/sync/ops/sessionEphemeralTasks';
+import { t } from '@/text';
 
 export type ScmCommitMessageGeneratorResult =
     | { ok: true; message: string }
@@ -12,7 +13,7 @@ export async function generateScmCommitMessage(params: Readonly<{
 }>): Promise<ScmCommitMessageGeneratorResult> {
     const backendId = typeof params.backendId === 'string' ? params.backendId.trim() : '';
     if (!backendId) {
-        return { ok: false, error: 'Missing backend id' };
+        return { ok: false, error: t('files.commitMessageEditor.generateFailed') };
     }
 
     const include = (params.scopePaths ?? [])
@@ -57,7 +58,7 @@ export async function generateScmCommitMessage(params: Readonly<{
     const message = result && typeof result === 'object' ? (result as any).message : null;
     const normalized = typeof message === 'string' ? message.trim() : '';
     if (!normalized) {
-        return { ok: false, error: 'Empty commit message suggestion' };
+        return { ok: false, error: t('files.commitMessageEditor.generateFailed') };
     }
 
     return { ok: true, message: normalized };

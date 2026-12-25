@@ -11,6 +11,7 @@ import { normalizeFileSystemPath } from '@/sync/domains/fileSystem/normalizeFile
 import { machineScmWorktreeCreate, machineScmWorktreePrune, machineScmWorktreeRemove } from '@/sync/ops/scm/machineScm';
 import { generateWorktreeName } from '@/utils/worktree/generateWorktreeName';
 import { resolveRepoScmMachinePathRequest } from './resolveRepoScmMachinePathRequest';
+import { t } from '@/text';
 
 function normalizePath(value: unknown): string | null {
     return normalizeFileSystemPath(value);
@@ -78,7 +79,7 @@ export class RepoScmWorktreeService {
                 success: false,
                 worktreePath: '',
                 branchName: '',
-                error: 'Invalid worktree request',
+                error: t('files.branchMenu.worktrees.createFailed'),
                 errorCode: SCM_OPERATION_ERROR_CODES.INVALID_REQUEST,
             };
         }

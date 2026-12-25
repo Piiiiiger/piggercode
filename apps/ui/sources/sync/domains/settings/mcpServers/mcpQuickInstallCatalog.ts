@@ -1,4 +1,5 @@
 import type { ImportedMcpInputDefinitionV1, ImportedMcpServerDraftV1 } from './parseImportedMcpServerJson';
+import { t } from '@/text';
 
 export type McpQuickInstallPresetId =
     | 'playwright'
@@ -24,7 +25,7 @@ const PRESETS: readonly QuickInstallDraft[] = [
         preset: {
             id: 'playwright',
             title: 'Playwright',
-            description: 'Browser automation and testing.',
+            get description() { return t('settings.mcpServersPresets.playwright'); },
             iconName: 'globe',
         },
         server: {
@@ -44,7 +45,7 @@ const PRESETS: readonly QuickInstallDraft[] = [
         preset: {
             id: 'context7',
             title: 'Context7',
-            description: 'Documentation lookup for libraries and frameworks.',
+            get description() { return t('settings.mcpServersPresets.context7'); },
             iconName: 'book',
         },
         server: {
@@ -64,7 +65,7 @@ const PRESETS: readonly QuickInstallDraft[] = [
         preset: {
             id: 'sequential-thinking',
             title: 'Sequential Thinking',
-            description: 'Think through complex problems step-by-step.',
+            get description() { return t('settings.mcpServersPresets.sequentialThinking'); },
             iconName: 'git-branch',
         },
         server: {
@@ -85,7 +86,7 @@ const PRESETS: readonly QuickInstallDraft[] = [
         preset: {
             id: 'github',
             title: 'GitHub',
-            description: 'Repos, issues, PRs, and code search.',
+            get description() { return t('settings.mcpServersPresets.github'); },
             iconName: 'github-logo',
         },
         server: {
@@ -103,8 +104,8 @@ const PRESETS: readonly QuickInstallDraft[] = [
         },
         inputs: [{
             inputId: 'github_token',
-            title: 'GitHub token',
-            description: 'Token used by the GitHub MCP server.',
+            get title() { return t('settings.mcpServersPresets.githubTokenTitle'); },
+            get description() { return t('settings.mcpServersPresets.githubToken'); },
             secret: true,
             suggestedEnvVarName: 'GITHUB_TOKEN',
         }],

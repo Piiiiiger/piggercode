@@ -16,6 +16,7 @@ import {
   type ConnectedServiceCredentialRevisionV1,
   type ConnectedServiceId,
 } from '@piggercode/protocol';
+import { t } from '@/text';
 
 type ConnectedServiceCredentialPlainWriteRevisionBoundary =
   | Readonly<{
@@ -70,11 +71,11 @@ export async function registerConnectedServiceCredentialPlain(
     }
     const parsed = ConnectedServiceCredentialCompatibleMutationSuccessV1Schema.safeParse(json);
     if (!parsed.success) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
     const revision = readConnectedServiceCredentialRevisionBoundaryV1(parsed.data);
     if (!revision) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
     return revision;
 }
@@ -122,7 +123,7 @@ export async function deleteConnectedServiceCredentialV3(
 
     const json = await response.json().catch(() => null);
     if (!json || (json as any).success !== true) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
   });
 }
@@ -159,13 +160,13 @@ export async function getConnectedServiceCredentialPlain(
 
     const json = await response.json().catch(() => null);
     if (!json || typeof json !== 'object') {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
 
     const content = (json as { content?: unknown }).content;
     const parsed = StoredJsonContentEnvelopeSchema.safeParse(content);
     if (!parsed.success || parsed.data.t !== 'plain') {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
 
     const record = ConnectedServiceCredentialRecordV1Schema.safeParse(parsed.data.v);
@@ -173,7 +174,7 @@ export async function getConnectedServiceCredentialPlain(
       json as { credentialRevision?: unknown },
     );
     if (!record.success || !revision) {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
 
     let boundRecord: ConnectedServiceCredentialRecordV1;
@@ -183,7 +184,7 @@ export async function getConnectedServiceCredentialPlain(
         record: record.data,
       });
     } catch {
-      throw new HappyError('invalid response', false, { status: response.status, kind: 'server' });
+      throw new HappyError(t('errors.invalidResponse'), false, { status: response.status, kind: 'server' });
     }
 
     return { ...revision, content: { t: 'plain', v: boundRecord } };

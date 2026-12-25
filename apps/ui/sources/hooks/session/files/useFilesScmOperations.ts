@@ -205,7 +205,7 @@ export function useFilesScmOperations(input: {
         if (!sessionPath) return;
 
         const rawMessage = await showScmCommitMessageEditorModal({
-            title: 'Create commit',
+            title: t('sourceControl.commit.messageTitle'),
             canGenerate: scmCommitMessageGeneratorEnabled === true,
             onGenerate: async () => {
                 const res = await generateCommitMessageSuggestion();

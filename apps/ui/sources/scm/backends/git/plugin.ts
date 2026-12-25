@@ -1,5 +1,5 @@
 import type { ScmUiBackendPlugin } from '@/scm/registry/scmUiBackendPlugin';
-import { resolveChangeSetModel, resolveSupportedDiffAreas } from '@/scm/registry/scmUiBackendPlugin';
+import { resolveChangeSetModel, resolveCommitLabel, resolveSupportedDiffAreas } from '@/scm/registry/scmUiBackendPlugin';
 import { inferScmRemoteTarget } from '@piggercode/protocol';
 
 export const gitScmUiPlugin: ScmUiBackendPlugin = {
@@ -48,7 +48,7 @@ export const gitScmUiPlugin: ScmUiBackendPlugin = {
     },
     commitActionConfig(snapshot) {
         return {
-            label: snapshot?.capabilities?.operationLabels?.commit ?? 'Commit staged',
+            label: resolveCommitLabel(snapshot?.capabilities),
             supportsPathScopedCommit: snapshot?.capabilities?.writeCommitPathSelection === true,
             supportsLineSelection: snapshot?.capabilities?.writeCommitLineSelection === true,
         };

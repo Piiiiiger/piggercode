@@ -84,7 +84,7 @@ describe('apiFriends retry modes', () => {
         };
 
         const promise = getUserProfile(credentials, 'user-1', { retry: 'none' });
-        const assertion = expect(promise).rejects.toThrow('Invalid user profile response');
+        const assertion = expect(promise).rejects.toThrow('The relay sent an invalid response');
         await vi.runAllTimersAsync();
         await assertion;
     });
@@ -120,7 +120,7 @@ describe('apiFriends retry modes', () => {
             getFriendsList as unknown as (credentials: AuthCredentials, opts?: { retry?: string }) => Promise<unknown>
         )(credentials, { retry: 'none' });
 
-        const assertion = expect(promise).rejects.toThrow('Invalid friends list response');
+        const assertion = expect(promise).rejects.toThrow('The relay sent an invalid response');
         await vi.runAllTimersAsync();
         await assertion;
     });

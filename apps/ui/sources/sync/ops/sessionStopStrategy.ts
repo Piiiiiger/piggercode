@@ -10,6 +10,7 @@ import { StopSessionResultSchema, type StopSessionResult } from '@piggercode/pro
 import { isRpcSessionMachineControlUnavailableError, readRpcErrorCode } from '@piggercode/protocol/rpcErrors';
 import { readMachineControlTargetForSession, shouldFallbackFromMachineRpc } from './sessionMachineTarget';
 import { log } from '@/log';
+import { t } from '@/text';
 
 type SessionKillRequest = Record<string, never>;
 
@@ -174,17 +175,17 @@ export async function stopSessionViaDaemonMachineRpc(params: Readonly<{
         if (strictResult?.status === 'stopped') return { type: 'stopped' };
         if (strictResult?.status === 'requested') return { type: 'requested' };
         if (strictResult?.status === 'not_found') {
-            return { type: 'fallback', reason: 'not_found', message: 'Session not found' };
+            return { type: 'fallback', reason: 'not_found', message: t('errors.sessionNotFound') };
         }
         if (strictResult?.status === 'incomplete') {
             if (strictResult.reason === 'tracked_runner_absent') {
                 return {
                     type: 'fallback',
                     reason: 'tracked_runner_absent',
-                    message: 'Session stop incomplete: tracked_runner_absent',
+                    message: t('sessionActionErrors.stopIncomplete', { reason: 'tracked_runner_absent' }),
                 };
             }
-            return { type: 'failed', message: `Session stop incomplete: ${strictResult.reason}` };
+            return { type: 'failed', message: t('sessionActionErrors.stopIncomplete', { reason: strictResult.reason }) };
         }
         if (isReleasedMachineStopAcknowledgement(response)) return { type: 'requested' };
 
@@ -277,7 +278,7 @@ export async function stopSessionUsingCanonicalStrategy(params: Readonly<{
                 failedAt: 'daemon_machine_rpc',
                 reason: 'requested',
                 recovery: 'wait_for_inactive',
-                message: 'Stop requested; waiting for the session to become inactive',
+                message: t('sessionActionErrors.stopRequested'),
             };
         }
         if (daemonStop.type === 'failed') {
@@ -304,7 +305,7 @@ export async function stopSessionUsingCanonicalStrategy(params: Readonly<{
             failedAt: 'session_rpc',
             reason: 'requested',
             recovery: 'wait_for_inactive',
-            message: 'Stop requested; waiting for the session to become inactive',
+            message: t('sessionActionErrors.stopRequested'),
         };
     }
     if (strictKillResult?.status === 'requested') {
@@ -313,18 +314,18 @@ export async function stopSessionUsingCanonicalStrategy(params: Readonly<{
             failedAt: 'session_rpc',
             reason: 'requested',
             recovery: 'wait_for_inactive',
-            message: 'Stop requested; waiting for the session to become inactive',
+            message: t('sessionActionErrors.stopRequested'),
         };
     }
     if (strictKillResult?.status === 'not_found') {
-        return { success: false, failedAt: 'session_rpc', reason: 'not_found', message: 'Session not found' };
+        return { success: false, failedAt: 'session_rpc', reason: 'not_found', message: t('errors.sessionNotFound') };
     }
     if (strictKillResult?.status === 'incomplete') {
         return {
             success: false,
             failedAt: 'session_rpc',
             reason: 'failed',
-            message: `Session stop incomplete: ${strictKillResult.reason}`,
+            message: t('sessionActionErrors.stopIncomplete', { reason: strictKillResult.reason }),
         };
     }
     const releasedAcknowledgement = readReleasedRunnerStopAcknowledgement(killResult);
@@ -335,11 +336,11 @@ export async function stopSessionUsingCanonicalStrategy(params: Readonly<{
             failedAt: 'session_rpc',
             reason: 'requested',
             recovery: 'wait_for_inactive',
-            message: 'Stop requested; waiting for the session to become inactive',
+            message: t('sessionActionErrors.stopRequested'),
         };
     }
 
-    const message = releasedAcknowledgement?.message || 'Failed to stop session';
+    const message = releasedAcknowledgement?.message || t('sessionInfo.failedToStopSession');
     const errorCode = releasedAcknowledgement?.errorCode;
     const rpcError = { rpcErrorCode: errorCode, message };
     if (isRpcMethodNotAvailableError(rpcError) || isRpcMethodNotFoundError(rpcError)) {

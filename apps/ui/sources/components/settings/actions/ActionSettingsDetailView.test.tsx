@@ -254,6 +254,16 @@ describe('ActionSettingsDetailView', () => {
         )).toBe(true);
     });
 
+    it('offers no search on the page of an action that has no places', async () => {
+        const { en } = await import('@/text/translations/en');
+        const { ActionSettingsDetailContent } = await import('./ActionSettingsDetailView');
+
+        const screen = await renderScreen(<ActionSettingsDetailContent actionId="prompt_registry.install" />);
+
+        expect(capture.searchHeaders).toHaveLength(0);
+        expect(screen.getTextContent()).toContain(en.settingsActions.noTargets);
+    });
+
     it('persists ask-first approval mode through the canonical settings writer', async () => {
         const { ActionSettingsDetailContent } = await import('./ActionSettingsDetailView');
 

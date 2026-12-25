@@ -142,11 +142,9 @@ function mergeDynamicModelOptionWithCatalog(
     catalogByValue: ReadonlyMap<string, ModelOption>,
 ): ModelOption {
     const catalog = catalogByValue.get(option.value) ?? null;
-    if (!catalog) return option;
-    const hasDescription = typeof option.description === 'string' && option.description.trim().length > 0;
-    // The observed catalog owns membership and capabilities. Curated copy can enrich
-    // a row, but must not reintroduce controls omitted by the provider/runtime.
-    return !hasDescription && catalog.description ? { ...option, description: catalog.description } : option;
+    // The observed catalog owns membership and capabilities. Curated copy describes the row, in the
+    // language of the app, but must not reintroduce controls omitted by the provider/runtime.
+    return catalog?.description ? { ...option, description: catalog.description } : option;
 }
 
 /**
@@ -275,6 +273,7 @@ function getStaticModelOptionsForAgentType(agentType: AgentType): readonly Model
         { value: 'default', label: getModelLabel('default'), description: '' },
     ];
 
+    const descriptionKeys = getAgentCore(agentType).modelDescriptionKeys;
     for (const model of getAgentStaticModels(agentType)) {
         const value = typeof model.id === 'string' ? model.id.trim() : '';
         if (!value || seen.has(value)) continue;
@@ -282,7 +281,7 @@ function getStaticModelOptionsForAgentType(agentType: AgentType): readonly Model
         out.push({
             value,
             label: model.name,
-            description: typeof model.description === 'string' ? model.description : '',
+            description: descriptionKeys?.[value] ? t(descriptionKeys[value]) : model.description ?? '',
             ...(typeof model.extendedContextModelId === 'string' && model.extendedContextModelId.trim()
                 ? { extendedContextModelId: model.extendedContextModelId.trim() }
                 : {}),

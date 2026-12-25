@@ -57,6 +57,7 @@ Details: `../../docs/agents-catalog.md`.
 - Use app `Text`/`TextInput` primitives so in-app font scaling works; avoid new hardcoded font sizes.
 - All user-visible strings, accessibility labels, and placeholders use `t(...)` and are added to every locale under `sources/text/translations/`.
 - Inspect existing translation keys first and reuse common keys when appropriate.
+- Interface words are short, standard product terms, never chatty phrases: follow “Product copy and voice” in `../../DESIGN.md`, and read every new text on its own before adding it.
 
 ## UI primitives and interaction
 

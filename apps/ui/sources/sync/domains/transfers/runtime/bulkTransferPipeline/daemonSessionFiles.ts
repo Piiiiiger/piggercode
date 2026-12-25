@@ -17,6 +17,7 @@ import {
     type BulkTransferFileReader,
     uploadBulkPayloadFromFile,
 } from './uploadBulkPayloadFromFile';
+import { t } from '@/text';
 
 type SessionRpcFailure = Readonly<{ success: false; error: string; errorCode?: string }>;
 
@@ -198,13 +199,13 @@ export async function downloadDaemonSessionFileToDestination(params: Readonly<{
             return { ok: false, error: stat.error };
         }
         if (!stat.exists) {
-            return { ok: false, error: 'File does not exist' };
+            return { ok: false, error: t('files.transferErrors.missing') };
         }
         if (stat.kind && stat.kind !== 'file') {
-            return { ok: false, error: 'Path is not a file' };
+            return { ok: false, error: t('files.transferErrors.notFile') };
         }
         if (typeof stat.sizeBytes !== 'number' || !Number.isFinite(stat.sizeBytes) || stat.sizeBytes < 0) {
-            return { ok: false, error: 'Unable to resolve file size' };
+            return { ok: false, error: t('files.transferErrors.sizeUnknown') };
         }
         sessionRpcTransferSizeBytes = Math.floor(stat.sizeBytes);
     }
@@ -308,13 +309,13 @@ export async function downloadDaemonSessionFileToBase64(params: Readonly<{
         return { ok: false, error: stat.error, ...(stat.errorCode ? { errorCode: stat.errorCode } : {}) };
     }
     if (!stat.exists) {
-        return { ok: false, error: 'File does not exist', errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE };
+        return { ok: false, error: t('files.transferErrors.missing'), errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE };
     }
     if (stat.kind && stat.kind !== 'file') {
-        return { ok: false, error: 'Path is not a file', errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE };
+        return { ok: false, error: t('files.transferErrors.notFile'), errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE };
     }
     if (typeof stat.sizeBytes !== 'number' || !Number.isFinite(stat.sizeBytes) || stat.sizeBytes < 0) {
-        return { ok: false, error: 'Unable to resolve file size', errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE };
+        return { ok: false, error: t('files.transferErrors.sizeUnknown'), errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE };
     }
 
     const fileSizeBytes = Math.floor(stat.sizeBytes);

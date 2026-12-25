@@ -1,3 +1,5 @@
+import { t } from '@/text';
+
 export type RemoteTargetDisplay = {
     remote: string;
     branch: string | null;
@@ -18,16 +20,16 @@ export function buildRemoteConfirmBody(
     options?: { kind?: Exclude<RemoteOperationKind, 'fetch'> },
 ): string {
     const lines = [
-        `Remote: ${target.remote}`,
-        `Branch: ${target.branch || detachedHeadLabel}`,
+        t('sourceControl.remote.remoteLine', { remote: target.remote }),
+        t('sourceControl.remote.branchLine', { branch: target.branch || detachedHeadLabel }),
     ];
 
     if (options?.kind === 'pull') {
-        lines.push('Policy: fast-forward only');
+        lines.push(t('sourceControl.remote.fastForwardOnly'));
     }
 
     if (options?.kind === 'push') {
-        lines.push('Push will update the remote branch with your local commits.');
+        lines.push(t('sourceControl.remote.pushEffect'));
     }
 
     return lines.join('\n');
@@ -40,15 +42,15 @@ export function buildRemoteConfirmDialog(input: {
 }): {
     title: string;
     body: string;
-    confirmText: 'Pull' | 'Push';
-    cancelText: 'Cancel';
+    confirmText: string;
+    cancelText: string;
 } {
     const { kind, target, detachedHeadLabel } = input;
     return {
-        title: kind === 'pull' ? 'Pull latest changes' : 'Push local commits',
+        title: t(kind === 'pull' ? 'sourceControl.remote.pullTitle' : 'sourceControl.remote.pushTitle'),
         body: buildRemoteConfirmBody(target, detachedHeadLabel, { kind }),
-        confirmText: kind === 'pull' ? 'Pull' : 'Push',
-        cancelText: 'Cancel',
+        confirmText: t(kind === 'pull' ? 'files.sourceControlOperations.actions.pull' : 'files.sourceControlOperations.actions.push'),
+        cancelText: t('common.cancel'),
     };
 }
 
@@ -58,18 +60,15 @@ export function buildNonFastForwardFetchPromptDialog(input: {
 }): {
     title: string;
     body: string;
-    confirmText: 'Fetch';
-    cancelText: 'Not now';
+    confirmText: string;
+    cancelText: string;
 } {
     const displayTarget = formatRemoteTargetForDisplay(input.target, input.detachedHeadLabel);
     return {
-        title: 'Remote has newer commits',
-        body: [
-            `Push to ${displayTarget} was rejected because the remote is ahead.`,
-            'Fetch now to review and reconcile remote commits before pushing again.',
-        ].join('\n'),
-        confirmText: 'Fetch',
-        cancelText: 'Not now',
+        title: t('sourceControl.remote.newerTitle'),
+        body: t('sourceControl.remote.newerBody', { target: displayTarget }),
+        confirmText: t('files.sourceControlOperations.actions.fetch'),
+        cancelText: t('sourceControl.remote.notNow'),
     };
 }
 
@@ -81,27 +80,23 @@ export function buildRemoteOperationBusyLabel(
     const displayTarget = formatRemoteTargetForDisplay(target, detachedHeadLabel);
     switch (kind) {
         case 'fetch':
-            return `Fetching from ${displayTarget}…`;
+            return t('sourceControl.remote.fetching', { target: displayTarget });
         case 'pull':
-            return `Pulling from ${displayTarget}…`;
+            return t('sourceControl.remote.pulling', { target: displayTarget });
         case 'push':
-            return `Pushing to ${displayTarget}…`;
+            return t('sourceControl.remote.pushing', { target: displayTarget });
     }
 }
 
-function toSentenceCaseWord(kind: RemoteOperationKind): string {
+function remoteOperationDoneLabel(kind: RemoteOperationKind, target: string): string {
     switch (kind) {
         case 'fetch':
-            return 'Fetched';
+            return t('sourceControl.remote.fetched', { target });
         case 'pull':
-            return 'Pulled';
+            return t('sourceControl.remote.pulled', { target });
         case 'push':
-            return 'Pushed';
+            return t('sourceControl.remote.pushed', { target });
     }
-}
-
-function successPreposition(kind: RemoteOperationKind): 'from' | 'to' {
-    return kind === 'push' ? 'to' : 'from';
 }
 
 function summarizeStdout(stdout: string): string | null {
@@ -118,7 +113,7 @@ export function buildRemoteOperationSuccessDetail(
     detachedHeadLabel: string
 ): string {
     const displayTarget = formatRemoteTargetForDisplay(target, detachedHeadLabel);
-    const base = `${toSentenceCaseWord(kind)} ${successPreposition(kind)} ${displayTarget}`;
+    const base = remoteOperationDoneLabel(kind, displayTarget);
     const summary = summarizeStdout(stdout);
     return summary ? `${base} • ${summary}` : base;
 }

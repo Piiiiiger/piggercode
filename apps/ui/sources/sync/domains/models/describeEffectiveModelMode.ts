@@ -4,6 +4,7 @@ import { DEFAULT_AGENT_ID, getAgentCore, resolveAgentIdFromFlavor } from '@/agen
 import { hasDynamicModelListForSession, getSelectableModelIdsForSession, supportsFreeformModelSelectionForSession } from '@/sync/domains/models/modelOptions';
 import { matchesSessionControlProvider, readSessionModelsState, readSessionModesState } from '@/sync/domains/sessionControl/readSessionControlMetadata';
 import { readSessionAppliedModelMetadataStateV1 } from '@piggercode/agents';
+import { t } from '@/text';
 
 export type ModelApplyScope = 'live' | 'next_prompt' | 'spawn_only';
 
@@ -43,19 +44,19 @@ export function describeEffectiveModelMode(params: {
     // renders that fact as one localized line. Only facts `applyScope` cannot
     // express stay here, so a picker never has a paragraph to show.
     if (applyScope === 'live' && core.model.acpApplyBehavior === 'restart_session') {
-        notes.push('This provider restarts the underlying session when switching models (context is preserved when possible).');
+        notes.push(t('agentInput.model.notes.restartsSession'));
     }
 
     const hasDynamicList = hasDynamicModelListForSession(agentId, params.metadata);
     if (hasExplicitSelection && !hasDynamicList && supportsFreeformModelSelectionForSession(agentId, params.metadata)) {
         const known = getSelectableModelIdsForSession(agentId, params.metadata);
         if (!known.includes(resolvedSelectedModelId)) {
-            notes.push('This session accepts custom model IDs (not validated).');
+            notes.push(t('agentInput.model.notes.customId'));
         }
     }
 
     if (core.model.supportsSelection !== true && !hasDynamicList) {
-        notes.push('Model selection is not available in the app for this provider.');
+        notes.push(t('agentInput.model.notes.notSelectable'));
     }
 
     return {

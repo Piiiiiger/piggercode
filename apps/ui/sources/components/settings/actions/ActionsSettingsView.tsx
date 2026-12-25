@@ -191,7 +191,7 @@ export const ActionsSettingsView = React.memo(function ActionsSettingsView() {
                             key={entry.actionId}
                             testID={actionTestIdPrefix}
                             title={entry.title}
-                            subtitle={entry.description ?? t('settingsActions.noDescription')}
+                            subtitle={entry.description}
                             subtitleAccessory={compactLayout && statusText ? (
                                 <Text
                                     testID={`${actionTestIdPrefix}:status`}

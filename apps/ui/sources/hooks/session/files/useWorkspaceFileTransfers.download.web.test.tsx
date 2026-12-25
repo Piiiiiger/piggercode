@@ -152,7 +152,7 @@ describe('useWorkspaceFileTransfers web download cleanup', () => {
             result = await api!.startDownload({ path: 'big.bin', asZip: false });
         });
 
-        expect(result).toEqual({ ok: false, error: 'File exceeds the web download size limit' });
+        expect(result).toEqual({ ok: false, error: 'files.transferErrors.tooLargeForWeb' });
         expect(click).toHaveBeenCalledTimes(0);
         expect(createObjectURL).toHaveBeenCalledTimes(0);
         expect(revokeObjectURL).toHaveBeenCalledTimes(0);

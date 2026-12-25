@@ -331,8 +331,7 @@ const buildThemeProfileOverridesFromVsCodeTheme = (theme: Record<string, unknown
 
 export const VS_CODE_THEME_IMPORT_ADAPTER: ThemeProfileExternalImportAdapter = {
     id: 'vscode-theme-json',
-    label: 'VS Code theme JSON',
-    description: 'Workbench color themes and TextMate tokenColors exported by VS Code.',
+    labelKey: 'settingsAppearance.themeProfiles.importFormats.vscode',
     detect: (value) => {
         if (!isRecord(value)) return 0;
         let score = 0;

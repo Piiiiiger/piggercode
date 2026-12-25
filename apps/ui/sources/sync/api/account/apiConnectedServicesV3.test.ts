@@ -263,7 +263,7 @@ describe('apiConnectedServicesV3', () => {
       profileId: 'work',
     })).rejects.toMatchObject({
       name: 'HappyError',
-      message: 'invalid response',
+      message: expect.stringContaining('invalid response'),
       canTryAgain: false,
       status: 200,
       kind: 'server',

@@ -5,6 +5,7 @@ import {
     type DaemonAttachmentUploadTarget,
 } from '@/sync/domains/transfers/runtime/bulkTransferPipeline';
 import { readRpcErrorCode } from '@/sync/runtime/rpcErrors';
+import { t } from '@/text';
 
 export type AttachmentsUploadLocation = 'shared_folder' | 'workspace' | 'os_temp';
 export type VcsIgnoreStrategy = 'git_info_exclude' | 'gitignore' | 'none';
@@ -78,7 +79,7 @@ async function resolveSizeBytesWithTimeout(source: AttachmentsUploadFileSource):
     const timeoutMs = resolveUploadPreflightSizeTimeoutMs();
     return await new Promise((resolve) => {
         const timeoutId = setTimeout(
-            () => resolve({ ok: false, error: 'Upload preflight size resolution timed out' } as const),
+            () => resolve({ ok: false, error: t('files.transferErrors.sizeTimeout') } as const),
             timeoutMs,
         );
 
@@ -91,7 +92,7 @@ async function resolveSizeBytesWithTimeout(source: AttachmentsUploadFileSource):
                 clearTimeout(timeoutId);
                 resolve({
                     ok: false,
-                    error: error instanceof Error ? error.message : 'Upload preflight failed to resolve file size',
+                    error: error instanceof Error ? error.message : t('files.transferErrors.sizeUnknown'),
                 } as const);
             },
         );
@@ -121,10 +122,10 @@ export async function sessionAttachmentsUploadFile(args: DaemonAttachmentUploadT
         }
 
         if (described.sizeBytes < 0) {
-            return { success: false, error: 'Unknown attachment size' };
+            return { success: false, error: t('files.transferErrors.sizeUnknown') };
         }
         if (described.sizeBytes > args.config.maxFileBytes) {
-            return { success: false, error: 'File exceeds maximum allowed size' };
+            return { success: false, error: t('files.transferErrors.tooLarge') };
         }
 
         const reader = await openLocalUploadSourceReader(args.file);
@@ -159,14 +160,14 @@ export async function sessionAttachmentsUploadFile(args: DaemonAttachmentUploadT
         });
 
         if (bulkUpload.success !== true) {
-            return { success: false, error: bulkUpload.error ?? 'Upload failed', errorCode: bulkUpload.errorCode };
+            return { success: false, error: bulkUpload.error ?? t('files.transferErrors.uploadFailed'), errorCode: bulkUpload.errorCode };
         }
 
         return { success: true, path: bulkUpload.path, sizeBytes: bulkUpload.sizeBytes, sha256: bulkUpload.sha256 };
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
+            error: error instanceof Error ? error.message : t('files.transferErrors.uploadFailed'),
             errorCode: readRpcErrorCode(error),
         };
     }

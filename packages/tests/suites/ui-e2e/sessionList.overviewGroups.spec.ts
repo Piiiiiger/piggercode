@@ -170,7 +170,7 @@ test.describe('ui e2e: the groups above the tree', () => {
     return await waitForDaemonMachineIdFromCliSettings({ cliHomeDir, timeoutMs: 120_000 });
   }
 
-  test('keeps a finished turn the user has not opened under 需要你处理, in words, until they open it', async ({ page }) => {
+  test('keeps a finished turn the user has not opened under 待处理, in words, until they open it', async ({ page }) => {
     test.setTimeout(900_000);
     if (!server || !uiBaseUrl || !proxyBaseUrl) throw new Error('missing fixtures');
     const diagnostics = collectBrowserDiagnostics({ page });

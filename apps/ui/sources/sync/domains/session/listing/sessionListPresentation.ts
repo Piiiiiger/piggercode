@@ -1,6 +1,7 @@
 import type { ServerSelectionPresentation } from '@/sync/domains/server/selection/serverSelectionTypes';
 import type { SessionListViewItem } from './sessionListViewData';
 import { areServerProfileIdentifiersEquivalent, resolveServerProfileScopeIdForIdentifier } from '@/sync/domains/server/serverProfiles';
+import { t } from '@/text';
 
 /** Prefer current identity data, falling back to a snapshot produced before identity discovery. */
 export function resolveSessionListCacheServerId(
@@ -58,7 +59,7 @@ function toServerLabel(item: SessionListViewItem): string {
     if (name) return name;
     const id = String(item.serverId ?? '').trim();
     if (id) return id;
-    return 'Unknown server';
+    return t('server.unknownName');
 }
 
 function stripSyntheticServerHeaders(data: SessionListViewItem[]): SessionListViewItem[] {

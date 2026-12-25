@@ -4,7 +4,12 @@ import { renderScreen } from '@/dev/testkit';
 import { installNavigationCommonModuleMocks } from '@/components/ui/navigation/navigationTestHelpers';
 import type { ScmStatus } from '@/sync/domains/state/storageTypes';
 installNavigationCommonModuleMocks({
-    text: async () => ({ t: (key: string, params?: { branch?: string }) => params?.branch ? `${key}: ${params.branch}` : key }),
+    text: async () => {
+        const { createTextModuleMock } = await import('@/dev/testkit/mocks/text');
+        return createTextModuleMock({
+            translate: (key, params) => params?.branch ? `${key}: ${params.branch}` : key,
+        });
+    },
 });
 const { GitActionRailTooltip } = await import('./GitActionRailTooltip');
 

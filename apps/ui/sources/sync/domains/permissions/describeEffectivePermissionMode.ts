@@ -43,19 +43,19 @@ function noteForReason(reason: EffectivePermissionModeReason): string {
         case 'native_mode_pending':
             return t('agentInput.mode.pendingSwitching', { from: reason.params?.from ?? '', to: reason.params?.to ?? '' });
         case 'plan_not_supported_for_provider':
-            return 'Plan mode is not a permission for this provider; fallback to Read-only. Tip: use the separate “Mode” control when it is available.';
+            return t('agentInput.permissionMode.notes.planUnsupported');
         case 'mode_mapped_for_provider':
-            return `Mapped to ${reason.params?.providerMode ?? 'default'} for this provider.`;
+            return t('agentInput.permissionMode.notes.mapped', { mode: reason.params?.providerMode ?? 'default' });
         case 'read_only_enforced_by_tool_gating':
-            return 'Read-only is enforced by Happy via tool gating (write actions are denied).';
+            return t('agentInput.permissionMode.notes.readOnlyEnforced');
         case 'approval_setting_controls_auto_approval':
-            return 'This setting controls tool auto-approval; sandbox limits may not change for the running session.';
+            return t('agentInput.permissionMode.notes.approvalOnly');
         case 'read_only_best_effort':
-            return 'Read-only is best effort on this provider (mapped to Default).';
+            return t('agentInput.permissionMode.notes.readOnlyMapped');
         case 'mcp_sandbox_restrictions_apply_on_spawn':
-            return 'This session uses MCP-style sandboxing: changing permissions mid-session updates approval behavior, but sandbox/environment restrictions apply at session start.';
+            return t('agentInput.permissionMode.notes.sandboxAtStart');
         case 'applies_on_next_message':
-            return 'Applies to the next message you send.';
+            return t('agentInput.permissionMode.notes.nextMessage');
         default:
             return '';
     }

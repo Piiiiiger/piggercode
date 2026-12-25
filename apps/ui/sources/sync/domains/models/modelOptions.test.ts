@@ -1,3 +1,4 @@
+import { getAgentStaticModels } from '@piggercode/agents';
 import { describe, expect, it } from 'vitest';
 import { parsePreflightModelListFromProbeModelsResult } from './parsePreflightModelListFromProbeModelsResult';
 
@@ -13,6 +14,7 @@ import {
     supportsFreeformModelSelectionForSession,
 } from './modelOptions';
 import { MetadataSchema, type Metadata } from '@/sync/domains/state/storageTypes';
+import { setPreferredLanguageFromSettings } from '@/text';
 
 function withMetadata(overrides: Partial<Metadata>): Metadata {
     return {
@@ -238,6 +240,29 @@ describe('modelOptions', () => {
         expect(alias?.description).toBe('claude-opus-4-5');
         expect(out.find((option) => option.value === 'claude-opus-4-6')?.description)
             .not.toBe('claude-opus-4-6');
+    });
+
+    it('describes every curated model in the language of the app, also when a machine sends the English text', () => {
+        const curated = getAgentStaticModels('claude');
+        const listed = (language: 'en' | 'zh-Hans') => {
+            setPreferredLanguageFromSettings(language);
+            const fromCatalog = getModelOptionsForAgentType('claude');
+            const fromMachine = getModelOptionsForSession('claude', withMetadata({
+                sessionModelsV1: {
+                    v: 1, provider: 'claude', updatedAt: 1, currentModelId: curated[0]!.id,
+                    availableModels: curated.map(({ id, name, description }) => ({ id, name, description })),
+                },
+            } as unknown as Partial<Metadata>));
+            const describe = (options: typeof fromCatalog) => curated.map(({ id }) => options.find((option) => option.value === id)!.description);
+            expect(describe(fromMachine)).toEqual(describe(fromCatalog));
+            return describe(fromCatalog);
+        };
+        try {
+            for (const text of listed('zh-Hans')) expect(text).toMatch(/[\u4e00-\u9fff]/);
+            for (const text of listed('en')) expect(text).toMatch(/^[A-Z][\x20-\x7e]+\.$/);
+        } finally {
+            setPreferredLanguageFromSettings(null);
+        }
     });
 
     it('preserves dynamic session model ids, labels, and descriptions from metadata', () => {

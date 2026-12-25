@@ -18,7 +18,6 @@ import { useLocalSetting } from '@/sync/store/hooks';
 import { t } from '@/text';
 
 import type { RemoteAuthEntryOptions } from './useRemoteAuthEntryOptions';
-import { useReturningGreeting } from './useReturningGreeting';
 import { PasswordLoginForm } from './PasswordLoginForm';
 import { Icon, type IconName } from '@/components/ui/icons/Icon';
 
@@ -273,14 +272,12 @@ export function RemoteWelcomeDecisionPanel(props: RemoteWelcomeDecisionPanelProp
     const styles = stylesheet;
     const primarySignupAction = resolvePrimaryAction(options, props);
     // Returning users (those who have authenticated on this device before) get
-    // a warmer copy variant — a randomly-rotating warm greeting + an inverted
-    // button hierarchy (Login becomes primary because that's the most likely
-    // intent for a returning visit). The flag is flipped in
+    // an inverted button hierarchy: signing in becomes primary because that's
+    // the most likely intent for a returning visit. The flag is flipped in
     // AuthContext.loginWithCredentials and preserved on logout, so it remains
     // true across re-installs of the session — exactly like the brand-hero
     // seen flag.
     const isReturningUser = useLocalSetting('hasCompletedAuthOnce');
-    const returningGreeting = useReturningGreeting();
     // First-time visitors see the "Happier is the control room… your account is
     // a private key" explainer body. Returning users don't need it — they
     // already know what they're signing into — so we hide it for them.
@@ -356,10 +353,10 @@ export function RemoteWelcomeDecisionPanel(props: RemoteWelcomeDecisionPanelProp
               */}
             <View style={styles.headingBlock}>
                 <Text testID="welcome-question-title" accessibilityRole="header" style={styles.questionTitle}>
-                    {isReturningUser ? returningGreeting.title : t('welcome.welcomeQuestionTitle')}
+                    {isReturningUser ? t('welcome.welcomeReturningTitle') : t('welcome.welcomeQuestionTitle')}
                 </Text>
                 <Text testID="welcome-question-subtitle" accessibilityRole="header" style={styles.questionSubtitleTitle}>
-                    {isReturningUser ? returningGreeting.subtitle : t('welcome.welcomeQuestionSubtitle')}
+                    {isReturningUser ? t('welcome.welcomeReturningSubtitle') : t('welcome.welcomeQuestionSubtitle')}
                 </Text>
                 {shouldRenderFirstTimeCopy ? (
                     <Text testID="welcome-private-key-copy" style={styles.questionBody}>

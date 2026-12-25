@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ActionOperationSnapshotV1 } from '@piggercode/protocol';
 
+import { t } from '@/text';
+
 import {
     buildActionOperationLedgerSections,
     resolveActionOperationDetailContent,
     resolveActionOperationPresentation,
+    resolveActionOperationTitle,
 } from './actionOperationPresentation';
 
 const NOW = 1_700_000_120_000;
@@ -33,6 +36,24 @@ function operation(
 }
 
 describe('action operation presentation', () => {
+    // The machine sends its titles and steps in English; the app says them in its own words.
+    it('names an operation and its step in the words of the app', () => {
+        const title = (actionId: string) => resolveActionOperationTitle(operation('one', 'running', { actionId, title: 'As sent' }));
+        expect(title('session.spawn_new')).toBe(t('settingsActions.list.session_spawn_new.title'));
+        expect(title('session.direct.takeover')).toBe(t('inbox.actionOperations.takeOver'));
+        expect(title('session.direct.takeover_persist')).toBe(t('inbox.actionOperations.importHistory'));
+        expect(title('something.newer')).toBe('As sent');
+
+        const step = (progress: ActionOperationSnapshotV1['progress'], actionId = 'session.spawn_new') => (
+            resolveActionOperationPresentation(operation('one', 'running', { actionId, progress }), 'available', NOW).progressLabel
+        );
+        expect(step({ kind: 'phase', phase: 'creating', label: 'As sent' })).toBe(t('inbox.actionOperations.steps.creating'));
+        expect(step({ kind: 'phase', phase: 'something_newer', label: 'As sent' })).toBe('As sent');
+        expect(step({ kind: 'determinate', current: 5, total: 23, label: 'As sent' }, 'session.direct.takeover_persist'))
+            .toBe(t('inbox.actionOperations.steps.importing'));
+        expect(step({ kind: 'determinate', current: 5, total: 23, label: 'As sent' }, 'session.handoff')).toBe('As sent');
+    });
+
     it.each(['running', 'cancelled', 'failed', 'succeeded'] as const)('opens the imported session from Activity when %s', (state) => {
         const snapshot = operation('import-session', state, {
             actionId: 'session.direct.takeover_persist',

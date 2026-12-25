@@ -3,7 +3,7 @@ import { View, Platform } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { Typography } from '@/constants/Typography';
 import { EnvironmentVariableCard } from './EnvironmentVariableCard';
-import type { ProfileDocumentation } from '@/sync/domains/profiles/profileUtils';
+import type { ProfileDocumentation } from '@/sync/domains/profiles/profileDocumentation';
 import { InlineAddExpander } from '@/components/ui/forms/InlineAddExpander';
 import { Modal } from '@/modal';
 import { t } from '@/text';

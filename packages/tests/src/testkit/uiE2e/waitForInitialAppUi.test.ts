@@ -66,7 +66,7 @@ describe('waitForInitialAppUi', () => {
 
   it('returns when the unified welcome decision is exposed only by role', async () => {
     const page = createFakePage({
-      roleCounts: { '/First time here/': [1] },
+      roleCounts: { 'Create account': [1] },
     });
 
     await expect(waitForInitialAppUi({ page, timeoutMs: 50, reloadOnFailure: false })).resolves.toBeUndefined();

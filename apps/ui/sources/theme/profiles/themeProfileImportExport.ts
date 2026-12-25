@@ -9,6 +9,7 @@ import {
     THEME_PROFILE_NAME_MAX_LENGTH,
     THEME_PROFILE_SCHEMA_VERSION,
 } from './themeProfileConstants';
+import type { ThemeColorTokenId } from '../tokens/themeColorTokenDefinitions';
 import { isBuiltInThemeProfilePresetId } from './builtInThemeProfiles';
 import { isValidThemeProfileColorValue } from './themeProfileColorValidation';
 import { getThemeProfileTokenDefinition, THEME_PROFILE_TOKEN_DEFINITIONS } from './themeProfileTokenRegistry';
@@ -339,7 +340,7 @@ const resolveCompleteModeOverrides = (profile: ThemeProfileV1, mode: ThemeProfil
     return Object.fromEntries(
         THEME_PROFILE_TOKEN_DEFINITIONS
             .map((definition) => [definition.id, readThemeProfilePathValue(theme.colors, definition.path)] as const)
-            .filter((entry): entry is readonly [string, string] => typeof entry[1] === 'string'),
+            .filter((entry): entry is readonly [ThemeColorTokenId, string] => typeof entry[1] === 'string'),
     );
 };
 

@@ -63,8 +63,8 @@ export async function applyBulkFileStageAction(input: Readonly<{
             operation: stage ? 'stage' : 'unstage',
             status: 'success',
             detail: stage
-                ? `Selected ${paths.length} file(s) for commit`
-                : `Removed ${paths.length} file(s) from commit selection`,
+                ? t('files.sourceControlOperationsLog.details.filesSelected', { count: paths.length })
+                : t('files.sourceControlOperationsLog.details.filesRemoved', { count: paths.length }),
             surface,
             tracking,
         });
@@ -134,7 +134,7 @@ export async function applyBulkFileStageAction(input: Readonly<{
                 sessionId,
                 operation: stage ? 'stage' : 'unstage',
                 status: 'success',
-                detail: `${paths.length} file(s)`,
+                detail: t('files.sourceControlOperationsLog.details.files', { count: paths.length }),
                 surface,
                 tracking,
             });

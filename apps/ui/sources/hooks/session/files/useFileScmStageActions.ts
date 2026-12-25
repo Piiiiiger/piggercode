@@ -134,7 +134,7 @@ export function useFileScmStageActions(input: {
                     operation: 'stage',
                     status: 'success',
                     path: filePath,
-                    detail: `${filePath} (${selectedLineKeys.size} selected lines)`,
+                    detail: t('files.sourceControlOperationsLog.details.selectedLines', { path: filePath, count: selectedLineKeys.size }),
                     surface: 'file',
                     tracking,
                 });
@@ -208,7 +208,7 @@ export function useFileScmStageActions(input: {
                         operation: stageSelected ? 'stage' : 'unstage',
                         status: 'success',
                         path: filePath,
-                        detail: `${filePath} (${selectedLineKeys.size} selected lines)`,
+                        detail: t('files.sourceControlOperationsLog.details.selectedLines', { path: filePath, count: selectedLineKeys.size }),
                         surface: 'file',
                         tracking,
                     });

@@ -471,10 +471,10 @@ export const SessionRightPanelGitView = React.memo((props: SessionRightPanelGitV
     const remoteHint = React.useMemo(() => {
         if (!remoteActions.length) return null;
         if (pullPreflight.allowed === false && pullPreflightReason !== 'write_disabled' && pullPreflightReason !== 'feature_unsupported' && pullPreflightReason !== 'upstream_required') {
-            return `${t('files.sourceControlOperations.blockedHints.pullBlocked')}: ${pullPreflightMessage ?? ''}`;
+            return t('common.labeled', { label: t('files.sourceControlOperations.blockedHints.pullBlocked'), value: pullPreflightMessage ?? '' });
         }
         if (pushPreflight.allowed === false && pushPreflightReason !== 'write_disabled' && pushPreflightReason !== 'feature_unsupported' && pushPreflightReason !== 'upstream_required') {
-            return `${t('files.sourceControlOperations.blockedHints.pushBlocked')}: ${pushPreflightMessage ?? ''}`;
+            return t('common.labeled', { label: t('files.sourceControlOperations.blockedHints.pushBlocked'), value: pushPreflightMessage ?? '' });
         }
         return null;
     }, [pullPreflight.allowed, pullPreflightMessage, pullPreflightReason, pushPreflight.allowed, pushPreflightMessage, pushPreflightReason, remoteActions.length]);

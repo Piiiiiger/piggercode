@@ -5,10 +5,14 @@ export type TextModuleMockOptions = Readonly<{
 }>;
 
 export function createTextModuleMock(options: TextModuleMockOptions = {}) {
-    const translate = options.translate ?? ((key: string, params?: Record<string, unknown>) => (
+    const translateKey = options.translate ?? ((key: string, params?: Record<string, unknown>) => (
         params ? { key, params } : key
     ));
-    const translateLoose = options.translateLoose ?? translate;
+    // This text only puts a label before its value: a test sees both, as the user does.
+    const translate = (key: string, params?: Record<string, unknown>) => (
+        key === 'common.labeled' ? `${params?.label}: ${params?.value}` : translateKey(key, params)
+    );
+    const translateLoose = options.translateLoose ?? translateKey;
     const getPreferredLanguage = options.getPreferredLanguage ?? (() => 'en');
 
     return {

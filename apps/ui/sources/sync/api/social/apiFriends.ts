@@ -8,6 +8,7 @@ import {
     FriendsResponseSchema,
     UsersSearchResponseSchema
 } from '@/sync/domains/social/friendTypes';
+import { t } from '@/text';
 
 type RetryMode = 'default' | 'none';
 type RetryOptions = Readonly<{ retry?: RetryMode; endpointUrl?: string }>;
@@ -53,7 +54,7 @@ export async function searchUsersByUsername(
         const data = await response.json();
         const parsed = UsersSearchResponseSchema.safeParse(data);
         if (!parsed.success) {
-            throw new HappyError('Invalid user search response', false, { kind: 'server' });
+            throw new HappyError(t('errors.invalidResponse'), false, { kind: 'server' });
         }
         
         return parsed.data.users;
@@ -100,7 +101,7 @@ export async function getUserProfile(
         const data = await response.json();
         const parsed = UserResponseSchema.safeParse(data);
         if (!parsed.success) {
-            throw new HappyError('Invalid user profile response', false, { kind: 'server' });
+            throw new HappyError(t('errors.invalidResponse'), false, { kind: 'server' });
         }
 
         return parsed.data.user;
@@ -173,7 +174,7 @@ export async function sendFriendRequest(
         const data = await response.json();
         const parsed = UserResponseSchema.safeParse(data);
         if (!parsed.success) {
-            throw new HappyError('Invalid friend response', false, { kind: 'server' });
+            throw new HappyError(t('errors.invalidResponse'), false, { kind: 'server' });
         }
 
         return parsed.data.user;
@@ -224,7 +225,7 @@ export async function getFriendsList(
         const data = await response.json();
         const parsed = FriendsResponseSchema.safeParse(data);
         if (!parsed.success) {
-            throw new HappyError('Invalid friends list response', false, { kind: 'server' });
+            throw new HappyError(t('errors.invalidResponse'), false, { kind: 'server' });
         }
 
         return parsed.data.friends;
@@ -274,7 +275,7 @@ export async function removeFriend(
         const data = await response.json();
         const parsed = UserResponseSchema.safeParse(data);
         if (!parsed.success) {
-            throw new HappyError('Invalid friend response', false, { kind: 'server' });
+            throw new HappyError(t('errors.invalidResponse'), false, { kind: 'server' });
         }
 
         return parsed.data.user;

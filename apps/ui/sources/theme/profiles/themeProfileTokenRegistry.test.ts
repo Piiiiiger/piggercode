@@ -9,16 +9,12 @@ describe('theme profile token registry', () => {
             id: definition.id,
             path: [...definition.path],
             group: definition.group,
-            label: definition.label,
-            description: definition.description,
             contrastPairs: 'contrastPairs' in definition ? definition.contrastPairs : undefined,
         }));
         const profileDefinitions = THEME_PROFILE_TOKEN_DEFINITIONS.map((definition) => ({
             id: definition.id,
             path: [...definition.path],
             group: definition.group,
-            label: definition.label,
-            description: definition.description,
             contrastPairs: definition.contrastPairs,
         }));
 

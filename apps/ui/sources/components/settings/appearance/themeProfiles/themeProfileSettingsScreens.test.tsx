@@ -355,7 +355,7 @@ describe('Theme profile editor', () => {
 
         expect(screen.findByTestId('settings-theme-profile-editor')).not.toBeNull();
         expect(screen.findByTestId('settings-theme-color-token-dark-background.canvas')).not.toBeNull();
-        expect(screen.findRowByTitle('Canvas background')?.props.subtitle).toBe('App, root, screen, and settings-list backdrop color.');
+        expect(screen.findRowByTitle('settingsAppearance.themeProfiles.tokens.background.canvas.label')?.props.subtitle).toBe('settingsAppearance.themeProfiles.tokens.background.canvas.description');
         expect(screen.findRowByTitle('settingsAppearance.themeProfiles.groups.composer')).not.toBeNull();
         expect(screen.findRowByTitle('settingsAppearance.themeProfiles.groups.ansi')).not.toBeNull();
         expect(screen.findByTestId('settings-theme-editor-mode:dark')).toBeNull();
@@ -654,7 +654,7 @@ describe('Theme profile import and export screens', () => {
     it('shows the supported import formats hint on the import screen', async () => {
         const screen = await renderImportScreen();
 
-        expect(screen.getTextContent()).toContain('Supported formats: PiggerCode theme JSON, VS Code theme JSON');
+        expect(screen.getTextContent()).toContain('Supported formats: settingsAppearance.themeProfiles.importFormats.happier, settingsAppearance.themeProfiles.importFormats.vscode');
     });
 
     it('keeps import warnings visible before leaving the import screen', async () => {

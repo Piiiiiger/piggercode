@@ -702,7 +702,7 @@ on-demand.
 
 ### Desktop control of the background service
 
-Desktop settings carries **one** login-start switch (R16 b). **Stay reachable in the background** is the
+Desktop settings carries **one** login-start switch (R16 b). **Stay connected in the background** is the
 *installed service* (`useDesktopBackgroundServiceAutostart.ts`), and it changes what this computer does
 when nobody is signed in at it. Its subtitle says so plainly, because turning it off trades away the
 capability Happier exists for: with it off, phone and browser cannot reach this computer once the app
@@ -748,7 +748,7 @@ The setting quit follows — like Settings' toggle and the tray's check item —
 `managedServiceAutostart` (the common mode of every managed service; unknown when they disagree),
 never the default-following service's own. The tray's second Quit, **Stop
 background services and quit**, carries `{ stopServices: true }` with the same one handoff and stops
-them whatever the setting says (still asking when sessions run or cannot be seen). "Leave it running" on
+them whatever the setting says (still asking when sessions run or cannot be seen). "Keep running" on
 that question keeps the tray when the services start at login. A stop that fails is never swallowed:
 the webview shows the window, says so with bootstrap's reason, and answers `menuBar`, so the process
 stays in the tray with the services visible and the quit can be retried. A quit before this app open
@@ -2248,7 +2248,7 @@ session's terminal signs in (no login status is probed: agy keeps its sign-in in
 and agy updates itself, so the app offers no CLI update for it.
 The session view (`components/sessions/nativeTerminal/NativeTerminalSessionContent.tsx`) attaches to a running
 terminal, reopens a stopped session as its terminal (resuming the same conversation, an older chat's too), and
-offers 「切到终端」 on a chat that still runs (stop, wait until it ended, reopen). A daemon from CLI 0.3.16–0.3.17
+offers 「切换到终端」 on a chat that still runs (stop, wait until it ended, reopen). A daemon from CLI 0.3.16–0.3.17
 starts Claude terminals only and refuses Codex ones ("codex has no terminal sessions").
 The app's view of a terminal is one `piggercode attach` (`terminal/attachment/tmuxAttach.ts`, planned in
 `tmuxSingleWindowAttachPlan.ts`, running `tmux -u` like `TmuxUtilities.clientArgs` so UTF-8 box-drawing and CJK stay intact
@@ -2295,7 +2295,7 @@ times too far), scaled by the per-device 外观 › 终端 › 滚轮速度 sett
 phone app's terminal (a WebView page, `components/terminal/xterm/webview/xtermWebViewHtml.ts`) a one-finger swipe goes
 through the same wheel turns while the program takes the mouse, one line per row the finger moved (xterm.js scrolls its
 own lines on a swipe only when no program takes the mouse); a tap, not a swipe, opens the keyboard. Since app 0.3.97 the
-terminal is the session's whole page: what can be done with it (account, audit, refresh, 「清空屏幕」) is in the one bar over
+terminal is the session's whole page: what can be done with it (account, audit, refresh, 「清屏」) is in the one bar over
 it (`components/sessions/actions/SessionHeaderActions.tsx`, to which `NativeTerminalSessionContent` hands the terminal's
 own two actions through `sessionTerminalActions.tsx` while it is on the page), and the app on a phone or tablet, and a
 phone's browser, have a row of keys under it (`components/terminal/embedded/EmbeddedTerminalQuickKeys.tsx`: Esc, Ctrl+C,
@@ -2315,7 +2315,7 @@ that went out but got no answer, or whose connection dropped once it was out, st
 replaced (the refresh button in the session's bar, or a docked pane's own): it may still arrive later, after newer ones. A new stream (a re-attach, or another
 terminal in the same view) starts on a fully reset terminal (RIS through xterm's write queue, also in the native WebView),
 so mouse and focus reporting left on by the previous attach do not type mouse moves into the next one before tmux runs
-again; 「清空屏幕」 in the session bar's menu, a docked pane's Clear button (and a `gap` redraw) closes any interrupted OSC/DCS escape or line-drawing charset while
+again; 「清屏」 in the session bar's menu, a docked pane's Clear button (and a `gap` redraw) closes any interrupted OSC/DCS escape or line-drawing charset while
 erasing the screen and keeping the running program's modes. WebKit (the desktop app on
 macOS, Safari) with a Chinese or Japanese input method inserts a shifted key's character (the "(" of Shift+9) before the
 key's keydown, which xterm.js 5.5 drops and then types the key's own "9"; `webkitImeInput.ts` sends such an insertion and
@@ -2375,7 +2375,7 @@ touches the open turn, and the server's `latestTurnStatusObservedAt` for an open
 touches it stays the turn's start, which `resolveRunningTurnStartedAt` reads and the row shows as its running time
 (`2m 54s`, `components/sessions/workState/runningTurnClock.ts`) in place of how long ago. Before 0.3.32 terminals never
 showed as running. The sidebar's explorer has three groups above the folder tree (`components/sessions/shell/overview/`;
-they replaced the one 「最近」 box in app 0.3.97): 「需要你处理」, the sessions whose row has something for the user (a
+they replaced the one 「最近」 box in app 0.3.97): 「待处理」, the sessions whose row has something for the user (a
 request, a failure not yet looked at, a finished turn not yet opened) or that they asked to keep there (offered here
 whatever `sessionListAttentionPromotionModeV1` says, which is about the List layout's band), the most pressing reason
 first; 「运行中」, the sessions at work, the longest turn first; 「最近」, the five used last of all the others, stopped ones

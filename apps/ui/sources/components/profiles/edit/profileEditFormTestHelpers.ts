@@ -154,7 +154,7 @@ export function installProfileEditFormModuleMocks(
         isMachineOnline: () => true,
     }));
 
-    vi.mock('@/sync/domains/profiles/profileUtils', () => ({
+    vi.mock('@/sync/domains/profiles/profileDocumentation', () => ({
         getBuiltInProfileDocumentation: () => null,
     }));
 

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { setPreferredLanguageFromSettings } from '@/text';
 
 import {
     buildNonFastForwardFetchPromptDialog,
@@ -113,5 +115,21 @@ describe('buildNonFastForwardFetchPromptDialog', () => {
         expect(dialog.body).toContain('Push to origin/main was rejected');
         expect(dialog.confirmText).toBe('Fetch');
         expect(dialog.cancelText).toBe('Not now');
+    });
+});
+
+describe('in the language of the app', () => {
+    afterEach(() => setPreferredLanguageFromSettings(null));
+
+    it('asks and reports about remote operations in Chinese', () => {
+        setPreferredLanguageFromSettings('zh-Hans');
+        const target = { remote: 'origin', branch: 'main' };
+        const pull = buildRemoteConfirmDialog({ kind: 'pull', target, detachedHeadLabel: '分离 HEAD' });
+        expect([pull.title, pull.confirmText, pull.cancelText]).toEqual(['拉取最新更改？', '拉取', '取消']);
+        expect(pull.body).toBe('远程仓库：origin\n分支：main\n方式：仅快进合并');
+        const newer = buildNonFastForwardFetchPromptDialog({ target, detachedHeadLabel: '分离 HEAD' });
+        expect([newer.title, newer.confirmText, newer.cancelText]).toEqual(['远程仓库有新的提交', '获取', '暂不']);
+        expect(buildRemoteOperationBusyLabel('push', target, '分离 HEAD')).toBe('正在推送到 origin/main…');
+        expect(buildRemoteOperationSuccessDetail('fetch', target, '', '分离 HEAD')).toBe('已从 origin/main 获取');
     });
 });

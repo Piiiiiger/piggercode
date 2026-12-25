@@ -294,20 +294,6 @@ describe('ensureAccountReadyForConnect', () => {
     expect(page.clickCalls['Create account'] ?? 0).toBe(1);
   });
 
-  it('falls back to the role-based first-time CTA when testID is absent', async () => {
-    const page = createFakePage({
-      roleCounts: {
-        '/First time here/': [1, 0],
-      },
-      testIdCounts: {
-        'session-getting-started-kind-connect_machine': [0, 1],
-      },
-    });
-
-    await expect(ensureAccountReadyForConnect({ page, timeoutMs: 250 })).resolves.toBeUndefined();
-    expect(page.clickCalls['/First time here/'] ?? 0).toBe(1);
-  });
-
   it('continues when the create-account CTA is temporarily blocked by an overlay', async () => {
     const page = createFakePage({
       testIdCounts: {

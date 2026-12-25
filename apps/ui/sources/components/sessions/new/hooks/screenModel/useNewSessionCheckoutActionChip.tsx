@@ -214,7 +214,7 @@ export function useNewSessionCheckoutActionChip(params: Readonly<{
         // Show the chosen name for a pending creation (e.g. "New Worktree: clever-cloud")
         // on the chip + popover header, rather than the generic "New Worktree".
         const selectedLabel = pendingWorktreeName
-            ? `${t('newSession.checkout.newWorktree')}: ${pendingWorktreeName}`
+            ? t('common.labeled', { label: t('newSession.checkout.newWorktree'), value: pendingWorktreeName })
             : optionsById[params.checkoutChipModel.selectedOptionId]?.label
                 ?? t('newSession.checkout.noWorktree');
 

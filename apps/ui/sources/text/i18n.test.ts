@@ -54,7 +54,7 @@ describe('text/i18n', () => {
             expect(t('settingsVoice.mode.happier')).toBe('Happier Voice');
             expect(t('sessionInfo.resumeCommand', { sessionId: 'abc' })).toBe('piggercode resume abc');
             setPreferredLanguageFromSettings('zh-Hans');
-            expect(t('appCrash.subtitle')).toMatch(/^Pigger 发生了意外错误/);
+            expect(t('appCrash.subtitle')).toBe(zhHans.appCrash.subtitle.replace('Happier', 'Pigger'));
         } finally {
             delete extra.app;
         }

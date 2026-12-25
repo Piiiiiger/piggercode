@@ -3,6 +3,7 @@ import type { ServerSelectionPresentation } from '@/sync/domains/server/selectio
 import type { SessionListIndexItem } from './sessionListIndex';
 import { normalizeTrimmedString } from './normalizeTrimmedString';
 import { normalizeTrimmedStringArrayWithSharedEmpty } from './normalizeTrimmedStringArrayWithSharedEmpty';
+import { t } from '@/text';
 
 export {
     resolveSessionListSourceIndex,
@@ -172,7 +173,7 @@ function buildGroupedServerPresentation(data: ReadonlyArray<SessionListIndexItem
         const serverName = items.find((item) => item.type === 'session' && normalizeTrimmedString(item.serverName))?.serverName
             ?? items.find((item) => item.type === 'header' && normalizeTrimmedString(item.serverName))?.serverName
             ?? null;
-        const title = serverName ? String(serverName) : (serverId !== unknownServerKey ? serverId : 'Unknown server');
+        const title = serverName ? String(serverName) : (serverId !== unknownServerKey ? serverId : t('server.unknownName'));
 
         out.push({
             type: 'header',
