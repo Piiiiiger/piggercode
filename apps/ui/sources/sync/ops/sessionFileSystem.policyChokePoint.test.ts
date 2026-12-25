@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RPC_METHODS } from '@piggercode/protocol/rpc';
+import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import type { FeaturesResponse } from '@piggercode/protocol';
 
 type GetDirectoryTreeRpcResponse =
@@ -316,5 +316,71 @@ describe('sessionFileSystem policy choke point', () => {
             path: '~/repo/package.json',
         });
         expect(sessionRpcWithServerScopeSpy).not.toHaveBeenCalled();
+    });
+});
+
+describe('sessionFileSystem of an ended session', () => {
+    /** As right after its page was opened: the app has the session, its computers follow a moment later. */
+    function setEndedSessionBeforeItsComputerIsKnown() {
+        resetPolicyFlags();
+        getStateSpy.mockReturnValue({
+            sessions: {
+                s1: {
+                    active: false,
+                    metadata: { path: '~/repo', machineId: 'm1' },
+                },
+            },
+            machines: {},
+        });
+        machineRPCSpy.mockClear();
+        machineRpcWithServerScopeSpy.mockClear();
+        sessionRpcWithServerScopeSpy.mockClear();
+    }
+
+    it('lists its folder while the app does not know its computer yet', async () => {
+        const { sessionListDirectory } = await import('./sessionFileSystem');
+        const { createRpcCallError } = await import('@/sync/runtime/rpcErrors');
+        setEndedSessionBeforeItsComputerIsKnown();
+        const listed = { success: true, entries: [{ name: 'README.md', type: 'file' }] } as const;
+        machineRPCSpy.mockRejectedValueOnce(createRpcCallError({ error: 'no key', errorCode: 'machine_rpc_context_unavailable' }));
+        machineRpcWithServerScopeSpy.mockResolvedValueOnce(listed);
+
+        await expect(sessionListDirectory('s1', '.')).resolves.toEqual(listed);
+        expect(machineRpcWithServerScopeSpy).toHaveBeenCalledWith(expect.objectContaining({
+            machineId: 'm1', method: RPC_METHODS.LIST_DIRECTORY, payload: { path: '~/repo' }, preferScoped: true,
+        }));
+        expect(sessionRpcWithServerScopeSpy).not.toHaveBeenCalled();
+    });
+
+    it('downloads its file while the app does not know its computer yet', async () => {
+        const { createSessionFileTransferRpcCaller } = await import(
+            '@/sync/domains/transfers/runtime/bulkTransferPipeline/sessionFileTransferRpcCaller'
+        );
+        const { createRpcCallError } = await import('@/sync/runtime/rpcErrors');
+        setEndedSessionBeforeItsComputerIsKnown();
+        const started = { success: true, downloadId: 'download-1' } as const;
+        machineRPCSpy.mockRejectedValueOnce(createRpcCallError({ error: 'no key', errorCode: 'machine_rpc_context_unavailable' }));
+        machineRpcWithServerScopeSpy.mockResolvedValueOnce(started);
+
+        await expect(createSessionFileTransferRpcCaller({ sessionId: 's1' }).call({
+            request: { path: 'README.md' },
+            machineMethod: RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_INIT,
+            sessionMethod: RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_INIT,
+        })).resolves.toEqual(started);
+        expect(sessionRpcWithServerScopeSpy).not.toHaveBeenCalled();
+    });
+
+    it('says at once that its computer is offline', async () => {
+        const { sessionStatFile } = await import('./sessionFileSystem');
+        const { createRpcCallError } = await import('@/sync/runtime/rpcErrors');
+        setEndedSessionBeforeItsComputerIsKnown();
+        machineRPCSpy.mockRejectedValueOnce(createRpcCallError({
+            error: 'RPC method not available', errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
+        }));
+
+        await expect(sessionStatFile('s1', 'package.json')).resolves.toMatchObject({
+            success: false, errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
+        });
+        expect(machineRpcWithServerScopeSpy).not.toHaveBeenCalled();
     });
 });

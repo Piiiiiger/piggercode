@@ -15,6 +15,7 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { resolveAppSessionTransferAvailability } from '@piggercode/transfers';
 import {
     canUseSessionRpc,
+    isMachineRpcNotSentError,
     readMachineControlTargetForSession,
     resolveMachinePathFromSessionBase,
     shouldFallbackToSessionRpc,
@@ -263,6 +264,40 @@ export function createSessionMachineRpcFallbackCaller<TFailure extends SessionMa
         }>,
     ): Promise<TResponse> => await callDefaultSessionRoute<TResponse, TRequest>(input.sessionId, input.route, input.callParams));
 
+    /** The other way than directly. An ended session has none of its own: `machineTarget` is the computer to ask instead. */
+    const callFallbackRoute = async <TResponse extends Readonly<{ success: boolean }>, TRequest>(
+        callParams: SessionMachineRpcCallParams<TRequest>,
+        machineTarget: SessionMachineRpcTarget | null,
+    ): Promise<TResponse> => {
+        const fallbackRoute = await params.resolveFallbackRoute();
+        if (fallbackRoute.kind === 'unavailable') {
+            const inactiveMachineFallbackRoute = machineTarget && readInactiveSessionMachineFallbackRoute({
+                sessionId: params.sessionId,
+                machineTarget,
+                fallbackRoute,
+                machineMethod: callParams.machineMethod,
+            });
+            if (!inactiveMachineFallbackRoute) {
+                return fallbackRoute.response as unknown as TResponse;
+            }
+
+            return await sessionRouteCaller<TResponse, TRequest>({
+                sessionId: params.sessionId,
+                route: inactiveMachineFallbackRoute,
+                callParams,
+            });
+        }
+
+        if (params.reuseResolvedRoute === true) {
+            lockedRoute = fallbackRoute.route;
+        }
+        return await sessionRouteCaller<TResponse, TRequest>({
+            sessionId: params.sessionId,
+            route: fallbackRoute.route,
+            callParams,
+        });
+    };
+
     return {
         call: async <TResponse extends Readonly<{ success: boolean }>, TRequest>(
             callParams: SessionMachineRpcCallParams<TRequest>,
@@ -308,37 +343,9 @@ export function createSessionMachineRpcFallbackCaller<TFailure extends SessionMa
 
                 const machineTarget = readMachineControlTargetForSession(params.sessionId);
                 if (machineTarget && (params.shouldAttemptDirectRoute?.(machineTarget) ?? true)) {
-                    if (shouldGuardMachineRpcDirectWithTransferPolicy(callParams.machineMethod)) {
-                        const allowed = await resolveTransferPolicyAllowsMachineRpcDirect(params.sessionId);
-                        if (!allowed) {
-                            const fallbackRoute = await params.resolveFallbackRoute();
-                            if (fallbackRoute.kind === 'unavailable') {
-                                const inactiveMachineFallbackRoute = readInactiveSessionMachineFallbackRoute({
-                                    sessionId: params.sessionId,
-                                    machineTarget,
-                                    fallbackRoute,
-                                    machineMethod: callParams.machineMethod,
-                                });
-                                if (!inactiveMachineFallbackRoute) {
-                                    return fallbackRoute.response as unknown as TResponse;
-                                }
-
-                                return await sessionRouteCaller<TResponse, TRequest>({
-                                    sessionId: params.sessionId,
-                                    route: inactiveMachineFallbackRoute,
-                                    callParams,
-                                });
-                            }
-
-                            if (params.reuseResolvedRoute === true) {
-                                lockedRoute = fallbackRoute.route;
-                            }
-                            return await sessionRouteCaller<TResponse, TRequest>({
-                                sessionId: params.sessionId,
-                                route: fallbackRoute.route,
-                                callParams,
-                            });
-                        }
+                    const isGuarded = shouldGuardMachineRpcDirectWithTransferPolicy(callParams.machineMethod);
+                    if (isGuarded && !(await resolveTransferPolicyAllowsMachineRpcDirect(params.sessionId))) {
+                        return await callFallbackRoute<TResponse, TRequest>(callParams, machineTarget);
                     }
 
                     try {
@@ -356,25 +363,18 @@ export function createSessionMachineRpcFallbackCaller<TFailure extends SessionMa
                         return response;
                     } catch (error) {
                         if (!shouldFallbackToSessionRpc(params.sessionId, error)) {
+                            // The other way of these methods asks the computer too, over a connection that finds out about it
+                            // first. A computer that did not answer would not answer there either.
+                            if (isGuarded && isMachineRpcNotSentError(error)) {
+                                return await callFallbackRoute<TResponse, TRequest>(callParams, machineTarget);
+                            }
                             return errorResponse(error) as unknown as TResponse;
                         }
                         params.onDirectRouteUnavailable?.({ machineTarget, error });
                     }
                 }
 
-                const fallbackRoute = await params.resolveFallbackRoute();
-                if (fallbackRoute.kind === 'unavailable') {
-                    return fallbackRoute.response as unknown as TResponse;
-                }
-
-                if (params.reuseResolvedRoute === true) {
-                    lockedRoute = fallbackRoute.route;
-                }
-                return await sessionRouteCaller<TResponse, TRequest>({
-                    sessionId: params.sessionId,
-                    route: fallbackRoute.route,
-                    callParams,
-                });
+                return await callFallbackRoute<TResponse, TRequest>(callParams, null);
             } catch (error) {
                 return errorResponse(error) as unknown as TResponse;
             }

@@ -474,11 +474,20 @@ export function resolveMachinePathFromSessionBase(input: {
   return `${base}${separator}${rel}`;
 }
 
-export function shouldFallbackFromMachineRpc(error: unknown): boolean {
+/**
+ * The request never left this app: it does not know the computer yet (the computers load after the sessions), or it
+ * is not connected. That says nothing about the computer.
+ */
+export function isMachineRpcNotSentError(error: unknown): boolean {
   if (readRpcErrorCode(error) === 'machine_rpc_context_unavailable') return true;
+  return error instanceof Error
+    && typeof error.message === 'string'
+    && (error.message.includes('Machine encryption not found') || error.message.includes(SOCKET_NOT_CONNECTED_ERROR));
+}
+
+export function shouldFallbackFromMachineRpc(error: unknown): boolean {
+  if (isMachineRpcNotSentError(error)) return true;
   if (error instanceof Error && typeof error.message === 'string') {
-    if (error.message.includes('Machine encryption not found')) return true;
-    if (error.message.includes(SOCKET_NOT_CONNECTED_ERROR)) return true;
     if (error.message.includes('Scoped RPC socket connection timeout')) return true;
     if (error.message.includes('Scoped RPC socket connection failed')) return true;
   }
