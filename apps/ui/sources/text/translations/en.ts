@@ -202,7 +202,6 @@ const newSessionMcpTranslationExtension = {
 const settingsAppearanceTranslationExtension = {
   themeProfiles: {
     title: 'Theme store',
-    storeSubtitle: 'Browse and switch themes',
     editorTitle: 'Edit theme',
     builtInGroup: 'Built-in themes',
     builtInFooter: 'Applies to this device only.',
@@ -4752,15 +4751,13 @@ export const en = {
         },
         ...settingsAppearanceTranslationExtension,
         // Appearance settings screen
-        theme: 'Current theme',
-        themeDescription: 'Choose your preferred color scheme',
+        theme: 'Theme',
         themeOptions: {
             adaptive: 'Adaptive',
             light: 'Light',
             dark: 'Dark',
         },
         themeDescriptions: {
-            adaptive: 'Match system settings',
             light: 'Always use light theme',
             dark: 'Always use dark theme',
         },
@@ -4943,10 +4940,6 @@ export const en = {
             normalDescription: '1× speed',
             fast: 'Fast',
             fastDescription: '2× speed',
-        },
-        themeSlots: {
-            light: 'Theme for light mode',
-            dark: 'Theme for dark mode',
         },
     },
 

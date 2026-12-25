@@ -212,8 +212,9 @@ test.describe('ui e2e: settings analytics', () => {
     analyticsRequests.splice(0, analyticsRequests.length);
 
     await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/settings/appearance?happier_hmr=0`, 180_000);
-    await expect(page.getByTestId('settings-theme-selector-trigger')).toHaveCount(1, { timeout: 60_000 });
-    await page.getByTestId('settings-theme-selector-trigger').click();
+    await expect(page.getByTestId('settings-appearance-themeProfiles')).toHaveCount(1, { timeout: 60_000 });
+    await page.getByTestId('settings-appearance-themeProfiles').click();
+    await page.getByTestId('settings-theme-store-mode:dark').click();
 
     await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/settings/session?happier_hmr=0`, 180_000);
     await expect(page.getByTestId('settings-session-sessionListDensity-trigger')).toHaveCount(1, { timeout: 60_000 });

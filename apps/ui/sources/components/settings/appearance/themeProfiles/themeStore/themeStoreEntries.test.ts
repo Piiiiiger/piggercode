@@ -9,6 +9,7 @@ import {
     listThemeStoreEntriesInUse,
     resolveThemeStoreEntryUse,
     selectThemeStoreEntry,
+    selectThemeStoreLook,
     type ThemeStoreEntry,
 } from './themeStoreEntries';
 
@@ -73,6 +74,22 @@ describe('theme store', () => {
         it('keeps following the system with a theme that has one look', () => {
             expect(selectThemeStoreEntry(selection('adaptive', { light: 'calmLight', dark: 'calmDark' }), builtIn('tokyoNight')))
                 .toEqual(selection('adaptive', { light: 'calmLight', dark: 'tokyoNight' }));
+        });
+    });
+
+    describe('choosing a theme for one mode only', () => {
+        const look = (id: string, mode: 'light' | 'dark') => builtIn(id).looks.find((entry) => entry.mode === mode)!;
+
+        it('leaves the theme of the other mode alone while the app follows the system', () => {
+            const calm = selection('adaptive', { light: 'calmLight', dark: 'calmDark' });
+
+            expect(selectThemeStoreLook(calm, look('github', 'dark'))).toEqual(selection('adaptive', { light: 'calmLight', dark: 'githubDark' }));
+            expect(selectThemeStoreLook(calm, look('original', 'light'))).toEqual(selection('adaptive', { light: null, dark: 'calmDark' }));
+        });
+
+        it('shows the mode it was chosen for when the app keeps to the other one', () => {
+            expect(selectThemeStoreLook(selection('light', { light: 'calmLight', dark: null }), look('github', 'dark')))
+                .toEqual(selection('dark', { light: 'calmLight', dark: 'githubDark' }));
         });
     });
 

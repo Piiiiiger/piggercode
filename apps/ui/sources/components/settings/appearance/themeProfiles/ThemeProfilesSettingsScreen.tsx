@@ -28,7 +28,9 @@ import {
     buildCustomThemeStoreEntries,
     resolveThemeStoreEntryUse,
     selectThemeStoreEntry,
+    selectThemeStoreLook,
     type ThemeStoreEntry,
+    type ThemeStoreLook,
 } from './themeStore/themeStoreEntries';
 
 const profileEditorRoute = (profileId: string) => ({
@@ -58,6 +60,10 @@ export const ThemeProfilesSettingsScreen = React.memo(function ThemeProfilesSett
 
     const selectEntry = React.useCallback((entry: ThemeStoreEntry) => {
         void changeThemeSelection((current) => selectThemeStoreEntry(current, entry));
+    }, [changeThemeSelection]);
+
+    const selectLook = React.useCallback((look: ThemeStoreLook) => {
+        void changeThemeSelection((current) => selectThemeStoreLook(current, look));
     }, [changeThemeSelection]);
 
     const duplicateProfile = (profileId: string) => {
@@ -117,6 +123,7 @@ export const ThemeProfilesSettingsScreen = React.memo(function ThemeProfilesSett
                 entry={entry}
                 use={resolveThemeStoreEntryUse(entry, selection, modeOnScreen)}
                 onSelect={selectEntry}
+                onSelectLook={selectLook}
                 actions={actions}
             />
         </View>

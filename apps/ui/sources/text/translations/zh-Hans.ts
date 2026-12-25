@@ -143,7 +143,6 @@ const newSessionMcpTranslationExtension = {
 const settingsAppearanceTranslationExtension = {
   themeProfiles: {
     title: '主题商店',
-    storeSubtitle: '浏览和切换主题',
     editorTitle: '编辑主题',
     builtInGroup: '内置主题',
     builtInFooter: '仅对当前设备生效。',
@@ -4926,14 +4925,12 @@ export const zhHans: TranslationStructure = {
     ...settingsAppearanceTranslationExtension,
     // Appearance settings screen
     theme: "主题",
-    themeDescription: "选择配色方案",
     themeOptions: {
       adaptive: "跟随系统",
       light: "浅色",
       dark: "深色",
     },
     themeDescriptions: {
-      adaptive: "跟随系统的浅色和深色模式",
       light: "始终使用浅色主题",
       dark: "始终使用深色主题",
     },
@@ -5106,10 +5103,6 @@ export const zhHans: TranslationStructure = {
       normalDescription: "1 倍速度",
       fast: "快",
       fastDescription: "2 倍速度",
-    },
-    themeSlots: {
-        light: "浅色模式使用的主题",
-        dark: "深色模式使用的主题",
     },
   },
 

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ItemAction } from '@/components/ui/lists/itemActions';
 import { flattenTestStyle, renderSettingsView, standardCleanup } from '@/dev/testkit';
 import { localSettingsDefaults } from '@/sync/domains/settings/localSettings';
 import { THEME_PROFILE_MAX_PROFILES } from '@/theme/profiles/themeProfileConstants';
@@ -271,6 +272,25 @@ describe('Theme store', () => {
         expect(getThemeProfiles().activeProfileIds).toEqual({ light: null, dark: 'tokyoNight' });
         expect(shared.settingsState.themePreference).toBe('dark');
         expect(shared.setTheme).toHaveBeenLastCalledWith('dark');
+        expect(shared.setStatusBarStyle).toHaveBeenLastCalledWith('light', true);
+    });
+
+    it('offers a theme with two looks for one mode only, in a menu of its card', async () => {
+        shared.settingsState.themePreference = 'adaptive';
+        setThemeProfiles({ activeProfileIds: { light: 'calmLight', dark: 'calmDark' }, profiles: [baseProfile('ocean')] });
+        const screen = await renderProfilesScreen();
+        const lookMenu = (id: string) => screen.findAll((node) => (
+            node.props?.overflowTriggerTestID === `settings-theme-store-more-${id}` && Array.isArray(node.props.actions)
+        ))[0] ?? null;
+        expect(lookMenu('tokyoNight')).toBeNull();
+        expect(lookMenu('ocean')).toBeNull();
+
+        const [forLight, forDark] = lookMenu('github')!.props.actions as ItemAction[];
+        expect([forLight.title, forDark.title]).toEqual([text('use.light'), text('use.dark')]);
+        await act(async () => forDark.onPress?.());
+
+        expect(getThemeProfiles().activeProfileIds).toEqual({ light: 'calmLight', dark: 'githubDark' });
+        expect(shared.settingsState.themePreference).toBe('adaptive');
     });
 
     it('switches between light, dark and the system without changing the themes', async () => {

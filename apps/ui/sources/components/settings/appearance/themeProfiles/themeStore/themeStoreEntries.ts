@@ -75,16 +75,22 @@ export const listThemeStoreEntriesInUse = (selection: ThemeSelection): readonly 
     return entries.filter((entry) => modes.some((mode) => isChosenForMode(entry, selection, mode)));
 };
 
+const setLook = (themeProfiles: ThemeSelection['themeProfiles'], look: ThemeStoreLook): ThemeSelection['themeProfiles'] => (
+    setActiveThemeProfileForMode(themeProfiles, look.mode, look.profile?.id ?? null)
+);
+
 /**
- * Uses every look the theme has. A theme with one look also switches the app to that mode, unless the app follows the
- * system: otherwise a tap on it would change nothing that can be seen.
+ * Uses one look, for its mode; the other mode keeps its theme. It also switches the app to that mode, unless the app
+ * follows the system: otherwise a tap on it would change nothing that can be seen.
  */
-export const selectThemeStoreEntry = (current: ThemeSelection, entry: ThemeStoreEntry): ThemeSelection => ({
-    themePreference: current.themePreference !== 'adaptive' && entry.looks.length === 1
-        ? entry.looks[0].mode
-        : current.themePreference,
-    themeProfiles: entry.looks.reduce(
-        (themeProfiles, look) => setActiveThemeProfileForMode(themeProfiles, look.mode, look.profile?.id ?? null),
-        current.themeProfiles,
-    ),
+export const selectThemeStoreLook = (current: ThemeSelection, look: ThemeStoreLook): ThemeSelection => ({
+    themePreference: current.themePreference === 'adaptive' ? 'adaptive' : look.mode,
+    themeProfiles: setLook(current.themeProfiles, look),
 });
+
+/** Uses every look the theme has: of a theme with two, the app shows the one for the mode it is in. */
+export const selectThemeStoreEntry = (current: ThemeSelection, entry: ThemeStoreEntry): ThemeSelection => (
+    entry.looks.length === 1
+        ? selectThemeStoreLook(current, entry.looks[0])
+        : { ...current, themeProfiles: entry.looks.reduce(setLook, current.themeProfiles) }
+);

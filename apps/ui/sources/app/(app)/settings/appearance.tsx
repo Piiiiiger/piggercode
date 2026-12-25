@@ -9,7 +9,6 @@ import * as Localization from 'expo-localization';
 import { useUnistyles } from 'react-native-unistyles';
 import { Switch } from '@/components/ui/forms/Switch';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
-import { ThemeSelectionDropdown, type ThemeSelectionOption } from '@/components/settings/appearance/themeProfiles/ThemeSelectionDropdown';
 import { t, getLanguageNativeName, SUPPORTED_LANGUAGES } from '@/text';
 import { useDeviceType } from '@/utils/platform/responsive';
 import {
@@ -22,8 +21,6 @@ import type { AvatarStyleId } from '@/sync/domains/settings/registry/account/ava
 import { isTerminalWheelSpeedId } from '@/sync/domains/settings/registry/local/terminalWheelSpeedSetting';
 import { useThemeSelection } from '@/components/settings/appearance/useThemeSelection';
 import { listThemeStoreEntriesInUse } from '@/components/settings/appearance/themeProfiles/themeStore/themeStoreEntries';
-import { setActiveThemeProfileForMode } from '@/theme/profiles/themeProfilePersistence';
-import type { ThemeProfileMode } from '@/theme/profiles/themeProfileTypes';
 import type { LocalSettings } from '@/sync/domains/settings/localSettings';
 import { Icon } from '@/components/ui/icons/Icon';
 import { isNativeBlurAvailable } from '@/components/ui/glass/blurMaterial';
@@ -91,8 +88,7 @@ export default React.memo(function AppearanceSettingsScreen() {
     const [showFlavorIcons, setShowFlavorIcons] = useSettingMutable('showFlavorIcons');
     const [showChatCodeBlockWrapControls, setShowChatCodeBlockWrapControls] = useSettingMutable('showChatCodeBlockWrapControls');
     const [wrapChatCodeBlocks, setWrapChatCodeBlocks] = useSettingMutable('wrapChatCodeBlocks');
-    const { selection: themeSelection, changeThemeSelection } = useThemeSelection();
-    const { themePreference, themeProfiles } = themeSelection;
+    const { selection: themeSelection } = useThemeSelection();
     const [uiFontScale, setUiFontScale] = useLocalSettingMutable('uiFontScale');
     const [uiItemDensity, setUiItemDensity] = useLocalSettingMutable('uiItemDensity');
     const [terminalWheelSpeed, setTerminalWheelSpeed] = useLocalSettingMutable('terminalWheelSpeed');
@@ -114,9 +110,6 @@ export default React.memo(function AppearanceSettingsScreen() {
     const [glassBlurIntensity, setGlassBlurIntensity] = useSettingMutable('glassBlurIntensity');
     const [preferredLanguage] = useSettingMutable('preferredLanguage');
     const [openTextSizeMenu, setOpenTextSizeMenu] = React.useState(false);
-    const [openThemeMenu, setOpenThemeMenu] = React.useState(false);
-    const [openLightThemeMenu, setOpenLightThemeMenu] = React.useState(false);
-    const [openDarkThemeMenu, setOpenDarkThemeMenu] = React.useState(false);
     const [openItemDensityMenu, setOpenItemDensityMenu] = React.useState(false);
     const [openWheelSpeedMenu, setOpenWheelSpeedMenu] = React.useState(false);
     const [openContentWidthMenu, setOpenContentWidthMenu] = React.useState(false);
@@ -128,10 +121,10 @@ export default React.memo(function AppearanceSettingsScreen() {
     const [openGitBadgeMenu, setOpenGitBadgeMenu] = React.useState(false);
     const [openTabBarSizeMenu, setOpenTabBarSizeMenu] = React.useState(false);
     const [openGlassBlurMenu, setOpenGlassBlurMenu] = React.useState(false);
-    const themeNamesInUse = React.useMemo(
-        () => listThemeStoreEntriesInUse(themeSelection).map((entry) => entry.name).join(' / '),
-        [themeSelection],
-    );
+    const themeInUse = React.useMemo(() => [
+        listThemeStoreEntriesInUse(themeSelection).map((entry) => entry.name).join(' / '),
+        t(`settingsAppearance.themeOptions.${themeSelection.themePreference}`),
+    ].join(' · '), [themeSelection]);
     const textSizeMenuItems = React.useMemo((): readonly DropdownMenuItem[] => {
         return [
             { id: 'xxsmall', title: t('settingsAppearance.textSizeOptions.xxsmall') },
@@ -268,26 +261,6 @@ export default React.memo(function AppearanceSettingsScreen() {
         setUiFontScale(UI_FONT_SCALE_PRESETS[itemId]);
     }, [setUiFontScale]);
 
-    const selectCurrentTheme = React.useCallback((option: ThemeSelectionOption) => {
-        void changeThemeSelection((current) => option.kind === 'adaptive'
-            ? { ...current, themePreference: 'adaptive' }
-            : {
-                themePreference: option.preferredMode,
-                themeProfiles: setActiveThemeProfileForMode(
-                    current.themeProfiles,
-                    option.preferredMode,
-                    option.kind === 'base' ? null : option.id,
-                ),
-            });
-    }, [changeThemeSelection]);
-
-    const selectThemeProfileForMode = React.useCallback((mode: ThemeProfileMode, profileId: string | null) => {
-        void changeThemeSelection((current) => ({
-            ...current,
-            themeProfiles: setActiveThemeProfileForMode(current.themeProfiles, mode, profileId),
-        }));
-    }, [changeThemeSelection]);
-
     // Ensure we have a valid style for display, defaulting to gradient for unknown values
     const displayStyle = normalizeAvatarStyleId(avatarStyle);
     const displayLoadingIndicatorStyle = normalizeLoadingIndicatorStyleId(loadingIndicatorStyle);
@@ -312,42 +285,13 @@ export default React.memo(function AppearanceSettingsScreen() {
     return (
         <ItemList style={{ paddingTop: 0 }}>
 
-            {/* Theme Settings */}
-            <ItemGroup title={t('settingsAppearance.theme')} footer={t('settingsAppearance.themeDescription')}>
-                <ThemeSelectionDropdown
-                    open={openThemeMenu}
-                    onOpenChange={setOpenThemeMenu}
-                    variant="current"
-                    themePreference={themePreference}
-                    themeProfiles={themeProfiles}
-                    onSelectTheme={selectCurrentTheme}
-                />
-                {themePreference === 'adaptive' ? (
-                    <>
-                        <ThemeSelectionDropdown
-                            open={openLightThemeMenu}
-                            onOpenChange={setOpenLightThemeMenu}
-                            variant="slot"
-                            mode="light"
-                            themeProfiles={themeProfiles}
-                            onSelectProfile={(profileId) => selectThemeProfileForMode('light', profileId)}
-                        />
-                        <ThemeSelectionDropdown
-                            open={openDarkThemeMenu}
-                            onOpenChange={setOpenDarkThemeMenu}
-                            variant="slot"
-                            mode="dark"
-                            themeProfiles={themeProfiles}
-                            onSelectProfile={(profileId) => selectThemeProfileForMode('dark', profileId)}
-                        />
-                    </>
-                ) : null}
+            {/* Theme Settings: the store is the one place that changes the theme and its mode. */}
+            <ItemGroup title={t('settingsAppearance.theme')}>
                 <Item
                     testID="settings-appearance-themeProfiles"
                     title={t('settingsAppearance.themeProfiles.title')}
-                    subtitle={t('settingsAppearance.themeProfiles.storeSubtitle')}
                     icon={<Icon name="palette" size={29} color={theme.colors.accent.indigo} />}
-                    detail={themeNamesInUse}
+                    detail={themeInUse}
                     onPress={() => router.push('/settings/appearance/themes')}
                 />
             </ItemGroup>
