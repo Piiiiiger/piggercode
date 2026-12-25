@@ -1,15 +1,9 @@
-import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { randomUUID } from 'node:crypto';
 
 import { fetchMessagesSince, fetchSessionV2 } from '../../sessions';
 import { decryptLegacyBase64, encryptLegacyBase64 } from '../../messageCrypto';
 import { sleep } from '../../timing';
 import { enqueuePendingQueueV2 } from '../../pendingQueueV2';
-import { createUserScopedSocketCollector } from '../../socketClient';
-import { enrichCapabilityProbeError } from '../harness/capabilityProbeFailure';
-import { invokeRpcAcrossMachineIds, resolveMachineIdsFromSettings } from './runtimeHelpers';
-
-type CapabilityRpcMethod = typeof RPC_METHODS.CAPABILITIES_INVOKE | typeof RPC_METHODS.CAPABILITIES_DETECT;
 
 export async function waitForSessionActive(params: {
   baseUrl: string;
@@ -24,93 +18,6 @@ export async function waitForSessionActive(params: {
     await sleep(250);
   }
   throw new Error(`Timed out waiting for session active (${params.sessionId})`);
-}
-
-export async function invokeCapabilitiesMethod(params: {
-  baseUrl: string;
-  token: string;
-  cliHome: string;
-  secret: Uint8Array;
-  rpcMethod: CapabilityRpcMethod;
-  payload: unknown;
-  timeoutMs?: number;
-}): Promise<unknown> {
-  const settingsPath = `${params.cliHome}/settings.json`;
-  const machineIds = await resolveMachineIdsFromSettings({ settingsPath, timeoutMs: 15_000 });
-  if (machineIds.length === 0) {
-    throw new Error(`machineId not found in settings.json (${settingsPath})`);
-  }
-
-  const ui = createUserScopedSocketCollector(params.baseUrl, params.token);
-  ui.connect();
-  const startedConnectAt = Date.now();
-  while (!ui.isConnected() && Date.now() - startedConnectAt < 15_000) {
-    await sleep(50);
-  }
-  if (!ui.isConnected()) {
-    ui.close();
-    throw await enrichCapabilityProbeError({
-      error: new Error('timed out connecting user socket'),
-      cliHome: params.cliHome,
-      context: params.rpcMethod,
-    });
-  }
-
-  try {
-    try {
-      return await invokeRpcAcrossMachineIds({
-        ui,
-        machineIds,
-        method: params.rpcMethod,
-        payload: params.payload,
-        secret: params.secret,
-        timeoutMs: params.timeoutMs ?? 90_000,
-      });
-    } catch (error) {
-      throw await enrichCapabilityProbeError({
-        error,
-        cliHome: params.cliHome,
-        context: params.rpcMethod,
-      });
-    }
-  } finally {
-    ui.close();
-  }
-}
-
-export async function callSessionScopedRpc(params: {
-  baseUrl: string;
-  token: string;
-  sessionId: string;
-  method: string;
-  payload: unknown;
-  secret: Uint8Array;
-  timeoutMs?: number;
-}): Promise<unknown> {
-  const ui = createUserScopedSocketCollector(params.baseUrl, params.token);
-  ui.connect();
-  const startedConnectAt = Date.now();
-  while (!ui.isConnected() && Date.now() - startedConnectAt < 15_000) {
-    await sleep(50);
-  }
-  if (!ui.isConnected()) {
-    ui.close();
-    throw new Error(`timed out connecting user socket for ${params.sessionId}:${params.method}`);
-  }
-
-  try {
-    const encrypted = encryptLegacyBase64(params.payload, params.secret);
-    const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 30_000;
-    const response = await ui.rpcCall<{ ok?: unknown; result?: unknown }>(`${params.sessionId}:${params.method}`, encrypted, timeoutMs);
-    if (!response || typeof response !== 'object' || response.ok !== true) {
-      throw new Error(`session rpc ${params.method} returned non-ok response`);
-    }
-    const resultRaw = response.result;
-    if (typeof resultRaw !== 'string' || resultRaw.length === 0) return null;
-    return decryptLegacyBase64(resultRaw, params.secret);
-  } finally {
-    ui.close();
-  }
 }
 
 export async function enqueueSessionPromptForScenario(params: {

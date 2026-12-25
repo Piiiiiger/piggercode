@@ -5,18 +5,6 @@ import type {
   TerminalAttachmentInfo,
 } from '@/terminal/attachment/terminalAttachmentInfo';
 
-const { spawnSyncMock } = vi.hoisted(() => ({
-  spawnSyncMock: vi.fn(() => ({ status: 0, stdout: '', stderr: '' })),
-}));
-
-vi.mock('node:child_process', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:child_process')>();
-  return {
-    ...actual,
-    spawnSync: spawnSyncMock,
-  };
-});
-
 const isPidSafeHappySessionProcess = vi.fn(async () => true);
 vi.mock('../pidSafety', () => ({
   isPidSafeHappySessionProcess,
@@ -80,17 +68,6 @@ vi.mock('@/integrations/tmux/TmuxUtilities', () => ({
 
 // Keep cold module loading outside the behavior deadline, after mock state is initialized.
 const { createStopSession } = await import('./stopSession');
-
-function withProcessPlatform<T>(platform: NodeJS.Platform, fn: () => Promise<T>): Promise<T> {
-  const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
-  if (!originalPlatformDescriptor?.configurable) {
-    throw new Error('Expected process.platform to be configurable for this test');
-  }
-  Object.defineProperty(process, 'platform', { ...originalPlatformDescriptor, value: platform });
-  return fn().finally(() => {
-    Object.defineProperty(process, 'platform', originalPlatformDescriptor);
-  });
-}
 
 function createBoundAttachment(sessionId: string, attachmentIdRaw: string): BoundTerminalAttachmentInfo {
   const attachmentId = attachmentIdRaw as BoundTerminalAttachmentInfo['attachmentId'];
@@ -218,12 +195,11 @@ describe('createStopSession', () => {
     tmuxExecuteTmuxCommand.mockReset();
     tmuxCtorCalls.length = 0;
 
-    const killDaemonChild = vi.fn();
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true as any);
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(123456789);
 
     const pidToTrackedSession = new Map<number, any>([
-      [111, { startedBy: 'daemon', pid: 111, happySessionId: 'sess-1', childProcess: { kill: killDaemonChild }, processCommandHash: 'h1' }],
+      [111, { startedBy: 'daemon', pid: 111, happySessionId: 'sess-1', processCommandHash: 'h1' }],
       [222, { startedBy: 'terminal', pid: 222, happySessionId: 'sess-1', processCommandHash: 'h2' }],
     ]);
 
@@ -234,8 +210,7 @@ describe('createStopSession', () => {
     const ok = await stop('sess-1');
 
     expect(ok).toEqual({ status: 'stopped' });
-    expect(killDaemonChild).not.toHaveBeenCalled();
-    expect(killSpy).toHaveBeenCalledWith(-111, 'SIGTERM');
+    expect(killSpy).toHaveBeenCalledWith(111, 'SIGTERM');
     expect(killSpy).toHaveBeenCalledWith(222, 'SIGTERM');
     expect(pidToTrackedSession.size).toBe(2);
     expect(pidToTrackedSession.has(111)).toBe(true);
@@ -245,63 +220,21 @@ describe('createStopSession', () => {
     nowSpy.mockRestore();
   });
 
-  it('keeps tracked daemon sessions when falling back to child-process SIGTERM', async () => {
+  it('keeps tracking a session whose process could not be signalled', async () => {
     const { createStopSession } = await import('./stopSession');
 
     tmuxKillWindow.mockReset();
     tmuxExecuteTmuxCommand.mockReset();
     tmuxCtorCalls.length = 0;
 
-    const killDaemonChild = vi.fn();
-    const killSpy = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
-      if (typeof pid === 'number' && pid < 0) {
-        throw new Error('no process group');
-      }
-      return true as any;
-    });
-
-    const pidToTrackedSession = new Map<number, any>([
-      [111, { startedBy: 'daemon', pid: 111, happySessionId: 'sess-1', childProcess: { kill: killDaemonChild }, processCommandHash: 'h1' }],
-      [222, { startedBy: 'terminal', pid: 222, happySessionId: 'sess-1', processCommandHash: 'h2' }],
-    ]);
-
-    const stop = createStopSession({
-      pidToTrackedSession,
-      waitForTrackedRunnersExit: vi.fn(async () => true),
-    });
-    const ok = await stop('sess-1');
-
-    expect(ok).toEqual({ status: 'stopped' });
-    expect(killSpy).toHaveBeenCalledWith(-111, 'SIGTERM');
-    expect(killDaemonChild).toHaveBeenCalledWith('SIGTERM');
-    expect(killSpy).toHaveBeenCalledWith(222, 'SIGTERM');
-    expect(pidToTrackedSession.size).toBe(2);
-    expect(pidToTrackedSession.has(111)).toBe(true);
-    expect(pidToTrackedSession.has(222)).toBe(true);
-  });
-
-  it('keeps daemon-owned tracking when both process-group and child-process termination fail', async () => {
-    const { createStopSession } = await import('./stopSession');
-
-    tmuxKillWindow.mockReset();
-    tmuxExecuteTmuxCommand.mockReset();
-    tmuxCtorCalls.length = 0;
-
-    const killDaemonChild = vi.fn(() => {
-      throw new Error('child kill failed');
-    });
-    const killSpy = vi.spyOn(process, 'kill').mockImplementation((pid) => {
-      if (typeof pid === 'number' && pid < 0) {
-        throw new Error('no process group');
-      }
-      return true as any;
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw new Error('operation not permitted');
     });
 
     const trackedSession = {
       startedBy: 'daemon',
       pid: 111,
       happySessionId: 'sess-1',
-      childProcess: { kill: killDaemonChild },
       processCommandHash: 'h1',
     };
     const pidToTrackedSession = new Map<number, any>([
@@ -312,8 +245,7 @@ describe('createStopSession', () => {
     const ok = await stop('sess-1');
 
     expect(ok).toEqual({ status: 'incomplete', reason: 'runner_signal_incomplete' });
-    expect(killSpy).toHaveBeenCalledWith(-111, 'SIGTERM');
-    expect(killDaemonChild).toHaveBeenCalledWith('SIGTERM');
+    expect(killSpy).toHaveBeenCalledWith(111, 'SIGTERM');
     expect(pidToTrackedSession.get(111)).toBe(trackedSession);
   });
 
@@ -391,9 +323,6 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
           evaluateLiveness: vi.fn(),
           dispose,
         } as any,
@@ -503,9 +432,6 @@ describe('createStopSession', () => {
     });
     const adapter = {
       kind: 'zellij',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
       evaluateLiveness: vi.fn(),
       dispose,
     } as any;
@@ -731,9 +657,6 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
           evaluateLiveness: vi.fn(),
           dispose,
         } as any,
@@ -872,9 +795,6 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
           evaluateLiveness: vi.fn(),
           dispose,
         } as any,
@@ -1039,10 +959,7 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
-          evaluateLiveness: vi.fn(async () => ({ paneAlive: true, observedAt: 1 })),
+          evaluateLiveness: vi.fn(async () => 'alive' as const),
           dispose: vi.fn(async () => { throw new Error('destroy failed'); }),
         } as any,
       },
@@ -1090,9 +1007,6 @@ describe('createStopSession', () => {
     const disposePending = new Promise<void>((resolve) => { releaseDispose = resolve; });
     const adapter = {
       kind: 'zellij',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
       evaluateLiveness: vi.fn(),
       dispose: vi.fn(async () => await disposePending),
     } as any;
@@ -1160,9 +1074,6 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
           evaluateLiveness: vi.fn(),
           dispose,
         } as any,
@@ -1203,9 +1114,6 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
           evaluateLiveness: vi.fn(),
           dispose,
         } as any,
@@ -1251,9 +1159,6 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
           evaluateLiveness: vi.fn(),
           dispose: vi.fn(async () => undefined),
         } as any,
@@ -1304,10 +1209,7 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
-          evaluateLiveness: vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 1 })),
+          evaluateLiveness: vi.fn(async () => 'dead' as const),
           dispose,
         } as any,
       },
@@ -1354,10 +1256,7 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         zellij: {
           kind: 'zellij',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
-          evaluateLiveness: vi.fn(async () => ({ paneAlive: true, observedAt: 1 })),
+          evaluateLiveness: vi.fn(async () => 'alive' as const),
           dispose,
         } as any,
       },
@@ -1429,10 +1328,7 @@ describe('createStopSession', () => {
       terminalHostAdapters: {
         tmux: {
           kind: 'tmux',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
-          evaluateLiveness: vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 1 })),
+          evaluateLiveness: vi.fn(async () => 'dead' as const),
           dispose,
         } as any,
       },
@@ -1542,102 +1438,5 @@ describe('createStopSession', () => {
     expect(pidToTrackedSession.get(555)?.stopRequestedAtMs).toBeUndefined();
 
     nowSpy.mockRestore();
-  });
-
-  it('refuses Windows daemon-child tree kill when PID safety does not match the tracked command hash', async () => {
-    await withProcessPlatform('win32', async () => {
-      vi.resetModules();
-      spawnSyncMock.mockReset();
-      isPidSafeHappySessionProcess.mockReset();
-      isPidSafeHappySessionProcess.mockResolvedValueOnce(false);
-      const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
-        throw new Error('process.kill should not run for Windows daemon children');
-      });
-
-      const { createStopSession } = await import('./stopSession');
-      const childKill = vi.fn();
-      const pidToTrackedSession = new Map<number, any>([
-        [
-          777,
-          {
-            startedBy: 'daemon',
-            pid: 777,
-            happySessionId: 'sess-win',
-            childProcess: {
-              pid: 777,
-              exitCode: null,
-              signalCode: null,
-              kill: childKill,
-            },
-            processCommandHash: 'expected-hash',
-          },
-        ],
-      ]);
-
-      const stop = createStopSession({ pidToTrackedSession });
-      const ok = await stop('sess-win');
-
-      expect(ok).toEqual({ status: 'incomplete', reason: 'runner_signal_incomplete' });
-      expect(isPidSafeHappySessionProcess).toHaveBeenCalledWith({
-        pid: 777,
-        expectedProcessCommandHash: 'expected-hash',
-      });
-      expect(spawnSyncMock).not.toHaveBeenCalled();
-      expect(childKill).not.toHaveBeenCalled();
-      expect(killSpy).not.toHaveBeenCalled();
-      killSpy.mockRestore();
-    });
-  });
-
-  it('uses Windows taskkill for a verified daemon-child process tree', async () => {
-    await withProcessPlatform('win32', async () => {
-      vi.resetModules();
-      spawnSyncMock.mockReset();
-      isPidSafeHappySessionProcess.mockReset();
-      spawnSyncMock.mockReturnValueOnce({ status: 0, stdout: '', stderr: '' });
-      isPidSafeHappySessionProcess.mockResolvedValueOnce(true);
-      const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
-        throw new Error('process.kill should not run for Windows daemon children');
-      });
-
-      const { createStopSession } = await import('./stopSession');
-      const childKill = vi.fn();
-      const pidToTrackedSession = new Map<number, any>([
-        [
-          778,
-          {
-            startedBy: 'daemon',
-            pid: 778,
-            happySessionId: 'sess-win',
-            childProcess: {
-              pid: 778,
-              exitCode: null,
-              signalCode: null,
-              kill: childKill,
-            },
-            processCommandHash: 'expected-hash',
-          },
-        ],
-      ]);
-
-      const stop = createStopSession({
-        pidToTrackedSession,
-        waitForTrackedRunnersExit: vi.fn(async () => true),
-      });
-      const ok = await stop('sess-win');
-
-      expect(ok).toEqual({ status: 'stopped' });
-      expect(isPidSafeHappySessionProcess).toHaveBeenCalledWith({
-        pid: 778,
-        expectedProcessCommandHash: 'expected-hash',
-      });
-      expect(spawnSyncMock).toHaveBeenCalledWith('taskkill', ['/F', '/T', '/PID', '778'], expect.objectContaining({
-        stdio: 'ignore',
-        windowsHide: true,
-      }));
-      expect(childKill).not.toHaveBeenCalled();
-      expect(killSpy).not.toHaveBeenCalled();
-      killSpy.mockRestore();
-    });
   });
 });

@@ -1,3 +1,7 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Metadata } from '@/api/types';
@@ -21,17 +25,9 @@ type ApplyClaudeSharedGroupGenerationApplication = NonNullable<
   ConnectedServiceCredentialLifecycleDescriptor['applySharedGenerationApplication']
 >;
 
-const { spawnChildProcess } = vi.hoisted(() => ({
-  spawnChildProcess: vi.fn(() => ({
-    pid: 4343,
-    unref: vi.fn(),
-    on: vi.fn(),
-  })),
-}));
-
-vi.mock('node:child_process', async (importOriginal) => ({
-  ...await importOriginal<typeof import('node:child_process')>(),
-  spawn: spawnChildProcess,
+// tmux is the boundary every session starts through: it answers with the pid of the runner in the new window.
+const { launchRunner } = vi.hoisted(() => ({
+  launchRunner: vi.fn((_commandTokens: readonly string[]) => ({ pid: 4242 })),
 }));
 
 const automationCredentials = {
@@ -62,6 +58,23 @@ async function waitForCondition(
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
   throw new Error(message);
+}
+
+/** Gives this machine a Claude conversation with a transcript: an id Claude has written nothing for is not gated. */
+async function withClaudeTranscript(vendorResumeId: string, run: () => Promise<void>): Promise<void> {
+  const claudeConfigDir = await mkdtemp(join(tmpdir(), 'piggercode-automation-claude-'));
+  const previousClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = claudeConfigDir;
+  try {
+    const { getProjectPath } = await import('@/backends/claude/utils/path');
+    const projectDir = getProjectPath('/tmp/project', claudeConfigDir);
+    await mkdir(projectDir, { recursive: true });
+    await writeFile(join(projectDir, `${vendorResumeId}.jsonl`), '');
+    await run();
+  } finally {
+    restoreProcessEnvValue('CLAUDE_CONFIG_DIR', previousClaudeConfigDir);
+    await rm(claudeConfigDir, { recursive: true, force: true });
+  }
 }
 
 function createDeferred<T>(): {
@@ -211,7 +224,6 @@ const harness = vi.hoisted(() => {
         }
       };
     }),
-    onPendingSessionActivationHint: vi.fn(() => () => {}),
     onConnectedServicesProjectionChange: vi.fn((listener: typeof connectedServicesProjectionChangeListeners[number]) => {
       connectedServicesProjectionChangeListeners.push(listener);
       return () => {
@@ -315,10 +327,14 @@ const harness = vi.hoisted(() => {
   };
 });
 
-// Every Codex launch runs on a PiggerCode account (never the machine's own CLI login); these name an API-key one.
+// Every Codex or Claude launch runs on a PiggerCode account (never the machine's own CLI login); these name API-key ones.
 const CODEX_API_KEY_ACCOUNT = {
   v: 1,
   bindingsByServiceId: { openai: { source: 'connected', selection: 'profile', profileId: 'key-1' } },
+} as const;
+const CLAUDE_API_KEY_ACCOUNT = {
+  v: 1,
+  bindingsByServiceId: { anthropic: { source: 'connected', selection: 'profile', profileId: 'key-1' } },
 } as const;
 
 vi.mock('@/api/api', () => ({
@@ -330,6 +346,12 @@ vi.mock('@/api/api', () => ({
       getAccountEncryptionMode: harness.getAccountEncryptionMode,
       getConnectedServiceCredentialPlain: harness.getConnectedServiceCredentialPlain,
       getConnectedServiceCredentialSealed: harness.getConnectedServiceCredentialSealed,
+      listConnectedServiceProfiles: async ({ serviceId }: Readonly<{ serviceId: string }>) => ({
+        serviceId,
+        profiles: serviceId === 'openai' || serviceId === 'anthropic'
+          ? [{ profileId: 'key-1', status: 'connected' as const, kind: 'token' as const }]
+          : [],
+      }),
     })),
   },
   isMachineContentPublicKeyMismatchError: vi.fn(() => false),
@@ -433,11 +455,6 @@ vi.mock('@/utils/spawnHappyCLI', () => ({
   })),
   pruneHappyCliRunnerSnapshots: vi.fn(),
   resolveHappyCliSubprocessRuntimeDecision: vi.fn(() => null),
-  spawnHappyCLI: vi.fn(() => ({
-    pid: 4242,
-    unref: vi.fn(),
-    on: vi.fn(),
-  })),
 }));
 
 vi.mock('@/backends/claude/connectedServices/verifyClaudeSharedGroupGenerationApplication', () => ({
@@ -539,6 +556,9 @@ vi.mock('@/settings/accountSettings/refreshAccountSettingsForMinimumVersion', ()
 vi.mock('./controlClient', () => ({
   cleanupDaemonState: vi.fn(async () => {}),
   isDaemonRunningCurrentlyInstalledHappyVersion: vi.fn(async () => false),
+  requestDaemonAgyLaunchAccount: vi.fn(async () => null),
+  sendDaemonAgyAccountSession: vi.fn(async () => null),
+  notifyDaemonAgyAccountUsage: vi.fn(async () => undefined),
   resolveDaemonSpawnSessionByNonce: vi.fn(async () => null),
   stopDaemon: vi.fn(async () => {}),
 }));
@@ -575,10 +595,6 @@ vi.mock('./sessions/onChildExited', () => ({
   createOnChildExited: vi.fn(() => vi.fn()),
 }));
 
-vi.mock('./sessions/visibleConsoleSpawnWaiter', () => ({
-  waitForVisibleConsoleSessionWebhook: vi.fn(async () => null),
-}));
-
 vi.mock('./sessions/isSessionRunnerActive', () => {
   const isSessionRunnerActive = vi.fn(async () => false);
   return {
@@ -611,14 +627,24 @@ vi.mock('@/projectPath', async (importOriginal) => ({
   projectPath: vi.fn(() => '/tmp/project'),
 }));
 
-vi.mock('@/integrations/tmux', () => ({
-  selectPreferredTmuxSessionName: vi.fn(),
-  TmuxUtilities: {},
-  isTmuxAvailable: vi.fn(() => false),
+vi.mock('@/integrations/tmux', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/integrations/tmux')>(),
+  isTmuxAvailable: vi.fn(async () => true),
+  TmuxUtilities: class {
+    async spawnInTmux(commandTokens: readonly string[], options: Readonly<{ sessionName: string; windowName: string }>) {
+      const { pid } = launchRunner(commandTokens);
+      const { sessionName, windowName } = options;
+      return { success: true as const, pid, sessionName, sessionId: `${sessionName}:${windowName}`, windowName, windowId: '@1' };
+    }
+    async killWindow() {
+      return true;
+    }
+  },
 }));
 
-vi.mock('@/terminal/runtime/terminalConfig', () => ({
-  resolveTerminalRequestFromSpawnOptions: vi.fn(() => ({ requested: null })),
+vi.mock('@/terminal/attachment/terminalAttachmentInfo', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/terminal/attachment/terminalAttachmentInfo')>(),
+  writeTerminalAttachmentInfo: vi.fn(async (input: Readonly<Record<string, unknown>>) => ({ version: 2, updatedAt: 1, ...input })),
 }));
 
 vi.mock('@/terminal/runtime/envVarSanitization', () => ({
@@ -632,19 +658,6 @@ vi.mock('./machine/metadata', () => ({
 
 vi.mock('./lifecycle/shutdown', () => ({
   createDaemonShutdownController: harness.createDaemonShutdownController,
-}));
-
-vi.mock('./platform/tmux/spawnConfig', () => ({
-  buildTmuxSpawnConfig: vi.fn(),
-  buildTmuxWindowEnv: vi.fn(),
-}));
-
-vi.mock('./platform/windows/windowsSessionConsoleMode', () => ({
-  resolveWindowsRemoteSessionConsoleMode: vi.fn(),
-}));
-
-vi.mock('./platform/windows/spawnHappyCliVisibleConsole', () => ({
-  startHappySessionInVisibleWindowsConsole: vi.fn(),
 }));
 
 vi.mock('./sessionSpawnArgs', () => ({
@@ -792,17 +805,6 @@ vi.mock('@/machines/transfer/directPeerTransport', () => ({
     stop: vi.fn(async () => {}),
   })),
 }));
-
-const CLAUDE_CONNECTED_BINDINGS = {
-  v: 1,
-  bindingsByServiceId: {
-    'claude-subscription': {
-      source: 'connected',
-      selection: 'profile',
-      profileId: 'claude-primary',
-    },
-  },
-} as const;
 
 function sharedClaudeAccountSettingsSnapshot(): Record<string, unknown> {
   return {
@@ -966,7 +968,7 @@ describe('startDaemon automation wiring (integration)', () => {
     return { run, spawnSession: handlers.spawnSession };
   }
 
-  it('fails closed before child launch when connected-service resume reachability is unavailable', async () => {
+  it('fails closed before child launch when connected-service resume reachability is unavailable', () => withClaudeTranscript('claude-missing-resume', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     harness.setAutoShutdownAfterAutomationStart(false);
     harness.setActiveAccountSettingsSnapshot(sharedClaudeAccountSettingsSnapshot());
@@ -1003,7 +1005,7 @@ describe('startDaemon automation wiring (integration)', () => {
         directory: '/tmp/project',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         resume: 'claude-missing-resume',
-        connectedServices: CLAUDE_CONNECTED_BINDINGS,
+        connectedServices: CLAUDE_API_KEY_ACCOUNT,
       });
 
       expect(result).toEqual(expect.objectContaining({
@@ -1025,9 +1027,9 @@ describe('startDaemon automation wiring (integration)', () => {
     } finally {
       exitSpy.mockRestore();
     }
-  });
+  }));
 
-  it('continues to child launch when connected-service resume reachability resolves', async () => {
+  it('continues to child launch when connected-service resume reachability resolves', () => withClaudeTranscript('claude-reachable-resume', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     harness.setAutoShutdownAfterAutomationStart(false);
     harness.setActiveAccountSettingsSnapshot(sharedClaudeAccountSettingsSnapshot());
@@ -1036,7 +1038,6 @@ describe('startDaemon automation wiring (integration)', () => {
       const { resolveConnectedServiceAuthForSpawn } = await import('./connectedServices/resolveConnectedServiceAuthForSpawn');
       const { shouldResolveConnectedServiceAuthForSpawn } = await import('./connectedServices/shouldResolveConnectedServiceAuthForSpawn');
       const { buildHappySessionControlArgs } = await import('./sessionSpawnArgs');
-      const { spawnHappyCLI } = await import('@/utils/spawnHappyCLI');
       const { waitForSessionWebhook } = await import('./spawn/waitForSessionWebhook');
       const { resolveCatalogAgentId } = await import('@/backends/catalog');
 
@@ -1052,7 +1053,7 @@ describe('startDaemon automation wiring (integration)', () => {
         env: { CLAUDE_CONFIG_DIR: '/tmp/materialized/claude/claude-config' },
         cleanupOnFailure: null,
         cleanupOnExit: null,
-        connectedServicesBindings: CLAUDE_CONNECTED_BINDINGS,
+        connectedServicesBindings: CLAUDE_API_KEY_ACCOUNT,
         runtimeAccountIdentitySelections: [],
         releaseNativeCredentialLaunchHolds: () => {},
       });
@@ -1063,7 +1064,7 @@ describe('startDaemon automation wiring (integration)', () => {
         directory: '/tmp/project',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         resume: 'claude-reachable-resume',
-        connectedServices: CLAUDE_CONNECTED_BINDINGS,
+        connectedServices: CLAUDE_API_KEY_ACCOUNT,
       });
 
       expect(resolveConnectedServiceAuthForSpawn).toHaveBeenCalledWith(expect.objectContaining({
@@ -1074,16 +1075,16 @@ describe('startDaemon automation wiring (integration)', () => {
         resume: 'claude-reachable-resume',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
       }));
-      expect(vi.mocked(spawnHappyCLI).mock.calls.length + spawnChildProcess.mock.calls.length).toBe(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
 
       harness.requestShutdown('happier-cli');
       await run;
     } finally {
       exitSpy.mockRestore();
     }
-  });
+  }));
 
-  it('gates runtime-snapshot replayed vendor resume ids before child launch', async () => {
+  it('gates runtime-snapshot replayed vendor resume ids before child launch', () => withClaudeTranscript('claude-snapshot-resume', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     harness.setAutoShutdownAfterAutomationStart(false);
     harness.setActiveAccountSettingsSnapshot(sharedClaudeAccountSettingsSnapshot());
@@ -1104,7 +1105,7 @@ describe('startDaemon automation wiring (integration)', () => {
         ok: true,
         attachPayload: { v: 2, encryptionMode: 'plain', lastObservedMessageSeq: 0 },
         metadata: {
-          connectedServices: CLAUDE_CONNECTED_BINDINGS,
+          connectedServices: CLAUDE_API_KEY_ACCOUNT,
           connectedServiceMaterializationIdentityV1: {
             v: 1,
             id: 'csm_snapshot_replay',
@@ -1131,7 +1132,7 @@ describe('startDaemon automation wiring (integration)', () => {
         directory: '/tmp/project',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         existingSessionId: 'sess-existing',
-        connectedServices: CLAUDE_CONNECTED_BINDINGS,
+        connectedServices: CLAUDE_API_KEY_ACCOUNT,
       });
 
       expect(resolveConnectedServiceAuthForSpawn).toHaveBeenCalledWith(expect.objectContaining({
@@ -1147,7 +1148,7 @@ describe('startDaemon automation wiring (integration)', () => {
     } finally {
       exitSpy.mockRestore();
     }
-  });
+  }));
 
   it('checks same-version daemon compatibility after auth resolves the current machine id', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
@@ -1210,7 +1211,6 @@ describe('startDaemon automation wiring (integration)', () => {
         machineId: 'machine-rotated',
         caller: 'startDaemon',
         daemonState: expect.objectContaining({
-          daemonPendingSessionActivationSupported: true,
         }),
       }));
       expect(writeDaemonState).toHaveBeenCalledWith(expect.objectContaining({
@@ -2175,8 +2175,6 @@ describe('startDaemon automation wiring (integration)', () => {
     };
     let run: Promise<void> | null = null;
     let app: Awaited<ReturnType<typeof createCapturedDaemonControlApp>> | null = null;
-    let providerInputWait: Promise<void> | null = null;
-    const fenceController = new AbortController();
     harness.setAutoShutdownAfterAutomationStart(false);
 
     const providerProof = () => ({
@@ -2208,10 +2206,6 @@ describe('startDaemon automation wiring (integration)', () => {
 
     try {
       const webhook = await installActualDaemonClaudeReadinessWebhook(pid);
-      const { ClaudeConnectedServiceAuthGroupRequestFence } = await import(
-        '@/backends/claude/connectedServices/claudeConnectedServiceAuthGroupRequestFence'
-      );
-      const providerInputFence = new ClaudeConnectedServiceAuthGroupRequestFence();
       const catalog = await import('@/backends/catalog');
       vi.spyOn(catalog, 'resolveConnectedServiceGenerationApplicationScope').mockResolvedValue({
         status: 'supported',
@@ -2270,7 +2264,6 @@ describe('startDaemon automation wiring (integration)', () => {
       vi.mocked(callSessionRpc).mockReset().mockImplementation(async ({ request }) => {
         const truth = (request as { authGeneration?: unknown }).authGeneration;
         deliveredTruth.push(truth);
-        providerInputFence.applyCurrentTruth(truth as Parameters<typeof providerInputFence.applyCurrentTruth>[0]);
         return { ok: true, appliedVia: 'current_truth_fence' };
       });
       const switchModule = await import(
@@ -2341,17 +2334,6 @@ describe('startDaemon automation wiring (integration)', () => {
       expect(baselineRegisterCallCount).toBeGreaterThan(0);
       deliveredTruth.splice(0, deliveredTruth.length);
       staleApplySpy.mockClear();
-
-      providerInputFence.applyCurrentTruth({
-        kind: 'current_auth_group_unavailable',
-        groupId: 'replacement',
-        unavailableReason: 'group_missing',
-      });
-      let providerInputReleased = false;
-      providerInputWait = providerInputFence.waitUntilAvailable(fenceController.signal).then(
-        () => { providerInputReleased = true; },
-        () => undefined,
-      );
 
       currentGroup = { ...currentGroup, activeProfileId: 'claude-backup', generation: 268 };
       providerSurface = {
@@ -2433,7 +2415,6 @@ describe('startDaemon automation wiring (integration)', () => {
         groupId: 'replacement',
         unavailableReason: 'group_missing',
       }]);
-      expect(providerInputReleased).toBe(false);
       expect(registerTargetSpy.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({
         pid: replacementPid,
         sessionId,
@@ -2470,8 +2451,6 @@ describe('startDaemon automation wiring (integration)', () => {
       expect(runtimeRegistry!.listTargets().some((target) => target.sessionId === sessionId)).toBe(false);
     } finally {
       proofGate.resolve();
-      fenceController.abort();
-      if (providerInputWait) await providerInputWait.catch(() => undefined);
       if (app) await app.close();
       harness.requestShutdown('happier-cli');
       if (run) await run;
@@ -2599,8 +2578,6 @@ describe('startDaemon automation wiring (integration)', () => {
     let passiveDaemonReplacementCount = 0;
     let daemonRuntimeRegistryCount = 0;
     let daemonTrackedSessionsByPid: Map<number, TrackedSession> | null = null;
-    let replacementProviderInputAbortController: AbortController | null = null;
-    let replacementProviderInputWait: Promise<void> | null = null;
     let run: Promise<void> | null = null;
     const webhookModule = await import('./sessions/onHappySessionWebhook');
     vi.mocked(webhookModule.createOnHappySessionWebhook).mockImplementation((params) => {
@@ -2836,27 +2813,7 @@ describe('startDaemon automation wiring (integration)', () => {
         activeAt: 1,
         metadata: null,
       }) as never);
-      const { ClaudeConnectedServiceAuthGroupRequestFence } = await import(
-        '@/backends/claude/connectedServices/claudeConnectedServiceAuthGroupRequestFence'
-      );
-      const providerInputFence = new ClaudeConnectedServiceAuthGroupRequestFence();
-      vi.mocked(callSessionRpc).mockImplementation(async ({ request }) => {
-        const truth = (request as { authGeneration?: unknown }).authGeneration;
-        if (
-          typeof truth === 'object'
-          && truth !== null
-          && (truth as { kind?: unknown }).kind === 'current_auth_group_available'
-          && (truth as { groupId?: unknown }).groupId === 'team'
-          && (truth as { generation?: unknown }).generation === 268
-          && (truth as { credentialRevision?: unknown }).credentialRevision === desiredRevision
-        ) {
-          providerInputFence.applyCurrentTruth(
-            truth as Parameters<typeof providerInputFence.applyCurrentTruth>[0],
-          );
-        }
-        return { ok: true, appliedVia: 'current_truth_fence' };
-      });
-      const { spawnHappyCLI } = await import('@/utils/spawnHappyCLI');
+      vi.mocked(callSessionRpc).mockImplementation(async () => ({ ok: true, appliedVia: 'current_truth_fence' }));
       const { ConnectedServiceRefreshCoordinator } = await import(
         './connectedServices/refresh/ConnectedServiceRefreshCoordinator'
       );
@@ -2970,7 +2927,7 @@ describe('startDaemon automation wiring (integration)', () => {
       applySharedGenerationApplication.mockClear();
       directApplySpy.mockClear();
       harness.writeAccountChangesCursor.mockClear();
-      vi.mocked(spawnHappyCLI).mockClear();
+      launchRunner.mockClear();
       killSpy.mockClear();
 
       currentGroup = {
@@ -2989,7 +2946,7 @@ describe('startDaemon automation wiring (integration)', () => {
       expect(harness.writeAccountChangesCursor).toHaveBeenCalledWith('account-f092', 268);
       expect(directApplySpy).not.toHaveBeenCalled();
       expect(callSessionRpc).not.toHaveBeenCalled();
-      expect(vi.mocked(spawnHappyCLI)).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
       expect(killSpy).not.toHaveBeenCalled();
       expect(runtimeRegistry!.listTargets().map((target) => target.pid)).toEqual([
         directPid,
@@ -3056,7 +3013,7 @@ describe('startDaemon automation wiring (integration)', () => {
       ]);
       expect(applySharedGenerationApplication).toHaveBeenCalledOnce();
       expect(vi.mocked(callSessionRpc)).toHaveBeenCalledTimes(3);
-      expect(vi.mocked(spawnHappyCLI)).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
       expect(killSpy).not.toHaveBeenCalled();
       expect(providerSurface).toEqual({
         profileId: 'claude-backup',
@@ -3073,21 +3030,6 @@ describe('startDaemon automation wiring (integration)', () => {
         && (input.request as { authGeneration?: { generation?: unknown; credentialRevision?: unknown } }).authGeneration?.generation === 268
         && (input.request as { authGeneration?: { generation?: unknown; credentialRevision?: unknown } }).authGeneration?.credentialRevision === desiredRevision
       ))).toBe(true);
-      providerInputFence.applyCurrentTruth({
-        kind: 'current_auth_group_unavailable',
-        groupId: 'team',
-        unavailableReason: 'group_missing',
-      });
-      replacementProviderInputAbortController = new AbortController();
-      let replacementProviderInputReleased = false;
-      replacementProviderInputWait = providerInputFence.waitUntilAvailable(
-        replacementProviderInputAbortController.signal,
-      ).then(() => {
-        replacementProviderInputReleased = true;
-      });
-      await Promise.resolve();
-      expect(replacementProviderInputReleased).toBe(false);
-
       const firstDaemonRuntimeRegistry = runtimeRegistry;
       harness.requestShutdown('happier-cli');
       await run;
@@ -3096,7 +3038,7 @@ describe('startDaemon automation wiring (integration)', () => {
       directApplySpy.mockClear();
       vi.mocked(callSessionRpc).mockClear();
       harness.writeAccountChangesCursor.mockClear();
-      vi.mocked(spawnHappyCLI).mockClear();
+      launchRunner.mockClear();
       killSpy.mockClear();
 
       const replacementApiMachine = new ApiMachineClient(
@@ -3139,12 +3081,11 @@ describe('startDaemon automation wiring (integration)', () => {
         connectedServiceCredentialRevisionsV1: generation268Profile.connectedServiceCredentialRevisionsV1,
       };
       await replacementProjectionOwner.notifyConnectedServicesProjectionChange(replacementProjection);
-      expect(replacementProviderInputReleased).toBe(false);
       expect(applySharedGenerationApplication).not.toHaveBeenCalled();
       expect(directApplySpy).not.toHaveBeenCalled();
       expect(callSessionRpc).not.toHaveBeenCalled();
       expect(harness.writeAccountChangesCursor).not.toHaveBeenCalled();
-      expect(vi.mocked(spawnHappyCLI)).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
       expect(killSpy).not.toHaveBeenCalled();
       const survivingTrackedSession = createDaemonGroupBoundClaudeTrackedSession(stableClaudePids[0]);
       const replacementTrackedSessionsByPid = daemonTrackedSessionsByPid as Map<number, TrackedSession> | null;
@@ -3183,10 +3124,9 @@ describe('startDaemon automation wiring (integration)', () => {
         }),
       ]);
       await waitForCondition(
-        () => replacementProviderInputReleased,
-        'Expected the surviving runner provider-input fence to reopen from exact current truth',
+        () => vi.mocked(callSessionRpc).mock.calls.length > 0,
+        'Expected the surviving runner to get the exact current truth',
       );
-      await replacementProviderInputWait;
 
       expect(runtimeRegistry!.listTargets()).toEqual([
         expect.objectContaining({
@@ -3218,7 +3158,6 @@ describe('startDaemon automation wiring (integration)', () => {
           },
         },
       }));
-      expect(replacementProviderInputReleased).toBe(true);
       runtimeRegistry!.registerTarget(claudeRuntimeInput(stableClaudePids[0], 0, {
         profileId: 'claude-backup',
         generation: 268,
@@ -3227,12 +3166,10 @@ describe('startDaemon automation wiring (integration)', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(callSessionRpc).toHaveBeenCalledOnce();
       expect(harness.writeAccountChangesCursor).not.toHaveBeenCalled();
-      expect(vi.mocked(spawnHappyCLI)).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
       expect(killSpy).not.toHaveBeenCalled();
       expect(passiveDaemonReplacementCount).toBe(1);
     } finally {
-      replacementProviderInputAbortController?.abort();
-      if (replacementProviderInputWait) await replacementProviderInputWait.catch(() => undefined);
       harness.requestShutdown('happier-cli');
       if (run) await run;
       exitSpy.mockRestore();

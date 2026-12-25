@@ -120,7 +120,6 @@ describe('requestConnectedServiceSessionRestartSignal', () => {
 
     await expect(requestConnectedServiceSessionRestartSignal({
       pid: 123,
-      processGroupPid: 456,
       delayMs: 0,
       onSignalFailure: () => {},
       nowMs: () => 10_000,
@@ -137,7 +136,7 @@ describe('requestConnectedServiceSessionRestartSignal', () => {
       },
     })).resolves.toEqual({ status: 'requested' });
 
-    expect(kill).toHaveBeenCalledWith(-456, 'SIGTERM');
+    expect(kill).toHaveBeenCalledWith(123, 'SIGTERM');
     expect(records).toEqual([{
       type: 'connected_service_daemon_restart',
       trigger: 'manual_switch',
@@ -150,7 +149,6 @@ describe('requestConnectedServiceSessionRestartSignal', () => {
       generation: null,
       reason: 'manual',
       pid: 123,
-      processGroupPid: 456,
       delayMs: 0,
       atMs: 10_000,
     }]);
@@ -337,40 +335,6 @@ describe('requestConnectedServiceSessionRestartSignal', () => {
         pid: 123,
       }),
     ]);
-  });
-
-  it('prefers signaling the daemon-spawned process group before falling back to the child pid', async () => {
-    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
-
-    await expect(requestConnectedServiceSessionRestartSignal({
-      pid: 123,
-      processGroupPid: 456,
-      delayMs: 0,
-      onSignalFailure: () => {},
-    })).resolves.toEqual({ status: 'requested' });
-
-    expect(kill).toHaveBeenCalledTimes(1);
-    expect(kill).toHaveBeenCalledWith(-456, 'SIGTERM');
-  });
-
-  it('falls back to the child pid when process-group signaling is unavailable', async () => {
-    const error = new Error('group missing');
-    const kill = vi.spyOn(process, 'kill').mockImplementation((pid) => {
-      if (pid === -456) throw error;
-      return true;
-    });
-    const onSignalFailure = vi.fn();
-
-    await expect(requestConnectedServiceSessionRestartSignal({
-      pid: 123,
-      processGroupPid: 456,
-      delayMs: 0,
-      onSignalFailure,
-    })).resolves.toEqual({ status: 'requested' });
-
-    expect(kill).toHaveBeenNthCalledWith(1, -456, 'SIGTERM');
-    expect(kill).toHaveBeenNthCalledWith(2, 123, 'SIGTERM');
-    expect(onSignalFailure).not.toHaveBeenCalled();
   });
 
   it('skips a delayed signal when the session no longer owns the pid', async () => {

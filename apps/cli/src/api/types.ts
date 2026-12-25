@@ -328,7 +328,7 @@ export const MachineMetadataSchema = z.object({
   happyLibDir: z.string(),
   daemonTerminalSessionAttachSupported: z.boolean().optional(),
   daemonSessionGoalControlsSupported: z.boolean().optional(),
-  /** The daemon starts 「终端」 sessions (`SpawnSessionOptions.nativeTerminal`); older daemons would start a chat. */
+  /** The daemon starts 「终端」 sessions. A daemon that does not say so only knows the old chat. */
   daemonNativeTerminalSessionsSupported: z.boolean().optional(),
   /** `false` on a computer connected through the desktop app: it never runs agent sessions (`daemon/agentHosting.ts`). */
   agentsHosted: z.boolean().optional(),
@@ -368,7 +368,6 @@ export const DaemonStateSchema = z.object({
   httpPort: z.number().optional(),
   startedAt: z.number().optional(),
   startedWithCliVersion: z.string().optional(),
-  daemonPendingSessionActivationSupported: z.boolean().optional(),
   shutdownRequestedAt: z.number().optional(),
   shutdownSource:
     z.union([

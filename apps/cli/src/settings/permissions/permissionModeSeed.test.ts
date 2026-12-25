@@ -1,69 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { buildBackendTargetKey } from '@piggercode/protocol';
 
-import { resolvePermissionModeSeedForAgentStart } from './permissionModeSeed';
+import { resolveAccountDefaultPermissionModeFromAccountSettings } from './permissionModeSeed';
 
-describe('resolvePermissionModeSeedForAgentStart', () => {
-  it('prefers explicit permission mode over account defaults', () => {
-    const targetKey = buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' });
-    const res = resolvePermissionModeSeedForAgentStart({
-      agentId: 'codex',
-      explicitPermissionMode: 'read-only',
-      inferredPermissionMode: null,
-      accountSettings: { sessionDefaultPermissionModeByTargetKey: { [targetKey]: 'yolo' } },
-    });
-    expect(res).toEqual({ mode: 'read-only', source: 'explicit' });
+function accountDefault(agentId: 'claude' | 'codex', value: string) {
+  const targetKey = buildBackendTargetKey({ kind: 'builtInAgent', agentId });
+  return resolveAccountDefaultPermissionModeFromAccountSettings({
+    agentId,
+    accountSettings: { sessionDefaultPermissionModeByTargetKey: { [targetKey]: value } },
+  });
+}
+
+describe('resolveAccountDefaultPermissionModeFromAccountSettings', () => {
+  it('clamps a codex-like plan default to read-only (fail-closed)', () => {
+    expect(accountDefault('codex', 'plan')).toBe('read-only');
   });
 
-  it('uses inferred permission mode when explicit is missing', () => {
-    const targetKey = buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' });
-    const res = resolvePermissionModeSeedForAgentStart({
-      agentId: 'claude',
-      explicitPermissionMode: undefined,
-      inferredPermissionMode: 'yolo',
-      accountSettings: { sessionDefaultPermissionModeByTargetKey: { [targetKey]: 'safe-yolo' } },
-    });
-    expect(res).toEqual({ mode: 'yolo', source: 'inferred' });
+  it('keeps a plan default for claude', () => {
+    expect(accountDefault('claude', 'plan')).toBe('plan');
   });
 
-  it('clamps codex-like plan defaults to read-only (fail-closed)', () => {
-    const targetKey = buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' });
-    const res = resolvePermissionModeSeedForAgentStart({
-      agentId: 'codex',
-      explicitPermissionMode: undefined,
-      inferredPermissionMode: undefined,
-      accountSettings: { sessionDefaultPermissionModeByTargetKey: { [targetKey]: 'plan' } },
-    });
-    expect(res).toEqual({ mode: 'read-only', source: 'account_default' });
+  it.each([['acceptEdits', 'safe-yolo'], ['bypassPermissions', 'yolo']])('reads the older name %s as %s', (value, mode) => {
+    expect(accountDefault('codex', value)).toBe(mode);
   });
 
-  it('keeps plan defaults for claude (not clamped)', () => {
-    const targetKey = buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' });
-    const res = resolvePermissionModeSeedForAgentStart({
-      agentId: 'claude',
-      explicitPermissionMode: undefined,
-      inferredPermissionMode: undefined,
-      accountSettings: { sessionDefaultPermissionModeByTargetKey: { [targetKey]: 'plan' } },
-    });
-    expect(res).toEqual({ mode: 'plan', source: 'account_default' });
-  });
-
-  it('treats legacy provider tokens as aliases (acceptEdits -> safe-yolo, bypassPermissions -> yolo)', () => {
-    const targetKey = buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' });
-    const res1 = resolvePermissionModeSeedForAgentStart({
-      agentId: 'codex',
-      explicitPermissionMode: undefined,
-      inferredPermissionMode: undefined,
-      accountSettings: { sessionDefaultPermissionModeByTargetKey: { [targetKey]: 'acceptEdits' } },
-    });
-    expect(res1).toEqual({ mode: 'safe-yolo', source: 'account_default' });
-
-    const res2 = resolvePermissionModeSeedForAgentStart({
-      agentId: 'codex',
-      explicitPermissionMode: undefined,
-      inferredPermissionMode: undefined,
-      accountSettings: { sessionDefaultPermissionModeByTargetKey: { [targetKey]: 'bypassPermissions' } },
-    });
-    expect(res2).toEqual({ mode: 'yolo', source: 'account_default' });
+  it('has no default where the account set none', () => {
+    expect(resolveAccountDefaultPermissionModeFromAccountSettings({ agentId: 'codex', accountSettings: {} })).toBeNull();
   });
 });

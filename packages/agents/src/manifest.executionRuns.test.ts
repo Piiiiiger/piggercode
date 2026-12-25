@@ -1,23 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  AGENTS_CORE,
-  isAgentExecutionRunsSupported,
-  isAgentTerminalOnly,
-} from './index.js';
+import { AGENT_IDS, isAgentExecutionRunsSupported, isAgentTaskRunsSupported } from './index.js';
 
-describe('AGENTS_CORE executionRuns capability (U1b)', () => {
-  it('declares executionRuns supported across claude, codex, and agy while keeping agy terminalOnly', () => {
-    expect(AGENTS_CORE.claude.executionRuns).toEqual({ supported: true });
-    expect(AGENTS_CORE.codex.executionRuns).toEqual({ supported: true });
-    expect(AGENTS_CORE.agy.executionRuns).toEqual({ supported: true });
-
-    expect(isAgentExecutionRunsSupported('claude')).toBe(true);
-    expect(isAgentExecutionRunsSupported('codex')).toBe(true);
-    expect(isAgentExecutionRunsSupported('agy')).toBe(true);
-
-    expect(isAgentTerminalOnly('agy')).toBe(true);
-    expect(isAgentTerminalOnly('claude')).toBe(false);
-    expect(isAgentTerminalOnly('codex')).toBe(false);
+describe('execution runs of the agents', () => {
+  it('has all of them read for an audit, and gives a task only to those whose runs may do more than read', () => {
+    expect(AGENT_IDS.filter(isAgentExecutionRunsSupported)).toEqual(['claude', 'codex', 'agy']);
+    expect(AGENT_IDS.filter(isAgentTaskRunsSupported)).toEqual(['claude', 'codex']);
   });
 });

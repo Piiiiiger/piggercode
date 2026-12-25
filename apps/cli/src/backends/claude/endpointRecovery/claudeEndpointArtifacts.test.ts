@@ -9,8 +9,8 @@ import {
   cleanupRetiredClaudeEndpointArtifacts,
   readClaudeEndpointDescriptor,
   removeClaudeEndpointDescriptor,
-  writeClaudeEndpointDescriptor,
 } from './claudeEndpointArtifacts';
+import { writeOlderClaudeChatEndpointFile } from '@/testkit/backends/olderChatFiles';
 
 const endpointState: AttachmentBoundClaudeEndpointState = {
   v: 2,
@@ -118,10 +118,10 @@ describe('cleanupRetiredClaudeEndpointArtifacts', () => {
 });
 
 describe('Claude endpoint descriptor ownership', () => {
-  it('persists endpoint control state under the provider owner for the exact attachment lifetime', async () => {
+  it('reads the endpoint state an older chat left for its exact attachment', async () => {
     const happyHomeDir = await mkdtemp(join(tmpdir(), 'happier-claude-endpoint-'));
     try {
-      await writeClaudeEndpointDescriptor({
+      await writeOlderClaudeChatEndpointFile({
         happyHomeDir,
         sessionId: 'session/with separator',
         endpointState,
@@ -140,7 +140,7 @@ describe('Claude endpoint descriptor ownership', () => {
   it('removes a descriptor only for the exact retired attachment', async () => {
     const happyHomeDir = await mkdtemp(join(tmpdir(), 'happier-claude-endpoint-'));
     try {
-      await writeClaudeEndpointDescriptor({ happyHomeDir, sessionId: 'session-1', endpointState });
+      await writeOlderClaudeChatEndpointFile({ happyHomeDir, sessionId: 'session-1', endpointState });
 
       await expect(removeClaudeEndpointDescriptor({
         happyHomeDir,
@@ -172,8 +172,8 @@ describe('Claude endpoint descriptor ownership', () => {
     const happyHomeDir = await mkdtemp(join(tmpdir(), 'happier-claude-endpoint-'));
     const successor = { ...endpointState, attachmentId: 'attachment-successor' };
     try {
-      await writeClaudeEndpointDescriptor({ happyHomeDir, sessionId: 'session-1', endpointState });
-      await writeClaudeEndpointDescriptor({ happyHomeDir, sessionId: 'session-1', endpointState: successor });
+      await writeOlderClaudeChatEndpointFile({ happyHomeDir, sessionId: 'session-1', endpointState });
+      await writeOlderClaudeChatEndpointFile({ happyHomeDir, sessionId: 'session-1', endpointState: successor });
 
       await expect(removeClaudeEndpointDescriptor({
         happyHomeDir,

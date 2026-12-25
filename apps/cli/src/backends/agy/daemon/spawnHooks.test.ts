@@ -51,4 +51,15 @@ describe('starting an agy session', () => {
     // A session that is opened again keeps its conversation, whatever its login offers now.
     expect(await check({})).toEqual({ ok: true });
   });
+
+  it('refuses new and reopened sessions on a machine whose logins were all removed', async () => {
+    const { agyDaemonSpawnHooks } = await import('./spawnHooks');
+    const { resolveAgyAccountsDir, markAgyHomeAdopted } = await import('../accounts/agyHomeAdoption');
+    await mkdir(resolveAgyAccountsDir(), { recursive: true });
+    await markAgyHomeAdopted(resolveAgyAccountsDir());
+
+    const refused = { ok: false, errorMessage: expect.stringContaining('Accounts & usage') };
+    expect(await agyDaemonSpawnHooks.validateSpawn!({ newSession: { modelId: 'default' } })).toEqual(refused);
+    expect(await agyDaemonSpawnHooks.validateSpawn!({})).toEqual(refused);
+  });
 });

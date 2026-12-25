@@ -42,7 +42,7 @@ import { resolveReviewExecutionRunIntentInput } from '@/agent/reviews/resolveRev
 import { applyExecutionRunListRequest } from '@/session/services/applyExecutionRunListRequest';
 import { readCredentials } from '@/persistence';
 import { configuration } from '@/configuration';
-import { resolveReplaySeedDraft, type ReplaySeedDraftResolution } from '@/session/replay/resolveReplaySeedDraft';
+import { resolveReplaySeedDraft } from '@/session/replay/resolveReplaySeedDraft';
 import { fingerprintExecutionRunStartRequest } from '@/agent/executionRuns/executionRunStartFingerprint';
 
 function invalidParams(): { ok: false; error: string; errorCode: string } {
@@ -319,14 +319,11 @@ export function registerExecutionRunHandlers(
         if (credentials) {
           const replayStrategy =
             parsed.data.replay.strategy === 'summary_plus_recent' ? 'summary_plus_recent' : 'recent_messages';
-          const replaySeed = await resolveReplaySeedDraft({
+          const replaySeedDraft = await resolveReplaySeedDraft({
             credentials,
             cwd: resolveCwd(),
-            source: {
-              kind: 'voice_session.v1',
-              previousSessionId: parsed.data.replay.previousSessionId,
-              transcriptEpoch: parsed.data.replay.transcriptEpoch,
-            },
+            previousSessionId: parsed.data.replay.previousSessionId,
+            transcriptEpoch: parsed.data.replay.transcriptEpoch,
             strategy: replayStrategy,
             recentMessagesCount: parsed.data.replay.recentMessagesCount ?? 16,
             maxSeedChars:
@@ -335,11 +332,9 @@ export function registerExecutionRunHandlers(
                 : configuration.replaySeedMaxChars,
             candidateLimit: configuration.replaySeedCandidateLimit,
             summaryRunner: parsed.data.replay.summaryRunner ?? null,
-          }).catch((): ReplaySeedDraftResolution => ({ status: 'unavailable' }));
-          // A voice run seeds when there is something to seed with; an empty
-          // source and a failed retrieval both leave it unseeded here.
-          if (replaySeed.status === 'seeded') {
-            startParams.initialContext = [String(parsed.data.initialContext ?? '').trim(), replaySeed.seedDraft]
+          }).catch(() => null);
+          if (replaySeedDraft) {
+            startParams.initialContext = [String(parsed.data.initialContext ?? '').trim(), replaySeedDraft]
               .filter((value) => value.length > 0)
               .join('\n\n');
             if (

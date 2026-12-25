@@ -1,15 +1,6 @@
 import type { Metadata } from '@/api/types';
 import type { TerminalHostHandle } from '@/integrations/terminalHost/_types';
 
-/** Only Herdr currently supplies verified current-pane context at shared CLI dispatch. */
-export function resolveInheritedTerminalHostLifecycle(metadata: Readonly<{
-  terminal?: Metadata['terminal'];
-  startedBy?: Metadata['startedBy'];
-}>): 'owned' | 'borrowed' | null {
-  if (metadata.terminal?.mode !== 'herdr' || !buildTerminalHostHandleFromAttachmentMetadata(metadata.terminal)) return null;
-  return metadata.startedBy === 'daemon' ? 'owned' : 'borrowed';
-}
-
 export function buildTerminalAttachmentMetadataFromHostHandle(
   handle: TerminalHostHandle,
 ): NonNullable<Metadata['terminal']> | null {

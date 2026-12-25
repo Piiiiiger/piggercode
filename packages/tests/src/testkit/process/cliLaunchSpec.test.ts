@@ -107,7 +107,7 @@ describe('resolveCliTestLaunchSpec', () => {
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'package.json'), JSON.stringify({ name: '@piggercode/cli' }), 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tsconfig.json'), '{}', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'src', 'index.ts'), 'export const ok = true;\n', 'utf8');
-      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'claude_launcher_runtime.cjs'), 'module.exports = {};\n', 'utf8');
+      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'terminal_launch_spec_runner.cjs'), 'module.exports = {};\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tools', 'launch-helper.txt'), 'tools\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'bin', 'launch-helper.txt'), 'bin\n', 'utf8');
       writeFileSync(
@@ -165,7 +165,7 @@ describe('resolveCliTestLaunchSpec', () => {
       expect(spec.args).toContain('--preserve-symlinks');
       expect(spec.args).toContain('--preserve-symlinks-main');
       expect(spec.args).toContain(resolve(snapshotDir, 'src', 'index.ts'));
-      expect(existsSync(resolve(snapshotDir, 'scripts', 'claude_launcher_runtime.cjs'))).toBe(true);
+      expect(existsSync(resolve(snapshotDir, 'scripts', 'terminal_launch_spec_runner.cjs'))).toBe(true);
       expect(existsSync(resolve(snapshotDir, 'tools', 'launch-helper.txt'))).toBe(true);
       expect(existsSync(resolve(snapshotDir, 'bin', 'launch-helper.txt'))).toBe(true);
       expect(existsSync(resolve(snapshotDir, 'node_modules', '@piggercode', 'release-runtime', 'dist', 'github.js'))).toBe(true);
@@ -193,7 +193,7 @@ describe('resolveCliTestLaunchSpec', () => {
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'package.json'), JSON.stringify({ name: '@piggercode/cli' }), 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tsconfig.json'), '{}', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'src', 'index.ts'), 'export const ok = true;\n', 'utf8');
-      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'claude_launcher_runtime.cjs'), 'module.exports = {};\n', 'utf8');
+      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'terminal_launch_spec_runner.cjs'), 'module.exports = {};\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tools', 'launch-helper.txt'), 'tools\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'bin', 'launch-helper.txt'), 'bin\n', 'utf8');
       writeFileSync(
@@ -260,7 +260,7 @@ describe('resolveCliTestLaunchSpec', () => {
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'package.json'), JSON.stringify({ name: '@piggercode/cli' }), 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tsconfig.json'), '{}', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'src', 'index.ts'), 'export const ok = true;\n', 'utf8');
-      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'claude_launcher_runtime.cjs'), 'module.exports = {};\n', 'utf8');
+      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'terminal_launch_spec_runner.cjs'), 'module.exports = {};\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tools', 'launch-helper.txt'), 'tools\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'bin', 'launch-helper.txt'), 'bin\n', 'utf8');
 
@@ -282,7 +282,7 @@ describe('resolveCliTestLaunchSpec', () => {
       expect(spec.command).toBe(process.execPath);
       expect(spec.args).toContain(resolve(snapshotDir, 'src', 'index.ts'));
       expect(lstatSync(resolve(snapshotDir, 'node_modules')).isSymbolicLink()).toBe(true);
-      expect(existsSync(resolve(snapshotDir, 'scripts', 'claude_launcher_runtime.cjs'))).toBe(true);
+      expect(existsSync(resolve(snapshotDir, 'scripts', 'terminal_launch_spec_runner.cjs'))).toBe(true);
     } finally {
       rmSync(repoRoot, { recursive: true, force: true });
     }
@@ -303,7 +303,7 @@ describe('resolveCliTestLaunchSpec', () => {
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'package.json'), JSON.stringify({ name: '@piggercode/cli' }), 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tsconfig.json'), '{}', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'src', 'index.ts'), 'export const ok = true;\n', 'utf8');
-      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'claude_launcher_runtime.cjs'), 'module.exports = {};\n', 'utf8');
+      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'terminal_launch_spec_runner.cjs'), 'module.exports = {};\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tools', 'launch-helper.txt'), 'tools\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'bin', 'launch-helper.txt'), 'bin\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'node_modules', 'left-pad', 'index.js'), 'module.exports = (v) => v;\n', 'utf8');
@@ -353,7 +353,7 @@ describe('resolveCliTestLaunchSpec', () => {
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'package.json'), JSON.stringify({ name: '@piggercode/cli' }), 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tsconfig.json'), '{}', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'src', 'index.ts'), 'export const ok = true;\n', 'utf8');
-      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'claude_launcher_runtime.cjs'), 'module.exports = {};\n', 'utf8');
+      writeFileSync(resolve(repoRoot, 'apps', 'cli', 'scripts', 'terminal_launch_spec_runner.cjs'), 'module.exports = {};\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'tools', 'launch-helper.txt'), 'tools\n', 'utf8');
       writeFileSync(resolve(repoRoot, 'apps', 'cli', 'bin', 'launch-helper.txt'), 'bin\n', 'utf8');
       writeFileSync(

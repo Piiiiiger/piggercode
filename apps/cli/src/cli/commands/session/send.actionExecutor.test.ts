@@ -81,6 +81,18 @@ describe('piggercode session send (action executor)', () => {
     }
   });
 
+  it('says why the session does not take the message', async () => {
+    execute.mockResolvedValueOnce({ ok: false, errorCode: 'unsupported', error: 'Open it with: piggercode attach sess-1' });
+    const { cmdSessionSend } = await import('./send');
+
+    await expect(cmdSessionSend(['send', 'sess-1', 'Hello'], {
+      readCredentialsFn: async () => ({
+        token: 'token_test',
+        encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) },
+      }),
+    })).rejects.toThrow('Open it with: piggercode attach sess-1');
+  });
+
   it('prints approval_request_created as the JSON envelope data', async () => {
     execute.mockResolvedValueOnce({
       ok: true,

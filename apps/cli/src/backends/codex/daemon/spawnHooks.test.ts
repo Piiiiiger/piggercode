@@ -47,37 +47,13 @@ afterEach(async () => {
 });
 
 describe('codexDaemonSpawnHooks.validateSpawn', () => {
-  it('uses the admitted backend mode after ACP preflight falls back to MCP', async () => {
-    expect(codexDaemonSpawnHooks.resolveTerminalPresentation?.({
-      host: 'tmux',
-      accountSettings: null,
-      runtimeSelection: { codexBackendMode: 'acp' },
-      processEnv: { PIGGERCODE_CODEX_BACKEND_MODE: 'mcp' },
-    })).toEqual({ kind: 'runner', startingMode: 'remote' });
-  });
-  it('validates ACP spawn when codexBackendMode=acp is set without the legacy flag', async () => {
-    const cwd = await createTempDir('happier-codex-spawnhooks-cwd-');
-    tempDirs.add(cwd);
-    process.chdir(cwd);
-    envScope.patch({ PIGGERCODE_CODEX_ACP_BIN: './missing-codex-acp' });
-
-    const res = await codexDaemonSpawnHooks.validateSpawn!({
-      codexBackendMode: 'acp',
-    } as any);
-    expect(res.ok).toBe(false);
-    if (res.ok) throw new Error('expected ACP spawn validation to fail');
-    expect(res.errorMessage).toContain(join(cwd, 'missing-codex-acp'));
-  });
-
   it('reports an absolute missing path for relative PIGGERCODE_CODEX_ACP_BIN', async () => {
     const cwd = await createTempDir('happier-codex-spawnhooks-cwd-');
     tempDirs.add(cwd);
     process.chdir(cwd);
     envScope.patch({ PIGGERCODE_CODEX_ACP_BIN: './missing-codex-acp' });
 
-    const res = await codexDaemonSpawnHooks.validateSpawn!({
-      experimentalCodexAcp: true,
-    } as any);
+    const res = await codexDaemonSpawnHooks.validateSpawn!({ experimentalCodexAcp: true });
     expect(res.ok).toBe(false);
     if (res.ok) throw new Error('expected ACP spawn validation to fail');
     expect(res.errorMessage).toContain(join(cwd, 'missing-codex-acp'));
@@ -87,9 +63,7 @@ describe('codexDaemonSpawnHooks.validateSpawn', () => {
     const pathDir = await createFakeBin('other-cli');
     envScope.patch({ PIGGERCODE_CODEX_ACP_BIN: undefined, PATH: pathDir });
 
-    const res = await codexDaemonSpawnHooks.validateSpawn!({
-      experimentalCodexAcp: true,
-    } as any);
+    const res = await codexDaemonSpawnHooks.validateSpawn!({ experimentalCodexAcp: true });
     expect(res.ok).toBe(false);
   });
 
@@ -98,9 +72,7 @@ describe('codexDaemonSpawnHooks.validateSpawn', () => {
     tempDirs.add(pathDir);
     envScope.patch({ PIGGERCODE_CODEX_ACP_BIN: undefined, PATH: pathDir });
 
-    const res = await codexDaemonSpawnHooks.validateSpawn!({
-      experimentalCodexAcp: true,
-    } as any);
+    const res = await codexDaemonSpawnHooks.validateSpawn!({ experimentalCodexAcp: true });
     expect(res.ok).toBe(false);
   });
 
@@ -110,47 +82,14 @@ describe('codexDaemonSpawnHooks.validateSpawn', () => {
     const pathDir = await createNonExecutableBin('codex-acp');
     envScope.patch({ PIGGERCODE_CODEX_ACP_BIN: undefined, PATH: pathDir });
 
-    const res = await codexDaemonSpawnHooks.validateSpawn!({
-      experimentalCodexAcp: true,
-    } as any);
+    const res = await codexDaemonSpawnHooks.validateSpawn!({ experimentalCodexAcp: true });
     expect(res.ok).toBe(false);
   });
 });
 
 describe('codexDaemonSpawnHooks', () => {
-  it('presents only the shared native client while retaining headless App Server controller custody', async () => {
-    for (const host of ['tmux', 'zellij', 'herdr'] as const) {
-      const selection = { host, accountSettings: null, processEnv: {} };
-      expect(codexDaemonSpawnHooks.resolveTerminalPresentation?.({
-        ...selection, runtimeSelection: { codexBackendMode: 'appServer' },
-      })).toEqual({ kind: 'provider_attach', startingMode: 'local' });
-      expect(codexDaemonSpawnHooks.resolveTerminalPresentation?.({
-        ...selection, runtimeSelection: { codexBackendMode: 'acp' },
-      })).toEqual({ kind: 'none' });
-    }
-  });
-
   it('does not expose legacy generic token auth plumbing', async () => {
     expect('buildAuthEnv' in codexDaemonSpawnHooks).toBe(false);
-  });
-});
-
-describe('codexDaemonSpawnHooks.buildExtraEnvForChild', () => {
-  it('publishes the ACP env marker when codexBackendMode=acp is set', async () => {
-    expect(
-      codexDaemonSpawnHooks.buildExtraEnvForChild?.({
-        codexBackendMode: 'acp',
-      } as any),
-    ).toEqual({ PIGGERCODE_EXPERIMENTAL_CODEX_ACP: '1' });
-  });
-
-  it('does not publish the ACP env marker when codexBackendMode=appServer overrides the legacy flag', async () => {
-    expect(
-      codexDaemonSpawnHooks.buildExtraEnvForChild?.({
-        codexBackendMode: 'appServer',
-        experimentalCodexAcp: true,
-      } as any),
-    ).toEqual({});
   });
 });
 
@@ -172,7 +111,7 @@ describe('codexDaemonSpawnHooks.validateSpawn (Codex CLI launch requirement)', (
   it('admits a non-ACP spawn when the Codex CLI is resolvable from the spawn environment', async () => {
     const environmentVariables = { ...await createIsolatedSpawnEnv(), PATH: await createFakeBin('codex') };
 
-    const res = await codexDaemonSpawnHooks.validateSpawn!({ codexBackendMode: 'appServer', environmentVariables });
+    const res = await codexDaemonSpawnHooks.validateSpawn!({ environmentVariables });
 
     expect(res).toEqual({ ok: true });
   });

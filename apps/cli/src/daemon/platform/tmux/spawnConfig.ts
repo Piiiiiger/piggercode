@@ -35,32 +35,23 @@ export function buildTmuxWindowEnv(
   return { ...filteredDaemonEnv, ...extraEnv };
 }
 
-type HostedRunnerSpawnParams = {
+/** The command line and environment of a session runner in its tmux window. */
+export async function buildTmuxSpawnConfig(params: Readonly<{
   agent: TmuxSpawnAgentId;
-  directory: string;
   extraEnv: Record<string, string>;
-  startingMode?: 'local' | 'remote';
-  tmuxCommandEnv?: Record<string, string>;
   extraArgs?: string[];
   launchOptions?: HappyCliSubprocessLaunchOptions;
   processEnv?: NodeJS.ProcessEnv;
   homeDir?: string;
   serverSelectionEnv?: HappierRuntimeServerContext;
-};
-
-export async function buildHostedRunnerSpawnConfig(params: HostedRunnerSpawnParams & Readonly<{
-  host: 'tmux' | 'zellij' | 'herdr';
 }>): Promise<{
   commandTokens: string[];
   tmuxEnv: Record<string, string>;
-  childEnv: Record<string, string>;
-  tmuxCommandEnv: Record<string, string>;
-  directory: string;
 }> {
   const args = [
     params.agent,
     '--happy-starting-mode',
-    params.startingMode ?? 'remote',
+    'local',
     '--started-by',
     'daemon',
     ...(params.extraArgs ?? []),
@@ -80,32 +71,10 @@ export async function buildHostedRunnerSpawnConfig(params: HostedRunnerSpawnPara
     DAEMON_DECIDED_CHILD_ENV_KEYS.map((key) => [key, childEnv[key] ?? '']),
   );
   const tmuxEnv = buildTmuxWindowEnv(processEnv, { ...extraEnv, ...daemonDecidedEnv });
-  const fullChildEnv = {
-    ...Object.fromEntries(Object.entries(childEnv).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
-    ...daemonDecidedEnv,
-  };
-  const scopedLaunchSpec = await resolveSystemdUserSessionLaunchSpec({
-    launchSpec,
-    environment: params.host === 'tmux' ? tmuxEnv : fullChildEnv,
-  });
-  const effectiveLaunchSpec = scopedLaunchSpec ?? launchSpec;
-  const commandTokens = [effectiveLaunchSpec.filePath, ...effectiveLaunchSpec.args];
-
-  const tmuxCommandEnv: Record<string, string> = { ...(params.tmuxCommandEnv ?? {}) };
-  const tmuxTmpDir = tmuxCommandEnv.TMUX_TMPDIR;
-  if (typeof tmuxTmpDir !== 'string' || tmuxTmpDir.length === 0) {
-    delete tmuxCommandEnv.TMUX_TMPDIR;
-  }
+  const effectiveLaunchSpec = await resolveSystemdUserSessionLaunchSpec({ launchSpec, environment: tmuxEnv }) ?? launchSpec;
 
   return {
-    commandTokens,
+    commandTokens: [effectiveLaunchSpec.filePath, ...effectiveLaunchSpec.args],
     tmuxEnv: { ...tmuxEnv, ...(effectiveLaunchSpec.env ?? {}) },
-    childEnv: { ...fullChildEnv, ...(effectiveLaunchSpec.env ?? {}) },
-    tmuxCommandEnv,
-    directory: params.directory,
   };
-}
-
-export async function buildTmuxSpawnConfig(params: HostedRunnerSpawnParams) {
-  return await buildHostedRunnerSpawnConfig({ ...params, host: 'tmux' });
 }

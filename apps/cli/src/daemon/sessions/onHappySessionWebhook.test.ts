@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Metadata } from '@/api/types';
 import { configuration } from '@/configuration';
 import type { TrackedSession } from '@/daemon/types';
-import type { ChildProcess } from 'node:child_process';
 import type { Credentials } from '@/persistence';
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
 import os from 'node:os';
@@ -85,8 +84,6 @@ describe('createOnHappySessionWebhook', () => {
     const wrapperPid = 813;
     const tracked: TrackedSession = {
       pid: wrapperPid, startedBy: 'daemon', happySessionId: 'session-wrapper-marker',
-      // Only the daemon's OS child handle is represented; correlation stays real.
-      childProcess: { pid: wrapperPid } as ChildProcess,
     };
     const sessions = new Map([[wrapperPid, tracked]]);
     let releaseCensus!: () => void;
@@ -324,135 +321,6 @@ describe('createOnHappySessionWebhook', () => {
     await onWebhook('vendor-session-790', createMetadata(790, 'daemon'));
 
     expect(pidToTrackedSession.get(790)?.happySessionId).toBe('happier-session-790');
-  });
-
-  it('matches a Windows Terminal child webhook to the pending daemon launch pid', () => {
-    const windowsTerminalPid = 13764;
-    const runnerPid = 5500;
-    const tracked: TrackedSession = {
-      pid: windowsTerminalPid,
-      startedBy: 'daemon',
-      hostedTerminal: {
-        mode: 'windows_terminal',
-        requested: 'windows_terminal',
-        windows: {
-          host: 'windows_terminal',
-          pid: windowsTerminalPid,
-          windowId: 'happier-qa-claude-unified',
-        },
-      },
-    };
-    const pidToTrackedSession = new Map<number, TrackedSession>([[windowsTerminalPid, tracked]]);
-    const awaiter = vi.fn();
-    const pidToAwaiter = new Map<number, (session: TrackedSession) => void>([[windowsTerminalPid, awaiter]]);
-
-    const onWebhook = createOnHappySessionWebhook({
-      pidToTrackedSession,
-      pidToAwaiter,
-      getParentPidFn: () => null,
-      findHappyProcessByPidFn: async () => null,
-      writeSessionMarkerFn: async () => {},
-    });
-
-    onWebhook('session-windows-terminal-1', {
-      ...createMetadata(runnerPid, 'daemon'),
-      terminal: {
-        mode: 'windows_terminal',
-        requested: 'windows_terminal',
-        windows: {
-          host: 'windows_terminal',
-          windowId: 'happier-qa-claude-unified',
-        },
-      },
-    });
-
-    expect(awaiter).toHaveBeenCalledTimes(1);
-    expect(awaiter).toHaveBeenCalledWith(expect.objectContaining({
-      pid: windowsTerminalPid,
-      sessionRunnerPid: runnerPid,
-      happySessionId: 'session-windows-terminal-1',
-    }));
-    expect(pidToAwaiter.has(windowsTerminalPid)).toBe(false);
-    expect(pidToTrackedSession.has(runnerPid)).toBe(false);
-    expect(pidToTrackedSession.get(windowsTerminalPid)?.sessionRunnerPid).toBe(runnerPid);
-    expect(pidToTrackedSession.get(windowsTerminalPid)?.happySessionId).toBe('session-windows-terminal-1');
-  });
-
-  it('matches concurrent Windows Terminal child webhooks by unique tab title inside a shared window', () => {
-    const firstWindowsTerminalPid = 13764;
-    const secondWindowsTerminalPid = 13765;
-    const runnerPid = 5501;
-    const firstAwaiter = vi.fn();
-    const secondAwaiter = vi.fn();
-    const firstTracked: TrackedSession = {
-      pid: firstWindowsTerminalPid,
-      startedBy: 'daemon',
-      hostedTerminal: {
-        mode: 'windows_terminal',
-        requested: 'windows_terminal',
-        windows: {
-          host: 'windows_terminal',
-          pid: firstWindowsTerminalPid,
-          windowId: 'happier-qa-claude-unified',
-          title: 'PiggerCode claude spawn-a',
-        },
-      },
-    };
-    const secondTracked: TrackedSession = {
-      pid: secondWindowsTerminalPid,
-      startedBy: 'daemon',
-      hostedTerminal: {
-        mode: 'windows_terminal',
-        requested: 'windows_terminal',
-        windows: {
-          host: 'windows_terminal',
-          pid: secondWindowsTerminalPid,
-          windowId: 'happier-qa-claude-unified',
-          title: 'PiggerCode claude spawn-b',
-        },
-      },
-    };
-    const pidToTrackedSession = new Map<number, TrackedSession>([
-      [firstWindowsTerminalPid, firstTracked],
-      [secondWindowsTerminalPid, secondTracked],
-    ]);
-    const pidToAwaiter = new Map<number, (session: TrackedSession) => void>([
-      [firstWindowsTerminalPid, firstAwaiter],
-      [secondWindowsTerminalPid, secondAwaiter],
-    ]);
-
-    const onWebhook = createOnHappySessionWebhook({
-      pidToTrackedSession,
-      pidToAwaiter,
-      getParentPidFn: () => null,
-      findHappyProcessByPidFn: async () => null,
-      writeSessionMarkerFn: async () => {},
-    });
-
-    onWebhook('session-windows-terminal-2', {
-      ...createMetadata(runnerPid, 'daemon'),
-      terminal: {
-        mode: 'windows_terminal',
-        requested: 'windows_terminal',
-        windows: {
-          host: 'windows_terminal',
-          windowId: 'happier-qa-claude-unified',
-          title: 'PiggerCode claude spawn-b',
-        },
-      },
-    });
-
-    expect(firstAwaiter).not.toHaveBeenCalled();
-    expect(secondAwaiter).toHaveBeenCalledTimes(1);
-    expect(secondAwaiter).toHaveBeenCalledWith(expect.objectContaining({
-      pid: secondWindowsTerminalPid,
-      sessionRunnerPid: runnerPid,
-      happySessionId: 'session-windows-terminal-2',
-    }));
-    expect(pidToAwaiter.has(firstWindowsTerminalPid)).toBe(true);
-    expect(pidToAwaiter.has(secondWindowsTerminalPid)).toBe(false);
-    expect(pidToTrackedSession.has(runnerPid)).toBe(false);
-    expect(pidToTrackedSession.get(secondWindowsTerminalPid)?.sessionRunnerPid).toBe(runnerPid);
   });
 
   it('notifies when a tracked daemon session reports provider context', () => {
@@ -860,52 +728,5 @@ describe('createOnHappySessionWebhook', () => {
 
     expect(awaiter).toHaveBeenCalledTimes(1);
     expect(pidToAwaiter.has(wrapperPid)).toBe(false);
-  });
-
-  it('falls back to daemon child spawn arguments when process discovery cannot resolve command identity', async () => {
-    const sessionPid = 777;
-    const spawnArgs = [
-      '/usr/bin/node',
-      '/repo/.project/tmp/cli-dist-snapshot/src/index.ts',
-      'claude',
-      '--happy-starting-mode',
-      'remote',
-      '--started-by',
-      'daemon',
-    ];
-    const tracked: TrackedSession = {
-      pid: sessionPid,
-      startedBy: 'daemon',
-      childProcess: { pid: sessionPid, spawnargs: spawnArgs } as Pick<ChildProcess, 'pid' | 'spawnargs'> as ChildProcess,
-    };
-    const pidToTrackedSession = new Map<number, TrackedSession>([[sessionPid, tracked]]);
-    const pidToAwaiter = new Map<number, (session: TrackedSession) => void>();
-
-    let markerArgs: SessionMarkerWriteArgs | null = null;
-    let resolveMarker!: () => void;
-    const markerWritten = new Promise<void>((resolve) => {
-      resolveMarker = resolve;
-    });
-
-    const onWebhook = createOnHappySessionWebhook({
-      pidToTrackedSession,
-      pidToAwaiter,
-      getParentPidFn: () => null,
-      findHappyProcessByPidFn: async () => null,
-      writeSessionMarkerFn: async (args) => {
-        markerArgs = args;
-        resolveMarker();
-      },
-    });
-
-    onWebhook('session-daemon-777', createMetadata(sessionPid, 'daemon', '/tmp/workspace'));
-    await markerWritten;
-
-    const expectedCommand = spawnArgs.join(' ');
-    const marker = expectSessionMarkerWriteArgs(markerArgs);
-    expect(marker.processCommand).toBe(expectedCommand);
-    expect(marker.processCommandHash).toBeDefined();
-    expect(pidToTrackedSession.get(sessionPid)?.processCommand).toBe(expectedCommand);
-    expect(pidToTrackedSession.get(sessionPid)?.processCommandHash).toBe(marker.processCommandHash);
   });
 });

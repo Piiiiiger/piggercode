@@ -28,7 +28,7 @@ export const RawJSONLinesSchema = z.discriminatedUnion("type", [
     isMeta: z.boolean().optional(),
     uuid: z.string(), // Used in getMessageKey()
     message: z.object({
-      content: z.union([z.string(), z.any()]) // Used in sessionScanner.ts
+      content: z.union([z.string(), z.any()])
     }).passthrough()
   }).passthrough(),
 

@@ -189,7 +189,6 @@ export type ConnectedServiceCredentialStorageCleanup = Readonly<{
  *
  * Current consumers:
  * - `spawnPreflightOauthRefresh` — `resolveConnectedServiceAuthForSpawn`.
- * - `refreshedCredentialApplication` — `createConnectedServicesAuthUpdatedRestartHandler`.
  * - `predictiveSoftSwitch` — `predictiveSoftSwitchPolicy` (spawn + daemon scheduling).
  * - `sameAccountFanoutStrategy` — `ConnectedServiceQuotasCoordinator` exact same-account fanout.
  * - `runtimeAuthApply` — central switch/fanout policy for in-turn direct-live eligibility
@@ -202,40 +201,6 @@ export type ConnectedServiceCredentialLifecycleDescriptor = Readonly<{
   serviceIds: ReadonlyArray<ConnectedServiceId>;
   spawnPreflightOauthRefresh: Readonly<{
     mode: 'expiry_window' | 'force';
-  }>;
-  refreshedCredentialApplication: Readonly<{
-    mode: 'restart_required' | 'hot_apply' | 'no_restart_required';
-   /**
-    * Service ids whose refreshed OAuth credential is consumed out-of-band by the runtime and therefore
-    * must not trigger a process restart. Used for provider-owned brokers where the child holds only a
-    * stable marker and asks the daemon for access tokens at request time.
-    */
-    noRestartRequiredServiceIds?: ReadonlyArray<ConnectedServiceId>;
-    /**
-     * Service ids whose refreshed OAuth credential is consumed through a daemon access-token callback
-     * only when the resolved provider/runtime capability reports that callback as active. Unlike
-     * `noRestartRequiredServiceIds`, targets without proof still restart/rematerialize.
-     */
-    noRestartRequiredWhenAccessTokenCallbackServiceIds?: ReadonlyArray<ConnectedServiceId>;
-    /**
-     * Service ids whose no-restart claim is credential-shape-specific: it holds ONLY when the running
-     * session actually consumes the refreshed credential out-of-band (a broker marker) for the binding.
-     * A session that baked a raw secret at spawn (e.g. a Pi `claude-subscription` SETUP-TOKEN, which
-     * materializes as a direct `api_key` with no broker) still restarts so the reconnected credential
-     * reaches the runtime. Evaluated via `isTargetBrokeredForBinding` against the tracked spawn env;
-     * absent from `isTargetBrokeredForBinding` ⇒ treated as not brokered (fail toward restart).
-     */
-    noRestartRequiredWhenBrokeredServiceIds?: ReadonlyArray<ConnectedServiceId>;
-    /**
-     * Provider-owned predicate answering "does this running target hold a broker binding for
-     * `serviceId`?" by reading its own broker markers off the tracked spawn environment. Required when
-     * `noRestartRequiredWhenBrokeredServiceIds` is set; keeps the provider-specific broker knowledge in
-     * the provider (the generic handler stays provider-agnostic).
-     */
-    isTargetBrokeredForBinding?: (input: Readonly<{
-      serviceId: ConnectedServiceId;
-      environmentVariables: Readonly<Record<string, string>>;
-    }>) => boolean;
   }>;
   predictiveSoftSwitch: Readonly<{
     mode: 'supported' | 'unsupported';
@@ -291,7 +256,6 @@ export function buildDefaultConnectedServiceCredentialLifecycleDescriptor(
     providerId,
     serviceIds: [],
     spawnPreflightOauthRefresh: { mode: 'expiry_window' },
-    refreshedCredentialApplication: { mode: 'no_restart_required' },
     predictiveSoftSwitch: { mode: 'unsupported', liveSessionRequirement: { kind: 'none' } },
     sameAccountFanoutStrategy: 'none',
     generationApplicationScope: 'unsupported',

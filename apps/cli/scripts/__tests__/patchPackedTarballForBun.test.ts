@@ -87,7 +87,6 @@ describe('patchPackedTarballForBun', () => {
     expect(patchedPkg.bin).toEqual({
       happier: './bin/piggercode.mjs',
       'happier-dev': './bin/piggercode-dev.mjs',
-      'piggercode-mcp': './bin/piggercode-mcp.mjs',
     });
   });
 });

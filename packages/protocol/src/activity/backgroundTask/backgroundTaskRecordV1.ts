@@ -51,14 +51,16 @@ export type BackgroundTaskKindV1 = z.infer<typeof BackgroundTaskKindV1Schema>;
 
 /**
  * Durable outcome record for ONE Claude background task, persisted as a session system record
- * under namespace `activity`, kind `background_task.v1`.
+ * under namespace `activity`, kind `background_task.v1`. The writer was the chat session of CLI
+ * versions up to 0.3.83; an agent's own terminal writes none, and readers keep the kind for the
+ * records those sessions left.
  *
  * **Only attested fields.** Every field below is one this program has seen a provider payload
  * carry, and the record deliberately lacks the ones it has not:
  *
- * - **No `cwd`.** It appears in no observed Claude task payload (checked against the recorded
- *   fixtures in `apps/cli/src/backends/claude/workflows/__fixtures__/**` and the SDK's declared
- *   `SDKTaskStarted/Progress/Notification/Updated` message types). A detail view degrades to the
+ * - **No `cwd`.** It appears in no observed Claude task payload (checked against recorded
+ *   transcripts and the SDK's declared `SDKTaskStarted/Progress/Notification/Updated` message
+ *   types). A detail view degrades to the
  *   progress line or the status alone.
  * - **No output.** `stdout`/`stderr` arrive on the originating `Bash` tool result, which is where
  *   the transcript already renders them. A second copy here would be a second authority.

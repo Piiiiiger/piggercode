@@ -484,6 +484,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
     const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
     createdClients.push(client);
 
+    client.keepAlive(false, 'remote');
     await client.sessionTurnLifecycle.beginTurn({ provider: 'claude', observedAt: 1_000 });
     await client.sessionTurnLifecycle.completeTurn({ provider: 'claude', observedAt: 1_100 });
 
@@ -590,7 +591,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
     }));
   });
 
-  it('reasserts session presence on reconnect even when no keepalive snapshot was recorded', async () => {
+  it('does not say on a reconnect that the session runs before its runner has said so', async () => {
     vi.resetModules();
     sessionSocketStub = createApiSessionSocketStub({ connected: true });
     userSocketStub = createApiSessionSocketStub({ connected: true });
@@ -605,11 +606,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
     sessionSocketStub.emit.mockClear();
     await expect(supervisorOnConnected?.()).resolves.toBeUndefined();
 
-    expect(sessionSocketStub.emit).toHaveBeenCalledWith('session-alive', expect.objectContaining({
-      sid: 's1',
-      thinking: false,
-      mode: 'remote',
-    }));
+    expect(getSessionAliveEmitCalls(sessionSocketStub)).toEqual([]);
     expect(sessionSocketStub.volatile.emit).not.toHaveBeenCalledWith('session-alive', expect.anything());
   });
 

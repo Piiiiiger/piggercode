@@ -7,8 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   probeClaudeInstalledRuntimeCapabilities,
   resetClaudeInstalledRuntimeCapabilitiesCacheForTests,
-  resolveClaudeInstalledRuntimeSessionMode,
-  resolveClaudeInstalledRuntimeSessionOptions,
   resolveInstalledClaudeCliIdentity,
 } from './probeClaudeInstalledRuntimeCapabilities';
 
@@ -182,34 +180,6 @@ describe('probeClaudeInstalledRuntimeCapabilities', () => {
     clockMs += 2;
     await probeClaudeInstalledRuntimeCapabilities({ cwd: '/w', timeoutMs: 250 }, probe, options);
     expect(probe).toHaveBeenCalledTimes(6);
-  });
-
-  it('admits generic effort and ultracode independently for create/resume launch modes', () => {
-    const requested = { reasoningEffort: 'xhigh', ultracode: true };
-
-    expect(resolveClaudeInstalledRuntimeSessionOptions(requested, {
-      supportsEffort: true,
-      supportsUltracode: false,
-    })).toEqual({ reasoningEffort: 'xhigh' });
-    expect(resolveClaudeInstalledRuntimeSessionOptions(requested, {
-      supportsEffort: false,
-      supportsUltracode: false,
-    })).toEqual({});
-    expect(resolveClaudeInstalledRuntimeSessionOptions(requested, {
-      supportsEffort: true,
-      supportsUltracode: true,
-    })).toEqual(requested);
-  });
-
-  it('removes unsupported controls after remote metadata is merged into a launch mode', () => {
-    expect(resolveClaudeInstalledRuntimeSessionMode({
-      permissionMode: 'default',
-      reasoningEffort: 'xhigh',
-      ultracode: true,
-    }, {
-      supportsEffort: false,
-      supportsUltracode: false,
-    })).toEqual({ permissionMode: 'default' });
   });
 });
 

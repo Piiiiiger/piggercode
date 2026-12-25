@@ -110,10 +110,6 @@ import { mapStopReasonToAcpTurnOutcome, readPromptStopReason } from './backend/t
 import { abortPendingAcpPermissionRequests } from './backend/permissions/acpPermissionFinalization';
 import { SessionControlApplyError } from '@/agent/runtime/sessionControlApplyError';
 import { buildAcpPromptContentBlocks } from './prompt/buildAcpPromptContentBlocks';
-import type {
-  InFlightSteerDeliveryIdentity,
-  InFlightSteerPromptOptions,
-} from '@/agent/runtime/permission/bindPermissionModeQueue';
 import {
   createAcpClientConnection,
   type AcpClientConnection,
@@ -775,7 +771,16 @@ export interface AcpBackendOptions {
   declaredSessionLoadSupport?: boolean;
 }
 
-export type AcpSteerDeliveryIdentity = InFlightSteerDeliveryIdentity;
+export type AcpSteerDeliveryIdentity = Readonly<{
+  localId?: string | null;
+  localIds?: readonly string[];
+  userMessageSeq?: number | null;
+  userMessageSeqs?: readonly number[];
+}>;
+
+export type AcpSteerPromptOptions = AcpSteerDeliveryIdentity & Readonly<{
+  metadata?: unknown;
+}>;
 
 export type AcpInFlightSteerAdapter = Readonly<{
   method: string;
@@ -3371,8 +3376,8 @@ export class AcpBackend implements AgentBackend {
         handlePromptError(error);
         throw toAcpPromptSubmissionPhaseError('effect_may_have_occurred', error);
       });
-      // Direct AgentBackend callers intentionally consume only liveness. Keep the exact
-      // evidence promise safe until createAcpRuntime opts into awaiting it.
+      // AgentBackend callers intentionally consume only liveness: keep the exact evidence
+      // promise from surfacing as an unhandled rejection.
       void finalResponseEvidence.catch(() => {});
       promptLivenessRaceItems.unshift(finalResponseEvidence);
       void promptPromise.then(() => {
@@ -3512,7 +3517,7 @@ export class AcpBackend implements AgentBackend {
   async sendSteerPrompt(
     sessionId: SessionId,
     prompt: string,
-    options?: InFlightSteerPromptOptions,
+    options?: AcpSteerPromptOptions,
   ): Promise<void> {
     await this.sendSteerPromptWithEvidence(sessionId, prompt, options);
   }
@@ -3520,7 +3525,7 @@ export class AcpBackend implements AgentBackend {
   async sendSteerPromptWithEvidence(
     sessionId: SessionId,
     prompt: string,
-    options?: InFlightSteerPromptOptions,
+    options?: AcpSteerPromptOptions,
   ): Promise<AcpPromptSubmissionEvidence> {
     if (this.disposed) {
       throw new Error('Backend has been disposed');

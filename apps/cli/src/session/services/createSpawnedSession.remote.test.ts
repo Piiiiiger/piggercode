@@ -6,17 +6,23 @@ import type { Credentials } from '@/persistence';
 import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import { SOCKET_RPC_EVENTS } from '@piggercode/protocol/socketRpc';
 import type { AccountMachineInventoryRow } from '@/api/machine/fetchAccountMachines';
+import { encodeMachineStoredContent } from '@/api/machine/machineStoredContent';
+import { resolvePublishedMachineContent } from '@/api/machine/resolveMachineRegistrationContent';
 import { resolveServerHttpBaseUrl } from '@/api/client/serverHttpBaseUrl';
 import { installAxiosFastifyAdapter } from '@/testkit/http/axiosAdapter';
 import { createSessionRecordFixture } from '@/testkit/backends/sessionFixtures';
 
-const boundary = vi.hoisted(() => ({ spawn: vi.fn(), resolve: vi.fn(), io: vi.fn() }));
+const boundary = vi.hoisted(() => ({
+  spawn: vi.fn(), resolve: vi.fn(), io: vi.fn(), serviceIsThisVersion: vi.fn(), service: vi.fn(),
+}));
 // HTTP, local daemon control, and Socket.IO are the actual process/network boundaries.
 vi.mock('socket.io-client', () => ({ io: boundary.io }));
 vi.mock('@/daemon/controlClient', async (original) => ({
   ...await original<typeof import('@/daemon/controlClient')>(),
   spawnDaemonSession: boundary.spawn,
   resolveDaemonSpawnSessionByNonce: boundary.resolve,
+  isDaemonRunningCurrentlyInstalledHappyVersion: boundary.serviceIsThisVersion,
+  inspectDaemonRunningStateAndCleanupStaleState: boundary.service,
 }));
 
 import { createSpawnedSession } from './createSpawnedSession';
@@ -28,7 +34,12 @@ const session = createSessionRecordFixture({
   encryptionMode: 'plain', metadata: JSON.stringify({ path: '/remote-only/repo', host: 'remote', machineId: 'remote' }),
   metadataVersion: 1, agentState: null, agentStateVersion: 0, dataEncryptionKey: null,
 });
-const machine = { id: 'remote', replacedByMachineId: 'local', dataEncryptionKey: null } satisfies AccountMachineInventoryRow;
+function publishedMachine(metadata: Record<string, unknown>): AccountMachineInventoryRow {
+  return {
+    id: 'remote', replacedByMachineId: 'local', dataEncryptionKey: null,
+    metadata: encodeMachineStoredContent(resolvePublishedMachineContent(credentials, null, 'e2ee').context, metadata),
+  };
+}
 
 describe('createSpawnedSession exact remote routing', () => {
   let calls: Array<{ method: string; request: unknown }>;
@@ -37,11 +48,17 @@ describe('createSpawnedSession exact remote routing', () => {
   let relay: FastifyInstance;
   let restoreHttp: () => void;
   let httpPaths: string[];
+  let machine: AccountMachineInventoryRow;
+  let successor: AccountMachineInventoryRow | null;
   beforeEach(async () => {
     vi.clearAllMocks();
     calls = [];
     disconnectNextSpawn = false;
     boundary.spawn.mockResolvedValue({ success: true, sessionId: 'local-session' });
+    boundary.serviceIsThisVersion.mockImplementation(async ({ expectedMachineId }) => !expectedMachineId || expectedMachineId === 'local');
+    boundary.service.mockResolvedValue({ status: 'running', state: { machineId: 'local' } });
+    machine = publishedMachine({ host: 'studio', daemonNativeTerminalSessionsSupported: true });
+    successor = null;
     httpPaths = [];
     relay = Fastify();
     relay.addHook('onRequest', async (request) => {
@@ -49,7 +66,8 @@ describe('createSpawnedSession exact remote routing', () => {
       httpPaths.push(new URL(request.url, 'http://relay.test').pathname);
     });
     relay.get('/v1/machines/remote', async () => ({ machine }));
-    relay.get('/v1/machines', async () => [machine]);
+    relay.get('/v1/machines/successor', async () => ({ machine: successor }));
+    relay.get('/v1/machines', async () => [machine, ...(successor ? [successor] : [])]);
     relay.get<{ Params: { sessionId: string } }>('/v2/sessions/:sessionId', async (request) => ({
       session: { ...session, id: request.params.sessionId },
     }));
@@ -105,7 +123,7 @@ describe('createSpawnedSession exact remote routing', () => {
       `remote:${RPC_METHODS.DAEMON_SPAWN_SESSION_RESOLVE}`,
       `remote:${RPC_METHODS.DAEMON_SPAWN_SESSION_RESOLVE}`,
     ]);
-    expect(calls[0]?.request).toMatchObject({ directory: '/remote-only/repo', machineId: 'remote', permissionMode: 'safe-yolo', spawnNonce: 'remote-attempt' });
+    expect(calls[0]?.request).toMatchObject({ directory: '/remote-only/repo', machineId: 'remote', permissionMode: 'safe-yolo', spawnNonce: 'remote-attempt', nativeTerminal: true });
     expect(boundary.spawn).not.toHaveBeenCalled();
     expect(boundary.resolve).not.toHaveBeenCalled();
   });
@@ -118,7 +136,8 @@ describe('createSpawnedSession exact remote routing', () => {
     })).rejects.toMatchObject({ code: 'DAEMON_RPC_UNAVAILABLE' });
     expect(calls.every((call) => call.method.startsWith('remote:'))).toBe(true);
     expect(boundary.spawn).not.toHaveBeenCalled();
-    expect(new Set(httpPaths)).toEqual(new Set(['/v1/machines/remote']));
+    expect(httpPaths.filter((path) => path.startsWith('/v1/machines'))).toEqual(expect.arrayContaining(['/v1/machines/remote']));
+    expect(httpPaths).not.toContain('/v1/machines/local');
   });
 
   it('accepts a synchronous typed remote response without resolving a nonce', async () => {
@@ -157,6 +176,50 @@ describe('createSpawnedSession exact remote routing', () => {
     expect(calls.map((call) => call.method)).toEqual([`remote:${RPC_METHODS.SPAWN_HAPPY_SESSION_PROVIDER_SAFE}`]);
   });
 
+  it.each<[string, () => AccountMachineInventoryRow, RegExp]>([
+    ['says nothing about terminals', () => publishedMachine({ host: 'studio', happyCliVersion: '0.3.20' }), /0\.3\.20 on "studio"/],
+    ['published nothing this login can open', () => ({ ...publishedMachine({}), metadata: 'not-machine-content' }), /on "remote"/],
+  ])('asks nothing of a machine that %s', async (_what, row, named) => {
+    machine = row();
+    await expect(createSpawnedSession({
+      credentials, machineId: 'remote', directory: '/remote-only/repo',
+      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+    })).rejects.toMatchObject({ code: 'DAEMON_UPGRADE_REQUIRED', message: expect.stringMatching(named) });
+    expect(calls).toEqual([]);
+    expect(boundary.spawn).not.toHaveBeenCalled();
+  });
+
+  it('judges a machine that was replaced by the one that took its place', async () => {
+    const start = () => createSpawnedSession({
+      credentials, machineId: 'remote', directory: '/remote-only/repo',
+      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+    });
+    // What the replaced one published last says nothing about its successor, in either direction.
+    machine = { ...publishedMachine({ host: 'studio', daemonNativeTerminalSessionsSupported: true }), replacedByMachineId: 'successor' };
+    successor = { ...publishedMachine({ host: 'studio', happyCliVersion: '0.3.20' }), id: 'successor', replacedByMachineId: null };
+    await expect(start()).rejects.toMatchObject({ code: 'DAEMON_UPGRADE_REQUIRED', message: expect.stringContaining('0.3.20') });
+    expect(calls).toEqual([]);
+
+    machine = { ...publishedMachine({ host: 'studio', happyCliVersion: '0.3.20' }), replacedByMachineId: 'successor' };
+    successor = { ...publishedMachine({ host: 'studio', daemonNativeTerminalSessionsSupported: true }), id: 'successor', replacedByMachineId: null };
+    await expect(start()).resolves.toMatchObject({ sessionId: session.id });
+  });
+
+  it('judges a service here of another version by what its machine says', async () => {
+    const start = () => createSpawnedSession({
+      credentials, directory: '/local/repo', backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+    });
+    boundary.serviceIsThisVersion.mockResolvedValue(false);
+    boundary.service.mockResolvedValue({ status: 'running', state: { machineId: 'remote' } });
+    machine = publishedMachine({ host: 'studio', happyCliVersion: '0.3.20' });
+    await expect(start()).rejects.toMatchObject({ code: 'DAEMON_UPGRADE_REQUIRED' });
+    expect(boundary.spawn).not.toHaveBeenCalled();
+
+    machine = publishedMachine({ host: 'studio', happyCliVersion: '0.3.80', daemonNativeTerminalSessionsSupported: true });
+    await expect(start()).resolves.toMatchObject({ sessionId: 'local-session' });
+    expect(boundary.spawn).toHaveBeenCalledWith(expect.objectContaining({ nativeTerminal: true }));
+  });
+
   it('keeps implicit local creation on the local control transport', async () => {
     const result = await createSpawnedSession({
       credentials, directory: '/local/repo',
@@ -165,6 +228,8 @@ describe('createSpawnedSession exact remote routing', () => {
     expect(result.sessionId).toBe('local-session');
     expect(calls).toEqual([]);
     expect(boundary.spawn).toHaveBeenCalledOnce();
+    // The service here is this very version: the relay was not asked what it can do.
+    expect(httpPaths.filter((path) => path.startsWith('/v1/machines'))).toEqual([]);
   });
 
   it('retains caller nonce custody after a lost acknowledgement and recovers on the same target', async () => {

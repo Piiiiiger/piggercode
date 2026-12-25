@@ -1,12 +1,10 @@
 import { SPAWN_SESSION_ERROR_CODES } from '@/rpc/handlers/registerSessionHandlers';
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
 import type { SpawnSessionErrorCode } from '@/rpc/handlers/registerSessionHandlers';
-import { resolveCanonicalCodexBackendMode } from '@/rpc/handlers/codexBackendMode';
 import { expandEnvironmentVariables } from '@/utils/expandEnvVars';
 import { sanitizeEnvVarRecord } from '@/terminal/runtime/envVarSanitization';
 import type { DaemonSpawnHooks } from '../spawnHooks';
 import { buildAuthEnvUnexpandedErrorMessage, findUnexpandedAuthEnvironmentReferences } from './authEnvValidation';
-import { resolveCodexBackendModeForRun } from '@/backends/codex/utils/resolveCodexBackendModeForRun';
 import { SESSION_REQUESTED_DIRECTORY_ENV } from '@/agent/runtime/resolveRequestedSessionDirectory';
 import { SESSION_MACHINE_WORKSPACE_PATH_ENV } from '@/agent/runtime/sessionWorkspaceLocation';
 import {
@@ -30,12 +28,6 @@ import { stripDaemonOwnedChildEnvOverrides } from './stripDaemonOwnedChildEnvOve
 import type { ConnectedServicesMaterializationDiagnostic } from '@/daemon/connectedServices/materialize/providerMaterializerTypes';
 import { resolveExistingSessionHandoffStateThroughCatalog } from '@/backends/catalog';
 import { ExistingSessionStateUnavailableError } from '@/session/handoff/sessionHandoffErrors';
-
-function sanitizeCodexAcpFallbackDetail(detail: string): string {
-  const normalized = detail.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (normalized.length <= 160) return normalized;
-  return `${normalized.slice(0, 157)}...`;
-}
 
 type ResolveSpawnChildEnvironmentSuccess = {
   ok: true;
@@ -79,32 +71,12 @@ export async function resolveSpawnChildEnvironment(params: {
   const connectedCleanupOnExit = params.connectedServiceAuth?.cleanupOnExit ?? null;
   const materializationDiagnostics = params.connectedServiceAuth?.diagnostics;
 
-  const agentId =
-    params.options.backendTarget?.kind === 'builtInAgent' ? params.options.backendTarget.agentId : null;
   const explicitResumeId = typeof params.options.resume === 'string' && params.options.resume.trim().length > 0
     ? params.options.resume.trim()
     : null;
 
   let cleanupOnFailure: (() => void) | null = null;
   let cleanupOnExit: (() => void) | null = null;
-  let effectiveExperimentalCodexAcp = params.options.experimentalCodexAcp;
-  let effectiveCodexBackendMode = resolveCanonicalCodexBackendMode({
-    codexBackendMode: params.options.codexBackendMode,
-    experimentalCodexAcp: params.options.experimentalCodexAcp,
-    agentRuntimeDescriptorV1: params.options.agentRuntimeDescriptorV1,
-  });
-  let codexAcpFallbackMessage: string | null = null;
-
-  if (agentId === 'codex') {
-    effectiveCodexBackendMode = resolveCodexBackendModeForRun({
-      codexBackendMode: effectiveCodexBackendMode,
-      experimentalCodexAcp: params.options.experimentalCodexAcp,
-      experimentalCodexAcpEnabledByDefault: false,
-    });
-    effectiveExperimentalCodexAcp = params.options.codexBackendMode === undefined && effectiveCodexBackendMode === 'acp'
-      ? true
-      : undefined;
-  }
 
   const authEnv: Record<string, string> = {};
   if (params.connectedServiceAuth?.env) {
@@ -163,7 +135,7 @@ export async function resolveSpawnChildEnvironment(params: {
   }
 
   if (params.daemonSpawnHooks?.validateSpawn) {
-    const validationContext = {
+    const validation = await params.daemonSpawnHooks.validateSpawn({
       directory: params.options.directory,
       environmentVariables: { ...params.processEnv, ...extraEnv },
       ...(explicitResumeId === null && !params.options.existingSessionId?.trim() ? {
@@ -172,52 +144,16 @@ export async function resolveSpawnChildEnvironment(params: {
           configOptionOverrides: params.options.sessionConfigOptionOverrides,
         },
       } : {}),
-    };
-    const validation = await params.daemonSpawnHooks.validateSpawn({
-      experimentalCodexAcp: effectiveExperimentalCodexAcp,
-      codexBackendMode: effectiveCodexBackendMode,
-      ...validationContext,
     });
     if (!validation.ok) {
-      const shouldFallbackToMcp =
-        agentId === 'codex' &&
-        effectiveCodexBackendMode === 'acp' &&
-        explicitResumeId === null &&
-        validation.reasonCode === 'codex_acp_unavailable';
-
-      if (!shouldFallbackToMcp) {
-        return {
-          ok: false,
-          errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-          errorMessage: validation.errorMessage,
-          cleanupOnFailure,
-          cleanupOnExit,
-          ...(materializationDiagnostics ? { materializationDiagnostics } : {}),
-        };
-      }
-
-      // New sessions only: fall back to MCP when Codex ACP cannot run.
-      // Explicit resume must fail closed (resuming via MCP is not supported).
-      effectiveExperimentalCodexAcp = undefined;
-      effectiveCodexBackendMode = 'mcp';
-      codexAcpFallbackMessage = `Codex ACP could not start (${sanitizeCodexAcpFallbackDetail(validation.errorMessage)}). Falling back to MCP for this new session.`;
-      params.logWarn(`[DAEMON RUN] ${codexAcpFallbackMessage}`);
-
-      const validationAfterFallback = await params.daemonSpawnHooks.validateSpawn({
-        experimentalCodexAcp: effectiveExperimentalCodexAcp,
-        codexBackendMode: effectiveCodexBackendMode,
-        ...validationContext,
-      });
-      if (!validationAfterFallback.ok) {
-        return {
-          ok: false,
-          errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-          errorMessage: validationAfterFallback.errorMessage,
-          cleanupOnFailure,
-          cleanupOnExit,
-          ...(materializationDiagnostics ? { materializationDiagnostics } : {}),
-        };
-      }
+      return {
+        ok: false,
+        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
+        errorMessage: validation.errorMessage,
+        cleanupOnFailure,
+        cleanupOnExit,
+        ...(materializationDiagnostics ? { materializationDiagnostics } : {}),
+      };
     }
   }
 
@@ -228,10 +164,7 @@ export async function resolveSpawnChildEnvironment(params: {
     extraEnvForChild[PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR] = JSON.stringify(explicitEnvKeysForChild);
   }
   if (params.daemonSpawnHooks?.buildExtraEnvForChild) {
-    const hookExtraEnvForChild = params.daemonSpawnHooks.buildExtraEnvForChild({
-      experimentalCodexAcp: effectiveExperimentalCodexAcp,
-      codexBackendMode: effectiveCodexBackendMode,
-    });
+    const hookExtraEnvForChild = params.daemonSpawnHooks.buildExtraEnvForChild();
     for (const [key, value] of Object.entries(hookExtraEnvForChild)) {
       if (typeof extraEnvForChild[key] === 'string') continue;
       extraEnvForChild[key] = value;
@@ -282,16 +215,6 @@ export async function resolveSpawnChildEnvironment(params: {
   }
   extraEnvForChild[SESSION_REQUESTED_DIRECTORY_ENV] = params.options.directory;
   extraEnvForChild[SESSION_MACHINE_WORKSPACE_PATH_ENV] = params.options.directory;
-  if (
-    effectiveCodexBackendMode === 'mcp'
-    || effectiveCodexBackendMode === 'acp'
-    || effectiveCodexBackendMode === 'appServer'
-  ) {
-    extraEnvForChild.PIGGERCODE_CODEX_BACKEND_MODE = effectiveCodexBackendMode;
-  }
-  if (codexAcpFallbackMessage) {
-    extraEnvForChild.PIGGERCODE_CODEX_ACP_FALLBACK_TO_MCP_MESSAGE = codexAcpFallbackMessage;
-  }
 
   if (params.options.handoffStateTransfer === 'existing') {
     try {

@@ -332,13 +332,12 @@ function applySnapshotToSpawnOptions(
   // spawn options and replayed by crash/auth respawns). One-shot delivery fields from a single
   // resume RPC must not survive into it: a stale `initialTranscriptAfterSeq` makes every later
   // respawn replay already-processed user messages through the explicit startup catch-up
-  // (incident: session cmq7pyqkj, 2026-06-12); stale prompts/goals/attach payloads are equally
+  // (incident: session cmq7pyqkj, 2026-06-12); stale prompts/attach payloads are equally
   // single-use.
   const {
     initialTranscriptAfterSeq: _initialTranscriptAfterSeq,
     executionAuthorization: _executionAuthorization,
     pendingFirstInput: _pendingFirstInput,
-    initialGoal: _initialGoal,
     existingSessionAttachPayload: _existingSessionAttachPayload,
     resume: _resume,
     ...durableOptions
@@ -477,21 +476,15 @@ export function resolveSessionRuntimeSnapshot(
 
   const persistedNativeEnvironment = readSessionNativeEnvironment(params.persistedMetadata?.nativeAgentEnvironmentV1);
   const trackedNativeEnvironment = readSessionNativeEnvironment(params.trackedSpawnOptions?.environmentVariables);
-  const { nativeTerminal: requestedNativeTerminal, ...incomingOptions } = params.incomingOptions;
-  // A 「终端」 session stays one; a chat session becomes one when the app opens it as a terminal.
-  const nativeTerminal = requestedNativeTerminal === true
-    || params.persistedMetadata?.nativeTerminal === true
-    || params.trackedSpawnOptions?.nativeTerminal === true;
   return {
     snapshot,
     spawnOptions: applySnapshotToSpawnOptions({
-      ...incomingOptions,
-      ...(nativeTerminal ? { nativeTerminal: true } : {}),
+      ...params.incomingOptions,
       ...((persistedNativeEnvironment || trackedNativeEnvironment) ? {
         environmentVariables: {
           ...trackedNativeEnvironment,
           ...persistedNativeEnvironment,
-          ...incomingOptions.environmentVariables,
+          ...params.incomingOptions.environmentVariables,
         },
       } : {}),
     }, snapshot),

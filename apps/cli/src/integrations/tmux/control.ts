@@ -1,14 +1,6 @@
-import {
-  TERMINAL_SHIFT_TAB_SEQUENCE,
-  type TerminalControlCaptureResult,
-  type TerminalControlPort,
-  type TerminalControlSendResult,
-  type TerminalSpecialKey,
-} from '@piggercode/agents';
+import type { TerminalControlCaptureResult, TerminalControlSendResult } from '@piggercode/agents';
 
-import { splitStringByCodePoints } from '../terminalHost/chunks';
 import { buildTerminalControlCapture } from '../terminalHost/controlCapture';
-import { resolveTmuxSendKeysChunkSize } from './env';
 import type { TmuxCommandResult } from './types';
 import { parseTmuxCursorPosition } from './cursorPosition';
 
@@ -16,20 +8,6 @@ export type TmuxControlCommandExecutor = (
   args: readonly string[],
   options?: Readonly<{ timeoutMs?: number }>,
 ) => Promise<TmuxCommandResult | null>;
-
-/**
- * tmux named keys that the host delivers natively. ShiftTab is intentionally absent: tmux's named
- * `S-Tab` key is a proven no-op, so ShiftTab is routed through the raw {@link TERMINAL_SHIFT_TAB_SEQUENCE}.
- */
-const TMUX_NAMED_SPECIAL_KEYS: Readonly<Partial<Record<TerminalSpecialKey, string>>> = Object.freeze({
-  Enter: 'Enter',
-  Escape: 'Escape',
-  ArrowUp: 'Up',
-  ArrowDown: 'Down',
-  Tab: 'Tab',
-  CtrlC: 'C-c',
-  Backspace: 'BSpace',
-});
 
 type TmuxExecOutcome =
   | Readonly<{ kind: 'ok'; result: TmuxCommandResult }>
@@ -44,19 +22,20 @@ function sanitizeStderr(stderr: string): string {
   return stderr.replace(/\s+/g, ' ').trim().slice(0, 240);
 }
 
-export type TmuxTerminalControlPort = Omit<TerminalControlPort, 'captureScreen'> & Readonly<{
+/** Reads one tmux pane and presses keys in it. */
+export type TmuxTerminalControlPort = Readonly<{
+  sendEscape(): Promise<TerminalControlSendResult>;
+  /** Captures the FULL pane (multi-line), normalized by the shared capture owner. */
   captureScreen(options?: Readonly<{ includeCursor?: boolean }>): Promise<TerminalControlCaptureResult>;
 }>;
 
 export function createTmuxTerminalControlPort(params: Readonly<{
   executor: TmuxControlCommandExecutor;
   target: string;
-  chunkSize?: number;
   timeoutMs?: number;
   nowMs?: () => number;
 }>): TmuxTerminalControlPort {
   const { executor, target } = params;
-  const chunkSize = Math.max(1, Math.trunc(params.chunkSize ?? resolveTmuxSendKeysChunkSize()));
   const nowMs = params.nowMs ?? Date.now;
 
   async function exec(args: readonly string[]): Promise<TmuxExecOutcome> {
@@ -73,40 +52,14 @@ export function createTmuxTerminalControlPort(params: Readonly<{
     return { kind: 'ok', result };
   }
 
-  function outcomeToSendResult(outcome: TmuxExecOutcome): TerminalControlSendResult {
-    if (outcome.kind === 'ok') return { status: 'sent', at: nowMs() };
-    if (outcome.kind === 'host_dead') return { status: 'host_dead', recoverable: false };
-    return outcome.detail !== undefined
-      ? { status: 'failed', reason: outcome.reason, detail: outcome.detail }
-      : { status: 'failed', reason: outcome.reason };
-  }
-
-  async function sendLiteralChunks(text: string): Promise<TerminalControlSendResult> {
-    if (text.length === 0) return { status: 'sent', at: nowMs() };
-    for (const chunk of splitStringByCodePoints(text, chunkSize)) {
-      const outcome = await exec(['send-keys', '-t', target, '-l', '--', chunk]);
-      if (outcome.kind !== 'ok') return outcomeToSendResult(outcome);
-    }
-    return { status: 'sent', at: nowMs() };
-  }
-
   return {
-    hostKind: 'tmux',
-    sendLiteralText(text) {
-      return sendLiteralChunks(text);
-    },
-    sendRawSequence(sequence) {
-      return sendLiteralChunks(sequence);
-    },
-    async sendSpecialKey(key) {
-      if (key === 'ShiftTab') {
-        return sendLiteralChunks(TERMINAL_SHIFT_TAB_SEQUENCE);
-      }
-      const named = TMUX_NAMED_SPECIAL_KEYS[key];
-      if (named === undefined) {
-        return { status: 'unsupported', reason: 'special_key_unsupported' };
-      }
-      return outcomeToSendResult(await exec(['send-keys', '-t', target, named]));
+    async sendEscape() {
+      const outcome = await exec(['send-keys', '-t', target, 'Escape']);
+      if (outcome.kind === 'ok') return { status: 'sent', at: nowMs() };
+      if (outcome.kind === 'host_dead') return { status: 'host_dead', recoverable: false };
+      return outcome.detail !== undefined
+        ? { status: 'failed', reason: outcome.reason, detail: outcome.detail }
+        : { status: 'failed', reason: outcome.reason };
     },
     async captureScreen(options?: Readonly<{ includeCursor?: boolean }>): Promise<TerminalControlCaptureResult> {
       const outcome = await exec(['capture-pane', '-p', '-e', '-t', target]);

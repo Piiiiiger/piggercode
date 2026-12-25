@@ -7,7 +7,11 @@ import { InvalidAskUserQuestionInputError } from '@/agent/questions/normalizeAsk
 
 import type { AgentState } from '@/api/types';
 import { AgentStateRequestStore } from './agentStateRequestStore';
-import { createPermissionRequestCoordinator } from './permissionRequestCoordinator';
+import {
+    createPermissionRequestCoordinator,
+    type PermissionRequestCoordinatorCompletion,
+    type PermissionRequestCoordinatorContext,
+} from './permissionRequestCoordinator';
 
 class FakeSession {
     sessionId = 'session-test';
@@ -55,6 +59,21 @@ const bashRequest = {
 
 function approve(requestId = bashRequest.requestId): TestPermissionResult {
     return { decision: `approved:${requestId}` };
+}
+
+/** Answers a request the way the permission handler does: read its context, then complete it. */
+function answer(
+    coordinator: ReturnType<typeof createHarness>['coordinator'],
+    params: Readonly<{
+        requestId: string;
+        buildCompletion: (
+            context: PermissionRequestCoordinatorContext,
+        ) => PermissionRequestCoordinatorCompletion<TestPermissionResult>;
+    }>,
+): boolean {
+    const context = coordinator.getResponseContext(params.requestId);
+    return context !== null
+        && coordinator.completeResponse({ context, completion: params.buildCompletion(context) });
 }
 
 async function settledState<T>(promise: Promise<T>): Promise<'pending' | 'fulfilled' | 'rejected'> {
@@ -403,7 +422,7 @@ describe('PermissionRequestCoordinator', () => {
 
         expect(coordinator.getResponseContext('persisted')).toBeNull();
         await expect(coordinator.requestDecision({ ...bashRequest, requestId: 'persisted' })).rejects.toThrow(/reserved/i);
-        expect(coordinator.handleResponse({
+        expect(answer(coordinator, {
             requestId: 'persisted',
             buildCompletion: () => ({
                 result: approve('persisted'),
@@ -455,7 +474,7 @@ describe('PermissionRequestCoordinator', () => {
             }),
         );
 
-        const handled = coordinator.handleResponse({
+        const handled = answer(coordinator, {
             requestId: bashRequest.requestId,
             buildCompletion: (context) => ({
                 result: approve(context.requestId),
@@ -499,7 +518,7 @@ describe('PermissionRequestCoordinator', () => {
         );
 
         expect(
-            coordinator.handleResponse({
+            answer(coordinator, {
                 requestId: bashRequest.requestId,
                 buildCompletion: () => ({
                     result: approve(),
@@ -548,7 +567,7 @@ describe('PermissionRequestCoordinator', () => {
         );
 
         expect(
-            coordinator.handleResponse({
+            answer(coordinator, {
                 requestId: bashRequest.requestId,
                 buildCompletion: (context) => ({
                     result: approve(context.requestId),
@@ -614,7 +633,7 @@ describe('PermissionRequestCoordinator', () => {
         await expect(pending).rejects.toThrow('Permission request aborted');
 
         expect(
-            coordinator.handleResponse({
+            answer(coordinator, {
                 requestId: bashRequest.requestId,
                 buildCompletion: (context) => ({
                     result: approve(context.requestId),
@@ -637,7 +656,7 @@ describe('PermissionRequestCoordinator', () => {
         await expect(pending).rejects.toThrow('Permission request aborted');
 
         expect(
-            coordinator.handleResponse({
+            answer(coordinator, {
                 requestId: bashRequest.requestId,
                 buildCompletion: () => ({
                     result: approve(),
@@ -678,7 +697,7 @@ describe('PermissionRequestCoordinator', () => {
         await expect(pending).rejects.toThrow('Permission request aborted');
 
         expect(
-            coordinator.handleResponse({
+            answer(coordinator, {
                 requestId: bashRequest.requestId,
                 buildCompletion: () => ({
                     result: approve(),
@@ -716,7 +735,7 @@ describe('PermissionRequestCoordinator', () => {
         await expect(incompatible).rejects.toThrow('already pending with different tool input');
 
         expect(
-            coordinator.handleResponse({
+            answer(coordinator, {
                 requestId: bashRequest.requestId,
                 buildCompletion: () => ({
                     result: approve(),
@@ -798,7 +817,7 @@ describe('PermissionRequestCoordinator', () => {
         let built = false;
 
         expect(
-            coordinator.handleResponse({
+            answer(coordinator, {
                 requestId: 'stale',
                 buildCompletion: () => {
                     built = true;
@@ -823,7 +842,7 @@ describe('PermissionRequestCoordinator', () => {
         await expect(pending).rejects.toThrow('Permission request aborted');
 
         expect(
-            coordinator.handleResponse({
+            answer(coordinator, {
                 requestId: bashRequest.requestId,
                 buildCompletion: () => ({
                     result: approve(),

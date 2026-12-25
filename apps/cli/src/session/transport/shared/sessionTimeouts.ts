@@ -15,8 +15,6 @@ const DEFAULT_SESSION_WAIT_IDLE_CONFIRM_MS = 250;
 const DEFAULT_SESSION_STOP_TIMEOUT_MS = 10_000;
 const DEFAULT_SESSION_STOP_POLL_INTERVAL_MS = 200;
 const DEFAULT_SESSION_ARCHIVE_METADATA_TIMEOUT_MS = 3_000;
-const DEFAULT_SESSION_CRITICAL_METADATA_DRAIN_TIMEOUT_MS = 3_000;
-
 export function resolveSessionControlSocketConnectTimeoutMs(): number {
   return readPositiveIntEnvMs('PIGGERCODE_SESSION_SOCKET_CONNECT_TIMEOUT_MS', DEFAULT_SOCKET_CONNECT_TIMEOUT_MS, { min: 1, max: 60_000 });
 }
@@ -49,14 +47,6 @@ export function resolveSessionArchiveMetadataTimeoutMs(): number {
   return readPositiveIntEnvMs(
     'PIGGERCODE_SESSION_ARCHIVE_METADATA_TIMEOUT_MS',
     DEFAULT_SESSION_ARCHIVE_METADATA_TIMEOUT_MS,
-    { min: 1, max: 30_000 },
-  );
-}
-
-export function resolveSessionCriticalMetadataDrainTimeoutMs(): number {
-  return readPositiveIntEnvMs(
-    'PIGGERCODE_SESSION_CRITICAL_METADATA_DRAIN_TIMEOUT_MS',
-    DEFAULT_SESSION_CRITICAL_METADATA_DRAIN_TIMEOUT_MS,
     { min: 1, max: 30_000 },
   );
 }

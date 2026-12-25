@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chmod, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { accountSettingsParse } from '@piggercode/protocol';
-import { PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY } from '@/backends/claude/endpointRecovery/claudeEndpointArtifacts';
 
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 import { createExecutableShim } from '@/testkit/fs/executableShim';
@@ -35,52 +33,6 @@ afterEach(async () => {
 });
 
 describe('claudeDaemonSpawnHooks.validateSpawn', () => {
-  it('keeps the admitted unified selection after account defaults change', async () => {
-    const { claudeDaemonSpawnHooks } = await import('./spawnHooks');
-    for (const pinned of [true, false]) {
-      const selected = claudeDaemonSpawnHooks.resolveTerminalPresentation!({
-        host: 'tmux', runtimeSelection: {}, processEnv: {},
-        accountSettings: accountSettingsParse({ claudeUnifiedTerminalEnabled: pinned }),
-      });
-      expect(claudeDaemonSpawnHooks.resolveTerminalPresentation!({
-        host: 'tmux', runtimeSelection: {}, processEnv: selected.childEnv ?? {},
-        accountSettings: accountSettingsParse({ claudeUnifiedTerminalEnabled: !pinned }),
-      }).kind).toBe(selected.kind);
-    }
-  });
-  it('uses the current Herdr pane for unified Claude while preserving detached hosts elsewhere', async () => {
-    const { claudeDaemonSpawnHooks } = await import('./spawnHooks');
-    const selection = { host: 'herdr' as const, runtimeSelection: {}, processEnv: {} };
-    expect(claudeDaemonSpawnHooks.resolveTerminalPresentation?.({
-      ...selection,
-      accountSettings: accountSettingsParse({ claudeUnifiedTerminalEnabled: true }),
-    })).toMatchObject({
-      kind: 'runner',
-      startingMode: 'local',
-      childEnv: { PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_PIN: '1' },
-    });
-    expect(claudeDaemonSpawnHooks.resolveTerminalPresentation?.({
-      host: 'tmux',
-      runtimeSelection: {},
-      processEnv: {},
-      accountSettings: accountSettingsParse({ claudeUnifiedTerminalEnabled: true }),
-    })).toMatchObject({ kind: 'provider', childEnv: { PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_PIN: '1' } });
-    expect(claudeDaemonSpawnHooks.resolveTerminalPresentation?.({
-      ...selection,
-      accountSettings: accountSettingsParse({ claudeUnifiedTerminalEnabled: false }),
-    })).toMatchObject({ kind: 'runner', startingMode: 'remote', childEnv: { PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_PIN: '0' } });
-  });
-
-  it('keeps a recoverable unified provider in its existing host after account settings change', async () => {
-    const { claudeDaemonSpawnHooks } = await import('./spawnHooks');
-    expect(claudeDaemonSpawnHooks.resolveTerminalPresentation?.({
-      host: 'herdr',
-      accountSettings: accountSettingsParse({ claudeUnifiedTerminalEnabled: false }),
-      runtimeSelection: {},
-      processEnv: { [PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY]: '{"attachmentId":"existing"}' },
-    })).toMatchObject({ kind: 'provider', childEnv: { PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_PIN: '1' } });
-  });
-
   it('rejects spawn when claude is not resolvable', async () => {
     const homeDir = await createTempDir('happier-claude-spawnhooks-no-cli-home-');
     tempDirs.add(homeDir);
@@ -151,7 +103,7 @@ describe('claudeDaemonSpawnHooks.buildExtraEnvForChild', () => {
     });
 
     const { claudeDaemonSpawnHooks } = await import('./spawnHooks');
-    expect(claudeDaemonSpawnHooks.buildExtraEnvForChild?.({} as any)).toEqual({});
+    expect(claudeDaemonSpawnHooks.buildExtraEnvForChild?.()).toEqual({});
   });
 
   it('publishes an explicit CLAUDE_CONFIG_DIR override when set', async () => {
@@ -161,7 +113,7 @@ describe('claudeDaemonSpawnHooks.buildExtraEnvForChild', () => {
     });
 
     const { claudeDaemonSpawnHooks } = await import('./spawnHooks');
-    expect(claudeDaemonSpawnHooks.buildExtraEnvForChild?.({} as any)).toEqual({
+    expect(claudeDaemonSpawnHooks.buildExtraEnvForChild?.()).toEqual({
       CLAUDE_CONFIG_DIR: '/tmp/claude-config',
     });
   });
@@ -174,11 +126,11 @@ describe('claudeDaemonSpawnHooks.buildExtraEnvForChild', () => {
     });
 
     const { claudeDaemonSpawnHooks } = await import('./spawnHooks');
-    expect(claudeDaemonSpawnHooks.buildExtraEnvForChild?.({} as any)).toEqual({
+    expect(claudeDaemonSpawnHooks.buildExtraEnvForChild?.()).toEqual({
       IS_SANDBOX: '1',
     });
 
     envScope.patch({ IS_SANDBOX: '0' });
-    expect(claudeDaemonSpawnHooks.buildExtraEnvForChild?.({} as any)).toEqual({});
+    expect(claudeDaemonSpawnHooks.buildExtraEnvForChild?.()).toEqual({});
   });
 });

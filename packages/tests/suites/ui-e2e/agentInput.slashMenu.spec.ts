@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { writeFakeCodexAppServerScript } from '../../src/testkit/codexAppServerRemoteHarness';
+import { writeFakeCodexAppServerScript } from '../../src/testkit/fakeCodexAppServer';
 import { createRunDirs } from '../../src/testkit/runDir';
 import { execGit, initGitRepo } from '../../src/testkit/uiE2e/gitRepoFixtures';
 import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';

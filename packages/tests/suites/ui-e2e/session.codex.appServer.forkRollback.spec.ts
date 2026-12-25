@@ -6,7 +6,7 @@ import {
   readFakeCodexAppServerRequestLog,
   writeFakeCodexAppServerScript,
   type FakeCodexAppServerRequest,
-} from '../../src/testkit/codexAppServerRemoteHarness';
+} from '../../src/testkit/fakeCodexAppServer';
 import { readCliAccessKey } from '../../src/testkit/cliAccessKey';
 import { fetchJson } from '../../src/testkit/http';
 import { createRunDirs } from '../../src/testkit/runDir';

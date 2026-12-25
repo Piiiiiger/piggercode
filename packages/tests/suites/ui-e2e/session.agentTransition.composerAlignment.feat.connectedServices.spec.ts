@@ -5,7 +5,7 @@ import { buildBackendTargetKey } from '@piggercode/protocol';
 
 import { readCliAccessKey } from '../../src/testkit/cliAccessKey';
 import { CLAUDE_CODE_E2E_OAUTH_SCOPE, createConnectedServiceProfile, startConnectedServiceRecoveryTokenServer, type ConnectedServiceRecoveryTokenServer } from '../../src/testkit/connectedServicesRecovery';
-import { readFakeCodexAppServerRequestLog, writeFakeCodexAppServerScript } from '../../src/testkit/codexAppServerRemoteHarness';
+import { readFakeCodexAppServerRequestLog, writeFakeCodexAppServerScript } from '../../src/testkit/fakeCodexAppServer';
 import { type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import { fakeClaudeFixturePath, waitForFakeClaudeInvocation } from '../../src/testkit/fakeClaude';
 import { repoRootDir } from '../../src/testkit/paths';

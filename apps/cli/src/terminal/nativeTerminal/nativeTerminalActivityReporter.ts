@@ -11,14 +11,15 @@ import { logger } from '@/ui/logger';
 
 /**
  * What the CLI shows: a turn in progress, a prompt waiting for the user, or its input box; `background`
- * marks an input box while work the CLI started in the background (Claude's shells, agy's tasks) runs on;
+ * marks an input box while work the CLI started in the background (Claude's shells, agy's tasks) runs on,
+ * `promptNotEntered` one at which what the user asked for in the app did not arrive, so it is left to them;
  * `atStartup` marks a question the CLI asks before its main screen (whether to trust the folder), before any turn.
  * `unknown`: what it shows could not be read, or is something the follower does not know (a dialog the
  * user opened); what was last known stays, except that the CLI no longer counts as unused.
  */
 export type NativeTerminalActivity =
   | Readonly<{ kind: 'working' }>
-  | Readonly<{ kind: 'idle'; background?: boolean }>
+  | Readonly<{ kind: 'idle'; background?: boolean; promptNotEntered?: true }>
   | Readonly<{ kind: 'waiting'; on: NativeTerminalWaitingOn; atStartup?: true }>
   | Readonly<{ kind: 'unknown' }>;
 
@@ -204,7 +205,8 @@ export function createNativeTerminalActivityReporter(params: Readonly<{
         quietSince = null;
         return;
       }
-      const quiet = activity.kind === 'idle' && activity.background !== true;
+      const isLeftToUser = activity.kind === 'idle' && activity.promptNotEntered === true;
+      const quiet = activity.kind === 'idle' && activity.background !== true && !isLeftToUser;
       if (!quiet) quietSince = null;
       else quietSince ??= Date.now();
       if (activity.kind === 'waiting') {
@@ -212,7 +214,7 @@ export function createNativeTerminalActivityReporter(params: Readonly<{
         if (activity.atStartup !== true) setTurnInProgress(true);
         return;
       }
-      setWaiting(null);
+      setWaiting(isLeftToUser ? 'question' : null);
       // Work the CLI left running in the background is still the turn's: nothing is ready to look at yet.
       if (activity.kind === 'working' || activity.background === true) {
         setTurnInProgress(true);

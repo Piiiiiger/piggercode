@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseSessionCreateSpawnOptions } from './parseSessionCreateSpawnOptions';
+import { parseSessionCreateSpawnOptions, SESSION_CREATE_USAGE } from './parseSessionCreateSpawnOptions';
 
 describe('parseSessionCreateSpawnOptions', () => {
   it.each([
@@ -13,7 +13,7 @@ describe('parseSessionCreateSpawnOptions', () => {
   ])('normalizes permission mode %s to %s', (input, expected) => {
     expect(parseSessionCreateSpawnOptions([
       '--permission-mode', input,
-    ]).actionInput.permissionMode).toBe(expected);
+    ]).start.input.permissionMode).toBe(expected);
   });
 
   it('rejects unsupported nonblank permission modes', () => {
@@ -28,10 +28,14 @@ describe('parseSessionCreateSpawnOptions', () => {
       '--mode', ' plan\t',
     ]);
 
-    expect(parsed.actionInput).toEqual(expect.objectContaining({
+    expect(parsed.start.input).toEqual(expect.objectContaining({
       modelId: ' model-a\t',
       agentModeId: ' plan\t',
     }));
+  });
+
+  it('takes the agent mode under the name a typed start uses, too', () => {
+    expect(parseSessionCreateSpawnOptions(['--agent-mode', 'plan']).start.input.agentModeId).toBe('plan');
   });
 
   it('preserves exact nonblank opaque config option ids and string values', () => {
@@ -40,7 +44,7 @@ describe('parseSessionCreateSpawnOptions', () => {
       '--reasoning-effort', ' xhigh\t',
     ]);
 
-    expect(parsed.actionInput.configOptions).toEqual({
+    expect(parsed.start.input.configOptions).toEqual({
       ' effort ': ' high ',
       reasoning_effort: ' xhigh\t',
     });
@@ -83,30 +87,10 @@ describe('parseSessionCreateSpawnOptions', () => {
             'claude-subscription': { source: 'native' },
           },
         }),
-        '--mcp-selection-json',
-        JSON.stringify({
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['repo-tools'],
-          forceExcludeServerIds: ['legacy-tool'],
-        }),
-        '--transcript-storage',
-        'direct',
         '--terminal-json',
         JSON.stringify({
           mode: 'tmux',
           tmux: { sessionName: 'spawn', isolated: true },
-        }),
-        '--codex-backend-mode',
-        'appServer',
-        '--agent-runtime-descriptor-json',
-        JSON.stringify({
-          v: 1,
-          providerId: 'codex',
-          provider: {
-            backendMode: 'appServer',
-            providerExtra: { owner: 'codex', schemaId: 'codex.agentRuntimeDescriptorExtra', v: 1 },
-          },
         }),
         '--host',
         'leeroy-mbp',
@@ -116,59 +100,71 @@ describe('parseSessionCreateSpawnOptions', () => {
     );
 
     expect(parsed).toEqual({
-      backendRaw: 'agent:claude',
-      backendTargetKey: 'agent:claude',
       spawnAttemptId: null,
       resumeSpawnAttempt: false,
-      actionInput: {
-        path: '/repo',
-        backendTargetKey: 'agent:claude',
-        title: 'Spawn title',
-        tag: 'spawn-tag',
-        initialMessage: 'Start here',
-        modelId: 'claude-opus-4-8',
-        permissionMode: 'acceptEdits',
-        agentModeId: 'plan',
-        profileId: 'profile-1',
-        environmentVariables: {
-          FEATURE_FLAG: 'enabled',
-          EMPTY_VALUE: '',
-        },
-        connectedServices: {
-          v: 1,
-          bindingsByServiceId: {
-            'claude-subscription': { source: 'native' },
+      start: {
+        agentId: 'claude',
+        launchProfile: 'profile-1',
+        account: null,
+        input: {
+          path: '/repo',
+          title: 'Spawn title',
+          tag: 'spawn-tag',
+          initialMessage: 'Start here',
+          modelId: 'claude-opus-4-8',
+          permissionMode: 'acceptEdits',
+          agentModeId: 'plan',
+          environmentVariables: {
+            FEATURE_FLAG: 'enabled',
+            EMPTY_VALUE: '',
           },
-        },
-        mcpSelection: {
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['repo-tools'],
-          forceExcludeServerIds: ['legacy-tool'],
-        },
-        transcriptStorage: 'direct',
-        terminal: {
-          mode: 'tmux',
-          tmux: { sessionName: 'spawn', isolated: true },
-        },
-        codexBackendMode: 'appServer',
-        agentRuntimeDescriptorV1: {
-          v: 1,
-          providerId: 'codex',
-          provider: {
-            backendMode: 'appServer',
-            providerExtra: { owner: 'codex', schemaId: 'codex.agentRuntimeDescriptorExtra', v: 1 },
+          connectedServices: {
+            v: 1,
+            bindingsByServiceId: {
+              'claude-subscription': { source: 'native' },
+            },
           },
-        },
-        host: 'leeroy-mbp',
-        machineId: 'machine-1',
-        configOptions: {
-          reasoning_effort: 'xhigh',
-          temperature: 0.4,
-          ultracode: true,
+          terminal: {
+            mode: 'tmux',
+            tmux: { sessionName: 'spawn', isolated: true },
+          },
+          host: 'leeroy-mbp',
+          machineId: 'machine-1',
+          configOptions: {
+            reasoning_effort: 'xhigh',
+            temperature: 0.4,
+            ultracode: true,
+          },
         },
       },
     });
+  });
+
+  it.each([
+    ['--transcript-storage', 'direct'],
+    ['--codex-backend-mode', 'acp'],
+    ['--runtime-descriptor-json', '{}'],
+    ['--agent-runtime-descriptor-json', '{}'],
+    ['--mcp-selection-json', '{}'],
+  ])('refuses %s by name: the terminal of an agent takes no such choice', (flag, value) => {
+    expect(() => parseSessionCreateSpawnOptions([flag, value])).toThrow(`Invalid ${flag}`);
+    expect(SESSION_CREATE_USAGE).not.toContain(flag);
+  });
+
+  it('opens the session at the tmux place that is named, and at no other host', () => {
+    expect(parseSessionCreateSpawnOptions(['--terminal-json', '{"tmux":{"sessionName":"work"}}']).start.input.terminal)
+      .toEqual({ mode: 'tmux', tmux: { sessionName: 'work' } });
+    expect(() => parseSessionCreateSpawnOptions(['--terminal-json', '{"mode":"zellij"}'])).toThrow('"zellij"');
+    expect(() => parseSessionCreateSpawnOptions(['--terminal-json', '{"herdr":{"sessionName":"work"}}'])).toThrow('"herdr"');
+    expect(() => parseSessionCreateSpawnOptions(['--terminal-json', '{"mode":"tmux","pane":1}'])).toThrow('Invalid --terminal-json');
+  });
+
+  it('takes one agent that PiggerCode runs', () => {
+    expect(parseSessionCreateSpawnOptions(['--backend', 'codex']).start.agentId).toBe('codex');
+    expect(parseSessionCreateSpawnOptions(['--agent', 'agent:agy']).start.agentId).toBe('agy');
+    expect(parseSessionCreateSpawnOptions([]).start.agentId).toBe('claude');
+    expect(() => parseSessionCreateSpawnOptions(['--backend', 'claude,codex'])).toThrow('Usage:');
+    expect(() => parseSessionCreateSpawnOptions(['--backend', 'opencode'])).toThrow('Unknown agent "opencode"');
   });
 
   it('requires and preserves a stable attempt id for resolve-only retries', () => {
@@ -203,8 +199,7 @@ describe('parseSessionCreateSpawnOptions', () => {
       ],
     );
 
-    expect(parsed.actionInput).toEqual(expect.objectContaining({
-      agentId: 'claude',
+    expect(parsed.start.input).toEqual(expect.objectContaining({
       sessionConfigOptionOverrides: {
         v: 1,
         updatedAt: 10,
@@ -237,19 +232,19 @@ describe('parseSessionCreateSpawnOptions', () => {
       '--auth', 'cs:group:happier',
     ]);
 
-    expect(parsed.connectedServicesAuthIntent).toEqual({
+    expect(parsed.start.account).toEqual({
       kind: 'connected',
       serviceId: null,
       selection: 'group',
       id: 'happier',
     });
-    expect(parsed.actionInput).not.toHaveProperty('connectedServices');
+    expect(parsed.start.input).not.toHaveProperty('connectedServices');
   });
 
   it('accepts the readable alias and rejects competing auth inputs', () => {
     expect(parseSessionCreateSpawnOptions([
       '--connected-services', 'cs:profile:work',
-    ]).connectedServicesAuthIntent).toEqual({ kind: 'connected', serviceId: null, selection: 'profile', id: 'work' });
+    ]).start.account).toEqual({ kind: 'connected', serviceId: null, selection: 'profile', id: 'work' });
 
     expect(() => parseSessionCreateSpawnOptions([
       '--auth', 'default',
@@ -261,6 +256,6 @@ describe('parseSessionCreateSpawnOptions', () => {
     expect(parseSessionCreateSpawnOptions([
       '--backend', 'agent:codex',
       '--launch-profile', 'work',
-    ]).actionInput).toMatchObject({ profileId: 'work' });
+    ]).start.launchProfile).toBe('work');
   });
 });

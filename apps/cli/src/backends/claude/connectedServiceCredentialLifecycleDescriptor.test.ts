@@ -8,10 +8,6 @@ describe('Claude connected-service credential lifecycle descriptor', () => {
       providerId: 'claude',
       serviceIds: expect.arrayContaining(['claude-subscription', 'anthropic']),
       spawnPreflightOauthRefresh: { mode: 'expiry_window' },
-      refreshedCredentialApplication: {
-        mode: 'restart_required',
-        noRestartRequiredServiceIds: ['claude-subscription'],
-      },
       sameAccountFanoutStrategy: 'shared_group_auth_surface',
       generationApplicationScope: 'shared_group_auth_surface',
       sharedGenerationApplicationServiceIds: ['claude-subscription'],

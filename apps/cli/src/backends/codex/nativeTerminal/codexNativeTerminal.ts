@@ -2,12 +2,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { TerminalControlCapture } from '@piggercode/agents';
-import { readSpawnConfigOptionOverrideValue, type TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
+import type { TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
 import { AUDIT_SETTLED_DISCUSSION_RULES } from '@/agent/auditDiscussion/auditPrompts';
 import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { addCodexSessionMcpServers, CODEX_AUDIT_MCP_SERVER_NAME } from '@/backends/codex/utils/codexSessionMcpServers';
-import { resolveCodexCliPermissionArgs } from '@/backends/codex/utils/permissionModePolicy';
 import { resolveConfiguredCodexHome } from '@/backends/codex/utils/resolveConfiguredCodexHome';
 import { sendDaemonTerminalAccountSession } from '@/daemon/controlClient';
 import {
@@ -42,6 +41,7 @@ import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSe
 import { watchCodexFolderTrust } from './codexFolderTrust';
 import { readCodexInputBox } from './codexScreen';
 import { CODEX_WINDOW_TITLE_OVERRIDE, followCodexTerminal } from './codexTerminalFollower';
+import { codexTerminalControlArgs } from './codexTerminalLaunchOptions';
 
 const CODEX_SUBSCRIPTION_STRIPPED_ENV_KEYS = [
   'OPENAI_API_KEY',
@@ -303,7 +303,7 @@ export function planCodexNativeTerminalLaunch(params: Readonly<{
   const choices = [
     '--no-alt-screen',
     '-c', CODEX_WINDOW_TITLE_OVERRIDE,
-    ...codexControlArgs(params.controls),
+    ...codexTerminalControlArgs(params.controls),
     ...(params.audit ? buildCodexAuditOverrideArgs(params.audit) : []),
     ...(combinedDeveloperInstructions
       ? ['-c', `developer_instructions=${JSON.stringify(combinedDeveloperInstructions)}`]
@@ -321,17 +321,4 @@ export function planCodexNativeTerminalLaunch(params: Readonly<{
     threadId: resume,
     args: [...choices, ...(resume ? ['resume', resume] : []), ...(params.firstPrompt ? ['--', params.firstPrompt] : [])],
   };
-}
-
-function codexControlArgs(controls: NativeTerminalControls): string[] {
-  const args = controls.modelId ? ['--model', controls.modelId] : [];
-  args.push(...resolveCodexCliPermissionArgs(controls.permissionMode ?? 'default'));
-  const reasoningEffort = readSpawnConfigOptionOverrideValue(controls.configOptionOverrides, 'reasoning_effort');
-  if (typeof reasoningEffort === 'string' && reasoningEffort.trim()) {
-    args.push('-c', `model_reasoning_effort=${JSON.stringify(reasoningEffort.trim())}`);
-  }
-  if (readSpawnConfigOptionOverrideValue(controls.configOptionOverrides, 'service_tier') === 'fast') {
-    args.push('-c', 'service_tier="fast"');
-  }
-  return args;
 }

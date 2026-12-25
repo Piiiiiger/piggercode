@@ -3,7 +3,6 @@ import fs from 'fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'os';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { spawn as spawnChildProcess } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { getReleaseRingCatalogEntry } from '@piggercode/release-runtime/releaseRings';
 import {
@@ -44,9 +43,7 @@ import {
   SpawnSessionResult,
   SpawnSessionRunnerAcceptanceHooks,
 } from '@/rpc/handlers/registerSessionHandlers';
-import { resolveCanonicalCodexBackendMode } from '@/rpc/handlers/codexBackendMode';
-import { buildTrackedSpawnOptions, resolveDaemonTerminalPresentation } from '@/daemon/spawnHooks';
-import { resolveNativeTerminalHostRequest, resolveNativeTerminalSpawn } from '@/daemon/spawn/nativeTerminalSpawn';
+import { buildTrackedSpawnOptions } from '@/daemon/spawnHooks';
 import { logger } from '@/ui/logger';
 import { authAndSetupMachineIfNeeded } from '@/ui/auth';
 import { configuration, reloadConfiguration } from '@/configuration';
@@ -54,10 +51,8 @@ import { startCaffeinate, stopCaffeinate } from '@/integrations/caffeinate';
 import packageJson from '../../package.json';
 import { getEnvironmentInfo } from '@/ui/doctor';
 import {
-  buildHappyCliSubprocessLaunchSpec,
   pruneHappyCliRunnerSnapshots,
   resolveHappyCliSubprocessRuntimeDecision,
-  spawnHappyCLI,
   type HappyCliSubprocessLaunchOptions,
 } from '@/utils/spawnHappyCLI';
 import {
@@ -114,11 +109,6 @@ import { forceStopKnownDaemonPid, isDaemonRunningCurrentlyInstalledHappyVersion,
 import { startDaemonControlServer } from './controlServer';
 import { resolveTrackedSessionCatalogAgentId } from './sessions/resolveTrackedSessionCatalogAgentId';
 import { extractResumeIdFromCommand } from './sessions/extractResumeIdFromCommand';
-import { activatePendingSessionRuntime } from './sessions/activatePendingInactiveSession';
-import {
-  recoverPendingSessionActivations,
-  type PendingSessionActivationInput,
-} from './sessions/pendingSessionActivationRecovery';
 import { resolveExistingRunnerAcceptance } from './spawn/resolveRunnerAcceptance';
 import {
   createDirectPeerTransferRegistry,
@@ -130,11 +120,9 @@ import {
   reattachTrackedSessionsFromMarkers,
 } from './sessions/reattachFromMarkers';
 import {
-  ClaudeEndpointRecoveryFenceError,
-  resolveClaudeEndpointRecoverySpawnOptions,
-} from './sessions/claudeEndpointStateEnv';
-import { PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY } from '@/backends/claude/endpointRecovery/claudeEndpointArtifacts';
-import { buildTerminalAttachmentMetadataFromHostHandle } from '@/agent/runtime/terminal/attachmentMetadata';
+  PreviousTerminalHostFenceError,
+  releasePreviousClaudeTerminalHost,
+} from './sessions/releasePreviousClaudeTerminalHost';
 import { adoptReportedHappySessionId, adoptReportedSessionRunnerIdentity, correlateTrackedSessionReport, createOnHappySessionWebhook } from './sessions/onHappySessionWebhook';
 import { applyTrackedSessionTurnLifecycle } from './sessions/applyTrackedSessionTurnLifecycle';
 import { connectedServiceTurnLifecycleContinue } from './connectedServices/connectedServiceTurnLifecycleContract';
@@ -147,7 +135,6 @@ import { publishOrphanedStartupSessionEnds } from './sessions/publishOrphanedSta
 import {
   resolveDisconnectedTerminalHostResumeGate,
   superviseDisconnectedTerminalHostCandidate,
-  superviseTrackedOptionalTerminalPresentation,
   resolveTrackedSessionTerminalHostExitCandidate,
   shouldRetainTrackedTerminalHostExitMarker,
   type DisconnectedTerminalHostCandidate,
@@ -160,7 +147,6 @@ import {
 import { publishReportedTerminalControlServiceability } from './sessions/publishReportedTerminalControlServiceability';
 import { retireExactTerminalControlServiceability } from './sessions/retireTerminalControlServiceability';
 import { recoverStrandedTerminalControlServiceability } from './sessions/recoverStrandedTerminalControlServiceability';
-import { waitForVisibleConsoleSessionWebhook } from './sessions/visibleConsoleSpawnWaiter';
 import { createStopSession } from './sessions/stopSession';
 import {
   isTerminalHostPhysicallyRetiredStopResult,
@@ -200,7 +186,7 @@ import { getSessionNotificationTitle } from '@/agent/runtime/readyNotificationCo
 import { publishShutdownStateBestEffort } from './lifecycle/publishShutdownState';
 import type { SessionHandoffLocalMetadataSource } from '@/session/handoff/metadata/runtimeLocalSessionHandoffMetadata';
 import { prepareTmuxSocketRoot, selectPreferredTmuxSessionName, TmuxUtilities, isTmuxAvailable } from '@/integrations/tmux';
-import { resolveTerminalRequestFromSpawnOptions } from '@/terminal/runtime/terminalConfig';
+import { resolveTmuxPlacement } from '@/terminal/runtime/terminalConfig';
 import { validateEnvVarRecordStrict } from '@/terminal/runtime/envVarSanitization';
 import {
   evaluatePredictiveSoftSwitchLiveSessionRequirement,
@@ -216,24 +202,10 @@ import { readCliUpdateFactsForThisCli } from '@/cli/runtime/update/cliUpdateFact
 import { createCliUpdateMetadataPublisher, type CliUpdateMetadataPublisher } from './machine/cliUpdateMetadataPublisher';
 import { agentsNotHostedResult, daemonHostsAgents } from './agentHosting';
 import { createDaemonShutdownController } from './lifecycle/shutdown';
-import { buildHostedRunnerSpawnConfig, buildTmuxSpawnConfig, buildTmuxWindowEnv } from './platform/tmux/spawnConfig';
-export { buildTmuxSpawnConfig, buildTmuxWindowEnv } from './platform/tmux/spawnConfig';
+import { buildTmuxSpawnConfig } from './platform/tmux/spawnConfig';
 import { removeRuntimeAuthFailureReportOutboxItemsForSession } from './connectedServices/runtimeAuth/reportOutbox/runtimeAuthFailureReportOutbox';
 import { createConnectedServiceRecoverySupersessionCleaner } from './connectedServices/continuation/continuationRecoverySupersession';
-import { resolveSystemdUserSessionLaunchSpec } from './platform/linux/resolveSystemdUserSessionLaunchSpec';
-import { applySpawnedChildOomScoreAdjustment } from './platform/linux/applySpawnedChildOomScoreAdjustment';
-import { resolveWindowsRemoteSessionConsoleMode } from './platform/windows/windowsSessionConsoleMode';
-import { startHappySessionInVisibleWindowsConsole } from './platform/windows/spawnHappyCliVisibleConsole';
-import { startHappySessionInWindowsTerminal } from './platform/windows/spawnHappyCliWindowsTerminal';
-import {
-  buildWindowsHostedTerminalArgs,
-  buildWindowsHostedTerminalAttachment,
-  buildWindowsTerminalWindowIdentity,
-  resolveWindowsTerminalWindowName,
-} from './platform/windows/windowsHostedSessionRuntime';
 import { SPAWN_SESSION_ERROR_CODES } from '@/rpc/handlers/registerSessionHandlers';
-import { resolveTerminalHostLaunchFailure, resolveTerminalHostUnavailableSpawnErrorDetail } from '@/integrations/terminalHost/errors';
-import { prepareHerdrTerminalContext } from '@/terminal/runtime/prepareHerdrTerminalContext';
 import {
   clearSessionMarkerConnectedServiceRestartIntent,
   readSessionMarkerForPid,
@@ -248,7 +220,6 @@ import {
 import { createDefaultTerminalHostRegistry } from '@/integrations/terminalHost/defaultRegistry';
 import { resolveLiveRunnerSnapshotFingerprints } from './sessionRunnerRuntime/resolveLiveRunnerSnapshotFingerprints';
 import { buildHappySessionControlArgs } from './sessionSpawnArgs';
-import { serializeDaemonInitialGoalForEnv, PIGGERCODE_DAEMON_INITIAL_GOAL_ENV_KEY } from '@/agent/runtime/sessionInitialGoal';
 import { resolveExistingSessionAttachContext } from './sessionEncryption/resolveExistingSessionAttachContext';
 import { resolveWaitForAuthConfig } from './startup/waitForAuthConfig';
 import { reconcileManagedStatuslineOnDaemonStart } from '@/terminal/statusline/resolveStatuslineLaunch';
@@ -259,7 +230,6 @@ import { createDaemonEventLoopStallMonitor } from './diagnostics/daemonEventLoop
 import { resolveStartDaemonMachinePreflightDecision } from './startup/machinePreflightDecision';
 import { waitForSessionWebhook } from './spawn/waitForSessionWebhook';
 import { resolveSpawnChildEnvironment } from './spawn/resolveSpawnChildEnvironment';
-import { buildSpawnChildProcessEnv } from './spawn/buildSpawnChildProcessEnv';
 import { resolveStackProcessKindOverrideForSessionSpawn } from './spawn/resolveStackProcessKindOverrideForSessionSpawn';
 import { createSpawnConcurrencyGate } from './spawn/createSpawnConcurrencyGate';
 import { computeDaemonSpawnRequestKey, createSpawnRequestCoalescer } from './spawn/spawnRequestCoalescer';
@@ -292,7 +262,7 @@ import { applyRefreshedConnectedServiceAuthToTargets } from './connectedServices
 import { prepareConnectedServiceAuthGroupCandidateForSwitch } from './connectedServices/refresh/prepareConnectedServiceAuthGroupCandidateForSwitch';
 import { ConnectedServiceAuthGroupQuotaProbeIncompleteError } from './connectedServices/accountGroups/switching/ConnectedServiceAuthGroupSwitchCoordinator';
 import { createConnectedServiceGroupMutationCurrentnessValidator } from './connectedServices/credentials/createConnectedServiceGroupMutationCurrentnessValidator';
-import { createConnectedServicesAuthUpdatedRestartHandler } from './connectedServices/refresh/createConnectedServicesAuthUpdatedRestartHandler';
+import { settleConnectedServiceCredentialDeletion } from './connectedServices/refresh/settleConnectedServiceCredentialDeletion';
 import {
   ConnectedServiceQuotasCoordinator,
   DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS,
@@ -434,11 +404,11 @@ import {
   type ConnectedServiceMaterializationIdentityV1,
   type RestartSessionRunnerRequestV1,
   type SessionRunnerRestartDisabledReason,
-  SessionTerminalMetadataSchema,
   writeProviderAccountUsageRecordIdToMetadata,
   type SessionContinuationRecoveryIdentityV1,
   type SessionContinuationResumePromptModeV1,
   type SessionUsageLimitRecoveryV1,
+  type SpawnSessionNonceResolution,
   ConnectedServiceBindingsV1Schema,
   resolveConnectedServiceProfilePriority,
 } from '@piggercode/protocol';
@@ -446,10 +416,10 @@ import { resolveConnectedServiceQuotasDaemonOptions } from './connectedServices/
 import { resolveConnectedServicesQuotasDaemonEnabled } from './connectedServices/quotas/resolveConnectedServicesQuotasDaemonEnabled';
 import { agyMachineAccounts } from '@/backends/agy/accounts/agyMachineAccounts';
 import {
-  agentWhoseLaunchAccountBrokerChooses,
   buildConcreteConnectedServiceBindingsForSelection,
   describeTerminalLaunchRefusal,
   createTerminalConnectedAccountBroker,
+  isTerminalSwitchAgentId,
   setProcessLaunchAccountPreview,
 } from './connectedServices/terminalSwitch/terminalConnectedAccountBroker';
 import { stripInheritedConnectedServiceEnvironment } from './connectedServices/connectedServiceChildEnvironment';
@@ -466,17 +436,13 @@ import { decodeJwtPayload } from '@/cloud/decodeJwtPayload';
 import { parseBooleanEnv, resolveConnectedServicesProviderStateSharingPolicyV1, type AccountSettings, type BackendTargetRefV1, type ConnectedServiceId } from '@piggercode/protocol';
 import type { CatalogAgentId, ConnectedServiceSwitchEffectiveBinding } from '@/backends/types';
 import {
-  createTerminalAttachmentId,
   matchesLegacyTerminalAttachmentSnapshot,
   readTerminalAttachmentInfo,
   readTerminalAttachmentState,
   terminalAttachmentMatchesTerminal,
-  writeTerminalAttachmentInfo,
 } from '@/terminal/attachment/terminalAttachmentInfo';
 import { executeTerminalHostDisposition } from '@/terminal/attachment/terminalHostDisposition';
 import { bindSpawnedTmuxTerminalAttachment } from './sessions/bindSpawnedTmuxTerminalAttachment';
-import { bindSpawnedTerminalHostAttachment } from './sessions/bindSpawnedTerminalHostAttachment';
-import type { TerminalHostHandle } from '@/integrations/terminalHost/_types';
 import { normalizeAccountSettingsVersionHint } from '@/settings/accountSettings/accountSettingsVersion';
 import { refreshAccountSettingsForMinimumVersion } from '@/settings/accountSettings/refreshAccountSettingsForMinimumVersion';
 import { warmActiveAccountSettingsSnapshotBestEffort } from '@/settings/accountSettings/warmActiveAccountSettingsSnapshot';
@@ -490,9 +456,8 @@ import {
   ConnectedServiceManagementDeniedError,
   setProcessConnectedServiceManagement,
 } from '@/daemon/connectedServices/management/connectedServiceManagement';
-import { readOutdatedAccountMachines } from '@/daemon/connectedServices/management/readOutdatedAccountMachines';
+import { readManagementMachines } from '@/daemon/connectedServices/management/readManagementMachines';
 import { getActiveAccountSettingsSnapshot } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
-import { isBackendEnabledByAccountSettings } from '@/settings/backendEnabled';
 import { fetchSessionByIdCompat, type RawSessionRecord } from '@/session/transport/http/sessionsHttp';
 import { listRetainedConnectedServiceMaterializationIdentityIds } from './connectedServices/materialize/cleanup/listRetainedConnectedServiceMaterializationIdentityIds';
 import { updateSessionMetadataWithRetry } from '@/session/metadata/updateSessionMetadataWithRetry';
@@ -631,9 +596,8 @@ export function registerConnectedServiceTrackedSessionTargetsForDaemon(input: Re
 }
 
 function snapshotTrackedSessionForTemporaryThrottleResume(tracked: TrackedSession): TrackedSession {
-  const { childProcess: _childProcess, ...snapshot } = tracked;
   return {
-    ...snapshot,
+    ...tracked,
     ...(tracked.spawnOptions ? { spawnOptions: { ...tracked.spawnOptions } } : {}),
   };
 }
@@ -742,25 +706,6 @@ function buildRuntimeAccountIdentitySelectionsFromHotApply(
   return identitySelections;
 }
 
-function shouldDowngradeLegacyImplicitTmuxRequest(params: Readonly<{
-  terminal: SpawnSessionOptions['terminal'] | undefined;
-  backendTarget: BackendTargetRefV1 | undefined;
-}>): boolean {
-  if (params.terminal?.mode !== 'tmux') {
-    return false;
-  }
-  const tmuxOptions = params.terminal.tmux;
-  const hasExplicitTmuxConfig = tmuxOptions !== undefined && (
-    tmuxOptions.sessionName !== undefined
-    || tmuxOptions.isolated !== undefined
-    || tmuxOptions.tmpDir !== undefined
-  );
-  if (hasExplicitTmuxConfig) {
-    return false;
-  }
-  return params.backendTarget === undefined;
-}
-
 function readConnectedServiceBindingString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
@@ -792,12 +737,6 @@ function toConnectedServiceSwitchEffectiveBinding(
     profileId,
     groupId: null,
   };
-}
-
-function resolveConnectedServiceRestartProcessGroupPid(tracked: TrackedSession): number | null {
-  return tracked.startedBy === 'daemon' && tracked.childProcess && Number.isInteger(tracked.pid) && tracked.pid > 0
-    ? tracked.pid
-    : null;
 }
 
 async function resumeInactiveSessionWhenUsageLimitReady(params: Readonly<{
@@ -1003,26 +942,6 @@ async function publishTerminalControlServiceability(params: Readonly<{
     }),
   });
   return true;
-}
-
-async function publishCurrentTerminalControlServiceability(params: Readonly<{
-  credentials: Credentials;
-  happyHomeDir: string;
-  sessionId: string;
-  state: 'servable' | 'recoverable_unservable' | 'unknown';
-  reason?: string;
-}>): Promise<boolean> {
-  const observedAt = nextTerminalControlServiceabilityObservation();
-  const attachment = await readTerminalAttachmentInfo({
-    happyHomeDir: params.happyHomeDir,
-    sessionId: params.sessionId,
-  });
-  if (!attachment || attachment.version === 1) return false;
-  return await publishTerminalControlServiceability({
-    ...params,
-    attachmentId: attachment.attachmentId,
-    observedAt,
-  });
 }
 
 async function publishProviderAccountUsageRecordIdToSessionMetadata(params: Readonly<{
@@ -1896,12 +1815,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
         readSettings: () => getActiveAccountSettingsSnapshot()?.settings ?? null,
         readSettingsFromRelay: async () => {
           await refreshActiveAccountSettingsFromServer({ credentials });
-          // Launches also need every known machine on a CLI that honors the setting; an unreadable
-          // machine list keeps launches refused (refresh and usage go on).
-          const outdatedMachines = await readOutdatedAccountMachines({ credentials })
-            .then((machines) => machines.map((machine) => machine.host ?? machine.machineId))
-            .catch(() => ['(the machine list could not be read)']);
-          return { outdatedMachines };
+          // Launches also need every known machine on a CLI that honors the setting.
+          return await readManagementMachines({ credentials, machineId });
         },
         retryDelayMs: (failedReads) => computeManagedConnectionBackoffMs({
           attempt: failedReads,
@@ -2377,10 +2292,11 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
           requestedSpawnNonce: string | undefined,
           backendTarget: BackendTargetRefV1,
         ): Promise<SpawnSessionResult | null> => {
+          // A start is under way until its runner has reported and its window is bound to the session.
           const isPendingDaemonChild = (tracked: TrackedSession): boolean =>
             tracked.startedBy === 'daemon'
             && pidToTrackedSession.get(tracked.pid) === tracked
-            && pidToAwaiter.has(tracked.pid)
+            && (pidToAwaiter.has(tracked.pid) || tracked.startupCustody !== undefined)
             && tracked.reportMarkerCustody?.retiring !== true;
           const matchesSession = (tracked: TrackedSession): boolean =>
             tracked.happySessionId?.trim() === sessionId
@@ -2392,6 +2308,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               // OS reads can overlap webhook completion, retirement or wrapper promotion.
               if (presence !== 'present' || !isPendingDaemonChild(tracked) || !matchesSession(tracked)
                 || tracked.stopRequestedAtMs !== undefined) continue;
+              const spawnNonce = normalizeSpawnNonceForAck(tracked.spawnOptions?.spawnNonce);
               return {
                 type: 'success',
                 sessionId,
@@ -2399,6 +2316,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   requestedSpawnNonce,
                   trackedSpawnNonces: [tracked.spawnOptions?.spawnNonce],
                 }),
+                // The start to wait for is the one under way, not the request that joined it.
+                ...(spawnNonce ? { spawnNonce } : {}),
               };
             }
             return null;
@@ -2431,12 +2350,10 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
           if (!metadata || metadata.machineId !== machineId || metadata.startedBy !== 'daemon'
             || (metadata.happyHomeDir && metadata.happyHomeDir !== configuration.happyHomeDir)
             || typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return null;
-          const terminal = SessionTerminalMetadataSchema.safeParse(metadata.terminal);
           const tracked = correlateTrackedSessionReport({
             pidToTrackedSession,
             pidToAwaiter,
             pid,
-            metadata: { startedBy: 'daemon', ...(terminal.success ? { terminal: terminal.data } : {}) },
           });
           if (!tracked || !isUnboundFreshChild(tracked)) return null;
           // The row's PID can outlive its process. Verify the creating runner's generation,
@@ -3267,13 +3184,10 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             const readAttachment = () => readTerminalAttachmentState({ happyHomeDir: configuration.happyHomeDir, sessionId });
             const attachmentMatchesRunner = (attachment: Awaited<ReturnType<typeof readAttachment>>) => {
               if (attachment.status === 'unreadable') return false;
-              const terminal = tracked.hostedTerminal ?? tracked.happySessionMetadataFromLocalWebhook?.terminal;
+              const terminal = tracked.happySessionMetadataFromLocalWebhook?.terminal;
               if (terminal?.controlServiceabilityV1?.retired === true) return false;
-              const actualTerminalMode = terminal?.mode ?? tracked.spawnOptions?.terminal?.mode;
-              const needsAttachment = actualTerminalMode !== 'plain' && (
-                actualTerminalMode !== undefined || !tracked.childProcess || Boolean(tracked.tmuxSessionId)
-              );
-              if (!needsAttachment) return true;
+              // A chat that is still running from an older version may have no window at all.
+              if (terminal?.mode === 'plain') return true;
               const publishedId = tracked.publishedTerminalControlServiceabilityAttachmentId;
               if (attachment.status !== 'present' || !terminal) return false;
               return terminalAttachmentMatchesTerminal(attachment.info, terminal, publishedId);
@@ -3328,6 +3242,18 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
           });
         };
 
+            // A first input travels to the runner a start launches. A runner that another request started already has its
+            // own beginning, so the input would be lost there without anyone being told.
+            const firstInputCannotReachRunner = (options: SpawnSessionOptions, existing: SpawnSessionResult): boolean =>
+              options.pendingFirstInput !== undefined
+              && existing.type === 'success'
+              && existing.runnerAcceptance !== 'same_request_runner';
+            const sessionAlreadyRunningForFirstInputResult = (): Extract<SpawnSessionResult, { type: 'error' }> => ({
+              type: 'error',
+              errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_ALREADY_RUNNING,
+              errorMessage: 'This session already runs in its terminal, so its first message could not be handed over. Type it in that terminal, or stop the session first.',
+            });
+
             // Spawn a new session (sessionId reserved for future Happy session resume; vendor resume uses options.resume).
                 // A computer connected through the desktop app runs no agents, whoever asks.
                 const agentsHosted = daemonHostsAgents();
@@ -3368,7 +3294,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               }
             }
             const normalizedExistingSessionId = typeof normalizedOptions.existingSessionId === 'string' ? normalizedOptions.existingSessionId.trim() : '';
-            if (!normalizedExistingSessionId && !normalizeSpawnNonceForAck(normalizedOptions.spawnNonce)) {
+            if (!normalizeSpawnNonceForAck(normalizedOptions.spawnNonce)) {
               normalizedOptions = {
                 ...normalizedOptions,
                 spawnNonce: randomUUID(),
@@ -3435,6 +3361,9 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 normalizedOptions.backendTarget ?? { kind: 'builtInAgent', agentId: resolveCatalogAgentId(null) },
               );
               if (acceptedExistingSessionStartup) {
+                if (firstInputCannotReachRunner(normalizedOptions, acceptedExistingSessionStartup)) {
+                  return sessionAlreadyRunningForFirstInputResult();
+                }
                 logger.debug('[DAEMON RUN] Rejoining accepted existing-session launch while its exact child awaits the session webhook', {
                   sessionId: normalizedExistingSessionId,
                 });
@@ -3502,6 +3431,9 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       .filter((tracked) => tracked.happySessionId === normalizedExistingSessionId)
                       .map((tracked) => tracked.spawnOptions?.spawnNonce),
                   });
+                  if (firstInputCannotReachRunner(normalizedOptions, { type: 'success', runnerAcceptance })) {
+                    return sessionAlreadyRunningForFirstInputResult();
+                  }
                   logger.debug(`[DAEMON RUN] Resume requested for ${normalizedExistingSessionId}, but session is already running`);
                   await refreshTrackedSessionsRuntimeSnapshot({
                     sessionId: normalizedExistingSessionId,
@@ -3586,26 +3518,14 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 resume,
                 existingSessionId,
                 permissionMode,
-                permissionModeUpdatedAt,
                 agentModeId,
-                agentModeUpdatedAt,
                 modelId,
-                modelUpdatedAt,
                 initialTranscriptAfterSeq,
-                initialGoal,
                 pendingFirstInput,
-                experimentalCodexAcp,
-                codexBackendMode,
-                agentRuntimeDescriptorV1,
                 backendTarget,
               } = normalizedOptions;
               const normalizedResume = typeof resume === 'string' ? resume.trim() : '';
               const normalizedExistingSessionId = typeof existingSessionId === 'string' ? existingSessionId.trim() : '';
-              const canonicalCodexBackendMode = resolveCanonicalCodexBackendMode({
-                codexBackendMode,
-                experimentalCodexAcp,
-                agentRuntimeDescriptorV1,
-              });
 
               // NOTE: existing-session idempotency is handled before entering the spawn concurrency gate.
               let effectiveResume = normalizedResume;
@@ -3664,11 +3584,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 catalogAgentId = resolveCatalogAgentIdFromBackendTarget(backendTarget);
                 resume = normalizedOptions.resume;
                 permissionMode = normalizedOptions.permissionMode;
-                permissionModeUpdatedAt = normalizedOptions.permissionModeUpdatedAt;
                 agentModeId = normalizedOptions.agentModeId;
-                agentModeUpdatedAt = normalizedOptions.agentModeUpdatedAt;
                 modelId = normalizedOptions.modelId;
-                modelUpdatedAt = normalizedOptions.modelUpdatedAt;
                 effectiveResume = typeof resume === 'string' ? resume.trim() : '';
               }
 
@@ -3719,10 +3636,9 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 && backendTarget.agentId === 'claude'
               ) {
                 try {
-                  normalizedOptions = await resolveClaudeEndpointRecoverySpawnOptions({
+                  await releasePreviousClaudeTerminalHost({
                     happyHomeDir: configuration.happyHomeDir,
                     sessionId: normalizedExistingSessionId,
-                    defaultOptions: normalizedOptions,
                     loadTerminalHostAdapters,
                     retireExactTerminalControlServiceability: async ({ sessionId, attachmentInfo }) => (
                       await retireTerminalControlServiceabilityForCurrentAccount({
@@ -3736,8 +3652,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                     ).state === 'runner_absent',
                   });
                 } catch (error) {
-                  if (!(error instanceof ClaudeEndpointRecoveryFenceError)) throw error;
-                  logger.warn('[DAEMON RUN] Refusing Claude Resume before spawn because exact terminal recovery is fenced', {
+                  if (!(error instanceof PreviousTerminalHostFenceError)) throw error;
+                  logger.warn('[DAEMON RUN] Refusing Claude Resume before spawn because its previous terminal host is not released', {
                     sessionId: normalizedExistingSessionId,
                     reason: error.reason,
                   });
@@ -3749,8 +3665,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 }
               }
 
-              // This is the single final environment owner. Existing-session recovery and every
-              // other spawn normalization must complete before validation snapshots the child env.
+              // This is the single final environment owner. Every spawn normalization must complete
+              // before validation snapshots the child env.
               const envKeysPreview = normalizedOptions.environmentVariables && typeof normalizedOptions.environmentVariables === 'object'
                 ? Object.keys(normalizedOptions.environmentVariables as Record<string, unknown>)
                 : [];
@@ -3764,11 +3680,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 profileId: normalizedOptions.profileId,
                 hasPendingFirstInput: normalizedOptions.pendingFirstInput !== undefined,
                 hasInitialTranscriptAfterSeq: typeof normalizedOptions.initialTranscriptAfterSeq === 'number',
-                hasInitialGoal: normalizedOptions.initialGoal !== undefined,
                 hasResume: typeof normalizedOptions.resume === 'string' && normalizedOptions.resume.trim().length > 0,
-                windowsRemoteSessionLaunchMode: normalizedOptions.windowsRemoteSessionLaunchMode,
-                windowsRemoteSessionConsole: normalizedOptions.windowsRemoteSessionConsole,
-                windowsTerminalWindowName: normalizedOptions.windowsTerminalWindowName,
                 environmentVariableCount: envKeysPreview.length,
                 environmentVariableKeys: envKeysPreview,
                 environmentVariablesValid: environmentVariablesValidation.ok,
@@ -3784,15 +3696,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               }
 
               if (effectiveResume) {
-                const vendorResumeSupport = await getVendorResumeSupport(
-                  catalogAgentId,
-                );
-                const ok = vendorResumeSupport(
-                  canonicalCodexBackendMode
-                    ? { codexBackendMode: canonicalCodexBackendMode }
-                    : { experimentalCodexAcp },
-                );
-                if (!ok) {
+                const vendorResumeSupport = await getVendorResumeSupport(catalogAgentId);
+                if (!vendorResumeSupport({})) {
                   const supportLevel = requireCatalogEntry(catalogAgentId).vendorResumeSupport;
                   const qualifier = supportLevel === 'experimental' ? ' (experimental and not enabled)' : '';
                   return {
@@ -3808,14 +3713,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               const daemonSpawnHooks = catalogEntry.getDaemonSpawnHooks
                 ? await catalogEntry.getDaemonSpawnHooks()
                 : null;
-              const nativeTerminal = resolveNativeTerminalSpawn({
-                requested: normalizedOptions.nativeTerminal === true,
-                agentId: catalogAgentId,
-                hooks: daemonSpawnHooks,
-              });
-              if (!nativeTerminal.ok) {
-                return { type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST, errorMessage: nativeTerminal.errorMessage };
-              }
 
               let spawnResourceCleanupOnFailure: (() => void) | null = null;
               let spawnResourceCleanupOnExit: (() => void) | null = null;
@@ -3868,15 +3765,11 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
 
                 const explicitParsed = ConnectedServiceBindingsV1Schema.safeParse(normalizedOptions.connectedServices);
                 const explicitBindings = explicitParsed.success ? explicitParsed.data : null;
-                let brokerBoundLaunchAccount = false;
-                const brokerLaunchAgentId = agentWhoseLaunchAccountBrokerChooses({
-                  agentId: catalogAgentId,
-                  nativeTerminal: normalizedOptions.nativeTerminal === true,
-                  explicitBindings,
-                });
-                if (brokerLaunchAgentId) {
+                // Every Codex and Claude session runs on one of the account's PiggerCode logins, whoever starts it (app,
+                // action, automation, resume): the broker honours the account a start names and goes on watching it.
+                if (isTerminalSwitchAgentId(catalogAgentId)) {
                   const launchChoice = await terminalConnectedAccountBroker.chooseLaunchSelection({
-                    agentId: brokerLaunchAgentId,
+                    agentId: catalogAgentId,
                     sessionKey: connectedServiceAuthSessionId ?? fallbackMaterializationKey,
                     assignment: normalizedOptions.terminalAccountAssignmentV1 ?? null,
                     explicitBindings,
@@ -3900,7 +3793,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       connectedServices: launchChoice.bindings,
                       connectedServicesUpdatedAt: Math.max(Date.now(), prevUpdatedAt + 1),
                     };
-                    brokerBoundLaunchAccount = true;
                   }
                 }
 
@@ -3914,30 +3806,13 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       normalizedOptions.connectedServiceMaterializationIdentityV1,
                     );
                   if (!connectedServiceMaterializationIdentityV1) {
+                    connectedServiceMaterializationIdentityV1 = createConnectedServiceMaterializationIdentity();
                     if (normalizedExistingSessionId) {
-                      const normalizedConnectedServiceBindings = readConnectedServiceBindingsOrEmpty(
-                        normalizedOptions.connectedServices,
-                      );
-                      // An account the broker bound for this launch (an existing session that ran on the machine's own
-                      // CLI login before) is recorded on the session with a fresh identity, as a terminal session's is.
-                      const canRepairMissingIdentity = (
-                        Boolean(effectiveResume) || normalizedOptions.nativeTerminal === true || brokerBoundLaunchAccount
-                      ) && Object.values(
-                        normalizedConnectedServiceBindings.bindingsByServiceId,
-                      ).some((binding) => binding.source === 'connected');
-                      if (!canRepairMissingIdentity) {
-                        return buildMaterializationIdentityMissingSpawnErrorResult({
-                          agentId: catalogAgentId,
-                          reason: 'missing_identity_and_resume_state',
-                        });
-                      }
-                      connectedServiceMaterializationIdentityV1 = createConnectedServiceMaterializationIdentity();
+                      // Recorded on the session once the account is materialized (a session that ran without one before).
                       repairedMissingMaterializationIdentity = {
-                        bindings: normalizedConnectedServiceBindings,
+                        bindings: readConnectedServiceBindingsOrEmpty(normalizedOptions.connectedServices),
                         identity: connectedServiceMaterializationIdentityV1,
                       };
-                    } else {
-                      connectedServiceMaterializationIdentityV1 = createConnectedServiceMaterializationIdentity();
                     }
                   }
                   materializationKey = connectedServiceMaterializationIdentityV1.id;
@@ -4002,11 +3877,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       descriptor: await getConnectedServiceStateSharingDescriptor(catalogAgentId),
                     }) === 'shared';
                     let vendorResumeForContinuity: string | null = effectiveResume || null;
-                    if (
-                      normalizedOptions.nativeTerminal === true
-                      && catalogAgentId === 'claude'
-                      && vendorResumeForContinuity
-                    ) {
+                    if (catalogAgentId === 'claude' && vendorResumeForContinuity) {
                       // Claude pre-assigns `--session-id <uuid>` before the first turn writes a `.jsonl` transcript.
                       // Only enforce resume-file reachability when a transcript file actually exists on disk.
                       const ambientClaudeDir = resolveConfiguredClaudeConfigDir({ env: process.env });
@@ -4187,7 +4058,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                     : {}),
                 };
                 const sessionChildProcessEnv: NodeJS.ProcessEnv = { ...process.env };
-                delete sessionChildProcessEnv[PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY];
                 const childServerSelectionEnv = {
                   activeServerId: configuration.activeServerId,
                   canonicalServerUrl: configuration.serverUrl,
@@ -4217,50 +4087,11 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   };
                 }
                 const extraEnv = spawnEnvironment.expandedEnvironmentVariables;
-                const downgradeLegacyImplicitTmuxRequest = shouldDowngradeLegacyImplicitTmuxRequest({
-                  terminal: normalizedOptions.terminal,
-                  backendTarget,
-                });
-                const terminalRequest = resolveTerminalRequestFromSpawnOptions({
+                const tmuxPlacement = resolveTmuxPlacement({
                   happyHomeDir: configuration.happyHomeDir,
-                  terminal: nativeTerminal.presentation
-                    ? resolveNativeTerminalHostRequest(normalizedOptions.terminal)
-                    : downgradeLegacyImplicitTmuxRequest ? undefined : normalizedOptions.terminal,
-                  environmentVariables: extraEnv,
+                  terminal: normalizedOptions.terminal,
                 });
-                const selectedHost = terminalRequest.requested === 'tmux'
-                  || terminalRequest.requested === 'zellij'
-                  || terminalRequest.requested === 'herdr'
-                  ? terminalRequest.requested
-                  : null;
-                const terminalPresentation = selectedHost
-                  ? nativeTerminal.presentation ?? resolveDaemonTerminalPresentation({
-                    hooks: daemonSpawnHooks,
-                    host: selectedHost,
-                    agentId: catalogAgentId,
-                    existingSessionId: normalizedExistingSessionId,
-                    accountSettings: getActiveAccountSettingsSnapshot()?.settings ?? null,
-                    runtimeSelection: {
-                      experimentalCodexAcp,
-                      codexBackendMode,
-                      agentRuntimeDescriptorV1,
-                      directory: resolvedDirectory,
-                      environmentVariables: extraEnv,
-                    },
-                    processEnv: { ...sessionChildProcessEnv, ...spawnEnvironment.extraEnvForChild },
-                  })
-                  : null;
-                // Resolve the selected host in the daemon's terminal context, before
-                // provider authentication can replace the child's configuration root.
-                // The same admitted endpoint serves hosted runners and optional clients.
-                const admittedHerdrContext = terminalRequest.requested === 'herdr' && terminalPresentation?.kind !== 'none'
-                  ? await prepareHerdrTerminalContext({ sessionName: terminalRequest.herdr.sessionName,
-                    existingSessionId: normalizedExistingSessionId || undefined })
-                  : null;
-                const extraEnvForChild = {
-                  ...spawnEnvironment.extraEnvForChild,
-                  ...(terminalPresentation?.childEnv ?? {}),
-                };
+                const extraEnvForChild = spawnEnvironment.extraEnvForChild;
                 const materializationDiagnostics = spawnEnvironment.materializationDiagnostics;
                 const trackedSessionEnvironmentVariables = buildTrackedSessionRespawnEnvironmentVariables({
                   expandedEnvironmentVariables: extraEnv,
@@ -4270,7 +4101,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   options: effectiveSpawnOptionsBase,
                   environmentVariables: trackedSessionEnvironmentVariables,
                   materializationDiagnostics,
-                  terminalPresentation: terminalPresentation ?? undefined,
                 });
 
             let sessionAttachFilePath: string | null = null;
@@ -4295,27 +4125,10 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               ...(pendingFirstInput
                 ? { [PIGGERCODE_DAEMON_PENDING_FIRST_INPUT_ENV_KEY]: serializePendingFirstInputForEnv(pendingFirstInput) }
                 : {}),
-              ...(initialGoal
-                ? { [PIGGERCODE_DAEMON_INITIAL_GOAL_ENV_KEY]: serializeDaemonInitialGoalForEnv(initialGoal) }
-                : {}),
               ...stackProcessKindOverride,
             };
 
-            const tmuxRequested = terminalRequest.requested === 'tmux';
-            const tmuxRunnerRequested = tmuxRequested && terminalPresentation?.kind === 'runner';
-            const tmuxAvailable = tmuxRunnerRequested ? await isTmuxAvailable() : false;
-            let useTmux = tmuxAvailable && tmuxRunnerRequested;
-
-            const tmuxSessionName = tmuxRequested ? terminalRequest.tmux.sessionName : undefined;
-            const tmuxTmpDir = tmuxRequested ? terminalRequest.tmux.tmpDir : null;
-            const tmuxCommandEnv: Record<string, string> = {};
-            if (tmuxTmpDir) {
-              tmuxCommandEnv.TMUX_TMPDIR = tmuxTmpDir;
-            }
-
-            let tmuxFallbackReason: string | null = null;
-
-            if (!tmuxAvailable && nativeTerminal.presentation) {
+            if (!await isTmuxAvailable()) {
               cleanupSpawnResources();
               await cleanupSessionAttachResources(new Error('tmux unavailable for a terminal session'));
               return {
@@ -4324,16 +4137,11 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 errorMessage: 'Terminal sessions need tmux on this machine. Install tmux, then try again.',
               };
             }
-            if (!tmuxAvailable && tmuxRunnerRequested) {
-              tmuxFallbackReason = 'tmux is not available on this machine';
-              logger.debug('[DAEMON RUN] tmux requested but tmux is not available; falling back to regular spawning');
-            }
-            // Like the session's folder (checked above), the tmux socket folder handed on — to the runner's tmux here, or
-            // to the session's own tmux client (provider presentations, `--happy-tmux-tmpdir`) — is never in a shared folder
-            // whose computer is away.
-            const tmuxTmpDirHandedOn = useTmux || (tmuxRequested
-              && (terminalPresentation?.kind === 'provider' || terminalPresentation?.kind === 'provider_attach'));
-            const tmuxTmpDirProblem = tmuxTmpDirHandedOn ? await tmuxTmpDirSharedFolderProblem(tmuxTmpDir) : null;
+            const { sessionName: tmuxSessionName, tmpDir: tmuxTmpDir } = tmuxPlacement;
+            const tmuxCommandEnv: Record<string, string> = tmuxTmpDir ? { TMUX_TMPDIR: tmuxTmpDir } : {};
+            // Like the session's folder (checked above), the tmux socket folder is never in a shared folder whose
+            // computer is away.
+            const tmuxTmpDirProblem = await tmuxTmpDirSharedFolderProblem(tmuxTmpDir);
             if (tmuxTmpDirProblem) {
               cleanupSpawnResources();
               await cleanupSessionAttachResources(new Error(tmuxTmpDirProblem));
@@ -4364,22 +4172,18 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             const sessionControlArgs = buildHappySessionControlArgs({
               resume: effectiveResume,
               existingSessionId: normalizedExistingSessionId,
-              nativeTerminal: nativeTerminal.presentation !== null,
               backendTarget,
               permissionMode,
-              permissionModeUpdatedAt,
               agentModeId,
-              agentModeUpdatedAt,
               modelId,
-              modelUpdatedAt,
             });
 
-            let observedSpawnExit: Parameters<typeof onChildExited>[1] | null = null;
+            let observedSpawnExit: Parameters<NonNullable<TrackedSession['startupCustody']>['observeExit']>[0] | null = null;
             let runnerWebhookCompletion: ReturnType<typeof waitForSessionWebhook> | undefined;
             const exitedBeforeFinalizationResult = (): Extract<SpawnSessionResult, { type: 'error' }> => ({
               type: 'error',
               errorCode: SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK,
-              errorMessage: 'Child process exited before session startup was finalized',
+              errorMessage: observedSpawnExit?.errorMessage ?? 'Child process exited before session startup was finalized',
             });
             // Launch adapters own process creation; every accepted runner has the same daemon custody.
             const registerAcceptedRunner = async (
@@ -4448,11 +4252,11 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               daemonSpawnAttemptRegistry.rememberAccepted({
                 spawnNonce: trackedSpawnOptions.spawnNonce,
                 result: acceptedResult,
+                settledByThisDaemon: true,
               });
               return { acceptedResult, webhookCompletion };
             };
 
-            // Host-specific binding/publication finishes before the common exact-session wake.
             const monitorRunnerWebhook = (params: {
               pid: number;
               logLabel: string;
@@ -4484,12 +4288,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 }
                 if (resolved.type === 'success' && observedSpawnExit) resolved = exitedBeforeFinalizationResult();
                 daemonSpawnAttemptRegistry.settle(trackedSpawnOptions.spawnNonce ?? '', resolved);
-                await nudgeAttachedExistingSessionPendingQueue({
-                  requestedExistingSessionId: normalizedExistingSessionId,
-                  credentials,
-                  isShutdownRequested: () => shutdownInitiated,
-                  resolved,
-                });
               }).catch((error) => {
                 logger.warn(`[DAEMON RUN] Session webhook monitor failed for PID ${params.pid} (${params.logLabel}): ${error instanceof Error ? error.message : String(error)}`);
                 daemonSpawnAttemptRegistry.settle(trackedSpawnOptions.spawnNonce ?? '', {
@@ -4511,7 +4309,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               const completion = runnerWebhookCompletion;
               if (!completion) throw new Error('Accepted runner waiter is unavailable');
               const custody: NonNullable<TrackedSession['startupCustody']> = { finalization, promotePid: completion.promotePid, observeExit: (exit) => {
-                observedSpawnExit = exit;
+                observedSpawnExit ??= exit;
                 const currentPid = completion.getCurrentPid();
                 const resolveSpawn = pidToSpawnResultResolver.get(currentPid);
                 const timeout = pidToSpawnWebhookTimeout.get(currentPid);
@@ -4520,7 +4318,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 pidToSpawnWebhookTimeout.delete(currentPid);
                 pidToAwaiter.delete(currentPid);
                 resolveSpawn?.({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK,
-                  errorMessage: `Child process exited before session startup was finalized (pid=${params.pid})` });
+                  errorMessage: exit.errorMessage ?? `Child process exited before session startup was finalized (pid=${params.pid})` });
               } };
               tracked.startupCustody = custody;
               void finalization.then(() => {
@@ -4531,92 +4329,96 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               });
             };
 
-            if (useTmux && tmuxSessionName !== undefined) {
-              let resolvedTmuxSessionName = tmuxSessionName;
-              let tmux: TmuxUtilities | null = null;
-              let tmuxResult: Awaited<ReturnType<TmuxUtilities['spawnInTmux']>>;
-              let socketRootError: unknown = null;
-              if (tmuxTmpDir) {
+            let resolvedTmuxSessionName = tmuxSessionName;
+            let tmux: TmuxUtilities | null = null;
+            let tmuxResult: Awaited<ReturnType<TmuxUtilities['spawnInTmux']>>;
+            let socketRootError: unknown = null;
+            if (tmuxTmpDir) {
+              try {
+                await prepareTmuxSocketRoot(tmuxTmpDir);
+              } catch (error) {
+                socketRootError = error;
+              }
+            }
+            if (socketRootError !== null) {
+              tmuxResult = {
+                success: false,
+                launchDisposition: 'not_started',
+                cleanupIncomplete: false,
+                error: socketRootError instanceof Error ? socketRootError.message : String(socketRootError),
+              };
+            } else {
+              // Resolve empty-string session name (legacy "current/most recent") deterministically.
+              if (tmuxSessionName === '') {
                 try {
-                  await prepareTmuxSocketRoot(tmuxTmpDir);
+                  const tmuxForDiscovery = new TmuxUtilities(undefined, tmuxCommandEnv);
+                  const listResult = await tmuxForDiscovery.executeTmuxCommand([
+                    'list-sessions',
+                    '-F',
+                    '#{session_name}\t#{session_attached}\t#{session_last_attached}',
+                  ]);
+                  resolvedTmuxSessionName =
+                    selectPreferredTmuxSessionName(listResult?.stdout ?? '') ?? TmuxUtilities.DEFAULT_SESSION_NAME;
                 } catch (error) {
-                  socketRootError = error;
+                  logger.debug('[DAEMON RUN] Failed to resolve current/most-recent tmux session; defaulting to "happy"', error);
+                  resolvedTmuxSessionName = TmuxUtilities.DEFAULT_SESSION_NAME;
                 }
               }
-              if (socketRootError !== null) {
-                tmuxResult = {
-                  success: false,
-                  launchDisposition: 'not_started',
-                  cleanupIncomplete: false,
-                  error: socketRootError instanceof Error ? socketRootError.message : String(socketRootError),
-                };
-              } else {
-                // Resolve empty-string session name (legacy "current/most recent") deterministically.
-                if (tmuxSessionName === '') {
-                  try {
-                    const tmuxForDiscovery = new TmuxUtilities(undefined, tmuxCommandEnv);
-                    const listResult = await tmuxForDiscovery.executeTmuxCommand([
-                      'list-sessions',
-                      '-F',
-                      '#{session_name}\t#{session_attached}\t#{session_last_attached}',
-                    ]);
-                    resolvedTmuxSessionName =
-                      selectPreferredTmuxSessionName(listResult?.stdout ?? '') ?? TmuxUtilities.DEFAULT_SESSION_NAME;
-                  } catch (error) {
-                    logger.debug('[DAEMON RUN] Failed to resolve current/most-recent tmux session; defaulting to "happy"', error);
-                    resolvedTmuxSessionName = TmuxUtilities.DEFAULT_SESSION_NAME;
-                  }
-                }
 
-                // Try to spawn in tmux session
-                const sessionDesc = resolvedTmuxSessionName || 'current/most recent session';
-                logger.debug(`[DAEMON RUN] Attempting to spawn session in tmux: ${sessionDesc}`);
+              logger.debug(`[DAEMON RUN] Attempting to spawn session in tmux: ${resolvedTmuxSessionName}`);
 
-                const agentSubcommand = resolveCliSubcommandFromBackendTarget(backendTarget);
-                const windowName = `happy-${Date.now()}-${agentSubcommand}`;
-                const tmuxTarget = `${resolvedTmuxSessionName}:${windowName}`;
+              const agentSubcommand = resolveCliSubcommandFromBackendTarget(backendTarget);
+              const windowName = `happy-${Date.now()}-${agentSubcommand}`;
 
-                const terminalRuntimeArgs = [
+              const { commandTokens, tmuxEnv } = await buildTmuxSpawnConfig({
+                agent: agentSubcommand,
+                extraEnv: extraEnvForChildWithMessage,
+                processEnv: sessionChildProcessEnv,
+                homeDir: configuration.happyHomeDir,
+                serverSelectionEnv: childServerSelectionEnv,
+                launchOptions: runnerLaunchOptions,
+                extraArgs: [
                   '--happy-terminal-mode',
                   'tmux',
                   '--happy-terminal-requested',
                   'tmux',
                   '--happy-tmux-target',
-                  tmuxTarget,
+                  `${resolvedTmuxSessionName}:${windowName}`,
                   ...(tmuxTmpDir ? ['--happy-tmux-tmpdir', tmuxTmpDir] : []),
-                ];
+                  ...sessionControlArgs,
+                ],
+              });
+              const tmuxClient = new TmuxUtilities(resolvedTmuxSessionName, tmuxCommandEnv);
+              tmux = tmuxClient;
 
-                const { commandTokens, tmuxEnv } = await buildTmuxSpawnConfig({
-                  agent: agentSubcommand,
-                  directory: resolvedDirectory,
-                  extraEnv: extraEnvForChildWithMessage,
-                  startingMode: terminalPresentation?.startingMode ?? 'remote',
-                  processEnv: sessionChildProcessEnv,
-                  homeDir: configuration.happyHomeDir,
-                  serverSelectionEnv: childServerSelectionEnv,
-                  tmuxCommandEnv,
-                  launchOptions: runnerLaunchOptions,
-                  extraArgs: [
-                    ...terminalRuntimeArgs,
-                    ...sessionControlArgs,
-                  ],
-                });
-                const tmuxClient = new TmuxUtilities(resolvedTmuxSessionName, tmuxCommandEnv);
-                tmux = tmuxClient;
+              // `spawnInTmux` hands the environment on as `-e KEY=VALUE` flags of the window: the tmux server's own may be
+              // stale. (It may add many flags; `tmux show-environment` could be diffed against if that becomes a problem.)
+              tmuxResult = await tmuxClient.spawnInTmux(commandTokens, {
+                sessionName: resolvedTmuxSessionName,
+                windowName,
+                cwd: resolvedDirectory,
+              }, tmuxEnv);
+            }
 
-                // Spawn in tmux with environment variables
-                // IMPORTANT: `spawnInTmux` uses `-e KEY=VALUE` flags for the window.
-                // Use merged env so tmux mode matches regular process spawn behavior.
-                // Note: this may add many `-e` flags; if it becomes a problem we can optimize
-                // by diffing against `tmux show-environment` in a follow-up.
-                tmuxResult = await tmuxClient.spawnInTmux(commandTokens, {
-                  sessionName: resolvedTmuxSessionName,
-                  windowName: windowName,
-                  cwd: resolvedDirectory
-                }, tmuxEnv);  // Pass complete environment for tmux session
+            if (!tmuxResult.success) {
+              if (tmuxResult.launchDisposition !== 'not_started' || tmuxResult.cleanupIncomplete) {
+                // Preserve launch inputs while an already-submitted command may
+                // still consume them. The report path can identify a live runner.
+                return {
+                  type: 'error',
+                  errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
+                  errorMessage: 'tmux did not confirm whether the session\'s window opened. Look at tmux on this machine before trying again.',
+                };
               }
+              cleanupSpawnResources();
+              await cleanupSessionAttachResources(new Error('tmux window for a terminal session failed'));
+              return {
+                type: 'error',
+                errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
+                errorMessage: `The terminal session could not open a tmux window: ${tmuxResult.error ?? 'tmux failed'}`,
+              };
+            }
 
-          if (tmuxResult.success) {
             logger.debug(`[DAEMON RUN] Successfully spawned in tmux session: ${tmuxResult.sessionId}, PID: ${tmuxResult.pid}`);
 
             // Validate we got a PID from tmux
@@ -4631,24 +4433,24 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               options: trackedSpawnOptions,
               actualTerminal: {
                 mode: 'tmux',
-                tmux: { sessionName: tmuxSession, isolated: terminalRequest.requested === 'tmux' && terminalRequest.tmux.isolated, tmpDir: tmuxTmpDir },
+                tmux: { sessionName: tmuxSession, isolated: tmuxPlacement.isolated, tmpDir: tmuxTmpDir },
               },
             });
 
-                // Create a tracked session for tmux windows - now we have the real PID!
-                const trackedSession: TrackedSession = {
-                  startedBy: 'daemon',
-                  happySessionId: normalizedExistingSessionId || undefined,
-                  pid: tmuxPid, // Real PID from tmux -P flag
-                  spawnOptions: tmuxTrackedSpawnOptions,
-                  tmuxSessionId: tmuxResult.sessionId,
-                  tmuxTmpDir: typeof tmuxTmpDir === 'string' && tmuxTmpDir.trim().length > 0 ? tmuxTmpDir.trim() : undefined,
-                  vendorResumeId: effectiveResume || undefined,
-                  directoryCreated,
-                  message: directoryCreated
-                    ? `The path '${resolvedDirectory}' did not exist. We created a new folder and spawned a new session in tmux session '${tmuxSession}'. Use 'tmux attach -t ${tmuxSession}' to view the session.`
-                    : `Spawned new session in tmux session '${tmuxSession}'. Use 'tmux attach -t ${tmuxSession}' to view the session.`
-                };
+            // Create a tracked session for tmux windows - now we have the real PID!
+            const trackedSession: TrackedSession = {
+              startedBy: 'daemon',
+              happySessionId: normalizedExistingSessionId || undefined,
+              pid: tmuxPid, // Real PID from tmux -P flag
+              spawnOptions: tmuxTrackedSpawnOptions,
+              tmuxSessionId: tmuxResult.sessionId,
+              tmuxTmpDir: tmuxTmpDir ?? undefined,
+              vendorResumeId: effectiveResume || undefined,
+              directoryCreated,
+              message: directoryCreated
+                ? `The path '${resolvedDirectory}' did not exist. We created a new folder and spawned a new session in tmux session '${tmuxSession}'. Use 'tmux attach -t ${tmuxSession}' to view the session.`
+                : `Spawned new session in tmux session '${tmuxSession}'. Use 'tmux attach -t ${tmuxSession}' to view the session.`
+            };
 
             const registration = registerAcceptedRunner(trackedSession, tmuxTrackedSpawnOptions,
               () => waitForSessionWebhook({
@@ -4664,7 +4466,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   logger.debug(`[DAEMON RUN] Session ${completedSession.happySessionId} fully spawned with webhook (tmux)`);
                 },
               }));
-            // Preserve fast acknowledgement; the durable Pending row and server event own delivery.
             logger.debug(`[DAEMON RUN] Waiting for session webhook for PID ${tmuxPid} (tmux)`);
             armRunnerWebhookFinalization(registration, {
               pid: tmuxPid,
@@ -4688,508 +4489,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             });
             const { acceptedResult } = await registration;
             return acceptedResult;
-              } else {
-                if (tmuxResult.launchDisposition !== 'not_started' || tmuxResult.cleanupIncomplete) {
-                  // Preserve launch inputs while an already-submitted command may
-                  // still consume them. The report path can identify a live runner.
-                  return {
-                    type: 'error',
-                    errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
-                    errorMessage: 'Tmux runner launch could not be safely completed. Inspect tmux before retrying; no fallback runner was started.',
-                  };
-                }
-                if (nativeTerminal.presentation) {
-                  cleanupSpawnResources();
-                  await cleanupSessionAttachResources(new Error('tmux window for a terminal session failed'));
-                  return {
-                    type: 'error',
-                    errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
-                    errorMessage: `The terminal session could not open a tmux window: ${tmuxResult.error ?? 'tmux failed'}`,
-                  };
-                }
-                tmuxFallbackReason = tmuxResult.error ?? 'tmux spawn failed';
-                logger.debug(`[DAEMON RUN] Failed to spawn in tmux: ${tmuxResult.error}, falling back to regular spawning`);
-                useTmux = false;
-              }
-            }
-
-            // Regular process spawning (fallback or if tmux not available)
-            if (!useTmux) {
-              logger.debug(`[DAEMON RUN] Using regular process spawning`);
-
-          const agentCommand = resolveCliSubcommandFromBackendTarget(backendTarget);
-              const args = [
-                agentCommand,
-                '--happy-starting-mode', terminalPresentation?.startingMode ?? 'remote',
-                '--started-by', 'daemon'
-              ];
-
-              if (selectedHost && (terminalPresentation?.kind === 'provider' || terminalPresentation?.kind === 'provider_attach')) {
-                args.push('--happy-terminal-mode', 'plain', '--happy-terminal-requested', selectedHost);
-                if (terminalRequest.requested === 'herdr' && admittedHerdrContext) args.push(
-                  '--happy-herdr-session-name', admittedHerdrContext.herdrSessionName,
-                  '--happy-herdr-socket-path', admittedHerdrContext.herdrSocketPath);
-                if (terminalRequest.requested === 'tmux') {
-                  args.push('--happy-tmux-target', terminalRequest.tmux.sessionName);
-                  if (terminalRequest.tmux.tmpDir) args.push('--happy-tmux-tmpdir', terminalRequest.tmux.tmpDir);
-                }
-              } else if (tmuxRunnerRequested) {
-                const reason = tmuxFallbackReason ?? 'tmux was not used';
-                args.push(
-                  '--happy-terminal-mode',
-                  'plain',
-              '--happy-terminal-requested',
-              'tmux',
-                  '--happy-terminal-fallback-reason',
-                  reason,
-                );
-              }
-
-              args.push(...sessionControlArgs);
-              const windowsLaunchMode = resolveWindowsRemoteSessionConsoleMode({
-                platform: process.platform,
-                requested: normalizedOptions.windowsRemoteSessionLaunchMode ?? normalizedOptions.windowsRemoteSessionConsole,
-                env: process.env,
-              });
-
-              const waitForHostedRunnerSession = async (params: {
-                pid: number;
-                logLabel: string;
-                terminal: NonNullable<Metadata['terminal']>;
-                handle?: TerminalHostHandle;
-                disposeUnboundHost?: () => Promise<void>;
-              }): Promise<SpawnSessionResult> => {
-                const hostedTrackedSpawnOptions = buildTrackedSpawnOptions({
-                  options: trackedSpawnOptions,
-                  actualTerminal: {
-                    ...(trackedSpawnOptions.terminal?.mode === params.terminal.mode ? trackedSpawnOptions.terminal : {}),
-                    mode: params.terminal.mode,
-                  },
-                });
-                const trackedSession: TrackedSession = {
-                  startedBy: 'daemon',
-                  happySessionId: normalizedExistingSessionId || undefined,
-                  pid: params.pid,
-                  spawnOptions: hostedTrackedSpawnOptions,
-                  vendorResumeId: effectiveResume || undefined,
-                  hostedTerminal: params.terminal,
-                  directoryCreated,
-                  message: directoryCreated ? `The path '${resolvedDirectory}' did not exist. We created a new folder and spawned a new session there.` : undefined,
-                };
-                const pollMsRaw = typeof process.env.PIGGERCODE_DAEMON_VISIBLE_CONSOLE_EXIT_POLL_MS === 'string'
-                  ? process.env.PIGGERCODE_DAEMON_VISIBLE_CONSOLE_EXIT_POLL_MS.trim()
-                  : '';
-                const pollMsParsed = pollMsRaw ? Number(pollMsRaw) : NaN;
-                const pollMs = Number.isFinite(pollMsParsed) && pollMsParsed > 0 ? pollMsParsed : 5000;
-
-                logger.debug(`[DAEMON RUN] Waiting for session webhook for PID ${params.pid} (${params.logLabel})`);
-
-                const registration: ReturnType<typeof registerAcceptedRunner> = registerAcceptedRunner(trackedSession, hostedTrackedSpawnOptions,
-                  () => waitForVisibleConsoleSessionWebhook({
-                    pid: params.pid,
-                    pollMs,
-                    pidToAwaiter,
-                    pidToSpawnResultResolver,
-                    pidToSpawnWebhookTimeout,
-                    onChildExited,
-                  }));
-                armRunnerWebhookFinalization(registration, {
-                  pid: params.pid,
-                  logLabel: params.logLabel,
-                  onSuccess: async (resolved) => {
-                    logger.debug(
-                      `[DAEMON RUN] Session ${resolved.sessionId} fully spawned with webhook (${params.logLabel})`,
-                    );
-                    const resolvedSessionId =
-                      typeof resolved.sessionId === 'string' ? resolved.sessionId.trim() : '';
-                    if (resolvedSessionId) {
-                      if (params.handle && params.disposeUnboundHost) {
-                        await bindSpawnedTerminalHostAttachment({
-                          happyHomeDir: configuration.happyHomeDir,
-                          sessionId: resolvedSessionId,
-                          handle: params.handle,
-                          disposeUnboundHost: params.disposeUnboundHost,
-                        });
-                      }
-                      if (!params.handle || !params.disposeUnboundHost) {
-                        await writeTerminalAttachmentInfo({
-                          happyHomeDir: configuration.happyHomeDir,
-                          sessionId: resolvedSessionId,
-                          terminal: params.terminal,
-                        });
-                      }
-                      if (observedSpawnExit) return;
-                      try {
-                        await publishCurrentTerminalControlServiceability({
-                          credentials,
-                          happyHomeDir: configuration.happyHomeDir,
-                          sessionId: resolvedSessionId,
-                          state: 'servable',
-                        });
-                      } catch (error) {
-                        logger.debug('[DAEMON RUN] Failed to publish spawned terminal control serviceability', {
-                          sessionId: resolvedSessionId,
-                          error: serializeAxiosErrorForLog(error),
-                        });
-                      }
-                    }
-                  },
-                });
-                const { acceptedResult } = await registration;
-                return acceptedResult;
-              };
-
-              const buildWindowsHostedLaunchEnv = (launchSpec: ReturnType<typeof buildHappyCliSubprocessLaunchSpec>) =>
-                buildSpawnChildProcessEnv({
-                  homeDir: configuration.happyHomeDir,
-                  processEnv: sessionChildProcessEnv,
-                  extraEnv: {
-                    ...extraEnvForChildWithMessage,
-                    ...(launchSpec.env ?? {}),
-                  },
-                  serverSelectionEnv: childServerSelectionEnv,
-                });
-
-              const launchRunnerInTerminalHost = async (params: Readonly<{
-                host: 'zellij' | 'herdr';
-                sessionName: string;
-                startingMode: 'local' | 'remote';
-              }>): Promise<SpawnSessionResult> => {
-                const adapter = params.host === 'herdr'
-                  ? (await createDefaultTerminalHostRegistry({
-                    herdrSessionName: admittedHerdrContext?.herdrSessionName,
-                    herdrSocketPath: admittedHerdrContext?.herdrSocketPath,
-                  })).herdr
-                  : (await loadTerminalHostAdapters())[params.host];
-                const displayName = params.host === 'zellij' ? 'Zellij' : 'Herdr';
-                if (!adapter) {
-                  cleanupSpawnResources();
-                  await cleanupSessionAttachResources(new Error(`${displayName} installation unavailable`));
-                  return {
-                    type: 'error',
-                    errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
-                    errorMessage: `${displayName} hosting requires a supported ${displayName} installation on this machine.`,
-                    errorDetail: { kind: 'terminal_host_unavailable', host: params.host, reason: 'installation_unavailable' },
-                  };
-                }
-                const attachmentId = createTerminalAttachmentId();
-                const { commandTokens, childEnv } = await buildHostedRunnerSpawnConfig({
-                  host: params.host,
-                  agent: agentCommand,
-                  directory: resolvedDirectory,
-                  extraEnv: extraEnvForChildWithMessage,
-                  startingMode: params.startingMode,
-                  processEnv: sessionChildProcessEnv,
-                  homeDir: configuration.happyHomeDir,
-                  serverSelectionEnv: childServerSelectionEnv,
-                  launchOptions: runnerLaunchOptions,
-                  extraArgs: [
-                    '--happy-terminal-mode', params.host,
-                    '--happy-terminal-requested', params.host,
-                    ...(params.host === 'herdr'
-                      ? ['--happy-herdr-session-name', admittedHerdrContext?.herdrSessionName ?? params.sessionName,
-                        ...(admittedHerdrContext ? ['--happy-herdr-socket-path', admittedHerdrContext.herdrSocketPath] : [])]
-                      : []),
-                    '--happy-terminal-attachment-id', attachmentId,
-                    ...sessionControlArgs,
-                  ],
-                });
-                let handle: TerminalHostHandle | null = null;
-                try {
-                  const createdHandle = await adapter.createOrAttachHost({
-                    sessionName: params.sessionName,
-                    workingDirectory: resolvedDirectory,
-                    spawnArgv: commandTokens,
-                    spawnEnv: childEnv,
-                    isolatedEnv: true,
-                  });
-                  handle = { ...createdHandle, attachmentId };
-                  const liveness = await adapter.evaluateLiveness(handle);
-                  if (!liveness.panePid) throw new Error(`${displayName} did not report the launched runner PID`);
-                  const terminal = buildTerminalAttachmentMetadataFromHostHandle(handle);
-                  if (!terminal) throw new Error(`${displayName} did not report a complete terminal attachment`);
-                  return await waitForHostedRunnerSession({
-                    pid: liveness.panePid,
-                    logLabel: displayName,
-                    terminal,
-                    handle,
-                    disposeUnboundHost: async () => await adapter.dispose(handle!),
-                  });
-                } catch (error) {
-                  let launchFailure = resolveTerminalHostLaunchFailure(error);
-                  let safeToDiscardInputs = launchFailure !== null && launchFailure.launchDisposition !== 'unconfirmed';
-                  if (handle) {
-                    try {
-                      await adapter.dispose(handle);
-                      safeToDiscardInputs = true;
-                    } catch {
-                      safeToDiscardInputs = false;
-                    }
-                  }
-                  let failure = error;
-                  if (safeToDiscardInputs) {
-                    try {
-                      cleanupSpawnResources();
-                      await cleanupSessionAttachResources();
-                    } catch (cleanupError) {
-                      failure = new AggregateError([error, cleanupError], 'Terminal host runner launch failed with incomplete cleanup', { cause: error });
-                      launchFailure = { launchDisposition: launchFailure?.launchDisposition ?? 'stopped', cleanupIncomplete: true };
-                    }
-                  }
-                  logger.infoFile('[DAEMON RUN] Terminal host runner launch failed', {
-                    host: params.host,
-                    launchDisposition: safeToDiscardInputs ? launchFailure?.launchDisposition ?? 'stopped' : 'unconfirmed',
-                    cleanupIncomplete: !safeToDiscardInputs || launchFailure?.cleanupIncomplete === true || failure !== error,
-                  });
-                  return {
-                    type: 'error',
-                    errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
-                    errorMessage: `${displayName} runner launch failed. Check ${displayName} before retrying: ${failure instanceof Error ? failure.message : String(failure)}`,
-                    errorDetail: resolveTerminalHostUnavailableSpawnErrorDetail(error),
-                  };
-                }
-              };
-
-              if (terminalRequest.requested === 'zellij' && terminalPresentation?.kind === 'runner') {
-                return await launchRunnerInTerminalHost({
-                  host: 'zellij',
-                  sessionName: `happier-${agentCommand}-${Date.now()}`,
-                  startingMode: terminalPresentation.startingMode ?? 'local',
-                });
-              }
-
-              if (terminalRequest.requested === 'herdr' && terminalPresentation?.kind === 'runner') {
-                return await launchRunnerInTerminalHost({
-                  host: 'herdr',
-                  sessionName: admittedHerdrContext?.herdrSessionName ?? terminalRequest.herdr.sessionName,
-                  startingMode: terminalPresentation.startingMode ?? 'local',
-                });
-              }
-
-              if (windowsLaunchMode === 'windows_terminal' || windowsLaunchMode === 'console') {
-                const windowsTerminalIdentity = buildWindowsTerminalWindowIdentity({
-                  existingSessionId: normalizedExistingSessionId,
-                  reservedSessionId: typeof sessionId === 'string' ? sessionId : undefined,
-                  agentCommand,
-                  windowName: resolveWindowsTerminalWindowName({
-                    requested: normalizedOptions.windowsTerminalWindowName,
-                    env: process.env,
-                  }),
-                });
-
-                const tryConsoleLaunch = async (params: {
-                  requested: 'windows_terminal' | 'console';
-                  fallbackReason?: string;
-                }): Promise<SpawnSessionResult> => {
-                  const consoleArgs = buildWindowsHostedTerminalArgs({
-                    baseArgs: args,
-                    actualMode: 'windows_console',
-                    requestedMode: params.requested,
-                    fallbackReason: params.fallbackReason,
-                  });
-                  const launchSpec = buildHappyCliSubprocessLaunchSpec(consoleArgs, runnerLaunchOptions);
-                  const started = await startHappySessionInVisibleWindowsConsole({
-                    filePath: launchSpec.filePath,
-                    args: launchSpec.args,
-                    workingDirectory: resolvedDirectory,
-                    env: buildWindowsHostedLaunchEnv(launchSpec),
-                  });
-
-                  if (!started.ok) {
-                    logger.debug('[DAEMON RUN] Failed to spawn visible Windows console session', { error: started.errorMessage });
-                    cleanupSpawnResources();
-                    await cleanupSessionAttachResources(new Error(started.errorMessage));
-                    return {
-                      type: 'error',
-                      errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
-                      errorMessage: started.errorMessage,
-                    };
-                  }
-
-                  logger.debug(`[DAEMON RUN] Spawned visible-console session with PID ${started.pid}`);
-                  return await waitForHostedRunnerSession({
-                    pid: started.pid,
-                    logLabel: params.requested === 'windows_terminal' ? 'windows console fallback' : 'visible console',
-                    terminal: buildWindowsHostedTerminalAttachment({
-                      actualMode: 'windows_console',
-                      requestedMode: params.requested,
-                      pid: started.pid,
-                      fallbackReason: params.fallbackReason,
-                    }),
-                  });
-                };
-
-                if (windowsLaunchMode === 'windows_terminal') {
-	                  const windowsTerminalArgs = buildWindowsHostedTerminalArgs({
-	                    baseArgs: args,
-	                    actualMode: 'windows_terminal',
-	                    requestedMode: 'windows_terminal',
-	                    windowId: windowsTerminalIdentity.windowId,
-	                    title: windowsTerminalIdentity.title,
-	                  });
-                  const launchSpec = buildHappyCliSubprocessLaunchSpec(windowsTerminalArgs, runnerLaunchOptions);
-                  const started = await startHappySessionInWindowsTerminal({
-                    filePath: launchSpec.filePath,
-                    args: launchSpec.args,
-                    workingDirectory: resolvedDirectory,
-                    env: buildWindowsHostedLaunchEnv(launchSpec),
-                    windowId: windowsTerminalIdentity.windowId,
-                    title: windowsTerminalIdentity.title,
-                  });
-
-                  if (started.ok) {
-                    logger.debug(`[DAEMON RUN] Spawned Windows Terminal session with PID ${started.pid}`);
-                    return await waitForHostedRunnerSession({
-                      pid: started.pid,
-                      logLabel: 'windows terminal',
-                      terminal: buildWindowsHostedTerminalAttachment({
-                        actualMode: 'windows_terminal',
-                        requestedMode: 'windows_terminal',
-                        pid: started.pid,
-                        windowId: windowsTerminalIdentity.windowId,
-                        title: windowsTerminalIdentity.title,
-                      }),
-                    });
-                  }
-
-                  logger.debug('[DAEMON RUN] Failed to spawn Windows Terminal session; falling back to console', {
-                    error: started.errorMessage,
-                  });
-                  return await tryConsoleLaunch({
-                    requested: 'windows_terminal',
-                    fallbackReason: started.errorMessage,
-                  });
-                }
-
-                return await tryConsoleLaunch({ requested: 'console' });
-              }
-
-                  // NOTE: sessionId is reserved for future Happy session resume; we currently ignore it.
-              const childProcessEnv = buildSpawnChildProcessEnv({
-                homeDir: configuration.happyHomeDir,
-                processEnv: sessionChildProcessEnv,
-                extraEnv: extraEnvForChildWithMessage,
-                serverSelectionEnv: childServerSelectionEnv,
-              });
-              const spawnOptions = {
-                cwd: resolvedDirectory,
-                // Daemon-managed session runners must survive daemon replacement and shutdown.
-                // Keep them detached from the daemon lifecycle instead of piping them through it.
-                detached: true,
-                stdio: 'ignore' as const,
-                windowsHide: true,
-                env: childProcessEnv,
-              };
-              const scopedLaunchSpec = await resolveSystemdUserSessionLaunchSpec({
-                args,
-                environment: childProcessEnv,
-                launchOptions: runnerLaunchOptions,
-              });
-              const happyProcess = scopedLaunchSpec
-                ? spawnChildProcess(
-                  scopedLaunchSpec.filePath,
-                  scopedLaunchSpec.args,
-                  {
-                    ...spawnOptions,
-                    env: {
-                      ...childProcessEnv,
-                      ...(scopedLaunchSpec.env ?? {}),
-                    },
-                  },
-                )
-                : spawnHappyCLI(args, spawnOptions, runnerLaunchOptions);
-
-              if (!happyProcess.pid) {
-                logger.debug('[DAEMON RUN] Failed to spawn process - no PID returned');
-                if (spawnResourceCleanupOnFailure && !spawnResourceCleanupArmed) {
-                  spawnResourceCleanupOnFailure();
-                  spawnResourceCleanupOnFailure = null;
-                  spawnResourceCleanupOnExit = null;
-                }
-                await cleanupSessionAttachResources(new Error('Failed to spawn PiggerCode process - no PID returned'));
-                return {
-                  type: 'error',
-                errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_NO_PID,
-                  errorMessage: 'Failed to spawn PiggerCode process - no PID returned'
-                };
-              }
-
-              logger.debug(`[DAEMON RUN] Spawned process with PID ${happyProcess.pid}`);
-              happyProcess.unref();
-              void applySpawnedChildOomScoreAdjustment({
-                pid: happyProcess.pid,
-                startupSource,
-                logDebug: (message, context) => logger.debug(message, context),
-              });
-              const regularTrackedSpawnOptions = buildTrackedSpawnOptions({
-                options: trackedSpawnOptions,
-                ...(terminalPresentation?.kind === 'provider' || terminalPresentation?.kind === 'provider_attach'
-                  ? {} : { actualTerminal: { mode: 'plain' as const } }),
-              });
-                  const trackedSession: TrackedSession = {
-                    startedBy: 'daemon',
-                    happySessionId: normalizedExistingSessionId || undefined,
-                    pid: happyProcess.pid,
-                    childProcess: happyProcess,
-                    spawnOptions: regularTrackedSpawnOptions,
-                    vendorResumeId: effectiveResume || undefined,
-                    directoryCreated,
-                    message: directoryCreated ? `The path '${resolvedDirectory}' did not exist. We created a new folder and spawned a new session there.` : undefined
-                  };
-
-          const registration: ReturnType<typeof registerAcceptedRunner> = registerAcceptedRunner(trackedSession, regularTrackedSpawnOptions,
-            () => {
-              const completion = waitForSessionWebhook({
-              pid: happyProcess.pid!,
-              pidToAwaiter,
-              pidToSpawnResultResolver,
-              pidToSpawnWebhookTimeout,
-              timeoutErrorMessage: `Session webhook timeout for PID ${happyProcess.pid}`,
-              onTimeout: () => {
-                logger.debug(`[DAEMON RUN] Session webhook timeout for PID ${happyProcess.pid}`);
-              },
-              onSuccess: (completedSession) => {
-                logger.debug(`[DAEMON RUN] Session ${completedSession.happySessionId} fully spawned with webhook`);
-              },
-              });
-
-          happyProcess.on('exit', (code, signal) => {
-            logger.debug(`[DAEMON RUN] Child PID ${happyProcess.pid} exited with code ${code}, signal ${signal}`);
-            if (happyProcess.pid) {
-              const exit = { reason: 'process-exited', code, signal };
-              void onChildExited(happyProcess.pid, exit).catch((error) => {
-                logger.warn('[DAEMON RUN] Failed to complete child-exit lifecycle after process exit', { pid: happyProcess.pid, error });
-              });
-            }
-          });
-
-          happyProcess.on('error', (error) => {
-            logger.debug(`[DAEMON RUN] Child process error:`, error);
-            if (happyProcess.pid) {
-              const exit = { reason: 'process-error', code: null, signal: null };
-              void onChildExited(happyProcess.pid, exit).catch((error) => {
-                logger.warn('[DAEMON RUN] Failed to complete child-exit lifecycle after process error', { pid: happyProcess.pid, error });
-              });
-            }
-          });
-              return completion;
-            });
-          // The durable Pending row survives process startup and owns provider delivery.
-          logger.debug(`[DAEMON RUN] Waiting for session webhook for PID ${happyProcess.pid}`);
-          armRunnerWebhookFinalization(registration, {
-            pid: happyProcess.pid,
-            logLabel: 'regular',
-          });
-          const { acceptedResult } = await registration;
-          return acceptedResult;
-        }
-
-        // This should never be reached, but TypeScript requires a return statement
-        return {
-          type: 'error',
-          errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-          errorMessage: 'Unexpected error in session spawning'
-        };
               } catch (error) {
                 let failure = error;
                 try {
@@ -5212,7 +4511,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                       type: 'error',
                     errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
                       errorMessage: `Failed to spawn session: ${errorMessage}`,
-                      errorDetail: resolveTerminalHostUnavailableSpawnErrorDetail(error),
                     };
                   } finally {
                     releaseNativeCredentialLaunchHolds?.();
@@ -5538,7 +4836,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
         });
 
         const observePlannedRunnerRetirement = (tracked: TrackedSession, sessionId: string): void => {
-          if (tracked.childProcess) return;
           void waitForExistingSessionExitIfStopRequested({
             sessionId,
             pidToTrackedSession,
@@ -5587,7 +4884,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               // K5:gated_restart raw signal is owned by planned runner restart deferral/reservation.
               await requestConnectedServiceSessionRestartSignal({
                 pid: input.tracked.pid,
-                processGroupPid: resolveConnectedServiceRestartProcessGroupPid(input.tracked),
                 delayMs: input.restartSignalDelayMs,
                 shouldSignal,
                 restartDiagnostic: input.restartDiagnostic,
@@ -5671,7 +4967,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             // connected-service deferral/target metadata; this call is only the signal adapter.
             await requestConnectedServiceSessionRestartSignal({
               pid: input.tracked.pid,
-              processGroupPid: resolveConnectedServiceRestartProcessGroupPid(input.tracked),
               delayMs: 0,
               shouldSignal,
               onSignalFailure,
@@ -6093,9 +5388,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
           },
           shouldPreserveSessionMarkerOnExit: async ({ pid, trackedSession }) => {
             if (connectedServicesRestartRequestedPids.has(pid)) return true;
-            return await shouldRetainTrackedTerminalHostExitMarker({
-              tracked: trackedSession, happyHomeDir: configuration.happyHomeDir,
-            });
+            return shouldRetainTrackedTerminalHostExitMarker(trackedSession);
           },
           onFinalTrackedSessionExitStaged: async ({ pid, trackedSession }) => {
             if (connectedServicesRestartRequestedPids.has(pid)) return;
@@ -6103,8 +5396,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               ? trackedSession.happySessionId.trim()
               : '';
             if (!sessionId) return;
-            const terminal = trackedSession.happySessionMetadataFromLocalWebhook?.terminal
-              ?? trackedSession.hostedTerminal;
+            const terminal = trackedSession.happySessionMetadataFromLocalWebhook?.terminal;
 
             const attachmentInfo = await readTerminalAttachmentInfo({
               happyHomeDir: configuration.happyHomeDir,
@@ -7306,6 +6598,13 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       });
     }
 
+    const resolveSpawnSessionByNonce = async (spawnNonce: string): Promise<SpawnSessionNonceResolution> => {
+      const resolved = daemonSpawnAttemptRegistry.resolve(spawnNonce);
+      if (resolved.status === 'success' || resolved.status === 'error') return resolved;
+      await resolveTrackedSpawnByNonce(spawnNonce);
+      return daemonSpawnAttemptRegistry.resolve(spawnNonce);
+    };
+
     // Start control server
     const { port: controlPort, stop: stopControlServer } = await startDaemonControlServer({
       getChildren: getCurrentChildren,
@@ -7314,15 +6613,15 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       stopSession,
       prepareStopSession: prepareStopSessionForDaemonStop,
       spawnSession,
-      resolveSpawnSessionByNonce: async (spawnNonce) => {
-        const resolved = daemonSpawnAttemptRegistry.resolve(spawnNonce);
-        if (resolved.status === 'success' || resolved.status === 'error') return resolved;
-        await resolveTrackedSpawnByNonce(spawnNonce);
-        return daemonSpawnAttemptRegistry.resolve(spawnNonce);
-      },
+      resolveSpawnSessionByNonce,
       requestShutdown: () => requestShutdown('happier-cli'),
       beforeShutdown,
       onHappySessionWebhook,
+      // The start ends with these words at once; the process and what it leaves are cleared away when its exit is noticed.
+      onSessionStartFailed: ({ pid, errorMessage }) => {
+        correlateTrackedSessionReport({ pidToTrackedSession, pidToAwaiter, pid })
+          ?.startupCustody?.observeExit({ reason: 'start-failed', code: null, signal: null, errorMessage });
+      },
       controlToken,
       handleExecutionRunConnectedServiceMaterialize: async (input) => {
         return await executionRunConnectedServicesBridge.materialize({
@@ -7984,86 +7283,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
           httpPort: controlPort,
           startedAt: Date.now(),
           startedWithCliVersion: daemonStateCliVersion,
-          daemonPendingSessionActivationSupported: true,
         };
 
-      const restartOnAuthUpdate = parseBooleanEnv(
-        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_RESTART_ENABLED,
-        true,
-      );
-      const restartAfterAuthUpdated = createConnectedServicesAuthUpdatedRestartHandler({
-            pidToTrackedSession,
-            restartEnabled: restartOnAuthUpdate,
-            resolveLifecycleDescriptor: resolveConnectedServiceCredentialLifecycleDescriptor,
-            stopSessionForCredentialDeletion: async ({ tracked, binding }) => {
-              const sessionId = String(tracked.happySessionId ?? '').trim();
-              if (!sessionId) {
-                throw new Error(`Cannot invalidate deleted connected-service credential for pid ${tracked.pid}: session id is missing`);
-              }
-              const isNativeTerminal =
-                tracked.spawnOptions?.nativeTerminal === true
-                || tracked.happySessionMetadataFromLocalWebhook?.nativeTerminal === true;
-              if (isNativeTerminal && terminalConnectedAccountBroker.hasSession(sessionId)) {
-                terminalConnectedAccountBroker.notifyProfileDeleted(binding.serviceId, binding.profileId);
-                return { status: 'stopped' };
-              }
-              return await stopSession(sessionId);
-            },
-            // K3: route credential-refresh / reconnect restarts through the gated
-            // restart primitive (turn-deferral + spawn-time reachability gate)
-            // instead of the raw SIGTERM primitive. The handler still owns the
-            // eligibility/blocking decision; this adapter only enforces deferral.
-            requestRestartSignal: async (signalParams) => {
-              // O3: switch-attempt trace at the credential-refresh/reconnect restart decision
-              // point. The restart is gated (deferral policy below) and re-verifies resume
-              // reachability at respawn; this trace records the trigger + ids + deferral state.
-              logger.debug('[DAEMON RUN] Connected-service refresh restart attempt', {
-                trigger: signalParams.restartDiagnostic?.trigger ?? 'refresh_triggered_restart',
-                decision: 'gated_refresh_restart',
-                sessionId: signalParams.sessionId,
-                serviceId: signalParams.target.serviceId,
-                groupId: signalParams.target.groupId,
-                generation: signalParams.target.generation,
-                deferralPolicy: 'defer_until_turn_boundary',
-                routedThroughGatedPrimitive: true,
-              });
-              // K5:gated_restart refresh/reconnect restart deferred until turn boundary,
-              // reachability re-verified at respawn (no raw mid-turn SIGTERM). The shared planned
-              // restart owner alone admits requests, reserves the pid, and observes retirement.
-              return await requestConnectedServiceRestartWithDeferral({
-                sessionId: signalParams.sessionId ?? signalParams.tracked.happySessionId ?? '',
-                tracked: signalParams.tracked,
-                source: 'automatic',
-                policy: 'defer_until_turn_boundary',
-                target: normalizeSwitchTarget({
-                  serviceId: signalParams.target.serviceId,
-                  profileId: signalParams.target.profileId,
-                  groupId: signalParams.target.groupId,
-                  generation: signalParams.target.generation,
-                }),
-                restartSignalDelayMs: signalParams.delayMs,
-                restartDiagnostic: signalParams.restartDiagnostic ?? {
-                  trigger: 'refresh_triggered_restart',
-                  sessionId: signalParams.sessionId,
-                },
-                transcriptEventOwner: 'restart_signal',
-                onSignalFailureLogMessage: '[DAEMON RUN] Failed to restart connected-service credential-refreshed session',
-              });
-            },
-            resolveProcessGroupPid: resolveConnectedServiceRestartProcessGroupPid,
-            restartSignalDelayMs: resolvePositiveIntEnv(
-              process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_RESTART_SIGNAL_DELAY_MS,
-              250,
-              { min: 0, max: 5_000 },
-            ),
-            recordRestartDiagnostic: recordConnectedServiceRestartDiagnostic,
-            onRestartSignalFailure: (error) => {
-              logger.warn('[DAEMON RUN] Failed to restart connected-service credential-refreshed session', error);
-            },
-            onRestartBlocked: (diagnostic) => {
-              logger.debug('[DAEMON RUN] Connected-service credential refresh restart blocked', diagnostic);
-            },
-          });
       const applyRefreshedConnectedServiceAuth = buildConnectedServiceApplyAuthGeneration({
         commitAccountSwitchEvents: false,
         deferCorrelatedContinuationSettlement: true,
@@ -8073,19 +7294,35 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
         ConstructorParameters<typeof ConnectedServiceRefreshCoordinator>[0]['onAuthUpdated']
       > = async (event) => {
         if (event.mutation === 'deleted') {
-          await restartAfterAuthUpdated(event);
+          await settleConnectedServiceCredentialDeletion({
+            binding: event.binding,
+            affectedTargets: event.affectedTargets,
+            pidToTrackedSession,
+            releaseSession: async (tracked) => {
+              const sessionId = String(tracked.happySessionId ?? '').trim();
+              if (!sessionId) {
+                throw new Error(`Cannot invalidate deleted connected-service credential for pid ${tracked.pid}: session id is missing`);
+              }
+              // A terminal that reports to the account broker moves to another account by itself.
+              if (terminalConnectedAccountBroker.hasSession(sessionId)) {
+                terminalConnectedAccountBroker.notifyProfileDeleted(event.binding.serviceId, event.binding.profileId);
+                return { status: 'stopped' };
+              }
+              return await stopSession(sessionId);
+            },
+          });
           return { appliedRuntimeIdentityKeys: new Set<string>() };
         }
 
-        const { appliedRuntimeIdentityKeys, restartTargets } = await applyRefreshedConnectedServiceAuthToTargets({
+        const { appliedRuntimeIdentityKeys, notTakenInPlace } = await applyRefreshedConnectedServiceAuthToTargets({
           event,
           applyAuth: applyRefreshedConnectedServiceAuth,
         });
-
-        await restartAfterAuthUpdated({
-          ...event,
-          affectedTargets: restartTargets.map(({ target }) => target),
-        });
+        for (const { target, reason } of notTakenInPlace) {
+          logger.debug('[DAEMON RUN] Refreshed login was not applied in place; the session reads it itself', {
+            sessionId: target.sessionId, pid: target.pid, agentId: target.agentId, serviceId: event.binding.serviceId, reason,
+          });
+        }
         return { appliedRuntimeIdentityKeys };
       };
       const refreshStartup = startConnectedServiceRefreshStartup({
@@ -8939,6 +8176,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 machineId,
                 encryption: credentials.encryption ?? undefined,
                 spawnSession,
+                resolveSpawnSessionByNonce,
               });
             }
 
@@ -9240,38 +8478,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 });
               });
 
-              const activateExactPendingSession = async (hint: PendingSessionActivationInput): Promise<void> => {
-                try {
-                  const result = await activatePendingSessionRuntime({
-                    credentials,
-                    machineId,
-                    sessionId: hint.sessionId,
-                    requestId: hint.requestId,
-                    pendingVersion: hint.pendingVersion,
-                    spawnSession: async (options) => await spawnSession(options),
-                  });
-                  if (result.status === 'rejected') {
-                    logger.warn('[DAEMON RUN] Exact Pending runtime activation was rejected', {
-                      sessionId: hint.sessionId,
-                      requestId: hint.requestId,
-                      source: hint.source,
-                      reason: result.reason,
-                    });
-                  }
-                } catch (error) {
-                  logger.warn('[DAEMON RUN] Exact Pending runtime activation failed; durable authorization retained', {
-                    sessionId: hint.sessionId,
-                    requestId: hint.requestId,
-                    source: hint.source,
-                    error: serializeAxiosErrorForLog(error),
-                  });
-                }
-              };
-
-              connectedApiMachine.onPendingSessionActivationHint(async (hint) => {
-                await activateExactPendingSession(hint);
-              });
-
               daemonConnectivityCoordinator = createDaemonConnectivityCoordinator({
                 resources: [
                   ...(automationWorker
@@ -9335,15 +8541,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   connectedServiceManagement.beginConnection();
 
                   await reconcileSessionMachineAccessBindings();
-
-                  await recoverPendingSessionActivations({
-                    token: credentials.token,
-                    activate: activateExactPendingSession,
-                  }).catch((error) => {
-                    logger.warn('[DAEMON RUN] Pending session activation reconnect scan failed; durable custody retained', {
-                      error: serializeAxiosErrorForLog(error),
-                    });
-                  });
 
                   // FIX-1a (incident Jun-11 H-A): keep the account-settings snapshot fresh on
                   // (re)connect. Cheap no-op when a scope-matching snapshot is already active;
@@ -9450,21 +8647,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       sessionAttachCleanupByPid,
       getApiMachineForSessions: () => apiMachineForSessions,
       onChildExited,
-      onTrackedSessionHealthy: async (tracked) => {
-        await superviseTrackedOptionalTerminalPresentation({
-          tracked, happyHomeDir: configuration.happyHomeDir,
-          isCurrent: () => pidToTrackedSession.get(tracked.pid) === tracked
-            && !shutdownInitiated && typeof tracked.stopRequestedAtMs !== 'number'
-            && tracked.reportMarkerCustody?.retiring !== true,
-          loadTerminalHostAdapters,
-          probeSessionServiceability: probeSessionRunnerServiceability,
-          retireExactTerminalControlServiceability: async ({ sessionId, attachmentInfo }) =>
-            await retireTerminalControlServiceabilityForCurrentAccount({
-              sessionId, attachmentId: attachmentInfo.attachmentId,
-              terminalMode: attachmentInfo.terminal.mode ?? attachmentInfo.handle.kind,
-            }),
-        });
-      },
       controlPort,
       fileState,
       currentCliVersion: configuration.currentCliVersion,

@@ -11,7 +11,6 @@ import {
     type AgentRuntimeDescriptorV1,
     BackendTargetRefV1,
     type ConnectedServiceMaterializationIdentityV1,
-    type SessionInitialGoalRequestV1,
     type SessionAttachMetadataIdentityPolicy,
     SessionMcpSelectionV1,
     SpawnSessionErrorCode,
@@ -102,11 +101,6 @@ export interface SpawnSessionOptions {
     initialTranscriptAfterSeq?: number;
     executionAuthorization?: import('@piggercode/protocol').SpawnSessionExecutionAuthorization;
     /**
-     * Optional native goal to apply immediately after provider attach/resume and before
-     * pending queue replay.
-     */
-    initialGoal?: SessionInitialGoalRequestV1;
-    /**
      * Optional attach-only metadata identity policy.
      * Preserve current persisted machine identity for normal attaches, but allow runtime replacement
      * for cross-machine handoff cutover.
@@ -159,12 +153,6 @@ export interface SpawnSessionOptions {
      * normalizes empty/reserved names and lets local env override this value.
      */
     windowsTerminalWindowName?: string;
-    /**
-     * A 「终端」 session: the daemon runs the provider's own terminal app (`claude`) in a tmux window,
-     * with no PiggerCode prompt, MCP server or hooks, and the app shows that terminal. Existing
-     * sessions keep the kind they were created with (`resolveSessionRuntimeSnapshot`).
-     */
-    nativeTerminal?: boolean;
     /**
      * Session-scoped profile identity for display/debugging across devices.
      * This is NOT the profile content; actual runtime behavior is still driven
@@ -282,7 +270,6 @@ export function registerSessionHandlers(
         setAdditionalAllowedReadDirs?: (dirs: string[]) => void;
         setAdditionalAllowedWriteDirs?: (dirs: string[]) => void;
         accessPolicy?: FilesystemAccessPolicy;
-        hasSessionAgentTransition?: () => boolean;
         sessionRuntimeControls?: SessionRuntimeControls | null;
         getUsageLimitRecoveryCheckNow?: () => SessionRuntimeControls['checkUsageLimitRecoveryNow'];
         /** QAE-1: daemon-side propagation for successful wait-resume cancels. */
@@ -311,9 +298,7 @@ export function registerSessionHandlers(
 
     registerBashHandler(rpcHandlerManager, effectiveWorkingDirectory, { accessPolicy });
     // Checklist-based machine capability registry (replaces legacy detect-cli / detect-capabilities / dep-status).
-    registerCapabilitiesHandlers(rpcHandlerManager, {
-        hasSessionAgentTransition: opts?.hasSessionAgentTransition,
-    });
+    registerCapabilitiesHandlers(rpcHandlerManager);
     registerPreviewEnvHandler(rpcHandlerManager);
     registerSessionTransferRpcHandlers(rpcHandlerManager, {
         workingDirectory: effectiveWorkingDirectory,

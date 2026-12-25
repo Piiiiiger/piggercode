@@ -10,7 +10,7 @@ vi.mock('node:os', async (importOriginal) => {
   return { ...actual, getPriority: vi.fn(() => 0) };
 });
 
-import { buildHostedRunnerSpawnConfig, buildTmuxSpawnConfig } from './spawnConfig';
+import { buildTmuxSpawnConfig } from './spawnConfig';
 
 describe('tmux session resource policy', () => {
   const originalPlatform = process.platform;
@@ -27,41 +27,15 @@ describe('tmux session resource policy', () => {
     commandDirectory = null;
   });
 
-  it('preserves local terminal presentation for a hosted server-backed runner', async () => {
+  it('starts the runner with its terminal in the window', async () => {
     const config = await buildTmuxSpawnConfig({
       agent: 'codex',
-      directory: '/tmp',
       extraEnv: {},
-      startingMode: 'local',
     });
 
     expect(config.commandTokens).toEqual(expect.arrayContaining([
       'codex', '--happy-starting-mode', 'local', '--started-by', 'daemon',
     ]));
-  });
-
-  it('passes the complete prepared child environment to a Herdr-hosted runner', async () => {
-    const config = await buildHostedRunnerSpawnConfig({
-      host: 'herdr',
-      agent: 'codex',
-      directory: '/tmp',
-      extraEnv: { PIGGERCODE_CODEX_BACKEND_MODE: 'appServer' },
-      processEnv: { PATH: '/bin', XDG_CONFIG_HOME: '/test/config', PIGGERCODE_ACTIVE_SERVER_ID: 'stale' },
-      serverSelectionEnv: {
-        activeServerId: 'current',
-        canonicalServerUrl: 'https://relay.example.test',
-        apiServerUrl: 'https://relay.example.test',
-        webappUrl: 'https://relay.example.test',
-      },
-      startingMode: 'local',
-    });
-
-    expect(config.childEnv).toMatchObject({
-      XDG_CONFIG_HOME: '/test/config',
-      PIGGERCODE_ACTIVE_SERVER_ID: 'current',
-      PIGGERCODE_CODEX_BACKEND_MODE: 'appServer',
-    });
-    expect(config.commandTokens).toEqual(expect.arrayContaining(['codex', '--happy-starting-mode', 'local']));
   });
 
   async function provisionJobsProbe() {
@@ -81,12 +55,11 @@ describe('tmux session resource policy', () => {
     Object.defineProperty(process, 'platform', { configurable: true, value: 'linux' });
   }
 
-  it('uses the same provisioned jobs scope and child environment as regular session launches', async () => {
+  it('runs the window in the provisioned jobs scope, with its environment kept', async () => {
     vi.mocked(getPriority).mockReturnValue(19);
     await provisionJobsProbe();
     const config = await buildTmuxSpawnConfig({
       agent: 'codex',
-      directory: '/tmp',
       extraEnv: { PIGGERCODE_DAEMON_SPAWN_SELF_MIGRATE_CGROUP: '1' },
       launchOptions: { runtimeDecision: {
         runtime: 'node',
@@ -108,7 +81,6 @@ describe('tmux session resource policy', () => {
   it('pins daemon-owned child keys so a long-lived tmux server cannot leak stale relay state', async () => {
     const config = await buildTmuxSpawnConfig({
       agent: 'claude',
-      directory: '/tmp',
       extraEnv: {},
       processEnv: {
         PATH: '/bin',

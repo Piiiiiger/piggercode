@@ -16,6 +16,7 @@ import { fetchSessionById, fetchSessionsPage, type RawSessionListRow, type RawSe
 import { tryDecryptSessionMetadata, resolveSessionEncryptionContextFromCredentials, resolveSessionStoredContentEncryptionMode } from '@/session/transport/encryption/sessionEncryptionContext';
 import { callSessionRpc } from '@/session/transport/rpc/sessionRpc';
 import { probeSessionRunnerPresence } from '@/daemon/sessions/isSessionRunnerActive';
+import { resolveSessionStartupTimeoutMs } from '@/daemon/spawn/waitForSessionWebhook';
 import { SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
 import {
   readTerminalAttachmentInfo,
@@ -24,9 +25,9 @@ import {
   type TerminalAttachmentInfo,
 } from '@/terminal/attachment/terminalAttachmentInfo';
 import { isTmuxAvailable } from '@/integrations/tmux';
-import { runTmuxAttach } from '@/terminal/attachment/tmuxAttach';
+import { LEAVE_TERMINAL_KEYS, runTmuxAttach } from '@/terminal/attachment/tmuxAttach';
 import { runZellijAttach } from '@/terminal/attachment/zellijAttach';
-import { runHerdrAttach } from '@/terminal/attachment/herdrAttach';
+import { readHerdrPane, runHerdrAttach } from '@/terminal/attachment/herdrAttach';
 import { runTerminalHostAttach } from '@/terminal/attachment/runTerminalHostAttach';
 import { focusWindowsTerminalWindow } from '@/terminal/attachment/windowsTerminalAttach';
 import { focusWindowsConsoleWindow } from '@/terminal/attachment/windowsConsoleAttach';
@@ -40,11 +41,13 @@ import {
 import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
 import { accountSettingsParse, SessionProviderCliAttachPrepareResultV1Schema } from '@piggercode/protocol';
 import { hostname } from 'node:os';
-import { resolveInheritedHerdrRuntime } from '@/terminal/runtime/inheritedHerdrRuntime';
+import { setTimeout as delay } from 'node:timers/promises';
 import { buildAttachSelectionModel, formatAttachIneligibilityFooter } from './attachInteractiveSelection';
 
 import type { CommandContext } from '@/cli/commandRegistry';
 import { cmd, fail, neutral } from '@piggercode/cli-common/output';
+
+const STARTED_TERMINAL_POLL_MS = 200;
 
 type AttachCommandDeps = Readonly<{
   readCredentialsFn?: () => Promise<Credentials | null>;
@@ -139,6 +142,66 @@ async function defaultRunWindowsConsoleAttach(params: {
   return await focusWindowsConsoleWindow({ pid });
 }
 
+type AttachRunners = Readonly<Required<Pick<
+  AttachCommandDeps,
+  'runTmuxAttachFn' | 'runZellijAttachFn' | 'runHerdrAttachFn' | 'runWindowsTerminalAttachFn' | 'runWindowsConsoleAttachFn'
+>>>;
+
+function resolveAttachRunners(deps: AttachCommandDeps): AttachRunners {
+  return {
+    runTmuxAttachFn: deps.runTmuxAttachFn ?? (async (params) => await runTmuxAttach(params, {
+      isTmuxAvailableFn: deps.isTmuxAvailableFn,
+    })),
+    runZellijAttachFn: deps.runZellijAttachFn ?? runZellijAttach,
+    runHerdrAttachFn: deps.runHerdrAttachFn ?? runHerdrAttach,
+    runWindowsTerminalAttachFn: deps.runWindowsTerminalAttachFn ?? defaultRunWindowsTerminalAttach,
+    runWindowsConsoleAttachFn: deps.runWindowsConsoleAttachFn ?? defaultRunWindowsConsoleAttach,
+  };
+}
+
+/** Joins a session's terminal by what this computer recorded of it, and ends the command as that terminal ends. */
+async function attachByLocalRecord(params: Readonly<{
+  sessionId: string;
+  terminal: TerminalAttachmentInfo['terminal'] | null;
+  runners: AttachRunners;
+}>): Promise<void> {
+  const { sessionId, terminal, runners } = params;
+  if (!terminal) {
+    printMissingAttachInfo(sessionId);
+    process.exit(1);
+  }
+
+  const hostExitCode = await runTerminalHostAttach({ sessionId, terminal }, runners);
+  let exitCode = hostExitCode ?? 0;
+  if (hostExitCode === null) {
+    if (terminal.mode === 'windows_terminal') {
+      exitCode = await runners.runWindowsTerminalAttachFn({ sessionId, terminal });
+    } else if (terminal.mode === 'windows_console') {
+      exitCode = await runners.runWindowsConsoleAttachFn({ sessionId, terminal });
+    } else {
+      console.error(fail('Session was not started in an attachable terminal host.'));
+      process.exit(1);
+    }
+  }
+  if (exitCode !== 0) process.exit(exitCode);
+}
+
+/**
+ * Joins a session that the service on this computer has just started or reopened. The relay may not call it active
+ * yet, so nothing is asked there: the service's own record of the terminal is what counts.
+ */
+export async function attachToStartedSession(sessionId: string, deps: AttachCommandDeps = {}): Promise<void> {
+  const readRecord = deps.readTerminalAttachmentInfoFn ?? readTerminalAttachmentInfo;
+  const deadlineMs = Date.now() + resolveSessionStartupTimeoutMs();
+  let record = await readRecord({ happyHomeDir: configuration.happyHomeDir, sessionId });
+  // A start whose first answer names the session already is told of a moment before the record is written.
+  while (!record && Date.now() < deadlineMs) {
+    await delay(STARTED_TERMINAL_POLL_MS);
+    record = await readRecord({ happyHomeDir: configuration.happyHomeDir, sessionId });
+  }
+  await attachByLocalRecord({ sessionId, terminal: record?.terminal ?? null, runners: resolveAttachRunners(deps) });
+}
+
 function printMissingAttachInfo(sessionId: string): void {
   console.error(fail(`No local attachment info found for session ${sessionId}.`));
   console.error(chalk.gray('This usually means the session was not started with an attachable terminal host, or it was started on another machine.'));
@@ -227,6 +290,7 @@ export async function handleAttachCommand(
     console.log('piggercode attach <session-id-or-prefix>');
     console.log('');
     console.log('Attaches a terminal to a running session on this computer.');
+    console.log(`To leave it running: ${LEAVE_TERMINAL_KEYS}.`);
     return;
   }
 
@@ -234,13 +298,7 @@ export async function handleAttachCommand(
   const readTerminalAttachmentInfoFn = deps.readTerminalAttachmentInfoFn ?? readTerminalAttachmentInfo;
   const readSettingsFn = deps.readSettingsFn ?? readSettings;
   const fetchSessionsPageFn = deps.fetchSessionsPageFn ?? fetchSessionsPage;
-  const runTmuxAttachFn = deps.runTmuxAttachFn ?? (async (params) => await runTmuxAttach(params, {
-    isTmuxAvailableFn: deps.isTmuxAvailableFn,
-  }));
-  const runZellijAttachFn = deps.runZellijAttachFn ?? runZellijAttach;
-  const runHerdrAttachFn = deps.runHerdrAttachFn ?? runHerdrAttach;
-  const runWindowsTerminalAttachFn = deps.runWindowsTerminalAttachFn ?? defaultRunWindowsTerminalAttach;
-  const runWindowsConsoleAttachFn = deps.runWindowsConsoleAttachFn ?? defaultRunWindowsConsoleAttach;
+  const runners = resolveAttachRunners(deps);
   const runProviderAttachFn = deps.runProviderAttachFn ?? (async ({ agentId, sessionId, metadata, prepareProviderCliAttach, terminalClient }) => {
     const providerAttachOps = await getProviderAttachOps(agentId);
     if (!providerAttachOps) return 1;
@@ -422,13 +480,11 @@ export async function handleAttachCommand(
       if (recorded?.paneId && ((localInfo && localInfo.version !== 1) || retiredCandidate) && process.env.HERDR_ENV === '1'
         && process.env.HERDR_SOCKET_PATH === recorded.socketPath && process.env.HERDR_PANE_ID === recorded.paneId
         && presence.state === 'runner_present') {
-        const inherited = await resolveInheritedHerdrRuntime({ terminalRuntime: { mode: 'herdr', herdrSessionName: recorded.sessionName },
-          env: { ...process.env } });
-        if (inherited?.herdrTerminalId && (inherited.herdrTerminalId !== recorded.terminalId || retiredCandidate)
-          && inherited.herdrSocketPath === recorded.socketPath && inherited.herdrPaneId === recorded.paneId) {
+        const pane = await readHerdrPane({ socketPath: recorded.socketPath, paneId: recorded.paneId });
+        if (pane.paneId === recorded.paneId && (pane.terminalId !== recorded.terminalId || retiredCandidate)) {
           // The current shell is a restoration candidate, not an owned pane. The
           // strict prepare owner admits the actual native launcher before status rebinding.
-          const code = await attachNativeProvider({ ...recorded, paneId: recorded.paneId, terminalId: inherited.herdrTerminalId });
+          const code = await attachNativeProvider({ ...recorded, paneId: recorded.paneId, terminalId: pane.terminalId });
           if (!isAttachSuccess(code)) process.exit(typeof code === 'number' ? code : 1);
           return;
         }
@@ -440,7 +496,7 @@ export async function handleAttachCommand(
         sessionId: resolvedSessionId,
         terminal,
         refreshRemoteControl: shouldRefreshRemoteControlOnAttach(eligibility.metadata),
-      }, { runTmuxAttachFn, runZellijAttachFn, runHerdrAttachFn });
+      }, runners);
       if (exitCode === null) throw new Error('The restored managed terminal is not attachable.');
       if (exitCode !== 0) process.exit(exitCode);
       return;
@@ -462,18 +518,18 @@ export async function handleAttachCommand(
       sessionId: resolvedSessionId,
       terminal,
       refreshRemoteControl: shouldRefreshRemoteControlOnAttach(eligibility.metadata),
-    }, { runTmuxAttachFn, runZellijAttachFn, runHerdrAttachFn });
+    }, runners);
     let exitCode = hostExitCode ?? 0;
     if (hostExitCode === null) {
       switch (eligibility.plan.type) {
         case 'windows_terminal_host':
-          exitCode = await runWindowsTerminalAttachFn({
+          exitCode = await runners.runWindowsTerminalAttachFn({
             sessionId: resolvedSessionId,
             terminal,
           });
           break;
         case 'windows_console_host':
-          exitCode = await runWindowsConsoleAttachFn({
+          exitCode = await runners.runWindowsConsoleAttachFn({
             sessionId: resolvedSessionId,
             terminal,
           });
@@ -486,27 +542,7 @@ export async function handleAttachCommand(
     return;
   }
 
-  const terminal = localInfo?.terminal ?? null;
-  if (!terminal) {
-    printMissingAttachInfo(resolvedSessionId);
-    process.exit(1);
-  }
-
-  const hostExitCode = await runTerminalHostAttach({ sessionId: resolvedSessionId, terminal }, {
-    runTmuxAttachFn, runZellijAttachFn, runHerdrAttachFn,
-  });
-  let exitCode = hostExitCode ?? 0;
-  if (hostExitCode === null) {
-    if (terminal.mode === 'windows_terminal') {
-      exitCode = await runWindowsTerminalAttachFn({ sessionId: resolvedSessionId, terminal });
-    } else if (terminal.mode === 'windows_console') {
-      exitCode = await runWindowsConsoleAttachFn({ sessionId: resolvedSessionId, terminal });
-    } else {
-      console.error(fail('Session was not started in an attachable terminal host.'));
-      process.exit(1);
-    }
-  }
-  if (exitCode !== 0) process.exit(exitCode);
+  await attachByLocalRecord({ sessionId: resolvedSessionId, terminal: localInfo?.terminal ?? null, runners });
 }
 
 export async function handleAttachCliCommand(context: CommandContext): Promise<void> {

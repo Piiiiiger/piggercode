@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CLAUDE_GOAL_WORK_STATE_ITEM_ID,
   CLAUDE_GOAL_WORK_STATE_SOURCE_FAMILY,
-} from '../workState/claudeGoalStatus';
-import { claudeGoalControlAdapter } from './claudeGoalControlAdapter';
+  claudeGoalControlAdapter,
+} from './claudeGoalControlAdapter';
 
 type AdapterResult = Readonly<{ metadata?: Record<string, unknown>; workState?: unknown }>;
 

@@ -115,13 +115,13 @@ describe('resolveNodeBackedMcpServerCommand', () => {
     ];
     vi.mocked(existsSync).mockImplementation((pathLike) => {
       const path = String(pathLike);
-      return path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/backends/codex/happyMcpStdioBridge.mjs';
+      return path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs';
     });
 
     await expect(
       resolveNodeBackedMcpServerCommand({
-        distEntrypointSegments: ['backends', 'codex', 'happyMcpStdioBridge.mjs'],
-        sourceEntrypointSegments: ['backends', 'codex', 'happyMcpStdioBridge.ts'],
+        distEntrypointSegments: ['mcp', 'bridges', 'remoteMcpStdioBridge.mjs'],
+        sourceEntrypointSegments: ['mcp', 'bridges', 'remoteMcpStdioBridge.ts'],
         args: ['--session-id', 'cmrae5m2x'],
       }),
     ).resolves.toEqual({
@@ -129,7 +129,7 @@ describe('resolveNodeBackedMcpServerCommand', () => {
       args: [
         '--no-warnings',
         '--no-deprecation',
-        '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/backends/codex/happyMcpStdioBridge.mjs',
+        '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs',
         '--session-id',
         'cmrae5m2x',
       ],

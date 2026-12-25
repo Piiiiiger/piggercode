@@ -32,15 +32,18 @@ piggercode setup --relay https://<你的中继地址>
 | --- | --- |
 | `piggercode` | 在当前目录开一个 Claude Code 会话 |
 | `piggercode codex` | 在当前目录开一个 Codex 会话 |
+| `piggercode agy` | 在当前目录开一个 Antigravity 会话 |
 | `piggercode auth login` | 登录，把这台机器连到你的账户 |
 | `piggercode service install` | 安装守护进程的 systemd 用户服务（macOS 上是 launchd） |
 | `piggercode daemon status` | 查看守护进程 |
 | `piggercode session list` | 列出会话 |
 | `piggercode attach <会话 id>` | 在终端里接上正在运行的会话 |
-| `piggercode resume <会话 id>` | 恢复已经停止的会话 |
+| `piggercode resume <会话 id>` | 重新打开已经停止的会话并接上；还在运行的直接接上 |
 | `piggercode doctor` | 诊断 |
 
 `piggercode --help` 列出全部命令，每个子命令也都有 `--help`。
+
+这样开的会话和网页里新建的一样，就是代理自己的终端，跑在后台的 tmux 里：关掉窗口它也不会停，用 `piggercode attach` 再接上。所以要先装好 tmux，并让守护进程在运行。Claude Code 和 Codex 用的是在 PiggerCode 里加好的账号，`--auth` 可以指定其中一个。
 
 开会话时可以带权限参数：`--auto` 自动批准读文件和改文件，`--yolo` 跳过所有权限确认，`--permission-mode read_only` 只读。
 

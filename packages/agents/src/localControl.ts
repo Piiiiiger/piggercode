@@ -30,6 +30,9 @@ export function getAgentLocalControlCapabilityForSession(params: Readonly<{
   metadata: unknown;
   accountSettings?: Record<string, unknown> | null;
 }>): AgentLocalControlCapability | null {
+  // A session that runs its agent's own terminal is that terminal in tmux, whatever runtime a chat it was opened
+  // from still records.
+  if (isNativeTerminalSessionMetadata(params.metadata)) return getAgentLocalControlCapability(params.agentId);
   // Codex sessions created before runtime identity was persisted used terminal
   // attachment. Preserve that released shape instead of reinterpreting them as
   // the current App Server default.
@@ -45,6 +48,11 @@ export function getAgentLocalControlCapabilityForSession(params: Readonly<{
     topology: localControl.topology ?? 'exclusive',
     attachStrategy: localControl.attachStrategy ?? 'unsupported',
   };
+}
+
+function isNativeTerminalSessionMetadata(metadata: unknown): boolean {
+  return typeof metadata === 'object' && metadata !== null
+    && (metadata as { nativeTerminal?: unknown }).nativeTerminal === true;
 }
 
 export function usesProviderAttachForLocalControl(agentId: AgentId): boolean {

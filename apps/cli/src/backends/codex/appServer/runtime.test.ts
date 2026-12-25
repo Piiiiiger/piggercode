@@ -27,8 +27,6 @@ import type { SessionTurnLifecycle } from '@/agent/runtime/session/turn/types';
 import { createSessionTurnLifecycle } from '@/agent/runtime/session/turn/lifecycle';
 import { createCodexAppServerExecutionRunBackend } from '@/backends/codex/executionRuns/createCodexAppServerExecutionRunBackend';
 import { createExecutionRunPermissionHandler } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
-import { MessageQueue2 } from '@/agent/runtime/modeMessageQueue';
-import { createSessionProviderInputConsumer } from '@/agent/runtime/sessionInput/SessionProviderInputConsumer';
 import { waitForCondition } from '@/testkit/async/waitFor';
 import { createCodexAppServerClient } from './client/createCodexAppServerClient';
 import { createApiSessionClientFixture, createMutableApiSessionClientFixture } from '@/testkit/backends/sessionFixtures';
@@ -2818,47 +2816,6 @@ describe('createCodexAppServerRuntime', () => {
         });
     });
 
-    it('sets an initial resume goal before draining pending queue rows', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-resume-initial-goal-');
-        const drainPending = vi.fn(async () => ({ materialized: 1, stoppedReason: 'no_pending' as const }));
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
-            pendingQueue: {
-                drainAfterStartOrLoad: true,
-                drainPending,
-            },
-        });
-
-        await runtime.startOrLoad({
-            resumeId: 'resume-123',
-            importHistory: false,
-            initialGoal: {
-                objective: 'Line one\nLine two',
-            },
-        } as any);
-
-        expect(drainPending).toHaveBeenCalledWith({
-            logPrefix: '[CodexAppServer]',
-            reason: 'startOrLoad',
-        });
-        const requestLog = await readRequestLog(requestLogPath);
-        const resumeIndex = requestLog.findIndex((entry) => entry.method === 'thread/resume');
-        const goalSetIndex = requestLog.findIndex((entry) => entry.method === 'thread/goal/set');
-        expect(resumeIndex).toBeGreaterThanOrEqual(0);
-        expect(goalSetIndex).toBeGreaterThan(resumeIndex);
-        expect(requestLog[goalSetIndex]).toMatchObject({
-            method: 'thread/goal/set',
-            params: {
-                threadId: 'resume-123',
-                objective: 'Line one\nLine two',
-            },
-        });
-    });
-
     it('sends prompts over the persistent client and waits for turn completion notifications', async () => {
         const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-turn-');
 
@@ -4611,88 +4568,6 @@ describe('createCodexAppServerRuntime', () => {
         expect(undeliverablePrompts).toContainEqual(expect.objectContaining({
             localIds: ['pending-steer-without-echo'],
         }));
-    });
-
-    it('materializes a woken head steer during a genuinely active turn and leaves its FIFO neighbor queued', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-active-turn-pending-');
-        const metadataWakes: Array<(updated: boolean) => void> = [];
-        let runtime!: ReturnType<typeof createCodexAppServerRuntime>;
-        const materializeNextPendingMessageSafely = vi
-            .fn()
-            .mockResolvedValueOnce({ type: 'no_pending' as const })
-            .mockImplementationOnce(async () => {
-                await runtime.steerPrompt('pending head steer', {
-                    localId: 'pending-head-steer',
-                });
-                return {
-                    type: 'materialized' as const,
-                    localId: 'pending-head-steer',
-                    seq: 12,
-                    content: null,
-                };
-            })
-            .mockImplementationOnce(async () => {
-                throw new Error('later ordinary FIFO neighbor must remain queued during the active turn');
-            });
-        const inputConsumer = createSessionProviderInputConsumer({
-            messageQueue: new MessageQueue2<{ id: string }>(() => 'hash'),
-            session: {
-                materializeNextPendingMessageSafely,
-                waitForPendingEligibilityUpdate: async (signal) => await new Promise<boolean>((resolve) => {
-                    const finish = (updated: boolean) => {
-                        signal?.removeEventListener('abort', onAbort);
-                        resolve(updated);
-                    };
-                    const onAbort = () => finish(false);
-                    metadataWakes.push(finish);
-                    signal?.addEventListener('abort', onAbort, { once: true });
-                }),
-            },
-        });
-
-        runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: { updateMetadata: vi.fn() } as any,
-            pendingQueue: {
-                drainPending: (opts) => inputConsumer.drainPending(opts),
-                pumpPendingWhileActive: (opts) => inputConsumer.pumpPendingWhileActive(opts),
-            },
-        });
-
-        await runtime.startOrLoad({});
-        const activeTurn = runtime.sendPrompt('overlap-start');
-        await waitForCondition(
-            () => runtime.canSteerPrompt() && materializeNextPendingMessageSafely.mock.calls.length === 1,
-            {
-                timeoutMs: 1_000,
-                intervalMs: 10,
-                label: 'active Codex turn to arm and complete its immediate Pending pass',
-            },
-        );
-
-        metadataWakes.shift()?.(true);
-        await waitForCondition(async () => (
-            (await readRequestLog(requestLogPath)).filter((entry) => entry.method === 'turn/steer').length === 1
-        ), {
-            timeoutMs: 1_000,
-            intervalMs: 10,
-            label: 'woken Pending head to invoke one native Codex steer',
-        });
-        expect(materializeNextPendingMessageSafely).toHaveBeenCalledTimes(2);
-
-        await activeTurn;
-
-        const requestLog = await readRequestLog(requestLogPath);
-        expect(requestLog.filter((entry) => entry.method === 'turn/steer')).toEqual([
-            expect.objectContaining({
-                params: expect.objectContaining({
-                    expectedTurnId: 'turn-overlap-start',
-                    input: [{ type: 'text', text: 'pending head steer' }],
-                }),
-            }),
-        ]);
-        expect(materializeNextPendingMessageSafely).toHaveBeenCalledTimes(2);
     });
 
     it('blocks turn/start and turn/steer on unavailable group truth until a valid generation is applied', async () => {
@@ -10584,8 +10459,8 @@ describe('createCodexAppServerRuntime', () => {
             creditRequestHeaders.push(new Headers(options?.headers));
             return new Response(JSON.stringify({ credits: [] }), { status: 200 });
         });
-        // runCodex installs this bridge even for native sessions. With no
-        // connected selection it rejects rather than returning native tokens.
+        // The bridge is there without a connected account too. It then rejects
+        // rather than returning native tokens.
         const onChatGptAuthTokensRefresh = vi.fn(async () => {
             throw new Error('connected_service_chatgpt_refresh_selection_unavailable');
         });

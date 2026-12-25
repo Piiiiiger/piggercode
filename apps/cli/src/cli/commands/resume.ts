@@ -1,40 +1,29 @@
-import { requireEncryptedSessionContext } from '@/session/transport/encryption/sessionEncryptionContext';
 import chalk from 'chalk';
+import { randomUUID } from 'node:crypto';
+import { homedir, hostname } from 'node:os';
 
-import { readCredentials, readSettings, type Credentials } from '@/persistence';
-import { createSessionAttachFile } from '@/daemon/sessionAttachFile';
-import { AGENTS } from '@/backends/catalog';
-import type { CatalogAgentId } from '@/backends/types';
-import { fetchSessionById, fetchSessionsPage, type RawSessionListRow, type RawSessionRecord } from '@/session/transport/http/sessionsHttp';
-import { resolveSessionIdOrPrefix } from '@/session/query/resolveSessionId';
-import { resolveSessionEncryptionContextFromCredentials, tryDecryptSessionMetadata } from '@/session/transport/encryption/sessionEncryptionContext';
-import { encodeBase64 } from '@/api/encryption';
-import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
-import type { AccountSettings, ConnectedServiceBindingsV1 } from '@piggercode/protocol';
-import {
-  accountSettingsParse,
-  ConnectedServiceBindingsV1Schema,
-  SessionTerminalMetadataSchema,
-} from '@piggercode/protocol';
-import { requireDirectLaunchAccount } from '@/daemon/connectedServices/terminalSwitch/ensureConnectedLaunchBindings';
-import { canUseInkSelector, runSessionActionSelector } from '@/ui/ink/runSessionActionSelector';
-import { buildCliSessionRowModel } from '@/cli/output/session/buildCliSessionRowModel';
+import { fail, neutral, warn } from '@piggercode/cli-common/output';
+import { accountSettingsParse, type AccountSettings } from '@piggercode/protocol';
+
+import type { CommandContext } from '@/cli/commandRegistry';
+import { attachToStartedSession, handleAttachCommand } from '@/cli/commands/attach';
 import { buildContinueSelectionModel } from '@/cli/commands/resumeInteractiveSelection';
 import { RESUME_COMMAND_USAGE } from '@/cli/commandSurfaceManifest';
-import { handleAttachCommand } from '@/cli/commands/attach';
-import { readTerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
-import { probeSessionRunnerPresence } from '@/daemon/sessions/isSessionRunnerActive';
-import { evaluateCliSessionAttachEligibility } from '@/session/attach/evaluateCliSessionAttachEligibility';
-import { configuration } from '@/configuration';
+import { buildCliSessionRowModel } from '@/cli/output/session/buildCliSessionRowModel';
+import { inspectDaemonRunningStateAndCleanupStaleState, SERVICE_NOT_RUNNING_MESSAGE } from '@/daemon/controlClient';
 import { isTmuxAvailable } from '@/integrations/tmux';
-import { hostname } from 'node:os';
-import {
-  overlayDirectConnectedServiceEnvironment,
-  resolveDirectConnectedServiceEnvironment,
-} from '@/cli/connectedServices/resolveDirectConnectedServiceEnvironment';
-
-import type { CommandContext, CommandHandler } from '@/cli/commandRegistry';
-import { fail, neutral, warn } from '@piggercode/cli-common/output';
+import { readCredentials, readSettings, type Credentials } from '@/persistence';
+import { resolveMachineControlLocalityProof } from '@/session/machineControlLocality';
+import { resolveSessionIdOrPrefix } from '@/session/query/resolveSessionId';
+import { requestInactiveSessionResume } from '@/session/services/requestInactiveSessionResume';
+import { tryDecryptSessionMetadata } from '@/session/transport/encryption/sessionEncryptionContext';
+import { fetchSessionById, fetchSessionsPage, type RawSessionListRow, type RawSessionRecord } from '@/session/transport/http/sessionsHttp';
+import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
+import { readTerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
+import { LEAVE_TERMINAL_KEYS } from '@/terminal/attachment/tmuxAttach';
+import { isInteractiveTerminal } from '@/terminal/prompts/promptInput';
+import { authAndSetupMachineIfNeeded } from '@/ui/auth';
+import { canUseInkSelector, runSessionActionSelector } from '@/ui/ink/runSessionActionSelector';
 
 type FetchSessionByIdFn = (params: { token: string; sessionId: string }) => Promise<RawSessionRecord | null>;
 type FetchSessionsPageFn = (params: { token: string; cursor?: string; limit?: number; activeOnly?: boolean; archivedOnly?: boolean }) => Promise<{
@@ -50,24 +39,9 @@ type ResumableSessionSelection =
   | { type: 'cancelled' }
   | { type: 'none' };
 
-async function resolveAgentHandler(agentId: CatalogAgentId): Promise<CommandHandler> {
-  const entry = AGENTS[agentId];
-  if (!entry?.getCliCommandHandler) {
-    throw new Error(`Agent '${agentId}' has no CLI command handler registered`);
-  }
-  return await entry.getCliCommandHandler();
-}
-
 async function defaultReadAccountSettings(params: { credentials: Credentials }): Promise<AccountSettings> {
   const ctx = await bootstrapAccountSettingsContext({ credentials: params.credentials, mode: 'fast' });
   return ctx.settings;
-}
-
-function readConnectedServicesFromSessionMetadata(
-  metadata: Record<string, unknown> | null,
-): ConnectedServiceBindingsV1 | null {
-  const parsed = ConnectedServiceBindingsV1Schema.safeParse(metadata?.connectedServices);
-  return parsed.success ? parsed.data : null;
 }
 
 async function selectContinuableSessionId(params: Readonly<{
@@ -101,19 +75,13 @@ async function selectContinuableSessionId(params: Readonly<{
 export async function handleResumeCommand(
   argv: string[],
   deps?: Readonly<{
-    terminalRuntime?: CommandContext['terminalRuntime'];
-    rawArgv?: CommandContext['rawArgv'];
     readCredentialsFn?: () => Promise<Credentials | null>;
     readAccountSettingsFn?: ReadAccountSettingsFn;
     fetchSessionByIdFn?: FetchSessionByIdFn;
     fetchSessionsPageFn?: FetchSessionsPageFn;
-    resolveAgentHandlerFn?: (agentId: CatalogAgentId) => Promise<CommandHandler>;
-    chdirFn?: (nextDir: string) => void;
     canUseInkSelectorFn?: () => boolean;
     selectContinuableSessionIdFn?: typeof selectContinuableSessionId;
     attachDeps?: Parameters<typeof handleAttachCommand>[1];
-    /** Materializes the session's PiggerCode account in this process (credentials come from the relay). */
-    resolveDirectConnectedServiceEnvironmentFn?: typeof resolveDirectConnectedServiceEnvironment;
   }>,
 ): Promise<void> {
   const hasHelpFlag = argv.some((arg) => {
@@ -123,7 +91,8 @@ export async function handleResumeCommand(
   if (hasHelpFlag) {
     console.log(RESUME_COMMAND_USAGE);
     console.log('');
-    console.log('Attaches to a running session, or resumes a stopped session when supported.');
+    console.log('Joins a running session in this terminal, or reopens a stopped one and joins it.');
+    console.log(`To leave it running: ${LEAVE_TERMINAL_KEYS}.`);
     return;
   }
 
@@ -131,8 +100,6 @@ export async function handleResumeCommand(
   const readAccountSettingsFn = deps?.readAccountSettingsFn ?? defaultReadAccountSettings;
   const fetchSessionByIdFn = deps?.fetchSessionByIdFn ?? fetchSessionById;
   const fetchSessionsPageFn = deps?.fetchSessionsPageFn ?? fetchSessionsPage;
-  const resolveAgentHandlerFn = deps?.resolveAgentHandlerFn ?? resolveAgentHandler;
-  const chdirFn = deps?.chdirFn ?? ((nextDir: string) => process.chdir(nextDir));
   const canUseInkSelectorFn = deps?.canUseInkSelectorFn ?? canUseInkSelector;
   const selectContinuableSessionIdFn = deps?.selectContinuableSessionIdFn ?? selectContinuableSessionId;
 
@@ -196,41 +163,11 @@ export async function handleResumeCommand(
   }
   if (!rawSession) throw new Error(`Session not found: ${sessionIdOrPrefix}`);
 
-  const sessionMetadata = tryDecryptSessionMetadata({ credentials, rawSession });
   const rowModel = buildCliSessionRowModel({ credentials, rawSession, accountSettings });
-
   if (rowModel.archivedAt !== null) {
     throw new Error('Session is archived and cannot be resumed.');
   }
-  const savedTerminal = SessionTerminalMetadataSchema.safeParse(sessionMetadata?.terminal);
-  const inheritedTerminal = deps?.terminalRuntime;
-  const inheritedHerdrMatchesSavedPane = inheritedTerminal?.mode === 'herdr'
-    && savedTerminal.success && savedTerminal.data.mode === 'herdr'
-    && Boolean(savedTerminal.data.herdr?.paneId?.trim())
-    && inheritedTerminal.herdrPaneId === savedTerminal.data.herdr?.paneId
-    && inheritedTerminal.herdrSocketPath === savedTerminal.data.herdr?.socketPath
-    && inheritedTerminal.herdrSessionName === savedTerminal.data.herdr?.sessionName;
-  // Herdr's deferred resume can arrive before relay activity has expired. The
-  // inherited pane is only placement: auth, runner custody and provider admission
-  // still own this same-session continuation. Unknown/present never imply absence.
-  const resumeInInheritedHerdrPane = inheritedHerdrMatchesSavedPane
-    && (await probeSessionRunnerPresence({ sessionId: rawSession.id, trackedSessions: [] })).state === 'runner_absent';
-  let openRestorationCandidate = false;
-  if (rowModel.active !== true && !resumeInInheritedHerdrPane) {
-    const settings = await (deps?.attachDeps?.readSettingsFn ?? readSettings)();
-    const eligibility = await evaluateCliSessionAttachEligibility({
-      credentials, rawSession,
-      currentMachineId: typeof settings.machineId === 'string' ? settings.machineId.trim() || null : null,
-      currentMachineHost: hostname(),
-      localAttachmentInfo: await (deps?.attachDeps?.readTerminalAttachmentInfoFn ?? readTerminalAttachmentInfo)({
-        happyHomeDir: configuration.happyHomeDir, sessionId: rawSession.id,
-      }),
-      insideTmux: Boolean(process.env.TMUX),
-      currentTmuxSocketPath: typeof process.env.TMUX === 'string' ? process.env.TMUX.split(',')[0]?.trim() || null : null,
-    });
-    openRestorationCandidate = eligibility.eligible && eligibility.attachStrategy === 'terminal_host';
-  }
-  if ((rowModel.active === true || openRestorationCandidate) && !resumeInInheritedHerdrPane) {
+  if (rowModel.active) {
     await handleAttachCommand([rawSession.id], {
       ...deps?.attachDeps,
       readCredentialsFn: async () => credentials,
@@ -239,110 +176,62 @@ export async function handleResumeCommand(
     return;
   }
 
-  const directory = rowModel.path;
-  if (!directory) {
-    if (!sessionMetadata) {
-      throw new Error('Failed to decrypt session metadata. Reconnect your terminal and try again.');
-    }
-    throw new Error('Session metadata is missing a working directory path.');
+  const metadata = tryDecryptSessionMetadata({ credentials, rawSession });
+  if (!metadata) {
+    throw new Error('Failed to decrypt session metadata. Reconnect your terminal and try again.');
+  }
+  if (!rowModel.vendorResume.eligible) {
+    throw new Error(`Session is not vendor-resumable (${rowModel.vendorResume.reasonCode}).`);
+  }
+  const machineId = await requireSessionOfThisMachine({ credentials, rawSession, metadata });
+  if (!isInteractiveTerminal()) {
+    throw new Error('piggercode resume reopens the session in this terminal, and this is none.');
   }
 
-  const inferredAgentId = rowModel.agentId;
-  if (typeof inferredAgentId !== 'string' || !Object.prototype.hasOwnProperty.call(AGENTS, inferredAgentId)) {
-    throw new Error(`Unknown agentId: ${String(inferredAgentId)}`);
+  // Also sees to it that the service runs: it opens the session.
+  await authAndSetupMachineIfNeeded();
+  if ((await inspectDaemonRunningStateAndCleanupStaleState()).status === 'not-running') {
+    throw new Error(SERVICE_NOT_RUNNING_MESSAGE);
   }
-  const agentId = inferredAgentId as CatalogAgentId;
-
-  const vendorResume = rowModel.vendorResume;
-  if (!vendorResume.eligible) {
-    throw new Error(`Session is not vendor-resumable (${vendorResume.reasonCode}).`);
-  }
-
-  const attach = await createSessionAttachFile({
-    happySessionId: rawSession.id,
-    payload: rowModel.encryptionMode === 'plain'
-      ? { v: 2, encryptionMode: 'plain' }
-      : (() => {
-        const ctx = resolveSessionEncryptionContextFromCredentials(credentials, rawSession);
-  requireEncryptedSessionContext(ctx);
-        return {
-          v: 2 as const,
-          encryptionMode: 'e2ee' as const,
-          encryptionKeyBase64: encodeBase64(ctx.encryptionKey, 'base64'),
-          encryptionVariant: ctx.encryptionVariant,
-        };
-      })(),
+  // Said now: the terminal takes a few seconds to open, and then it covers what this window shows.
+  console.log(`Reopening the session. To leave it running: ${LEAVE_TERMINAL_KEYS}.`);
+  const reopened = await requestInactiveSessionResume({
+    credentials,
+    machineId,
+    sessionId: rawSession.id,
+    localId: `cli.resume:${randomUUID()}`,
+    rawSession,
+    metadata,
   });
+  if (!reopened.ok) throw new Error(reopened.message);
+  await attachToStartedSession(rawSession.id, deps?.attachDeps);
+}
 
-  const prevAttachEnv = process.env.PIGGERCODE_SESSION_ATTACH_FILE;
-  process.env.PIGGERCODE_SESSION_ATTACH_FILE = attach.filePath;
-  let restoreConnectedServiceEnv: (() => void) | null = null;
-  let connectedServiceEnv: Awaited<
-    ReturnType<typeof resolveDirectConnectedServiceEnvironment>
-  > = null;
-  let handlerCompleted = false;
-
-  try {
-    chdirFn(directory);
-    // Resumed here, in this terminal's process, a Codex or Claude session needs a PiggerCode account it can use
-    // without the daemon; one that ran on the machine's own CLI login is resumed from the app instead.
-    const connectedServices = requireDirectLaunchAccount(
-      agentId,
-      readConnectedServicesFromSessionMetadata(sessionMetadata),
-    );
-    connectedServiceEnv = connectedServices
-      ? await (deps?.resolveDirectConnectedServiceEnvironmentFn ?? resolveDirectConnectedServiceEnvironment)({
-          agentId,
-          credentials,
-          accountSettings,
-          directory,
-          sessionId: rawSession.id,
-          vendorResumeId: vendorResume.vendorResumeId,
-          sessionMetadata,
-          connectedServices,
-        })
-      : null;
-    if (connectedServiceEnv) {
-      restoreConnectedServiceEnv = overlayDirectConnectedServiceEnvironment(
-        connectedServiceEnv.env,
-      );
-    }
-
-    const handler = await resolveAgentHandlerFn(agentId);
-    const context: CommandContext = {
-      args: [agentId, '--existing-session', rawSession.id, '--resume', vendorResume.vendorResumeId, '--started-by', 'terminal'],
-      rawArgv: deps?.rawArgv ?? ['piggercode', 'resume', rawSession.id],
-      terminalRuntime: deps?.terminalRuntime ?? null,
-    };
-    await handler(context);
-    handlerCompleted = true;
-  } catch (error) {
-    if (!handlerCompleted) {
-      connectedServiceEnv?.cleanupOnFailure?.();
-    }
-    // The file owner records incomplete cleanup by default. Retain the provider's
-    // original failure rather than replacing it with this nonfatal retirement error.
-    await attach.cleanup().catch(() => {});
-    throw error;
-  } finally {
-    restoreConnectedServiceEnv?.();
-    if (handlerCompleted) {
-      connectedServiceEnv?.cleanupOnExit?.();
-    }
-    if (prevAttachEnv === undefined) {
-      delete process.env.PIGGERCODE_SESSION_ATTACH_FILE;
-    } else {
-      process.env.PIGGERCODE_SESSION_ATTACH_FILE = prevAttachEnv;
-    }
-  }
+/** This window joins the session where it is reopened, so that has to be here. */
+async function requireSessionOfThisMachine(params: Readonly<{
+  credentials: Credentials;
+  rawSession: RawSessionRecord;
+  metadata: Record<string, unknown>;
+}>): Promise<string> {
+  const { metadata } = params;
+  const machineId = (await readSettings()).machineId?.trim();
+  const isHere = machineId && await resolveMachineControlLocalityProof({
+    sessionMachineId: params.rawSession.machineId ?? metadata.machineId,
+    sessionHost: metadata.host,
+    sessionHomeDir: metadata.homeDir,
+    currentMachineId: machineId,
+    currentMachineHost: hostname(),
+    currentMachineHomeDir: homedir(),
+    credentials: params.credentials,
+  });
+  if (isHere) return machineId;
+  const host = typeof metadata.host === 'string' && metadata.host.trim() ? ` ("${metadata.host.trim()}")` : '';
+  throw new Error(`This session is on another machine${host}. Reopen it there, or in the app.`);
 }
 
 export async function handleResumeCliCommand(context: CommandContext): Promise<void> {
   try {
-    await handleResumeCommand(context.args.slice(1), {
-      terminalRuntime: context.terminalRuntime,
-      rawArgv: context.rawArgv,
-    });
+    await handleResumeCommand(context.args.slice(1));
   } catch (error) {
     console.error(fail(error instanceof Error ? error.message : 'Unknown error'));
     if (process.env.DEBUG) {

@@ -4,7 +4,6 @@ import { buildConnectedServiceCredentialRecord, V2SessionRecordSchema, type Sess
 import type { Credentials } from '@/persistence';
 import type { RawSessionRecord } from '@/session/transport/http/sessionsHttp';
 import { mergeUsageLimitRecoveryExplicitRearm } from '@/session/usageLimitRecoveryControls/mergeUsageLimitRecoveryIntent';
-import { buildNativeProviderAccountUsageSourceProfileId } from '../accountUsage/nativeSourceIdentity';
 
 import { isCurrentUsageLimitRecoverySource } from '../runtimeAuth/isCurrentUsageLimitRecoveryCredential';
 import { authorizeConnectedServiceRuntimeAuthFailureSource } from '../runtimeAuth/handleConnectedServiceRuntimeAuthFailureForSession';
@@ -84,7 +83,7 @@ describe('continueSessionAfterUsageLimitReset', () => {
   });
 
   it.each([true, false])('qualifies the provider account and organization before Pending admission with a live runner=%s', async (live) => {
-    const input = fixture({ active: live });
+    const input = fixture();
     const classification: ConnectedServiceRuntimeFailureClassification = {
       kind: 'usage_limit', serviceId: 'claude-subscription', profileId: 'account-1', groupId: null,
       credentialRevision: 'original-revision', sourceProviderAccountId: 'original-account',
@@ -146,8 +145,15 @@ describe('continueSessionAfterUsageLimitReset', () => {
     expect(input.ensureRuntime).not.toHaveBeenCalled();
   });
 
-  it('keeps admitted ordinary input when cancellation follows Pending acceptance and suppresses later recovery', async () => {
+  it('queues nothing for a session that no longer runs: what opens in its place does not read the queue', async () => {
     const input = fixture({ active: false });
+    await expect(continueSessionAfterUsageLimitReset(input)).rejects.toThrow('continuation_prompt_send_failed:unsupported');
+    expect(transport.enqueuePendingQueueV2MessageViaHttp).not.toHaveBeenCalled();
+    expect(input.ensureRuntime).not.toHaveBeenCalled();
+  });
+
+  it('keeps admitted ordinary input when cancellation follows Pending acceptance and suppresses later recovery', async () => {
+    const input = fixture();
     let current = true;
     transport.enqueuePendingQueueV2MessageViaHttp.mockImplementation(async () => {
       current = false;
@@ -193,7 +199,7 @@ describe('continueSessionAfterUsageLimitReset', () => {
   });
 
   it('retains one Pending identity while retrying unavailable runtime attachment', async () => {
-    const input = fixture({ active: false });
+    const input = fixture();
     const pending = new Map<string, unknown>();
     transport.enqueuePendingQueueV2MessageViaHttp.mockImplementation(async ({ body }) => {
       pending.set(body.localId, body.content);
@@ -210,7 +216,6 @@ describe('continueSessionAfterUsageLimitReset', () => {
     expect(pending.size).toBe(1);
     expect(transport.enqueuePendingQueueV2MessageViaHttp.mock.calls[1]?.[0])
       .toEqual(transport.enqueuePendingQueueV2MessageViaHttp.mock.calls[0]?.[0]);
-    expect(transport.callSessionRpc).not.toHaveBeenCalled();
   });
 
   it('uses custom continuation text without reconstructing original user input', async () => {
@@ -222,7 +227,7 @@ describe('continueSessionAfterUsageLimitReset', () => {
   });
 
   it('honors atomic Pending suppression when explicit input is already queued', async () => {
-    const input = fixture({ active: false });
+    const input = fixture();
     transport.enqueuePendingQueueV2MessageViaHttp.mockResolvedValue({ didWrite: false, terminal: false, suppressed: true });
     expect(await continueSessionAfterUsageLimitReset(input)).toEqual({ status: 'suppressed' });
     expect(input.ensureRuntime).not.toHaveBeenCalled();
@@ -230,7 +235,7 @@ describe('continueSessionAfterUsageLimitReset', () => {
   });
 
   it('does not ensure a runtime when Pending custody is unconfirmed', async () => {
-    const input = fixture({ active: false });
+    const input = fixture();
     transport.enqueuePendingQueueV2MessageViaHttp.mockRejectedValue(new Error('network disconnected'));
     await expect(continueSessionAfterUsageLimitReset(input)).rejects.toThrow('continuation_prompt_send_failed:timeout');
     expect(input.ensureRuntime).not.toHaveBeenCalled();
@@ -294,7 +299,7 @@ describe('continueSessionAfterUsageLimitReset', () => {
   it.each(['waiting', 'cancelled', 'paused'] as const)('continues the current native failed issue after explicit enable from %s', async (status) => {
     const nativeIssue: SessionRuntimeIssueV1 = { ...issue, providerTurnId: undefined,
       usageLimit: { ...issue.usageLimit!, connectedService: null } };
-    const input = fixture({ active: false, lastRuntimeIssue: nativeIssue });
+    const input = fixture({ lastRuntimeIssue: nativeIssue });
     const previous: SessionUsageLimitRecoveryV1 = { ...recovery, status,
       runtimeAuthRecoveryAttemptId: undefined, armedAtMs: 100, nextCheckAtMs: null,
       issueFingerprint: 'usage-limit:claude:unknown-turn:100:200', selectedAuth: { kind: 'native' } };
@@ -322,7 +327,7 @@ describe('continueSessionAfterUsageLimitReset', () => {
   });
 
   it('admits native quota-source evidence without requiring a connected account binding', async () => {
-    const sourceId = buildNativeProviderAccountUsageSourceProfileId({ kind: 'localCredential', providerId: 'claude', material: '/native/config' });
+    const sourceId = `native:${'a'.repeat(48)}`;
     const nativeIssue: SessionRuntimeIssueV1 = { ...issue, usageLimit: { ...issue.usageLimit!,
       connectedService: { serviceId: 'claude-subscription', profileId: sourceId, groupId: null } } };
     const input = fixture({ lastRuntimeIssue: nativeIssue });

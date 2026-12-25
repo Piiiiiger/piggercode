@@ -199,6 +199,25 @@ Before adding dual writers, parallel persisted formats, rollout modes, operator 
   names in its folders until that computer is updated.
 - The account setting `projectMapAutoUpdate` is new. An older app keeps it as an unknown key.
 
+### Every session is its agent's terminal (after CLI 0.3.83)
+
+- The daemon starts every session as the agent's own terminal. It still accepts `nativeTerminal` in a spawn request
+  and ignores it; clients keep sending `true`, because a daemon up to 0.3.83 starts a chat without it.
+- These machine RPCs have no handler any more: `SESSION_CONTINUE_WITH_REPLAY`, `SESSION_AGENT_TRANSITION`,
+  `SESSION_CONTINUATION_INSPECT`, its batch form and `SESSION_AGENT_TRANSITION_BRIEF_PREVIEW`. The app has no screen
+  left that calls them; an old one that does gets `RPC_METHOD_NOT_AVAILABLE`. A start that names another session's messages
+  (`sourceContext`), and a fork where the agent has none of its own, are refused with a sentence that says so.
+- The daemon no longer publishes `daemonPendingSessionActivationSupported`: a message that waits in the queue of a
+  stopped session does not open it. Without the flag an app reopens the session itself, as with a daemon that never
+  had it.
+- A chat an older version started keeps running after the update, on that version's own files. It can be stopped,
+  attached to and, in the app, reopened as a terminal; metadata, attachment records and queued messages it wrote are
+  still read ([CLI architecture](cli-architecture.md#sessions-an-older-version-started)). Readers tell the two kinds apart
+  by `nativeTerminal` in the session's metadata, so a runner that reopens a session writes it before the session counts
+  as running, and does not run it when the relay does not take it (`initializeBackendRunSession`).
+- Going back to 0.3.82 or 0.3.83 needs nothing: what the newer version starts is what those versions know as a
+  terminal session.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.

@@ -5,7 +5,6 @@ import {
   type TerminalAccountLaunchRequestV1,
 } from '@piggercode/protocol';
 
-import { parseSessionConnectedServicesBindingsJson } from '@/agent/runtime/sessionConnectedServicesBindingsEnv';
 import { requestDaemonTerminalAccountLaunch } from '@/daemon/controlClient';
 import {
   bindingsNameConnectedAccount,
@@ -56,37 +55,4 @@ export async function ensureConnectedLaunchBindings(params: Readonly<{
   }
   if (!parsed.data.ok) throw new TerminalAccountLaunchRefusedError(parsed.data.errorMessage);
   return parsed.data.bindings;
-}
-
-/**
- * A Codex or Claude session typed in a terminal runs in that terminal's own process, which may not use subscription
- * accounts (only the daemon does: `requires_daemon`), and never runs on the machine's own CLI login: it runs on a
- * PiggerCode account its bindings name (an API-key account), or it does not start and says where to start it.
- * Other agents' bindings are returned unchanged.
- */
-export function requireDirectLaunchAccount(
-  agentId: string,
-  bindings: ConnectedServiceBindingsV1 | null,
-): ConnectedServiceBindingsV1 | null {
-  if (!isTerminalSwitchAgentId(agentId)) return bindings;
-  if (bindingsNameConnectedAccount(agentId, bindings)) return bindings;
-  const agentName = agentId === 'codex' ? 'Codex' : 'Claude';
-  throw new TerminalAccountLaunchRefusedError(
-    `${agentName} sessions run only on PiggerCode accounts, and only the PiggerCode daemon can use subscription `
-    + `accounts: start this session from the PiggerCode app, or with \`piggercode session create --backend ${agentId}\`. `
-    + 'To run it in this terminal, choose an API-key account with --auth cs:<id>.',
-  );
-}
-
-/**
- * Whether a session typed in a terminal already runs on accounts its parent chose: the bindings a PiggerCode parent
- * put in its environment (`PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_JSON`). For Codex and Claude they count
- * only when they name one of the agent's own accounts: `piggercode codex` typed inside a Claude session inherits the
- * Claude account, which Codex cannot use, so it chooses its own (or does not start) instead of running on the
- * machine's own CLI login.
- */
-export function inheritsDirectLaunchAccount(agentId: string, inheritedBindingsJson: string | undefined): boolean {
-  if (!inheritedBindingsJson) return false;
-  if (!isTerminalSwitchAgentId(agentId)) return true;
-  return bindingsNameConnectedAccount(agentId, parseSessionConnectedServicesBindingsJson(inheritedBindingsJson));
 }

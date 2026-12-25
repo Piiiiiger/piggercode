@@ -21,7 +21,6 @@ import { configuration } from '@/configuration';
 import { killProcessTree } from '@/agent/runtime/process/killProcessTree';
 
 import { isPidSafeHappySessionProcess } from '../pidSafety';
-import { resolveTrackedSessionTerminalPresentation } from './resolveTrackedSessionTerminalPresentation';
 import type { TrackedSession } from '../types';
 import { recordTerminalHostKillAudit } from '@/daemon/sessionKillAudit';
 import {
@@ -41,54 +40,6 @@ function mapDispositionFailureReason(
     : reason === 'descriptor_retirement_failed'
       ? 'terminal_attachment_descriptor_retirement_failed'
     : reason;
-}
-
-function isTrackedChildStillLiveForPid(session: TrackedSession, pid: number): boolean {
-  const child = session.childProcess;
-  if (!child || child.pid !== pid) return false;
-  if (child.exitCode !== null || child.signalCode !== null) return false;
-  return true;
-}
-
-async function taskkillWindowsDaemonChild(params: Readonly<{
-  pid: number;
-  session: TrackedSession;
-  normalizedSessionId: string;
-  logPidReuseRefusal: (message: string) => void;
-}>): Promise<boolean> {
-  if (!isTrackedChildStillLiveForPid(params.session, params.pid)) {
-    params.logPidReuseRefusal(`[DAEMON RUN] Refusing to taskkill PID ${params.pid} for session ${params.normalizedSessionId} (tracked child is no longer live)`);
-    return false;
-  }
-
-  const safe = await isPidSafeHappySessionProcess({
-    pid: params.pid,
-    expectedProcessCommandHash: params.session.processCommandHash,
-    expectedProcessInstanceFingerprint: params.session.processInstanceFingerprint,
-  });
-  if (!safe) {
-    params.logPidReuseRefusal(`[DAEMON RUN] Refusing to taskkill PID ${params.pid} for session ${params.normalizedSessionId} (PID reuse safety)`);
-    return false;
-  }
-
-  recordTerminalHostKillAudit({
-    actor: 'daemon.stop-session',
-    reason: 'stop-session',
-    sessionId: params.normalizedSessionId,
-    runnerPid: params.pid,
-    zellijName: null,
-    signal: 'SIGTERM',
-    callSite: 'daemon.sessions.stopSession.pid',
-  });
-  const result = spawnBackgroundSync('taskkill', ['/F', '/T', '/PID', String(params.pid)], { stdio: 'ignore' });
-  if ((result.status ?? 1) !== 0) {
-    logger.debug(`[DAEMON RUN] taskkill failed for daemon-spawned session ${params.normalizedSessionId} (pid=${params.pid})`);
-    return false;
-  }
-
-  params.session.stopRequestedAtMs = Date.now();
-  logger.debug(`[DAEMON RUN] taskkill requested for daemon-spawned session process tree ${params.normalizedSessionId} (pid=${params.pid})`);
-  return true;
 }
 
 async function forceKillTrackedRunner(params: Readonly<{
@@ -143,14 +94,7 @@ async function forceKillTrackedRunner(params: Readonly<{
   }
 
   try {
-    if (params.expectedSession.startedBy === 'daemon' && params.expectedSession.childProcess) {
-      if (!isTrackedChildStillLiveForPid(params.expectedSession, params.pid)) {
-        return false;
-      }
-      await killProcessTree(params.expectedSession.childProcess, { graceMs: 1 });
-    } else {
-      await killProcessTree({ pid: params.pid }, { graceMs: 1 });
-    }
+    await killProcessTree({ pid: params.pid }, { graceMs: 1 });
     logger.debug(
       `[DAEMON RUN] Requested forced process-tree termination for session ${params.normalizedSessionId} (pid=${params.pid})`,
     );
@@ -277,16 +221,15 @@ export function createStopSession(params: Readonly<{
       });
     };
     if (!isPidFallback) {
-      const terminalModes = await Promise.all(pidsToStop.map(async (pid) => {
+      const terminalModes = pidsToStop.map((pid) => {
         const session = pidToTrackedSession.get(pid);
-        if (session && (await resolveTrackedSessionTerminalPresentation(session))?.kind === 'provider_attach') return 'plain';
         const provenTerminalHostKind = params.provenTerminalHostKindsByPid?.get(pid);
         if (provenTerminalHostKind) return provenTerminalHostKind;
         if (!session) return undefined;
         if (typeof session.tmuxSessionId === 'string') return 'tmux';
         const terminal = (session.spawnOptions as { terminal?: { mode?: unknown } } | undefined)?.terminal;
         return typeof terminal?.mode === 'string' ? terminal.mode : undefined;
-      }));
+      });
       if (params.requireTerminalTopologyProof && terminalModes.some((mode) => mode === undefined)) {
         logWarning(`[DAEMON RUN] Refusing to stop marker-derived session ${normalizedSessionId} without explicit terminal topology provenance`);
         return incompleteStopSession('missing_topology_proof');
@@ -340,9 +283,9 @@ export function createStopSession(params: Readonly<{
         const adapters = await loadTerminalHostAdapters();
         const adapter = adapters?.[handle.kind];
         if (!adapter) return incompleteStopSession('terminal_host_adapter_unavailable');
-        const probe = await evaluateTerminalHostLivenessForRecovery(adapter, handle);
-        if (probe.status === 'alive') return incompleteStopSession('legacy_attachment');
-        if (probe.status === 'inconclusive') return incompleteStopSession('missing_topology_proof');
+        const liveness = await evaluateTerminalHostLivenessForRecovery(adapter, handle);
+        if (liveness === 'alive') return incompleteStopSession('legacy_attachment');
+        if (liveness === 'inconclusive') return incompleteStopSession('missing_topology_proof');
       }
 
       const disposition = await executeConfirmedDeadTerminalAttachmentRetirement({
@@ -423,59 +366,6 @@ export function createStopSession(params: Readonly<{
       const session = pidToTrackedSession.get(pid);
       if (!session) continue;
 
-      if (session.startedBy === 'daemon' && session.childProcess) {
-        if (process.platform === 'win32') {
-          if (await taskkillWindowsDaemonChild({ pid, session, normalizedSessionId, logPidReuseRefusal })) {
-            stoppedAny = true;
-            signaledPids.push(pid);
-          }
-          continue;
-        }
-
-        try {
-          try {
-            // Prefer killing the full process group when the daemon spawned a detached session runner.
-            recordTerminalHostKillAudit({
-              actor: 'daemon.stop-session',
-              reason: 'stop-session',
-              sessionId: normalizedSessionId,
-              runnerPid: pid,
-              zellijName: null,
-              signal: 'SIGTERM',
-              callSite: 'daemon.sessions.stopSession.pid',
-            });
-            process.kill(-pid, 'SIGTERM');
-            session.stopRequestedAtMs = Date.now();
-            logger.debug(
-              `[DAEMON RUN] Sent SIGTERM to daemon-spawned session process group ${normalizedSessionId} (pid=${pid})`,
-            );
-            stoppedAny = true;
-            signaledPids.push(pid);
-            continue;
-          } catch {
-            // fall through
-          }
-
-          recordTerminalHostKillAudit({
-            actor: 'daemon.stop-session',
-            reason: 'stop-session',
-            sessionId: normalizedSessionId,
-            runnerPid: pid,
-            zellijName: null,
-            signal: 'SIGTERM',
-            callSite: 'daemon.sessions.stopSession.pid',
-          });
-          session.childProcess.kill('SIGTERM');
-          session.stopRequestedAtMs = Date.now();
-          logger.debug(`[DAEMON RUN] Sent SIGTERM to daemon-spawned session ${normalizedSessionId} (pid=${pid})`);
-          stoppedAny = true;
-          signaledPids.push(pid);
-        } catch (error) {
-          logger.debug(`[DAEMON RUN] Failed to kill session ${normalizedSessionId} (pid=${pid}):`, error);
-        }
-        continue;
-      }
-
       // PID reuse safety: verify the PID is still a Happy runner and matches the strongest persisted identity.
       const safe = await isPidSafeHappySessionProcess({
         pid,
@@ -499,11 +389,11 @@ export function createStopSession(params: Readonly<{
         });
         process.kill(pid, 'SIGTERM');
         session.stopRequestedAtMs = Date.now();
-        logger.debug(`[DAEMON RUN] Sent SIGTERM to external session PID ${pid} (${normalizedSessionId})`);
+        logger.debug(`[DAEMON RUN] Sent SIGTERM to session runner PID ${pid} (${normalizedSessionId})`);
         stoppedAny = true;
         signaledPids.push(pid);
       } catch (error) {
-        logger.debug(`[DAEMON RUN] Failed to kill external session PID ${pid}:`, error);
+        logger.debug(`[DAEMON RUN] Failed to kill session runner PID ${pid}:`, error);
       }
     }
 

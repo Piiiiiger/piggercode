@@ -10,6 +10,7 @@ import type { Credentials } from '@/persistence';
 import type { RawSessionRecord } from '@/session/transport/http/sessionsHttp';
 import { callMachineRpc } from '@/session/transport/rpc/machineRpc';
 import { awaitSpawnedSessionId, readSpawnSessionNonceResolution } from './awaitSpawnedSessionId';
+import { requireTerminalSessionMachine } from './spawn/requireTerminalSessionMachine';
 
 /**
  * `unsupported` is a statement about CAPABILITY — this Session cannot be resumed
@@ -33,14 +34,16 @@ function readNonEmptyString(value: unknown): string | null {
 
 function buildMachineResumeRequest(
   options: NonNullable<ReturnType<typeof buildInactiveSessionResumeSpawnOptions>>,
-  spawnNonce?: string,
+  spawnNonce: string,
 ) {
   return {
     type: 'resume-session' as const,
     sessionId: options.existingSessionId,
     directory: options.directory,
+    // Every session is its agent's terminal. A service from before that was so opens one only when told to.
+    nativeTerminal: true,
     backendTarget: options.backendTarget,
-    ...(spawnNonce ? { spawnNonce } : {}),
+    spawnNonce,
     ...(options.resume ? { resume: options.resume } : {}),
     ...(options.agentRuntimeDescriptorV1 ? { agentRuntimeDescriptorV1: options.agentRuntimeDescriptorV1 } : {}),
     ...(options.connectedServices ? { connectedServices: options.connectedServices } : {}),
@@ -64,33 +67,32 @@ function buildMachineResumeRequest(
 }
 
 /**
- * The only thrown failure that is a capability statement is a daemon that does
- * not carry the spawn method at all. A timeout is its own outcome; everything
- * else is transport or machine work that failed after the request went out.
+ * The only thrown failures that are a capability statement are a daemon that does
+ * not carry the spawn method at all and one too old to open a terminal. A timeout is
+ * its own outcome; everything else is transport or machine work that failed after the
+ * request went out.
  */
 function resolveThrownResumeFailureCode(
   error: unknown,
   code: unknown,
 ): 'unsupported' | 'resume_failed' | 'timeout' {
   if (code === 'MACHINE_RPC_TIMEOUT') return 'timeout';
+  if (code === SPAWN_SESSION_ERROR_CODES.DAEMON_UPGRADE_REQUIRED) return 'unsupported';
   if (isRpcMethodNotAvailableError(error) || isRpcMethodNotFoundError(error)) return 'unsupported';
   return 'resume_failed';
 }
 
-export type EnsureSessionRuntimeForPendingInputParams = Readonly<{
+/** Reopens a stopped session, which the caller has found inactive, with the conversation it holds, and waits until it is up. */
+export async function requestInactiveSessionResume(params: Readonly<{
   credentials: Credentials;
   sessionId: string;
   localId: string;
   rawSession: RawSessionRecord;
   metadata: Record<string, unknown>;
+  /** The machine that has the session today, when the caller knows it; else the one the session names. */
+  machineId?: string;
   timeoutMs?: number;
-  waitForReady?: boolean;
-}>;
-
-/** Canonical full-runtime ensure for an existing Session and its persisted provider thread. */
-export async function ensureSessionRuntimeForPendingInput(
-  params: EnsureSessionRuntimeForPendingInputParams,
-): Promise<InactiveSessionResumeResult> {
+}>): Promise<InactiveSessionResumeResult> {
   const archivedAt = (params.rawSession as { archivedAt?: unknown }).archivedAt;
   if (archivedAt !== null && archivedAt !== undefined) {
     return {
@@ -104,7 +106,7 @@ export async function ensureSessionRuntimeForPendingInput(
     return {
       ok: false,
       code: 'unsupported',
-      message: 'Inactive session identity is inconsistent; pending custody was retained',
+      message: 'The relay answered for another session.',
     };
   }
   const rawMachineId = readNonEmptyString(params.rawSession.machineId);
@@ -113,15 +115,15 @@ export async function ensureSessionRuntimeForPendingInput(
     return {
       ok: false,
       code: 'unsupported',
-      message: 'Inactive session machine identity is inconsistent; pending custody was retained',
+      message: 'The session names two different machines, so it cannot be reopened.',
     };
   }
-  const machineId = rawMachineId ?? metadataMachineId;
+  const machineId = params.machineId ?? rawMachineId ?? metadataMachineId;
   if (!machineId) {
     return {
       ok: false,
       code: 'unsupported',
-      message: 'Inactive session has no exact machine target; pending custody was retained',
+      message: 'The session does not say which machine it is on, so it cannot be reopened.',
     };
   }
 
@@ -135,11 +137,11 @@ export async function ensureSessionRuntimeForPendingInput(
     },
     ...(typeof params.rawSession.seq === 'number' ? { initialTranscriptAfterSeq: params.rawSession.seq } : {}),
   });
-  if (!options || options.machineId !== machineId || !options.backendTarget) {
+  if (!options?.backendTarget) {
     return {
       ok: false,
       code: 'unsupported',
-      message: 'Inactive session resume identity is incomplete; pending custody was retained',
+      message: 'The session does not say which agent it ran, or in which folder, so it cannot be reopened.',
     };
   }
 
@@ -149,16 +151,14 @@ export async function ensureSessionRuntimeForPendingInput(
     && params.timeoutMs > 0
     ? params.timeoutMs
     : DEFAULT_SESSION_WEBHOOK_TIMEOUT_MS;
-  const readinessSpawnNonce = params.waitForReady === true
-    ? `inactive-session.resume:${params.sessionId}:${params.localId}`
-    : undefined;
 
   try {
+    await requireTerminalSessionMachine({ credentials: params.credentials, machineId });
     const response = await callMachineRpc({
       credentials: params.credentials,
       machineId,
       method: RPC_METHODS.SPAWN_HAPPY_SESSION,
-      request: buildMachineResumeRequest(options, readinessSpawnNonce),
+      request: buildMachineResumeRequest(options, `inactive-session.resume:${params.sessionId}:${params.localId}`),
       timeoutMs,
     });
     const responseSessionId = response && typeof response === 'object'
@@ -175,33 +175,34 @@ export async function ensureSessionRuntimeForPendingInput(
       // Session lacks.
       const message = response && typeof response === 'object' && typeof (response as { errorMessage?: unknown }).errorMessage === 'string'
         ? (response as { errorMessage: string }).errorMessage
-        : 'Inactive session resume was rejected; pending custody was retained';
+        : 'The machine did not reopen the session.';
       return { ok: false, code: 'resume_failed', message };
     }
     if (responseSessionId !== params.sessionId) {
       return {
         ok: false,
         code: 'unsupported',
-        message: 'Inactive session resume answered for a different session; pending custody was retained',
+        message: 'The machine answered for another session.',
       };
     }
-    if (!readinessSpawnNonce) {
-      return { ok: true };
-    }
+    // The start to wait for is the one the machine names: this request may have joined one that was already under way.
+    // It names none for a session that is running.
+    const startNonce = readNonEmptyString((response as { spawnNonce?: unknown }).spawnNonce);
+    if (!startNonce) return { ok: true };
 
     const remainingTimeoutMs = Math.max(0, timeoutMs - (Date.now() - startedAtMs));
     if (remainingTimeoutMs === 0) {
       return {
         ok: false,
         code: 'timeout',
-        message: 'Timed out waiting for the inactive session to become ready',
+        message: 'The session was not up in time. It may still open.',
       };
     }
     const ready = await awaitSpawnedSessionId({
       result: {
         type: 'success',
         sessionIdStatus: 'pending',
-        spawnNonce: readinessSpawnNonce,
+        spawnNonce: startNonce,
       },
       resolveSpawnSessionByNonce: async (nonce, remainingTimeoutMs) => readSpawnSessionNonceResolution(
         await callMachineRpc({
@@ -224,24 +225,17 @@ export async function ensureSessionRuntimeForPendingInput(
           : 'resume_failed',
         message: ready.type === 'error'
           ? ready.errorMessage
-          : 'Inactive session readiness resolved to a different session',
+          : 'The machine answered for another session.',
       };
     }
     return { ok: true };
   } catch (error) {
     const errorCode = error && typeof error === 'object' ? (error as { code?: unknown }).code : null;
-    const message = error instanceof Error ? error.message : 'Inactive session resume failed; pending custody was retained';
+    const message = error instanceof Error ? error.message : 'The session could not be reopened.';
     return {
       ok: false,
       code: resolveThrownResumeFailureCode(error, errorCode),
       message,
     };
   }
-}
-
-/** Explicit CLI-user-action seam for callers that have already proven the Session inactive. */
-export async function requestInactiveSessionResume(
-  params: EnsureSessionRuntimeForPendingInputParams,
-): Promise<InactiveSessionResumeResult> {
-  return await ensureSessionRuntimeForPendingInput(params);
 }

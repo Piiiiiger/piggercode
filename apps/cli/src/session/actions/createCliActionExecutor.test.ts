@@ -715,7 +715,7 @@ describe('createCliActionExecutor', () => {
         },
       },
     });
-    bootstrapAccountSettingsContext.mockResolvedValueOnce({
+    bootstrapAccountSettingsContext.mockResolvedValue({
       source: 'network',
       settings: accountSettingsParse({
         connectedServicesDefaultAuthByAgentIdV1: {
@@ -1631,7 +1631,8 @@ describe('createCliActionExecutor', () => {
     expect(resolveDaemonSpawnSessionByNonce).toHaveBeenCalledTimes(5);
     const sentSpawnNonce = spawnDaemonSession.mock.calls[0]?.[0]?.spawnNonce;
     expect(sentSpawnNonce).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/i));
-    expect(resolveDaemonSpawnSessionByNonce).toHaveBeenCalledWith(sentSpawnNonce, expect.any(Number));
+    // The start the service names is the one to wait for: the request may have joined one already under way.
+    expect(resolveDaemonSpawnSessionByNonce).toHaveBeenCalledWith('spawn-response-nonce', expect.any(Number));
     expect(fetchSessionsPage).not.toHaveBeenCalled();
   });
 
@@ -1727,6 +1728,21 @@ describe('createCliActionExecutor', () => {
       result: { ok: true, sessionId: 'sess-1', localId: 'local-1', waited: false },
     });
     expect(sendSessionMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands on the words that say why a session takes no message', async () => {
+    const executor = createPlainExecutor();
+    sendSessionMessage.mockResolvedValue({
+      ok: false, code: 'unsupported', message: 'Open it with: piggercode attach sess-1',
+    });
+
+    await expect(executor.execute(
+      'session.message.send',
+      { sessionId: 'sess-1', message: 'Hello' },
+      { surface: 'cli', defaultSessionId: 'sess-1' },
+    )).resolves.toEqual({
+      ok: false, errorCode: 'unsupported', error: 'Open it with: piggercode attach sess-1',
+    });
   });
 
   it('delivers a composer session reference to the referenced session from a session agent (D-21)', async () => {

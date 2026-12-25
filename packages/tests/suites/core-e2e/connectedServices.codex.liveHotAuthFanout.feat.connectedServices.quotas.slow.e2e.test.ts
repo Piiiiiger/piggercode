@@ -13,7 +13,7 @@ import {
   readFakeCodexAppServerRequestLog,
   writeFakeCodexAppServerScript,
   type FakeCodexAppServerRequest,
-} from '../../src/testkit/codexAppServerRemoteHarness';
+} from '../../src/testkit/fakeCodexAppServer';
 import {
   spawnConnectedCodexGroupAppServerSession,
   startConnectedServicesCodexDaemon,

@@ -91,13 +91,6 @@ export type AccountSettingsVersionHintNotification = Readonly<{
     source: AccountSettingsVersionHintSource;
 }>;
 
-export type PendingSessionActivationHintNotification = Readonly<{
-    sessionId: string;
-    requestId: string;
-    pendingVersion: number;
-    source: 'changes' | 'live';
-}>;
-
 export type ConnectedServicesProjectionChangeSource =
     | 'startup'
     | 'reconnect'
@@ -188,9 +181,6 @@ export class ApiMachineClient {
     private projectionSchedulingClosed = false;
     private updateListeners = new Set<(update: Update) => boolean | void>();
     private accountSettingsVersionHintListeners = new Set<(hint: AccountSettingsVersionHintNotification) => void | Promise<void>>();
-    private pendingSessionActivationHintListeners = new Set<(
-        hint: PendingSessionActivationHintNotification,
-    ) => void | Promise<void>>();
     private connectedServicesProjectionChangeListeners = new Set<(
         notification: ConnectedServicesProjectionChangeNotification,
     ) => void | Promise<void>>();
@@ -375,7 +365,6 @@ export class ApiMachineClient {
         let additionalAllowedWriteDirs: string[] = [];
         this.rpcLifecycleRegistrations.push(registerSessionHandlers(this.rpcHandlerManager, machineRpcWorkingDirectory, {
             accessPolicy: filesystemAccessPolicy,
-            hasSessionAgentTransition: () => this.rpcHandlerManager.hasHandler(RPC_METHODS.SESSION_AGENT_TRANSITION),
             setAdditionalAllowedReadDirs: (dirs) => {
                 additionalAllowedReadDirs = dirs;
             },
@@ -495,32 +484,6 @@ export class ApiMachineClient {
         return () => {
             this.accountSettingsVersionHintListeners.delete(listener);
         };
-    }
-
-    onPendingSessionActivationHint(
-        listener: (hint: PendingSessionActivationHintNotification) => void | Promise<void>,
-    ): () => void {
-        this.pendingSessionActivationHintListeners.add(listener);
-        return () => {
-            this.pendingSessionActivationHintListeners.delete(listener);
-        };
-    }
-
-    private async notifyPendingSessionActivationHint(
-        hint: PendingSessionActivationHintNotification,
-    ): Promise<void> {
-        for (const listener of this.pendingSessionActivationHintListeners) {
-            try {
-                await Promise.resolve(listener(hint));
-            } catch (error) {
-                logger.warn('[API MACHINE] Pending session activation listener failed; Pending custody retained', {
-                    sessionId: hint.sessionId,
-                    requestId: hint.requestId,
-                    source: hint.source,
-                    message: error instanceof Error ? error.message : String(error),
-                });
-            }
-        }
     }
 
     private async notifyAccountSettingsVersionHint(hint: AccountSettingsVersionHintNotification): Promise<void> {
@@ -989,23 +952,6 @@ export class ApiMachineClient {
                 this.startChangesSyncWithRetry({ reason: 'live' });
             }
 
-            if (data.body.t === 'pending-changed') {
-                const requestId = typeof data.body.pendingActivationRequestId === 'string'
-                    ? data.body.pendingActivationRequestId.trim()
-                    : '';
-                const sessionId = typeof data.body.sessionId === 'string'
-                    ? data.body.sessionId.trim()
-                    : data.body.sid.trim();
-                if (requestId && sessionId) {
-                    void this.notifyPendingSessionActivationHint({
-                        sessionId,
-                        requestId,
-                        pendingVersion: data.body.pendingVersion,
-                        source: 'live',
-                    });
-                }
-            }
-
             const handled = this.dispatchUpdate(data);
             if (!handled && process.env.DEBUG) {
                 logger.debug(`[API MACHINE] Ignored update type: ${(data.body as any).t}`);
@@ -1320,24 +1266,6 @@ export class ApiMachineClient {
                 const hint = asRecord(change.hint);
                 return hint?.connectedServices === true;
             });
-            const pendingActivationHints = changes.flatMap((change): PendingSessionActivationHintNotification[] => {
-                if (change.kind !== 'session') return [];
-                const hint = asRecord(change.hint);
-                if (!hint) return [];
-                const requestId = typeof hint.pendingActivationRequestId === 'string'
-                    ? hint.pendingActivationRequestId.trim()
-                    : '';
-                const sessionId = change.entityId.trim();
-                const pendingVersion = hint.pendingVersion;
-                if (
-                    !requestId
-                    || !sessionId
-                    || typeof pendingVersion !== 'number'
-                    || !Number.isSafeInteger(pendingVersion)
-                    || pendingVersion < 0
-                ) return [];
-                return [{ sessionId, requestId, pendingVersion, source: 'changes' }];
-            });
 
             if (changes.length >= CHANGES_PAGE_LIMIT || hasRelevantMachineChange) {
                 await this.refreshMachineFromServer(signal);
@@ -1360,10 +1288,6 @@ export class ApiMachineClient {
                     connectedServicesV2: null,
                     connectedServiceCredentialRevisionsV1: null,
                 });
-            }
-            for (const activationHint of pendingActivationHints) {
-                signal.throwIfAborted();
-                await this.notifyPendingSessionActivationHint(activationHint);
             }
 
             signal.throwIfAborted();

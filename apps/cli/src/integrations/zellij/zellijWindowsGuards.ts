@@ -1,5 +1,5 @@
 export type ZellijWindowsGuardResult =
-  | Readonly<{ status: 'ok'; shell?: string; launchStrategy?: 'foreground_windows_terminal' }>
+  | Readonly<{ status: 'ok' }>
   | Readonly<{
     status: 'disabled';
     reason: 'windows_arm64_unsupported' | 'windows_zellij_unvalidated';

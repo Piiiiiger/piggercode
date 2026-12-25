@@ -45,10 +45,10 @@ What belongs here:
 - declarative auth probe metadata
 - built-in generic ACP launcher/runtime metadata
 - resume contract (`resume.vendorResume`, `resume.vendorResumeIdField`)
-- bounded `ExecutionRun` support (`executionRuns.supported`, queried via `isAgentExecutionRunsSupported`)
+- bounded `ExecutionRun` support (`executionRuns.supported` and `executionRuns.readOnly`, queried via `isAgentExecutionRunsSupported` and `isAgentTaskRunsSupported`)
 - cloud-connect mapping (when applicable): `cloudConnect`
 
-In development source, `claude`, `codex`, and `agy` declare `executionRuns: { supported: true }` while `agy` retains `terminalOnly: true` for primary sessions. Generic writable or chat-backed `execution.runs` surfaces continue to gate on `!isAgentTerminalOnly(agentId)`, whereas `executionRunBackendRegistry` and read-only session audit discussion rounds consume `isAgentExecutionRunsSupported` (`apps/cli/src/backends/agy/executionRuns/executionRunBackendFactory.ts` enforces `permissionMode === 'read-only'` and runs `agy acp --stdio --sandbox --process-per-session --add-dir=<workspaceRoot>` from an isolated empty `cwd` so `--continue` workspace history is untouched). Over ACP agy answers a turn refused for a used-up quota like any other, with only its notice as the text; the backend turns such an answer into a `usage_limit` failure.
+`claude`, `codex`, and `agy` all have execution-run backends, but the runs of `agy` may only read (`executionRuns: { supported: true, readOnly: true }`). What offers `execution.runs` for a task (review, plan, delegation, an LLM task of the app) asks `isAgentTaskRunsSupported`, which leaves `agy` out; session audit discussions, which only read, ask `isAgentExecutionRunsSupported` (`apps/cli/src/backends/agy/executionRuns/executionRunBackendFactory.ts` enforces `permissionMode === 'read-only'` and runs `agy acp --stdio --sandbox --process-per-session --add-dir=<workspaceRoot>` from an isolated empty `cwd` so `--continue` workspace history is untouched). Over ACP agy answers a turn refused for a used-up quota like any other, with only its notice as the text; the backend turns such an answer into a `usage_limit` failure.
 
 What does **not** belong here:
 - app-only visual assets (images/icons)
@@ -101,13 +101,18 @@ This is the CLI’s explicit assembly of backends into a deterministic map:
 True provider-specific backend folders live under:
 - `apps/cli/src/backends/<agentId>/**`
 
-Generic ACP runtime/catalog machinery lives under:
+Generic ACP machinery (background runs, probes, forks) lives under:
 - `apps/cli/src/agent/acp/**`
-- `apps/cli/src/agent/acp/catalog/**`
 
 That split is intentional:
 - `apps/cli/src/backends/**` is for provider-owned implementations
 - `apps/cli/src/agent/acp/**` is for provider-agnostic ACP plumbing
+
+What an entry must answer is `AgentCatalogEntry` in `apps/cli/src/backends/types.ts`. One hook every entry has:
+`getTerminalLaunchOptionCheck` names the choices of a start typed on the command line (model, permission mode, agent mode,
+config options) that the agent's terminal would silently drop. `cli/sessionStart/startCliSession.ts` asks it and refuses the
+start with those names, so the check sits next to the code that builds the terminal's arguments
+(`backends/<agentId>/nativeTerminal/*TerminalLaunchOptions.ts`).
 
 ### 4) App agents catalog: `apps/ui/sources/agents/catalog/catalog.ts`
 
@@ -188,34 +193,20 @@ Checklist ids are treated as stable API between daemon and app:
 - `machine-details`
 - `resume.<agentId>`
 
-### Native resume identity publication (development source)
+### Which conversation a session resumes
 
-A newly allocated native id is not necessarily a resumable session. Claude's
-`SessionStart` can precede its transcript, and Codex's `thread/start` can precede
-native rollout materialization. The CLI's shared
-`session/metadata/sessionIdentityPublication.ts` rule preserves explicit existing
-resumes but publishes fresh identities only with Agent-native resume evidence:
-a matching Claude transcript, or an accepted Codex turn/native attachment
-materialization. Observed ids remain available inside the live runner for hook
-and transcript correlation while provisional.
+A session records the id of its agent's conversation (`claudeSessionId`, `codexSessionId`, `agySessionId`), and reopening the
+session resumes that conversation. Claude gets its id from PiggerCode (`--session-id`) and writes a transcript only with the
+first message, so a terminal closed before that starts again under the same id instead of failing on a conversation that does
+not exist (`planClaudeNativeTerminalLaunch`). The id of a Codex or Antigravity conversation is recorded once the terminal shows
+it, and again when another conversation is opened there (`backends/codex/nativeTerminal/codexTerminalFollower.ts`,
+`backends/agy/nativeTerminal/agyNativeTerminal.ts`).
 
-This changes publication timing, not the recorded identity format or resume
-failure policy. Established identities are retained; unavailable native state
-still fails closed without starting a replacement conversation or consuming the
-queued prompt. These are development-source contracts, not loaded-runtime or
-release validation claims.
+### ACP programs
 
-### ACP resume (static policy, runtime negotiation)
-
-We do **not** launch an ACP subprocess merely to probe `loadSession` support in normal UI/CLI flows.
-
-Instead:
-- resume eligibility is driven by the selected backend's static agents-catalog `supportsLoadSession` declaration
-- when a declared-capable backend is actually resumed, its ACP `initialize` response must also negotiate `agentCapabilities.loadSession`; a mismatch fails before `session/load`
-- explicit “resume inactive session” is **fail-closed**: if `loadSession` fails, we surface the error instead of silently starting a fresh vendor session
-- any ACP capability probing (e.g. `includeAcpCapabilities`) is reserved for opt-in diagnostics / e2e probes, not day-to-day UX
-
-Built-in ACP `supportsModes: 'no'` disables mode projection and both mode mutation paths at the shared backend.
+PiggerCode does not start an ACP program merely to ask what it supports; `includeAcpCapabilities` is for diagnostics and e2e
+probes. Resuming an ACP conversation (a background run, a fork) is fail-closed: when `session/load` fails, the error is shown
+instead of a new conversation starting silently.
 
 ### Dynamic model lists
 
@@ -225,8 +216,8 @@ Whether a provider's model list is resolved at runtime is one catalog fact:
 - `'static-only'` — the curated `staticModels` list is the whole truth. The app does not run the
   preflight models probe and ignores any `sessionModelsV1` the session publishes.
 - `'auto'` (default when omitted) — the app runs the preflight models probe on the new-session
-  screen and on demand in an existing session's engine details, and consumes the runtime's
-  `sessionModelsV1` list. These readers share this flag.
+  screen and on demand in an existing session's engine details, and consumes the session's
+  `sessionModelsV1` list. These readers share this flag. All three agents use it.
 
 Model discovery is owned by `apps/ui/sources/sync/ops/modelDiscovery.ts`, shared by the picker
 hook and voice catalog requests. Its existing persistent probe cache serves stale choices while
@@ -243,39 +234,22 @@ cannot guarantee a forced provider refresh; both client and daemon must support 
 Successful empty catalogs remain authoritative, while an unavailable observation retains previous
 choices or the curated fallback. A stale catalog's omission is not rejection of an already requested
 or applied model.
-Runtime catalog timestamps describe model-list observations. Current-model-only updates preserve
-that timestamp, so applied-model telemetry cannot make an old list override a newer probe.
 
-A provider that publishes `sessionModelsV1` from its runtime and is left on `'static-only'` has an
-active producer with its consumer gated off — the published list is silently discarded. Flipping
-that flag is a user-visible change: the app switches to the dynamic row builder, which carries less
-per-model metadata than the static one, so audit what the dynamic path drops before flipping.
-
-Dynamic providers whose runtime starts lazily publish `sessionModelsV1` only after that first
-prompt, so the in-session model picker would offer nothing but the current model and freeform
-custom until then. To close that window, the new-session screen seeds the server-persisted
-`sessionModelsV1` from the wizard's own preflight probe at spawn
-(`sync.publishSessionModelsSeedToMetadata`, wired in `useCreateNewSession`). The seed is
-deliberately seed-only: if the runtime has already published for this session, the write is a
-no-op, and the runtime re-publish stays authoritative. It only applies to `dynamicProbe !==
-'static-only'` agents with no curated static list.
+No runner publishes a session's model list: a terminal gets its model when it starts and has its own picker.
+`sessionModelsV1` comes from chats that CLI versions up to 0.3.83 started and from the app, which fills it from the
+new-session screen's own probe when it starts a session of an agent without a curated list
+(`sync.publishSessionModelsSeedToMetadata`, wired in `useCreateNewSession`); a fork takes its parent's over. The app's write
+is seed-only: it does nothing when the session has a list already.
 
 When an agent provides a raw preflight models hook, that hook owns discovery and its fallbacks;
 failure retains the last good result instead of starting another generic backend probe. Agents
 without a raw hook retain generic discovery.
 
-ACP publication distinguishes a complete catalog (including `[]`) from a current-model-only update.
-Complete observations replace membership in both metadata aliases; partial current-model updates
-preserve the existing catalog and its observation time. Producers can supply the original
-`observedAt` when reprojecting options in a previously observed catalog; this does not renew its
-freshness. Config-derived model catalogs use the same distinction.
-
-A provider with both surfaces needs **one owner** for the model list. Claude's is
-`apps/cli/src/backends/claude/models/resolveClaudeModelCatalog.ts`: the preflight probe adapter and
-the in-session `sessionModelsV1` publisher both read it, so the two pickers cannot disagree about
-which models exist or which effort tiers they report. Its provider-owned cache identity is the
+Claude's model list has **one owner**, `apps/cli/src/backends/claude/models/resolveClaudeModelCatalog.ts`: the preflight probe
+adapter and the start of a terminal (which thinking levels a model without a curated row supports) both read it, so they
+cannot disagree about which models exist or which effort tiers they report. Its provider-owned cache identity is the
 normalized endpoint, credential kind, and full SHA-256 credential hash. A warm cache entry avoids a
-network request; a cold session start may fetch the catalog before publishing the resolved models.
+network request.
 For Claude, a successful account response is authoritative for membership and API capability/context
 facts; curated rows only enrich matching ids and serve as the fallback before the first success. The
 enrichment is the name, the description, the opt-in 1M variant and the preselected thinking level: the
@@ -284,36 +258,19 @@ API offers it; which levels exist stays the API's. A model with no curated row s
 no description until a row is added. A
 later failed refresh retains the bounded last successful account snapshot, serves it during the
 failure cooldown, and retries discovery after that cooldown without replacing it on repeat failure.
-The session publisher combines the latest catalog contribution with the latest Agent SDK
-contribution; historical persisted unions do not establish current membership. Replacing a
-contribution removes its withdrawn rows and optional controls.
-Effective-current-model observations supply the selected model's context facts through that same
-reconciler without granting historical catalog rows membership again.
-In development source, observed reasoning effort follows that same current-model contribution:
-statusline reports, verified terminal-control results, and explicit SDK/legacy launch effort after
-successful provider initialization update the active control value. Catalog refreshes preserve that
-observation without renewing catalog freshness or treating a pending metadata request as applied.
-When no effort has been observed, the existing catalog default remains a control fallback rather
-than a verified runtime observation. Override retirement uses the same alias-aware model support
-policy as launch, so a missing bare-alias catalog row cannot erase a supported request.
-Effort tiers are resolved once when the session mode is built and travel on the mode, so spawn-time
-resolution and launch-option hashing see the same value and hashing stays pure. Every Claude launch
-(native and unified terminals, the CLI's own flags, Agent SDK, execution runs) passes a chosen level through
+Every Claude launch (the terminal and background runs) passes a chosen level through
 `resolveClaudeEffectiveEffortForModel`, also when it is the model's usual one: left out, claude would
 use the level saved in its own settings instead.
 
 Ultracode is a session-only Claude Code setting (Dynamic Workflows on every task), not an effort
 level, and it keeps the chosen level: Claude Code 2.1.336 answers `/effort ultracode on` with
-"Effort stays <level>". Since CLI 0.3.71 every launch resolves it with
+"Effort stays <level>". Since CLI 0.3.71 the launch of a terminal resolves it with
 `resolveClaudeUltracodeLaunchSetting`: for a model that offers it (xhigh-capable; a model without a
 curated row only with the tiers the API reported, which the native terminal looks up with the
 account settings and environment `claude` itself gets) an explicit on or off goes as
 `"ultracode": true|false` in the one `--settings` overlay, together with the level as `--effort`;
-no choice, or a model without it, leaves Claude's own settings in charge. A running unified
-terminal's runtime controls make the same decision: they type `/effort ultracode on|off` only for a
-model that offers it, and verify the change from that command's own reply in the transcript;
-Claude's refusals (dynamic workflows off, a model without it, a fixed effort, an unknown option)
-become the failure reason. The app keeps Thinking selectable while Ultracode is on.
+no choice, or a model without it, leaves Claude's own settings in charge. The app keeps Thinking selectable while Ultracode is
+on.
 
 Claude dynamic discovery is one canonical allow/deny decision at that catalog owner. The account
 setting `claudeDynamicModelProbeEnabled` defaults to `true`; setting it to `false`, or setting

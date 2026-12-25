@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -7,17 +7,11 @@ import {
 } from '@piggercode/protocol';
 
 import { configuration } from '@/configuration';
-import { writeJsonAtomic } from '@/utils/fs/writeJsonAtomic';
 
 import { sanitizeConnectedServiceRuntimeFailureClassification } from '../sanitizeConnectedServiceRuntimeFailureClassification';
-import { readStableRuntimeAuthFailureClassificationIdentity } from '../runtimeAuthFailureReportIdentity';
 import type {
-  DrainRuntimeAuthFailureReportOutboxItemResult,
-  DrainRuntimeAuthFailureReportOutboxItemsResult,
-  EnqueueRuntimeAuthFailureReportOutboxItemResult,
   RuntimeAuthFailureReportOutboxClassification,
   RuntimeAuthFailureReportOutboxItem,
-  RuntimeAuthFailureReportOutboxReport,
 } from './runtimeAuthFailureReportOutboxTypes';
 import { withRuntimeAuthFailureReportOutboxFileLock } from './runtimeAuthFailureReportOutboxFileLock';
 
@@ -26,8 +20,6 @@ const OUTBOX_DIR_BASENAME = 'connected-service-runtime-auth-report-outbox';
 const QUARANTINE_DIR_BASENAME = 'quarantine';
 const SAFE_STRING_MAX_LENGTH = 512;
 const REPORT_ID_MAX_LENGTH = 256;
-export const DEFAULT_RUNTIME_AUTH_FAILURE_REPORT_OUTBOX_TTL_MS = 24 * 60 * 60_000;
-
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -72,63 +64,13 @@ function hashText(value: string): string {
   return createHash('sha256').update(value).digest('base64url');
 }
 
-function buildReportKey(input: Readonly<{
-  sessionId: string;
-  classification: RuntimeAuthFailureReportOutboxClassification;
-}>): string {
-  const classificationIdentity = readStableRuntimeAuthFailureClassificationIdentity(input.classification);
-  if (!classificationIdentity) throw new Error('invalid_runtime_auth_failure_report_identity');
-  const fingerprint = {
-    sessionId: input.sessionId,
-    ...classificationIdentity,
-    action: input.classification.action ?? null,
-    recoveryAction: input.classification.recoveryAction ?? null,
-    source: input.classification.source,
-  };
-  return `runtime-auth-failure-report:v1:${hashText(stableStringify(fingerprint))}`;
-}
-
 function buildFileId(reportKey: string): string {
   return `report-${hashText(reportKey).slice(0, 32)}`;
-}
-
-function buildRuntimeAuthFailureReportId(): string {
-  return `runtime-auth-report:${randomUUID()}`;
 }
 
 function readReportId(value: unknown): string | null {
   const reportId = readBoundedString(value, REPORT_ID_MAX_LENGTH);
   return reportId?.startsWith('runtime-auth-report:') ? reportId : null;
-}
-
-function sanitizeReport(report: RuntimeAuthFailureReportOutboxReport): RuntimeAuthFailureReportOutboxItem | null {
-  const sessionId = readBoundedString(report.sessionId);
-  const classification = sanitizeClassification(report.classification);
-  if (!sessionId || !classification) return null;
-  const reportKey = buildReportKey({
-    sessionId,
-    classification,
-  });
-  const reportId = readReportId(report.reportId) ?? buildRuntimeAuthFailureReportId();
-  const resumePromptMode = readResumePromptMode(report.resumePromptMode);
-  return {
-    schemaVersion: OUTBOX_SCHEMA_VERSION,
-    fileId: buildFileId(reportKey),
-    reportKey,
-    reportId,
-    sessionId,
-    switchesThisTurn: readNonNegativeInt(report.switchesThisTurn, 0),
-    ...(resumePromptMode ? { resumePromptMode } : {}),
-    classification,
-    attemptCount: 1,
-    createdAtMs: 0,
-    updatedAtMs: 0,
-  };
-}
-
-function nowFrom(input: Readonly<{ nowMs?: () => number }>): number {
-  const value = input.nowMs ? input.nowMs() : Date.now();
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : Date.now();
 }
 
 function resolveOutboxDir(input: Readonly<{ outboxDir?: string }>): string {
@@ -200,38 +142,6 @@ export function resolveRuntimeAuthFailureReportOutboxDir(): string {
   return join(configuration.activeServerDir, OUTBOX_DIR_BASENAME);
 }
 
-export async function enqueueRuntimeAuthFailureReportOutboxItem(input: Readonly<{
-  outboxDir?: string;
-  report: RuntimeAuthFailureReportOutboxReport;
-  nowMs?: () => number;
-  incrementAttemptCount?: boolean;
-}>): Promise<EnqueueRuntimeAuthFailureReportOutboxItemResult> {
-  const sanitized = sanitizeReport(input.report);
-  if (!sanitized) return { status: 'rejected', reason: 'unclassified_report' };
-
-  const outboxDir = resolveOutboxDir(input);
-  const timestampMs = nowFrom(input);
-  await mkdir(outboxDir, { recursive: true });
-  const path = itemPath(outboxDir, sanitized.fileId);
-  return await withRuntimeAuthFailureReportOutboxFileLock(path, async () => {
-    const existing = await readExistingItem(outboxDir, sanitized.fileId);
-    const existingIsFresh = existing !== null
-      && timestampMs - existing.updatedAtMs <= DEFAULT_RUNTIME_AUTH_FAILURE_REPORT_OUTBOX_TTL_MS;
-    const canReuseExisting = existingIsFresh;
-    const item: RuntimeAuthFailureReportOutboxItem = {
-      ...sanitized,
-      reportId: canReuseExisting ? existing.reportId : sanitized.reportId,
-      switchesThisTurn: sanitized.switchesThisTurn,
-      attemptCount: (canReuseExisting ? existing.attemptCount : 0)
-        + (input.incrementAttemptCount === false && canReuseExisting ? 0 : 1),
-      createdAtMs: canReuseExisting ? existing.createdAtMs : timestampMs,
-      updatedAtMs: timestampMs,
-    };
-    await writeJsonAtomic(path, item);
-    return { status: 'enqueued', item };
-  });
-}
-
 export async function readRuntimeAuthFailureReportOutboxItems(input: Readonly<{
   outboxDir?: string;
 }> = {}): Promise<RuntimeAuthFailureReportOutboxItem[]> {
@@ -296,66 +206,4 @@ export async function removeRuntimeAuthFailureReportOutboxItemsForSession(input:
         expectedItem: item,
       });
     }));
-}
-
-export function resolveRuntimeAuthFailureReportOutboxKey(report: RuntimeAuthFailureReportOutboxReport): string | null {
-  const sanitized = sanitizeReport(report);
-  return sanitized?.reportKey ?? null;
-}
-
-// RD-REC-6 / P3: reports not (re-)observed within this window are dead-lettered at
-// drain time instead of redelivering at every daemon start forever. `updatedAtMs`
-// is the freshness anchor: re-enqueueing the same report key refreshes it.
-export async function drainRuntimeAuthFailureReportOutboxItems(input: Readonly<{
-  outboxDir?: string;
-  deliver: (item: RuntimeAuthFailureReportOutboxItem) => Promise<DrainRuntimeAuthFailureReportOutboxItemResult>;
-  limit?: number;
-  nowMs?: () => number;
-  maxItemAgeMs?: number;
-}>): Promise<DrainRuntimeAuthFailureReportOutboxItemsResult> {
-  const items = await readRuntimeAuthFailureReportOutboxItems({
-    ...(input.outboxDir ? { outboxDir: input.outboxDir } : {}),
-  });
-  const limit = typeof input.limit === 'number' && Number.isFinite(input.limit)
-    ? Math.max(0, Math.trunc(input.limit))
-    : items.length;
-  const nowMs = input.nowMs ?? (() => Date.now());
-  const maxItemAgeMs = typeof input.maxItemAgeMs === 'number' && Number.isFinite(input.maxItemAgeMs) && input.maxItemAgeMs > 0
-    ? Math.trunc(input.maxItemAgeMs)
-    : DEFAULT_RUNTIME_AUTH_FAILURE_REPORT_OUTBOX_TTL_MS;
-  let delivered = 0;
-  let dropped = 0;
-  let retried = 0;
-
-  for (const item of items.slice(0, limit)) {
-    let result: DrainRuntimeAuthFailureReportOutboxItemResult;
-    if (nowMs() - item.updatedAtMs > maxItemAgeMs) {
-      result = { status: 'drop' };
-    } else {
-      try {
-        result = await input.deliver(item);
-      } catch {
-        retried += 1;
-        continue;
-      }
-    }
-
-    if (result.status === 'delivered' || result.status === 'drop') {
-      await removeRuntimeAuthFailureReportOutboxItem({
-        ...(input.outboxDir ? { outboxDir: input.outboxDir } : {}),
-        reportKey: item.reportKey,
-        expectedItem: item,
-      });
-      if (result.status === 'delivered') {
-        delivered += 1;
-      } else {
-        dropped += 1;
-      }
-      continue;
-    }
-
-    retried += 1;
-  }
-
-  return { delivered, dropped, retried };
 }

@@ -1,6 +1,4 @@
 import type { AgentBackend } from '@/agent/core';
-import type { createAcpRuntime } from '@/agent/acp/runtime/createAcpRuntime';
-import type { ApiSessionClient } from '@/api/session/sessionClient';
 import type { Metadata } from '@/api/types';
 import type { ChecklistId } from '@/capabilities/checklistIds';
 import type { Capability } from '@/capabilities/service';
@@ -9,6 +7,7 @@ import type { CloudConnectTarget } from '@/cloud/connectTypes';
 import type { DaemonSpawnHooks } from '@/daemon/spawnHooks';
 import type { TrackedSession } from '@/daemon/types';
 import type { ExactTerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
+import type { TerminalLaunchOptionCheck } from '@/terminal/nativeTerminal/terminalLaunchOptions';
 import type { DirectSessionsProviderId } from '@piggercode/protocol';
 import type {
   BackendTargetRefV1,
@@ -41,7 +40,6 @@ export { AGENT_IDS as CATALOG_AGENT_IDS, DEFAULT_AGENT_ID as DEFAULT_CATALOG_AGE
 import type { AgentId as CatalogAgentId, VendorResumeSupportLevel } from '@piggercode/agents';
 export type { CatalogAgentId, VendorResumeSupportLevel };
 import type { CodexBackendMode } from '@piggercode/agents';
-import type { InstallableKey } from '@piggercode/protocol';
 import type { PreflightSessionControlsProbeAdapter } from '@/capabilities/probes/preflightSessionControlsProbeAdapterTypes';
 import type {
   CliAuthMethod,
@@ -66,24 +64,12 @@ export type CatalogAcpBackendCreateResult = Readonly<{ backend: AgentBackend }>;
 export type CatalogAcpBackendFactory = (
   opts: unknown,
 ) => CatalogAcpBackendCreateResult | Promise<CatalogAcpBackendCreateResult>;
-export type CatalogAcpRuntimeBackendOptionsResolver = (params: Readonly<{
-  session: ApiSessionClient;
-}>) => Readonly<Record<string, unknown>>;
-
-export type CatalogAcpRuntimeSessionModelAdapter = Readonly<{
-  resolveSessionModelConfigUpdate: NonNullable<Parameters<typeof createAcpRuntime>[0]['resolveSessionModelConfigUpdate']>;
-  deriveSessionModelsFromConfigOptions: NonNullable<Parameters<typeof createAcpRuntime>[0]['deriveSessionModelsFromConfigOptions']>;
-  resolveSessionConfigOptionUpdate: NonNullable<Parameters<typeof createAcpRuntime>[0]['resolveSessionConfigOptionUpdate']>;
-}>;
-
 export type VendorResumeSupportParams = Readonly<{
   experimentalCodexAcp?: boolean;
   codexBackendMode?: CodexBackendMode;
 }>;
 
 export type VendorResumeSupportFn = (params: VendorResumeSupportParams) => boolean;
-
-export type HeadlessTmuxArgvTransform = (argv: string[]) => string[];
 
 export type ProviderRuntimeLocalHandoffMetadataBuilder = (params: Readonly<{
   metadata: Readonly<Record<string, unknown>>;
@@ -305,6 +291,8 @@ export type AgentCatalogEntry = Readonly<{
    * These are evaluated by the daemon before spawning a child process.
    */
   getDaemonSpawnHooks?: () => Promise<DaemonSpawnHooks>;
+  /** Names the choices of a start from the command line that the agent's terminal would silently drop. */
+  getTerminalLaunchOptionCheck: () => Promise<TerminalLaunchOptionCheck>;
   /**
    * Optional direct-session provider operations for browse/tail/takeover flows.
    *
@@ -404,22 +392,6 @@ export type AgentCatalogEntry = Readonly<{
     input: ConnectedServicePersistedSessionCandidateParams,
   ) => string | null;
   /**
-   * Optional provider-owned derivation of this Agent's own session log for a
-   * vendor resume id.
-   *
-   * The handoff brief may point the incoming Agent at the log the departing one
-   * kept. An Agent that PERSISTS that path declares
-   * `vendorResumeContinuityProofField` and generic code reads it out of metadata
-   * without naming a vendor key; this hook is for an Agent that persists nothing
-   * and can only DERIVE the path — Codex names its rollout file after the thread
-   * id under a date-partitioned sessions root. The caller resolves the vendor
-   * resume id and verifies the returned path against the filesystem; the provider
-   * owns only the "where would that id's log be" step.
-   */
-  resolveAgentNativeSessionLogPath?: (
-    input: Readonly<{ vendorResumeId: string }>,
-  ) => Promise<string | null> | string | null;
-  /**
    * Optional provider-owned goal control adapter for inactive/offline local sessions.
    *
    * Generic CLI/session code resolves this through the catalog so provider-specific
@@ -455,28 +427,12 @@ export type AgentCatalogEntry = Readonly<{
    */
   getVendorResumeSupport?: () => Promise<VendorResumeSupportFn>;
   /**
-   * Optional argv rewrite when launching headless sessions in tmux.
-   *
-   * Used by the CLI `--tmux` launcher before it spawns a child `happy ...` process.
-   */
-  getHeadlessTmuxArgvTransform?: () => Promise<HeadlessTmuxArgvTransform>;
-  /**
    * Optional ACP backend factory for this agent.
    *
    * This is intentionally "pull-based" (lazy import) to avoid side-effect
    * registration and import-order dependence.
    */
   getAcpBackendFactory?: () => Promise<CatalogAcpBackendFactory>;
-  /**
-   * Optional provider-owned live-session options for a catalog ACP backend.
-   * Generic runtime composition supplies the active Happier session; providers
-   * attach only their own adapters instead of introducing provider-id branches.
-   */
-  getAcpRuntimeBackendOptionsResolver?: () => Promise<CatalogAcpRuntimeBackendOptionsResolver>;
-  /** Provider-owned projection for ACP model identifiers encoded in config options. */
-  getAcpRuntimeSessionModelAdapter?: () => Promise<CatalogAcpRuntimeSessionModelAdapter>;
-  /** Provider diagnostics delivered as ordinary assistant chunks use the shared turn owner. */
-  getAcpRuntimeTurnHooks?: () => Promise<NonNullable<Parameters<typeof createAcpRuntime>[0]['hooks']>>;
   /**
    * Optional ACP fork-continuation shaper.
    *
@@ -546,7 +502,6 @@ export type AgentCatalogEntry = Readonly<{
    * engine can stay deterministic and easy to inspect.
    */
   checklists?: AgentChecklistContributions;
-  runtimeInstallableKeys?: readonly InstallableKey[];
 }>;
 
 export type {

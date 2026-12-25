@@ -1,6 +1,3 @@
-import type { AcpReplayHistorySessionClient } from '@/agent/acp/sessionClient';
-import { updateMetadataBestEffort } from '@/api/session/sessionWritesBestEffort';
-
 export type SlashCommandDetail = {
   command: string;
   description?: string;
@@ -31,31 +28,4 @@ export function normalizeAvailableCommands(input: unknown): SlashCommandDetail[]
 
   details.sort((a, b) => a.command.localeCompare(b.command));
   return details;
-}
-
-export function publishSlashCommandsToMetadata(params: {
-  session: Pick<AcpReplayHistorySessionClient, 'updateMetadata'>;
-  details: SlashCommandDetail[];
-}): void {
-  const { session, details } = params;
-  const names = details.map((d) => d.command);
-
-  updateMetadataBestEffort(
-    session,
-    (metadata) => {
-      const prevNames = Array.isArray(metadata?.slashCommands) ? metadata.slashCommands : [];
-      const prevDetails = Array.isArray(metadata?.slashCommandDetails) ? metadata.slashCommandDetails : [];
-      const sameNames = JSON.stringify(prevNames) === JSON.stringify(names);
-      const sameDetails = JSON.stringify(prevDetails) === JSON.stringify(details);
-      if (sameNames && sameDetails) return metadata;
-
-      return {
-        ...metadata,
-        slashCommands: names,
-        slashCommandDetails: details,
-      };
-    },
-    '[ACP]',
-    'publish_slash_commands',
-  );
 }

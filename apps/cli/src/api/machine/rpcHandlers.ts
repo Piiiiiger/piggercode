@@ -20,49 +20,24 @@ import {
   AgentRuntimeDescriptorV1Schema,
   AgyAccountAssignmentV1Schema,
   BackendTargetRefSchema,
-  ConnectedServiceBindingsV1Schema,
   PendingFirstInputV1Schema,
   RestartAllSessionRunnersRequestV1Schema,
   RestartSessionRunnerRequestV1Schema,
-  SessionAgentTransitionRequestV1Schema,
-  rejectUndispatchedSessionAgentTransition,
   SessionConnectedServiceAuthSwitchRpcParamsSchema,
-  SessionAgentTransitionBriefPreviewRequestV1Schema,
   SessionAuditModeSchema,
-  SessionContinuationInspectionBatchRequestV1Schema,
-  SessionContinuationInspectionBatchResultV1Schema,
-  SessionContinuationInspectionRequestV1Schema,
-  SessionContinueWithReplayRpcParamsSchema,
   SessionForkRpcParamsSchema,
-  SessionInitialGoalRequestV1Schema,
   SessionMcpSelectionV1Schema,
   SessionRunnerStatusGetRequestV1Schema,
-  SessionSpawnSourceContextV1Schema,
   TerminalAccountAssignmentV1Schema,
   getActionSpec,
   type ConnectedServiceBindingsV1,
   type SessionForkRpcResult,
   type SessionHandoffStartRequest,
-  type SessionSpawnSourceContextV1,
 } from '@piggercode/protocol';
 import { isPermissionMode } from '@/api/types';
 import { CATALOG_AGENT_IDS } from '@/backends/types';
 import type { CatalogAgentId } from '@/backends/types';
 import { readCredentials } from '@/persistence';
-import { runSessionAgentTransition } from '@/session/agentTransition/sessionAgentTransitionCoordinator';
-import { previewSessionAgentTransitionBrief } from '@/session/agentTransition/previewSessionAgentTransitionBrief';
-import {
-  inspectSessionContinuation,
-  inspectSessionContinuations,
-} from '@/session/agentTransition/sessionContinuationInspection';
-import { buildReplaySeededSpawnRecipe } from '@/session/replay/buildReplaySeededSpawnRecipe';
-import { resolveReplaySourceContextAuthority } from '@/session/replay/resolveReplaySourceContextAuthority';
-import { readReplaySeededCreationFailure } from '@/session/replay/replaySeededCreationFailure';
-import {
-  createSpawnedSession,
-  readPersistedReplaySeedSourceRecipe,
-  replaySeedSourceRecipeConflicts,
-} from '@/session/services/createSpawnedSession';
 import { fetchSessionByIdCompat } from '@/session/transport/http/sessionsHttp';
 import { tryDecryptSessionMetadata } from '@/session/transport/encryption/sessionEncryptionContext';
 import { resolveForkCutoffSeqInclusive } from '@/session/fork/resolveForkCutoffSeqInclusive';
@@ -121,7 +96,6 @@ import type {
   ScheduleInactiveSessionUsageLimitRecoveryCheck,
 } from '@/session/actions/createCliActionDeps';
 import { registerPetRpcHandlers } from '@/pets/rpc/registerPetRpcHandlers';
-import { runReplaySummaryForDialog } from '@/session/replay/summary/runReplaySummaryForDialog';
 import { configuration } from '@/configuration';
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
 import { resolveFilesystemPolicyDefaultDirectory } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
@@ -143,6 +117,7 @@ import {
 } from '@/backends/forking/providerNativeForkHandler';
 import { dispatchProviderNativeFork } from '@/session/fork/providerNativeForkDispatch';
 import { abandonSpawnedSessionBestEffort, awaitSpawnedSessionId, normalizeDaemonSpawnSessionEnvelope, type AwaitSpawnedSessionIdResult } from '@/session/services/awaitSpawnedSessionId';
+import { SOURCE_CONTEXT_UNSUPPORTED_MESSAGE } from '@/session/services/spawn/sourceContextUnsupported';
 import { createPromptAssetAdapterRegistry } from '@/promptAssets/createPromptAssetAdapterRegistry';
 import { createPromptRegistryAdapterRegistry } from '@/promptRegistries/createPromptRegistryAdapterRegistry';
 import { createActionOperationStore } from '@/daemon/actionOperations/actionOperationStore';
@@ -179,13 +154,9 @@ import {
 // retry (machine RPC ack timeout) joins the fork already running instead of
 // committing a second provider-side fork.
 //
-// Only the IN-FLIGHT work is held here. Idempotency for a retry that arrives
-// after the first attempt finished — including one that arrives after this
-// daemon restarted — is owned durably by the creation tag: the attempt id is
-// what the tag is derived from, and the server's tag-keyed get-or-create rejoins
-// the row the first attempt made. A process-local result cache could not answer
-// that at all, and caching a FAILURE additionally made Retry inert for as long
-// as the entry lived, with nothing on screen saying so.
+// Only the IN-FLIGHT work is held here. A retry that arrives after the first
+// attempt finished has the same attempt id, thus the same spawn nonce, for which
+// the daemon answers with the session of the first attempt while that one runs.
 const inFlightSessionForks = new Map<string, Promise<SessionForkRpcResult>>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -273,7 +244,6 @@ export type MachineRpcHandlerDeps = Readonly<{
   connectedAccountToken?: string;
   /** Whether deleting a connected login now could lose its latest token (answered by the managing machine). */
   describeConnectedServiceLoginUse?: DescribeConnectedServiceLoginUse;
-  runReplaySummaryForDialog?: typeof runReplaySummaryForDialog;
   promptAssetsHomedir?: () => string;
   promptAssetsHappierHomeDir?: () => string;
   machineRpcWorkingDirectory?: string;
@@ -403,18 +373,6 @@ function isPathInside(targetPath: string, allowedDir: string): boolean {
   return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel));
 }
 
-function parseEnvBoundedInt(
-  name: string,
-  bounds: Readonly<{ min: number; max: number }>,
-  fallback: number | null,
-): number | null {
-  const rawValue = process.env[name];
-  if (typeof rawValue !== 'string' || rawValue.trim().length === 0) return fallback;
-  const parsedValue = Number.parseInt(rawValue, 10);
-  if (!Number.isFinite(parsedValue)) return fallback;
-  return Math.min(bounds.max, Math.max(bounds.min, parsedValue));
-}
-
 export function registerMachineRpcHandlers(params: Readonly<{
   rpcHandlerManager: RpcHandlerManager;
   handlers: MachineRpcHandlers;
@@ -489,225 +447,10 @@ export function registerMachineRpcHandlers(params: Readonly<{
     return await getDaemonSessionRunnerStatus(parsed.data);
   });
 
-  /**
-   * `sourceContext` creation for the machine-RPC spawn ingress.
-   *
-   * The UI's ordinary creation path reaches the daemon here, not through the
-   * `session.spawn_new` Action, so this ingress has to honour the typed recipe
-   * too. It builds the recipe through the single Replay recipe owner and commits
-   * the row through the single canonical creator, exactly like the two Replay
-   * ingresses in this file; only the ingress-specific spawn options differ, and
-   * they are merged inside the direct transport.
-   */
-  const spawnSourceContextSeededSession = async (args: Readonly<{
-    sourceContext: SessionSpawnSourceContextV1;
-    directory: string;
-    backendTarget: SpawnSessionOptions['backendTarget'];
-    baseSpawnOptions: SpawnSessionOptions;
-    approvedNewDirectoryCreation: unknown;
-    spawnNonce: string | undefined;
-  }>): Promise<SpawnSessionResult> => {
-    // Predecessor Replay creation metadata (`flavor`, `forkV1.providerHint`) has
-    // only built-in Agent vocabulary, matching the other two Replay ingresses.
-    // Fail closed rather than persist a lineage this tree cannot express.
-    if (args.backendTarget?.kind !== 'builtInAgent') {
-      return {
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-        errorMessage: 'Continuing from an existing session requires a built-in agent target',
-      };
-    }
-    const agentId = args.backendTarget.agentId;
-
-    const credentials = await readCredentials().catch(() => null);
-    if (!credentials) {
-      return {
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.RESUME_MISSING_ENCRYPTION_KEY,
-        errorMessage: 'This daemon is not provisioned with dataKey credentials and cannot decrypt transcripts for replay.',
-      };
-    }
-
-    const validateResolvedSourceContextChild = async (sessionId: string): Promise<SpawnSessionResult> => {
-      let child: Awaited<ReturnType<typeof fetchSessionByIdCompat>>;
-      try {
-        child = await fetchSessionByIdCompat({ token: credentials.token, sessionId });
-      } catch (error) {
-        if (isAuthenticationError(error)) throw error;
-        return {
-          type: 'error',
-          errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT,
-          errorMessage: 'The earlier source-context Session could not be authenticated yet',
-        };
-      }
-      if (!child) {
-        return {
-          type: 'error',
-          errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT,
-          errorMessage: 'The earlier source-context Session could not be authenticated yet',
-        };
-      }
-      const ownerMetadata = tryDecryptSessionMetadata({ credentials, rawSession: child });
-      const persistedSourceRecipe = readPersistedReplaySeedSourceRecipe(
-        ownerMetadata as Readonly<Record<string, unknown>> | null,
-      );
-      if (!persistedSourceRecipe) {
-        return {
-          type: 'error',
-          errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT,
-          errorMessage: 'The earlier source-context Session could not be authenticated yet',
-        };
-      }
-      if (replaySeedSourceRecipeConflicts(persistedSourceRecipe, args.sourceContext)) {
-        // The predecessor SpawnSessionResult has no creation_conflict arm. Keep
-        // its stable invalid-request projection while refusing before child use;
-        // this ingress delegates comparison to the creator-owned helper.
-        return {
-          type: 'error',
-          errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-          errorMessage: 'Existing Session was created from a different source recipe',
-        };
-      }
-      return { type: 'success', sessionId };
-    };
-
-    // The caller-owned nonce is the existing creation identity. Resolve it
-    // before rebuilding a latest source recipe: a lost response may already
-    // have a child whose original cutoff must remain authoritative.
-    if (args.spawnNonce && resolveSpawnSessionByNonce) {
-      try {
-        const resolved = await resolveSpawnSessionByNonce(args.spawnNonce);
-        if (resolved.status === 'success') {
-          return await validateResolvedSourceContextChild(resolved.sessionId);
-        }
-        if (resolved.status === 'pending') {
-          return { type: 'success', spawnNonce: args.spawnNonce, sessionIdStatus: 'pending' };
-        }
-        if (resolved.status === 'error') {
-          return {
-            type: 'error',
-            errorCode: resolved.errorCode,
-            errorMessage: resolved.errorMessage,
-            ...(resolved.errorDetail ? { errorDetail: resolved.errorDetail } : {}),
-          };
-        }
-        // `not_found` and `unsupported` have no child evidence. Continue through
-        // the canonical create-or-rejoin owner with the same stable tag.
-      } catch (error) {
-        if (isAuthenticationError(error)) throw error;
-        return {
-          type: 'error',
-          errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT,
-          errorMessage: 'The earlier source-context session launch could not be resolved',
-        };
-      }
-    }
-
-    // No resolved child exists only on this creation path. Validate current
-    // source ownership before composing the recipe; retry/rejoin above instead
-    // validates the persisted child lineage without rereading the source head.
-    const sourceAuthority = await resolveReplaySourceContextAuthority({
-      credentials,
-      sourceSessionId: args.sourceContext.sourceSessionId,
-    });
-    if (sourceAuthority.status !== 'owned') {
-      return {
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-        errorMessage: sourceAuthority.status === 'not_owned'
-          ? 'The source Session must be owned by the current Account'
-          : 'The source Session is unavailable',
-      };
-    }
-
-    const recipe = await buildReplaySeededSpawnRecipe({
-      credentials,
-      cwd: args.directory,
-      source: {
-        sourceSessionId: args.sourceContext.sourceSessionId,
-        forkPoint: args.sourceContext.forkPoint,
-      },
-      providerHintAgentId: agentId,
-      strategy: 'recent_messages',
-      ...(params.deps?.runReplaySummaryForDialog
-        ? { deps: { runReplaySummaryForDialog: params.deps.runReplaySummaryForDialog } }
-        : {}),
-    });
-    if (!recipe.ok) {
-      return {
-        type: 'error',
-        errorCode: recipe.errorCode,
-        errorMessage: recipe.errorMessage,
-      };
-    }
-
-    // Retry identity stays this ingress's existing durable per-attempt key.
-    const creationTag = args.spawnNonce
-      ?? `sourceContext:${args.sourceContext.sourceSessionId}:${recipe.recipe.cutoffSeqInclusive}:${randomUUID()}`;
-
-    // The canonical creator commits the row and then attaches this launch to it through
-    // `existingSessionId`, so it — not this ingress — owns the fresh materialization identity
-    // a connected-service binding needs on a brand-new row. Hand it the bindings this spawn
-    // actually carries so it can make that decision.
-    const connectedServices = ConnectedServiceBindingsV1Schema.safeParse(
-      args.baseSpawnOptions.connectedServices,
-    );
-
-    try {
-      const created = await createSpawnedSession({
-        credentials,
-        directory: args.directory,
-        backendTarget: args.backendTarget,
-        ...(connectedServices.success ? { connectedServices: connectedServices.data } : {}),
-        ...(args.spawnNonce ? { spawnNonce: args.spawnNonce } : {}),
-        // The public RPC already parsed this input. Keep it host-private below
-        // the ingress so the canonical creator can validate an atomic rejoin
-        // against original `latest` semantics without widening any wire shape.
-        sourceContext: args.sourceContext,
-        replaySeededCreation: {
-          tag: creationTag,
-          agentId,
-          metadata: recipe.recipe.metadata,
-          sourceRecipe: {
-            sourceSessionId: args.sourceContext.sourceSessionId,
-            cutoffSeqInclusive: recipe.recipe.cutoffSeqInclusive,
-          },
-        },
-        directTransport: {
-          spawn: async (request) => await spawnSession({
-            ...args.baseSpawnOptions,
-            existingSessionId: request.existingSessionId,
-            ...(request.connectedServiceMaterializationIdentityV1
-              ? { connectedServiceMaterializationIdentityV1: request.connectedServiceMaterializationIdentityV1 }
-              : {}),
-            approvedNewDirectoryCreation: args.approvedNewDirectoryCreation as boolean | undefined,
-          } satisfies SpawnSessionOptions),
-        },
-      });
-      return { type: 'success', sessionId: created.sessionId };
-    } catch (error) {
-      if (isAuthenticationError(error)) throw error;
-      const failure = readReplaySeededCreationFailure(error);
-      if (failure.stage === 'spawn') {
-        // The canonical creator already settled the orphaned row.
-        return failure.spawnResult as SpawnSessionResult;
-      }
-      logger.debug('[API MACHINE] Failed to create source-context session', {
-        error: failure.errorMessage,
-      });
-      return {
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-        errorMessage: 'Failed to create a new session from the requested source',
-      };
-    }
-  };
-
   // Both public spawn RPCs delegate to this single nonce/custody owner. Their
   // response projections intentionally differ below for released-client compatibility.
   type PreparedSpawnRequest = Readonly<{
     options: SpawnSessionOptions;
-    sourceContext?: SessionSpawnSourceContextV1;
     pendingFirstInputRequested: boolean;
   }>;
   type SpawnExecutionAdapter = (
@@ -742,7 +485,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
       accountSettingsVersionHint,
       initialTranscriptAfterSeq,
       executionAuthorization,
-      initialGoal,
       sessionConfigOptionOverrides,
       auditDiscussionMode,
       windowsRemoteSessionLaunchMode,
@@ -751,24 +493,15 @@ export function registerMachineRpcHandlers(params: Readonly<{
       codexBackendMode,
       agentRuntimeDescriptorV1,
       mcpSelection,
-      nativeTerminal,
       sourceContext,
       requestOrigin,
     } = params || {};
 
-    // Required semantics, never an ignorable hint: a present-but-invalid recipe
-    // is refused here rather than dropped, because a dropped one would create an
-    // ordinary blank Session and report success.
-    const normalizedSourceContext = (() => {
-      if (sourceContext === undefined || sourceContext === null) return undefined;
-      const parsed = SessionSpawnSourceContextV1Schema.safeParse(sourceContext);
-      return parsed.success ? parsed.data : null;
-    })();
-    if (normalizedSourceContext === null) {
+    if (sourceContext !== undefined && sourceContext !== null) {
       return {
         type: 'error',
         errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-        errorMessage: 'Invalid sourceContext',
+        errorMessage: SOURCE_CONTEXT_UNSUPPORTED_MESSAGE,
       };
     }
 
@@ -808,11 +541,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
     const normalizedAgyAccountAssignment = (() => {
       if (agyAccountAssignmentV1 === undefined || agyAccountAssignmentV1 === null) return undefined;
       const parsed = AgyAccountAssignmentV1Schema.safeParse(agyAccountAssignmentV1);
-      return parsed.success ? parsed.data : undefined;
-    })();
-    const normalizedInitialGoal = (() => {
-      if (initialGoal === undefined) return undefined;
-      const parsed = SessionInitialGoalRequestV1Schema.safeParse(initialGoal);
       return parsed.success ? parsed.data : undefined;
     })();
     const normalizedEnvironmentVariables = environmentVariables && typeof environmentVariables === 'object'
@@ -917,7 +645,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
       mcpSelectionForceExcludeCount: normalizedMcpSelection?.forceExcludeServerIds.length ?? 0,
       hasResume: normalizedResume !== undefined,
       hasInitialTranscriptAfterSeq: normalizedInitialTranscriptAfterSeq !== undefined,
-      hasInitialGoal: normalizedInitialGoal !== undefined,
       codexBackendMode: normalizedCodexBackendMode,
     });
 
@@ -942,7 +669,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
       accountSettingsVersionHint: normalizedAccountSettingsVersionHint,
       initialTranscriptAfterSeq: normalizedInitialTranscriptAfterSeq,
       executionAuthorization: normalizedExecutionAuthorization,
-      initialGoal: normalizedInitialGoal,
       agentModeId: normalizedAgentModeId,
       agentModeUpdatedAt: normalizedAgentModeUpdatedAt,
       modelId: normalizedModelId,
@@ -954,7 +680,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
       windowsRemoteSessionLaunchMode,
       windowsRemoteSessionConsole,
       mcpSelection: normalizedMcpSelection,
-      ...(nativeTerminal === true ? { nativeTerminal: true } : {}),
       ...(normalizedAgentRuntimeDescriptorV1 ? { agentRuntimeDescriptorV1: normalizedAgentRuntimeDescriptorV1 } : {}),
       ...(normalizedCodexBackendMode ? { codexBackendMode: normalizedCodexBackendMode } : {}),
     });
@@ -965,8 +690,7 @@ export function registerMachineRpcHandlers(params: Readonly<{
       adaptExecution
         ? adaptExecution({
           options,
-          ...(normalizedSourceContext ? { sourceContext: normalizedSourceContext } : {}),
-          pendingFirstInputRequested: params?.type !== 'resume-session' && !normalizedSourceContext && pendingFirstInput !== undefined,
+          pendingFirstInputRequested: params?.type !== 'resume-session' && pendingFirstInput !== undefined,
         }, execute)
         : execute()
     );
@@ -975,16 +699,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
     if (params?.type === 'resume-session') {
       const { sessionId: existingSessionId } = params;
       logger.debug(`[API MACHINE] Resuming inactive session ${existingSessionId}`);
-
-      if (normalizedSourceContext) {
-        // Resume attaches to an existing Session; there is no child to seed, so
-        // accepting the recipe here would silently discard it.
-        return {
-          type: 'error',
-          errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-          errorMessage: 'sourceContext is not supported when resuming an existing session',
-        };
-      }
 
       if (!resolvedDirectory) {
         return {
@@ -1015,20 +729,11 @@ export function registerMachineRpcHandlers(params: Readonly<{
       return { type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST, errorMessage: 'Directory is required' };
     }
 
-    const baseSpawnOptions = buildBaseSpawnOptions(resolvedDirectory);
-
-    if (normalizedSourceContext) {
-      return await executePrepared({ ...baseSpawnOptions, approvedNewDirectoryCreation }, () => spawnSourceContextSeededSession({
-        sourceContext: normalizedSourceContext,
-        directory: resolvedDirectory,
-        backendTarget: normalizedBackendTarget,
-        baseSpawnOptions,
-        approvedNewDirectoryCreation,
-        spawnNonce: normalizedSpawnNonce,
-      }));
-    }
-
-    const options: SpawnSessionOptions = { ...baseSpawnOptions, sessionId, approvedNewDirectoryCreation };
+    const options: SpawnSessionOptions = {
+      ...buildBaseSpawnOptions(resolvedDirectory),
+      sessionId,
+      approvedNewDirectoryCreation,
+    };
     return await executePrepared(options, async () => {
       const rawResult = await spawnSession(options);
       const result = normalizeDaemonSpawnSessionEnvelope(rawResult) ?? rawResult;
@@ -1367,152 +1072,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
     ...(handlers.directPeerTransfer ? { directPeerTransfer: handlers.directPeerTransfer } : {}),
   });
 
-	  rpcHandlerManager.registerHandler(RPC_METHODS.SESSION_CONTINUE_WITH_REPLAY, async (raw: unknown) => {
-    const parsed = SessionContinueWithReplayRpcParamsSchema.safeParse(raw);
-    if (!parsed.success) {
-      return {
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-        errorMessage: 'Invalid params',
-      };
-    }
-
-    const {
-      directory,
-      agent,
-      approvedNewDirectoryCreation,
-      permissionMode,
-      permissionModeUpdatedAt,
-      modelId,
-      modelUpdatedAt,
-      replay,
-    } = parsed.data;
-
-    if (!isKnownAgentId(agent)) {
-      return {
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-        errorMessage: 'Unknown agent id',
-      };
-    }
-
-    const maxTextChars = parseEnvBoundedInt('PIGGERCODE_REPLAY_MAX_TEXT_CHARS', { min: 1, max: 50_000 }, null);
-
-    const credentials = await readCredentials().catch(() => null);
-    if (!credentials) {
-      return {
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.RESUME_MISSING_ENCRYPTION_KEY,
-        errorMessage: 'This daemon is not provisioned with dataKey credentials and cannot decrypt transcripts for replay.',
-      };
-    }
-
-    const replayStrategy = (replay.strategy ?? 'recent_messages') === 'summary_plus_recent' ? 'summary_plus_recent' : 'recent_messages';
-    const normalizedDirectory = normalizeSpawnSessionDirectory(directory, process.env);
-
-    const recipe = await buildReplaySeededSpawnRecipe({
-      credentials,
-      cwd: normalizedDirectory,
-      source: {
-        sourceSessionId: replay.previousSessionId,
-        forkPoint: { type: 'latest' },
-      },
-      providerHintAgentId: agent,
-      strategy: replayStrategy,
-      recentMessagesCount: replay.recentMessagesCount ?? 250,
-      ...(typeof replay.maxSeedChars === 'number' ? { maxSeedChars: replay.maxSeedChars } : {}),
-      candidateLimit: configuration.replaySeedCandidateLimit,
-      ...(typeof maxTextChars === 'number' ? { maxTextChars } : {}),
-      summaryRunner: replay.summaryRunner ?? null,
-      ...(params.deps?.runReplaySummaryForDialog
-        ? { deps: { runReplaySummaryForDialog: params.deps.runReplaySummaryForDialog } }
-        : {}),
-    });
-    if (!recipe.ok) {
-      return {
-        type: 'error',
-        errorCode: recipe.errorCode,
-        errorMessage: recipe.errorMessage,
-      };
-    }
-
-    const normalizedModelId = typeof modelId === 'string' && modelId.trim().length > 0 ? modelId : undefined;
-    const normalizedPermissionMode =
-      typeof permissionMode === 'string' && isPermissionMode(permissionMode) ? permissionMode : undefined;
-    const normalizedPermissionModeUpdatedAt =
-      normalizedPermissionMode && typeof permissionModeUpdatedAt === 'number' ? permissionModeUpdatedAt : undefined;
-    logger.debug('[API MACHINE] Continuing session with replay', {
-      directory: normalizedDirectory,
-      agent,
-      approvedNewDirectoryCreation,
-      permissionMode: normalizedPermissionMode,
-      permissionModeUpdatedAt: normalizedPermissionModeUpdatedAt,
-      modelId: normalizedModelId,
-      modelUpdatedAt: typeof modelUpdatedAt === 'number' ? modelUpdatedAt : undefined,
-      previousSessionId: replay.previousSessionId,
-      cutoffSeqInclusive: recipe.recipe.cutoffSeqInclusive,
-      strategy: replay.strategy ?? 'recent_messages',
-      recentMessagesCount: replay.recentMessagesCount ?? 250,
-    });
-
-    // This legacy ingress keeps its existing per-attempt retry identity.
-    const creationTag = `replay:${replay.previousSessionId}:${recipe.recipe.cutoffSeqInclusive}:${randomUUID()}`;
-
-    try {
-      const created = await createSpawnedSession({
-        credentials,
-        directory: normalizedDirectory,
-        backendTarget: { kind: 'builtInAgent', agentId: agent },
-        ...(typeof approvedNewDirectoryCreation === 'boolean' ? { approvedNewDirectoryCreation } : {}),
-        ...(normalizedPermissionMode ? { permissionMode: normalizedPermissionMode } : {}),
-        ...(typeof normalizedPermissionModeUpdatedAt === 'number'
-          ? { permissionModeUpdatedAt: normalizedPermissionModeUpdatedAt }
-          : {}),
-        ...(normalizedModelId ? { modelId: normalizedModelId } : {}),
-        ...(typeof modelUpdatedAt === 'number' ? { modelUpdatedAt } : {}),
-        replaySeededCreation: {
-          tag: creationTag,
-          agentId: agent,
-          metadata: recipe.recipe.metadata,
-          sourceRecipe: {
-            sourceSessionId: replay.previousSessionId,
-            cutoffSeqInclusive: recipe.recipe.cutoffSeqInclusive,
-          },
-        },
-        // This ingress runs inside the daemon; launch through the in-process
-        // spawn handler rather than self-calling the control server over HTTP.
-        directTransport: {
-          spawn: async (request) => await spawnSession({
-            directory: normalizedDirectory,
-            backendTarget: { kind: 'builtInAgent', agentId: agent },
-            approvedNewDirectoryCreation,
-            existingSessionId: request.existingSessionId,
-            permissionMode: normalizedPermissionMode,
-            permissionModeUpdatedAt: normalizedPermissionModeUpdatedAt,
-            modelId: normalizedModelId,
-            modelUpdatedAt: typeof modelUpdatedAt === 'number' ? modelUpdatedAt : undefined,
-          } satisfies SpawnSessionOptions),
-        },
-      });
-      return { type: 'success', sessionId: created.sessionId };
-    } catch (error) {
-      if (isAuthenticationError(error)) throw error;
-      const failure = readReplaySeededCreationFailure(error);
-      if (failure.stage === 'spawn') {
-        // The canonical creator already settled the orphaned row.
-        return failure.spawnResult as SpawnSessionResult;
-      }
-      logger.debug('[API MACHINE] Failed to create replay-seeded session', {
-        error: failure.errorMessage,
-      });
-      return {
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-        errorMessage: 'Failed to create a new session for replay',
-      };
-    }
-  });
-
   const executeSessionForkRpcUntracked = async (raw: unknown, signal?: AbortSignal): Promise<SessionForkRpcResult> => {
     throwIfTrackedActionAborted(signal);
     const parsed = SessionForkRpcParamsSchema.safeParse(raw);
@@ -1693,8 +1252,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
       });
     };
 
-    const maxTextChars = parseEnvBoundedInt('PIGGERCODE_REPLAY_MAX_TEXT_CHARS', { min: 1, max: 50_000 }, null);
-
     // `native` is the generic user intent the fork strategy modal sends. It
     // enables exactly the native attempts `auto` enables, in the same order.
     const genericNativeIntent = requestedStrategy === 'auto' || requestedStrategy === 'native';
@@ -1731,9 +1288,8 @@ export function registerMachineRpcHandlers(params: Readonly<{
           throwIfTrackedActionAborted(signal);
 
           // The provider-native fork already created a new vendor thread. Falling through to
-          // another strategy here would orphan that thread (and any spawned child) while silently
-          // returning a degraded replay session — surface spawn failures instead, for every
-          // requested strategy including 'auto'.
+          // another strategy here would orphan that thread (and any spawned child) — surface spawn
+          // failures instead, for every requested strategy including 'auto'.
           const resolvedSpawn = await awaitSpawnedSessionId({
             result,
             ...(resolveSpawnSessionByNonce ? { resolveSpawnSessionByNonce } : {}),
@@ -1844,7 +1400,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
 
     if (shouldAttemptAcpForkLatest) {
       // Best-effort ACP fork: only applies when the parent session can be resumed as an ACP session.
-      // If unsupported, fall back to replay fork below.
       let acpForkCommitted = false;
       try {
         const vendorSessionIdRaw = resolveVendorResumeIdFromSessionMetadata(agentRaw as any, parentMetadata) ?? '';
@@ -1890,9 +1445,9 @@ export function registerMachineRpcHandlers(params: Readonly<{
                 } satisfies SpawnSessionOptions);
                 throwIfTrackedActionAborted(signal);
 
-                // The ACP fork already created a forked vendor session; degrading to replay after a
-                // spawn failure would orphan it. Resolve pending accept-then-async spawns by nonce
-                // and surface failures for every requested strategy including 'auto'.
+                // The ACP fork already created a forked vendor session. Resolve pending
+                // accept-then-async spawns by nonce and surface failures for every requested
+                // strategy including 'auto'.
                 const resolvedSpawn = await awaitSpawnedSessionId({
                   result,
                   ...(resolveSpawnSessionByNonce ? { resolveSpawnSessionByNonce } : {}),
@@ -1978,8 +1533,8 @@ export function registerMachineRpcHandlers(params: Readonly<{
       } catch (error) {
         if (isTrackedActionAbort(error)) throw error;
         if (isAuthenticationError(error)) throw error;
-        // Once the ACP fork committed a forked vendor session, falling back to
-        // replay would orphan it — surface the failure instead.
+        // Once the ACP fork committed a forked vendor session, its failure is
+        // surfaced: a session that forked is not one without a fork of its own.
         if (requestedStrategy === 'acp_fork_latest' || acpForkCommitted) {
           return {
             ok: false,
@@ -1987,132 +1542,14 @@ export function registerMachineRpcHandlers(params: Readonly<{
             errorMessage: error instanceof Error ? error.message : 'ACP fork failed',
           };
         }
-        // Not committed: ignore and fall back to replay fork below.
       }
     }
 
-    if (requestedStrategy !== 'auto' && requestedStrategy !== 'replay') {
-      return {
-        ok: false,
-        errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-        errorMessage: 'Requested fork strategy is not supported',
-      };
-    }
-
-    const replaySummaryRunner = parsed.data.replaySummaryRunner;
-
-    const recipe = await buildReplaySeededSpawnRecipe({
-      credentials,
-      cwd: normalizedDirectory,
-      source: {
-        sourceSessionId: parentSessionId,
-        // "Latest" is resolved ONCE, by this lifecycle, and this is that
-        // answer. Leaving the retrieval to re-resolve it made the child's
-        // CONTENT and its recorded LINEAGE answer to two different reads of
-        // the same live parent: a row committed between them entered the seed
-        // while the boundary still named the admitted cutoff.
-        forkPoint: { type: 'seq', upToSeqInclusive: effectiveCutoffSeqInclusive },
-      },
-      providerHintAgentId: agentRaw,
-      // Persisted lineage keeps naming the exact fork point this lifecycle
-      // already admitted, which for a `latest` fork is not the cutoff seed
-      // retrieval resolves for itself.
-      lineageCutoffSeqInclusive: effectiveCutoffSeqInclusive,
-      requestId: forkRequestId || null,
-      strategy: replaySummaryRunner ? 'summary_plus_recent' : 'recent_messages',
-      // No count bound: the seed is bounded by CHARACTERS. Passing the page-size
-      // knob here as a message count is what capped the window at 500 turns in
-      // front of a 120k-character budget.
-      recentMessagesCount: null,
-      ...(typeof parsed.data.replayMaxSeedChars === 'number'
-        ? { maxSeedChars: parsed.data.replayMaxSeedChars }
-        : {}),
-      candidateLimit: configuration.replaySeedCandidateLimit,
-      ...(typeof maxTextChars === 'number' ? { maxTextChars } : {}),
-      summaryRunner: replaySummaryRunner ?? null,
-      ...(params.deps?.runReplaySummaryForDialog
-        ? { deps: { runReplaySummaryForDialog: params.deps.runReplaySummaryForDialog } }
-        : {}),
-      extraMetadata: {
-        ...inheritedForkMetadataOverrides,
-      },
-    });
-    throwIfTrackedActionAborted(signal);
-    if (!recipe.ok) {
-      return {
-        ok: false,
-        errorCode: recipe.errorCode,
-        errorMessage: recipe.errorMessage,
-      };
-    }
-
-    // The row tag IS the attempt identity, not a separate random one. Diverging
-    // the two meant a retry acked the first attempt's spawn by nonce while asking
-    // the server for a brand-new row under a fresh tag.
-    const creationTag = forkAttemptIdentity;
-
-    let childSessionId: string;
-    try {
-      const created = await createSpawnedSession({
-        credentials,
-        directory: normalizedDirectory,
-        backendTarget: { kind: 'builtInAgent', agentId: agentRaw },
-        approvedNewDirectoryCreation: true,
-        spawnNonce: `${baseSpawnNonce}:replay`,
-        replaySeededCreation: {
-          tag: creationTag,
-          agentId: agentRaw,
-          metadata: recipe.recipe.metadata,
-          sourceRecipe: {
-            sourceSessionId: parentSessionId,
-            cutoffSeqInclusive: effectiveCutoffSeqInclusive,
-          },
-        },
-        connectedServiceChildLaunch: connectedServiceForkLaunchContext,
-        // In-daemon ingress: launch through the in-process spawn handler and
-        // merge this ingress's own spawn options here.
-        directTransport: {
-          spawn: async (request) => await spawnSession({
-            directory: normalizedDirectory,
-            backendTarget: { kind: 'builtInAgent', agentId: agentRaw },
-            approvedNewDirectoryCreation: true,
-            spawnNonce: `${baseSpawnNonce}:replay`,
-            existingSessionId: request.existingSessionId,
-            ...inheritedForkSpawnOverrides,
-          } satisfies SpawnSessionOptions),
-        },
-        ...(signal ? { signal } : {}),
-      });
-      childSessionId = created.sessionId;
-    } catch (error) {
-      if (isTrackedActionAbort(error)) throw error;
-      if (isAuthenticationError(error)) throw error;
-      const failure = readReplaySeededCreationFailure(error);
-      if (failure.stage === 'spawn') {
-        // The canonical creator already settled the orphaned row; this ingress
-        // keeps reporting the launch envelope exactly as it always has.
-        return {
-          ok: false,
-          errorCode: (failure.spawnResponse as any)?.errorCode ?? SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-          errorMessage: (failure.spawnResponse as any)?.errorMessage ?? 'Failed to spawn fork session',
-        };
-      }
-      logger.debug('[API MACHINE] Failed to create fork session for replay', {
-        error: failure.errorMessage,
-      });
-      return {
-        ok: false,
-        errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-        errorMessage: 'Failed to create fork session',
-      };
-    }
-
-    if (childSessionId === parentSessionId) {
-      return { ok: false, errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED, errorMessage: 'Fork spawn returned parent session id' };
-    }
-
-    return { ok: true, childSessionId };
-
+    return {
+      ok: false,
+      errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
+      errorMessage: 'This session cannot be forked: its agent has no fork of its own for the conversation.',
+    };
     };
 
     if (!forkRequestId) {
@@ -2199,82 +1636,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
     logger.debug(`[API MACHINE] Stop session ${sessionId}: ${result.status}`);
     return result;
   });
-
-  // Same-Session cross-Agent continuation.
-  //
-  // Both operations live on the DAEMON machine RPC and nowhere else. The
-  // session-process registrar (`registerSessionHandlers`) cannot own them: the
-  // transition stops the very runtime that would be handling the call, and
-  // inspection must answer for an inactive Session that has no runtime at all.
-  // Registering them in both places would create two decision-makers for one
-  // operation, one of which cannot survive its own effect.
-  rpcHandlerManager.registerHandler(RPC_METHODS.SESSION_AGENT_TRANSITION, async (raw: unknown) => {
-    // Both rejections here happen BEFORE the coordinator is dispatched, so
-    // nothing addressed the Session. They are built through the single arm
-    // owner rather than as literals, so this handler cannot drift into naming
-    // an arm the coordinator's effect stages forbid.
-    const parsed = SessionAgentTransitionRequestV1Schema.safeParse(raw);
-    if (!parsed.success) {
-      return rejectUndispatchedSessionAgentTransition('unsupported_operation');
-    }
-    const credentials = await readCredentials().catch(() => null);
-    if (!credentials) {
-      return rejectUndispatchedSessionAgentTransition('forbidden');
-    }
-    return await runSessionAgentTransition({ credentials, request: parsed.data });
-  });
-
-  rpcHandlerManager.registerHandler(RPC_METHODS.SESSION_CONTINUATION_INSPECT, async (raw: unknown) => {
-    const parsed = SessionContinuationInspectionRequestV1Schema.safeParse(raw);
-    if (!parsed.success) {
-      return { type: 'unavailable', reason: 'operation_unavailable' };
-    }
-    const credentials = await readCredentials().catch(() => null);
-    if (!credentials) {
-      return { type: 'unavailable', reason: 'unsupported_session' };
-    }
-    return await inspectSessionContinuation({ credentials, request: parsed.data });
-  });
-
-  const inspectContinuationBatch = async (raw: unknown) => {
-    const parsed = SessionContinuationInspectionBatchRequestV1Schema.safeParse(raw);
-    if (!parsed.success) {
-      return SessionContinuationInspectionBatchResultV1Schema.parse({ v: 1, inspections: [] });
-    }
-    const credentials = await readCredentials().catch(() => null);
-    if (!credentials) {
-      return SessionContinuationInspectionBatchResultV1Schema.parse({
-        v: 1,
-        inspections: parsed.data.selections.map(() => ({
-          type: 'unavailable',
-          reason: 'unsupported_session',
-        })),
-      });
-    }
-    return SessionContinuationInspectionBatchResultV1Schema.parse(
-      await inspectSessionContinuations({ credentials, request: parsed.data }),
-    );
-  };
-  rpcHandlerManager.registerHandler(RPC_METHODS.SESSION_CONTINUATION_INSPECT_BATCH, inspectContinuationBatch);
-
-  rpcHandlerManager.registerHandler(
-    RPC_METHODS.SESSION_AGENT_TRANSITION_BRIEF_PREVIEW,
-    async (raw: unknown) => {
-      const parsed = SessionAgentTransitionBriefPreviewRequestV1Schema.safeParse(raw);
-      if (!parsed.success) {
-        return { type: 'unavailable', reason: 'unsupported_session' };
-      }
-      const credentials = await readCredentials().catch(() => null);
-      // A process with no credentials cannot read the Session at all, which is
-      // the same standing as a Session this machine cannot address. It is
-      // deliberately NOT `empty`: reporting "nothing was carried over" because
-      // we could not look is the one answer this surface must never give.
-      if (!credentials) {
-        return { type: 'unavailable', reason: 'unsupported_session' };
-      }
-      return await previewSessionAgentTransitionBrief({ credentials, request: parsed.data });
-    },
-  );
 
   // Register stop daemon handler
   rpcHandlerManager.registerHandler(RPC_METHODS.STOP_DAEMON, () => {

@@ -25,6 +25,9 @@ import { applyStackSessionPriority } from '@/utils/process/applyStackSessionPrio
 import { fail } from '@piggercode/cli-common/output';
 
 async function main() {
+  // The service starts sessions with node's --no-deprecation, which also makes this property read-only. The compiled
+  // program has no such flags: what a library's use of an old Node function prints would stand in the user's window.
+  if (!process.noDeprecation) process.noDeprecation = true;
   applyStackSessionPriority();
   // Best-effort Windows console hardening for Unicode output (workaround for upstream reports of mojibake when
   // launching via npm-generated wrappers). Opt-out via PIGGERCODE_WINDOWS_UTF8_CODEPAGE=0.

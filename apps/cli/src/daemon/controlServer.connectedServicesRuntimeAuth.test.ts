@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { SPAWN_SESSION_ERROR_CODES } from '@piggercode/protocol';
 
 import { logger } from '@/ui/logger';
-import { createTempDir, removeTempDir } from '@/testkit/fs/tempDir';
 import { deriveConnectedServiceBrokerRefreshToken } from './connectedServices/broker/brokerRefreshCapabilityToken';
 import {
   resetBrokerBridgeEffectiveSelectionsForTests,
@@ -20,11 +19,6 @@ import {
   RuntimeAuthRecoveryScheduler,
   type RuntimeAuthRecoveryDiagnostic,
 } from './connectedServices/runtimeAuth/RuntimeAuthRecoveryScheduler';
-import {
-  reportConnectedServiceRuntimeAuthFailureToDaemon,
-  resetConnectedServiceRuntimeAuthFailureReportDedupeForTests,
-} from './connectedServices/runtimeAuth/reportConnectedServiceRuntimeAuthFailureToDaemon';
-import { readRuntimeAuthFailureReportOutboxItems } from './connectedServices/runtimeAuth/reportOutbox/runtimeAuthFailureReportOutbox';
 import type { ConnectedServiceRuntimeFailureClassification } from './connectedServices/runtimeAuth/types';
 import { authorizeConnectedServiceRuntimeAuthFailureSource } from './connectedServices/runtimeAuth/handleConnectedServiceRuntimeAuthFailureForSession';
 import { resolveCurrentCodexRuntimeAuthFailureSource } from './connectedServices/runtimeAuth/resolveCurrentCodexRuntimeAuthFailureSource';
@@ -195,8 +189,6 @@ describe('createDaemonControlApp connected-service runtime auth handling', () =>
   });
 
   it('accepts and retires an exact old-target report after the registered runtime adopted a newer generation', async () => {
-    resetConnectedServiceRuntimeAuthFailureReportDedupeForTests();
-    const outboxDir = await createTempDir('happier-runtime-auth-post-apply-superseded-');
     const beginClassifiedFailure = vi.fn();
     const handleConnectedServiceRuntimeAuthFailure = vi.fn(async () => ({
       status: 'recovery_superseded' as const,
@@ -264,38 +256,31 @@ describe('createDaemonControlApp connected-service runtime auth handling', () =>
     });
 
     try {
-      const report = await reportConnectedServiceRuntimeAuthFailureToDaemon({
-        sessionId: tracked.happySessionId,
-        switchesThisTurn: 0,
-        classification: {
-          kind: 'auth_expired',
-          serviceId: 'openai-codex',
-          profileId: 'edison',
-          groupId: 'main',
-          groupGeneration: 1224,
-          credentialRevision: 'csr_aaaaaaaaaaaaaaaaaaaaaa',
-          resetsAtMs: null,
-          planType: null,
-          rateLimits: null,
-          source: 'structured_provider_error',
+      const response = await app.inject({
+        method: 'POST',
+        url: '/connected-service-runtime-auth/failure',
+        headers: { 'x-happier-daemon-token': 'token' },
+        payload: {
+          reportId: 'runtime-auth-report:post-apply-superseded',
+          sessionId: tracked.happySessionId,
+          switchesThisTurn: 0,
+          classification: {
+            kind: 'auth_expired',
+            serviceId: 'openai-codex',
+            profileId: 'edison',
+            groupId: 'main',
+            groupGeneration: 1224,
+            credentialRevision: 'csr_aaaaaaaaaaaaaaaaaaaaaa',
+            resetsAtMs: null,
+            planType: null,
+            rateLimits: null,
+            source: 'structured_provider_error',
+          },
         },
-        notify: async (body) => {
-          const response = await app.inject({
-            method: 'POST',
-            url: '/connected-service-runtime-auth/failure',
-            headers: { 'x-happier-daemon-token': 'token' },
-            payload: body,
-          });
-          expect(response.statusCode).toBe(200);
-          return response.json();
-        },
-        logger: { debug: vi.fn() },
-        reportOutboxDir: outboxDir,
-        nowMs: () => 1_700_000_000_000,
-        createReportId: () => 'runtime-auth-report:post-apply-superseded',
       });
 
-      expect(report.report).toEqual({
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
         ok: true,
         result: {
           status: 'recovery_superseded',
@@ -315,10 +300,8 @@ describe('createDaemonControlApp connected-service runtime auth handling', () =>
           reason: 'source_tuple_mismatch',
         }),
       }));
-      await expect(readRuntimeAuthFailureReportOutboxItems({ outboxDir })).resolves.toHaveLength(0);
     } finally {
       await app.close();
-      await removeTempDir(outboxDir);
     }
   });
 
@@ -386,84 +369,6 @@ describe('createDaemonControlApp connected-service runtime auth handling', () =>
       expect(handleConnectedServiceRuntimeAuthFailure).not.toHaveBeenCalled();
     } finally {
       await app.close();
-    }
-  });
-
-  it('retains an exact report in the bounded outbox while the current binding is unavailable', async () => {
-    resetConnectedServiceRuntimeAuthFailureReportDedupeForTests();
-    const outboxDir = await createTempDir('happier-runtime-auth-source-binding-unavailable-');
-    const tracked = {
-      startedBy: 'daemon' as const,
-      happySessionId: 'sess_binding_unavailable',
-      pid: 123,
-      spawnOptions: { directory: '/tmp/project' },
-    };
-    const handleConnectedServiceRuntimeAuthFailure = vi.fn();
-    const app = createDaemonControlApp({
-      getChildren: () => [tracked],
-      machineId: 'machine',
-      stopSession: async () => ({ status: 'not_found' as const }),
-      spawnSession: async () => ({
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-        errorMessage: 'unused',
-      }),
-      requestShutdown: () => {},
-      onHappySessionWebhook: () => {},
-      controlToken: 'token',
-      authorizeConnectedServiceRuntimeAuthFailure: async ({ sessionId, classification }) =>
-        await authorizeConnectedServiceRuntimeAuthFailureSource({
-          getChildren: () => [tracked],
-          sessionId,
-          classification,
-          resolveRegisteredRuntimeAuthFailureSource: () => null,
-        }),
-      handleConnectedServiceRuntimeAuthFailure,
-    });
-
-    try {
-      await expect(reportConnectedServiceRuntimeAuthFailureToDaemon({
-        sessionId: tracked.happySessionId,
-        switchesThisTurn: 0,
-        classification: {
-          kind: 'usage_limit',
-          serviceId: 'openai-codex',
-          profileId: 'primary',
-          groupId: 'main',
-          groupGeneration: 7,
-          credentialRevision: 'csr_abcdefghijklmnopqrstuv',
-          resetsAtMs: null,
-          planType: null,
-          rateLimits: null,
-          source: 'structured_provider_error',
-          recoveryAction: { kind: 'quota_recovery_required' },
-        },
-        notify: async (body) => {
-          const response = await app.inject({
-            method: 'POST',
-            url: '/connected-service-runtime-auth/failure',
-            headers: { 'x-happier-daemon-token': 'token' },
-            payload: body,
-          });
-          expect(response.statusCode).toBe(503);
-          return response.json();
-        },
-        logger: { debug: vi.fn() },
-        reportOutboxDir: outboxDir,
-        nowMs: () => 1_700_000_000_000,
-      })).resolves.toMatchObject({
-        handled: false,
-        report: {
-          ok: false,
-          errorCode: 'connected_service_runtime_auth_recovery_intake_failed',
-        },
-      });
-
-      expect(handleConnectedServiceRuntimeAuthFailure).not.toHaveBeenCalled();
-      await expect(readRuntimeAuthFailureReportOutboxItems({ outboxDir })).resolves.toHaveLength(1);
-    } finally {
-      await app.close();
-      await removeTempDir(outboxDir);
     }
   });
 
@@ -4183,97 +4088,6 @@ describe('startDaemonControlServer connected-service runtime wiring', () => {
       expect(handleConnectedServiceRuntimeAuthFailure).not.toHaveBeenCalled();
     } finally {
       await app.close();
-    }
-  });
-
-  it('preserves shutdown deferrals in the session-side runtime-auth report outbox', async () => {
-    resetConnectedServiceRuntimeAuthFailureReportDedupeForTests();
-    const outboxDir = await createTempDir('happier-runtime-auth-control-shutdown-deferral-');
-    const beginClassifiedFailure = vi.fn(async () => ({ status: 'scheduled', retryable: true }));
-    const handleConnectedServiceRuntimeAuthFailure = vi.fn(async () => ({
-      status: 'switch_attempted',
-      result: { status: 'switched', activeProfileId: 'backup', generation: 2 },
-    }));
-    const runtimeAuthRecoveryScheduler = {
-      beginClassifiedFailure,
-    } as unknown as NonNullable<Parameters<typeof createDaemonControlApp>[0]['runtimeAuthRecoveryScheduler']>;
-    const app = createDaemonControlApp({
-      getChildren: () => [],
-      machineId: 'machine',
-      stopSession: async () => ({ status: 'not_found' as const }),
-      spawnSession: async () => ({
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
-        errorMessage: 'unused',
-      }),
-      requestShutdown: () => {},
-      onHappySessionWebhook: () => {},
-      controlToken: 'token',
-      handleConnectedServiceRuntimeAuthFailure,
-      runtimeAuthRecoveryScheduler,
-      isShuttingDown: () => true,
-    });
-
-    try {
-      const classification = {
-        kind: 'usage_limit',
-        serviceId: 'openai-codex',
-        profileId: 'primary',
-        groupId: 'main',
-        resetsAtMs: null,
-        providerLimitId: 'refresh-token-secret',
-        planType: null,
-        rateLimits: null,
-        source: 'structured_provider_error',
-        accessToken: 'secret-access-token',
-      };
-      await expect(reportConnectedServiceRuntimeAuthFailureToDaemon({
-        sessionId: 'sess_shutdown_route_report',
-        switchesThisTurn: 0,
-        classification,
-        notify: async (body) => {
-          const response = await app.inject({
-            method: 'POST',
-            url: '/connected-service-runtime-auth/failure',
-            headers: { 'x-happier-daemon-token': 'token' },
-            payload: body,
-          });
-          expect(response.statusCode).toBe(200);
-          return response.json();
-        },
-        logger: { debug: vi.fn() },
-        reportOutboxDir: outboxDir,
-        nowMs: () => 1_700_000_000_000,
-      })).resolves.toMatchObject({
-        handled: false,
-        report: {
-          ok: true,
-          result: {
-            status: 'daemon_lifecycle_unavailable',
-            reason: 'recovery_deferred_shutdown',
-          },
-        },
-      });
-
-      expect(beginClassifiedFailure).not.toHaveBeenCalled();
-      expect(handleConnectedServiceRuntimeAuthFailure).not.toHaveBeenCalled();
-      const items = await readRuntimeAuthFailureReportOutboxItems({ outboxDir });
-      expect(items).toHaveLength(1);
-      expect(items[0]).toMatchObject({
-        sessionId: 'sess_shutdown_route_report',
-        classification: expect.objectContaining({
-          kind: 'usage_limit',
-          serviceId: 'openai-codex',
-          profileId: 'primary',
-          groupId: 'main',
-          providerLimitId: null,
-        }),
-      });
-      expect(JSON.stringify(items[0])).not.toContain('secret-access-token');
-      expect(JSON.stringify(items[0])).not.toContain('refresh-token-secret');
-    } finally {
-      await app.close();
-      await removeTempDir(outboxDir);
     }
   });
 });

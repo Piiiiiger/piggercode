@@ -21,8 +21,8 @@ export {
 /**
  * Single owner of "which Claude models can this account run".
  *
- * Both the new-session preflight probe and the in-session `sessionModelsV1` publisher read from
- * here, so the two surfaces cannot disagree about which models exist or which effort tiers they
+ * Both the new-session preflight probe and the start of a terminal (`resolveClaudeReportedEffortLevels`)
+ * read from here, so the two cannot disagree about which models exist or which effort tiers they
  * support. The result is cached per account binding + endpoint so a session start does not pay a
  * network round trip.
  */
@@ -91,8 +91,8 @@ const catalogCache = new Map<string, CatalogCacheEntry>();
 /**
  * Resolutions currently in flight, keyed the same as the cache.
  *
- * The preflight probe and the `sessionModelsV1` publisher both resolve at session start; without
- * this they miss the cache in parallel and each issue their own fetch for the same account.
+ * The model list the app asks for and the start of a terminal (`resolveClaudeReportedEffortLevels`)
+ * can resolve at the same time; without this both would miss the cache and fetch for the same account.
  */
 const inFlightCatalogResolutions = new Map<string, Promise<ClaudeModelCatalogResolution>>();
 

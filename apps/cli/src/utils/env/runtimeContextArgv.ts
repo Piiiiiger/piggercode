@@ -39,7 +39,10 @@ function decodeRuntimeContext(value: string | undefined): RuntimeContextEnv {
   return context;
 }
 
-/** A command prefix only: identically named provider arguments remain provider-owned. */
+/**
+ * A command prefix only: identically named provider arguments remain provider-owned. Versions before
+ * this one wrote it into the command with which Herdr reopens a session (`piggercode … resume <id>`).
+ */
 export function parseRuntimeContextPrefixArgs(argv: readonly string[]): Readonly<{
   args: string[];
   context: RuntimeContextEnv | null;
@@ -47,13 +50,6 @@ export function parseRuntimeContextPrefixArgs(argv: readonly string[]): Readonly
   if (argv[0] !== RUNTIME_CONTEXT_FLAG) return { args: [...argv], context: null };
   const context = decodeRuntimeContext(argv[1]);
   return { args: [...argv.slice(2)], context };
-}
-
-export function createRuntimeContextPrefixArgs(context: Readonly<Record<string, string>>): string[] {
-  const payload = Buffer.from(JSON.stringify(context), 'utf8').toString('base64url');
-  // The same boundary validates producers and consumers; arbitrary environment replay is forbidden.
-  decodeRuntimeContext(payload);
-  return [RUNTIME_CONTEXT_FLAG, payload];
 }
 
 export function applyRuntimeContextPrefixEnv(argv: readonly string[], env: NodeJS.ProcessEnv): void {

@@ -43,8 +43,6 @@ describe('session special command payload steerability', () => {
 
   it.each([
     'apps/ui/sources/sync/domains/session/control/submitMode.ts',
-    'apps/cli/src/agent/runtime/permission/bindPermissionModeQueue.ts',
-    'apps/cli/src/backends/codex/runCodex.ts',
   ])('keeps %s on the shared payload classifier without a local command set', (relativePath) => {
     const source = readFileSync(resolve(REPO_ROOT, relativePath), 'utf8');
 
@@ -53,14 +51,6 @@ describe('session special command payload steerability', () => {
     expect(source).not.toContain("'/compact'");
     expect(source).not.toContain('"/clear"');
     expect(source).not.toContain('"/compact"');
-  });
-
-  it('keeps the Claude arbiter steer gate on the shared payload classifier', () => {
-    const source = readFileSync(resolve(REPO_ROOT, 'apps/cli/src/backends/claude/unifiedTerminal/createClaudeUnifiedInputArbiter.ts'), 'utf8');
-
-    expect(source).toContain('isNonSteerablePromptPayload');
-    expect(source).not.toContain("startsWith('/')");
-    expect(source).not.toContain('startsWith("/")');
   });
 
   it('keeps the CLI parser as a protocol re-export instead of a second command parser', () => {

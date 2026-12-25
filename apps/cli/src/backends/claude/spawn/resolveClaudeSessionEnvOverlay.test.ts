@@ -33,13 +33,11 @@ describe('resolveClaudeSessionEnvOverlay', () => {
 
   it('keeps the other overlay values', () => {
     expect(resolveClaudeSessionEnvOverlay({
-      claudeCodeExperimentalAgentTeamsEnabled: true,
       claudeCodeIncludeInNativeHistory: true,
       cwd: '/home/me/code',
       baseEnv: {},
       inSharedFolder,
     })).toEqual({
-      CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1',
       CLAUDE_CODE_ENTRYPOINT: 'piggercode',
       [CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS_ENV_VAR]: '1',
     });

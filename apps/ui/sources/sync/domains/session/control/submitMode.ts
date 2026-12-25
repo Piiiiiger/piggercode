@@ -31,8 +31,8 @@ export type SessionMessageDirectBypassReason =
 
 /**
  * Why this specific payload cannot be steered into the active turn (lane P, O-design §2.2).
- * Computed UI-locally and synchronously — it mirrors the CLI's `bindPermissionModeQueue` steer
- * gate (mode change attached, or a `/clear`//`/compact` special command).
+ * Computed UI-locally and synchronously — it mirrors the steer gate of the chat sessions of CLI
+ * versions up to 0.3.83 (mode change attached, or a `/clear`//`/compact` special command).
  */
 export type NonSteerablePayloadReason =
     | 'mode_change_refused'
@@ -165,8 +165,8 @@ function estimateActiveTurnStartMs(session: Session | null): number | null {
 }
 
 /**
- * UI-local payload steerability check (lane P, O-design §2.2): mirrors the CLI steer gate in
- * `bindPermissionModeQueue` exactly — a message that changes the permission mode or carries a
+ * UI-local payload steerability check (lane P, O-design §2.2): mirrors the steer gate of the chat
+ * sessions of CLI versions up to 0.3.83 exactly — a message that changes the permission mode or carries a
  * special command (`/clear`, `/compact …`) is never steerable into the active turn.
  *
  * Mode-change detection compares the locally selected mode (attached to outgoing message meta by

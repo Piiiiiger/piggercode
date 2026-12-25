@@ -20,8 +20,7 @@ import {
     type CanUseToolControlResponse,
     type ControlCancelRequest,
     type PermissionResult,
-    AbortError,
-    ClaudeNativeProviderExitUnverifiedError
+    AbortError
 } from './types'
 import { getDefaultClaudeCodePath, getCleanEnv, logDebug, streamToStdin } from './utils'
 import type { Writable } from 'node:stream'
@@ -35,8 +34,6 @@ import { resolveExistingManagedJavaScriptRuntimeCommand } from '@piggercode/cli-
 import { killProcessTree } from '@/agent/runtime/process/killProcessTree'
 import { logClaudeRuntimeAuthEnvDiagnostic } from '@/backends/claude/spawn/logClaudeRuntimeAuthEnvDiagnostic'
 import { readNonBlankOpaqueIdentifier } from '@/utils/opaqueIdentifiers'
-import { resolveCliRuntimeAssetPath } from '@/runtime/assets/resolveCliRuntimeAssetPath'
-import { isNativeProcessExited, isProviderInLauncher } from '../../../../scripts/native_process_exit.cjs'
 
 /**
  * Query class manages Claude Code process interaction
@@ -47,23 +44,15 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
     private sdkMessages: AsyncIterableIterator<SDKMessage>
     private inputStream = new Stream<SDKMessage>()
     private canCallTool?: CanCallToolCallback
-    /**
-     * Optional callback fired for every non-control message as soon as it's read from stdout.
-     * This is invoked before enqueuing into the iterator stream so callers can forward messages
-     * even when the AsyncIterable consumer is blocked.
-     */
-    onMessageReceived?: (message: SDKMessage) => void
 
     constructor(
         private childStdin: Writable | null,
         private childStdout: NodeJS.ReadableStream,
         private processExitPromise: Promise<void>,
         canCallTool?: CanCallToolCallback,
-        onMessageReceived?: (message: SDKMessage) => void,
         private disposeProcess?: () => Promise<void>,
     ) {
         this.canCallTool = canCallTool
-        this.onMessageReceived = onMessageReceived
         this.readMessages()
         this.sdkMessages = this.readSdkMessages()
     }
@@ -128,11 +117,6 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
                             continue
                         }
 
-                        try {
-                            this.onMessageReceived?.(message)
-                        } catch (e) {
-                            logDebug(`onMessageReceived callback error: ${e}`)
-                        }
                         this.inputStream.enqueue(message)
                     } catch (e) {
                         const trimmed = line.trim()
@@ -297,34 +281,19 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
 export function query(config: {
     prompt: QueryPrompt
     options?: QueryOptions
-    onMessageReceived?: (message: SDKMessage) => void
-    /** Fires after actual child exit and private IPC drainage, never a spawn/transport error. */
-    onProcessExited?: (evidence: Readonly<{
-        signal: NodeJS.Signals | null
-        processTreeStopped: boolean
-        nativeExited: boolean
-    }>) => void | Promise<void>
 }): Query {
 	    const {
 	        prompt,
 	        options: {
-	            appendSystemPrompt,
-	            customSystemPrompt,
 	            cwd,
 	            executable = resolveJavaScriptRuntimeExecutable({
                 isBunRuntime: typeof process.versions.bun === 'string',
               }),
-	            executableArgs = [],
-	            maxTurns,
 	            pathToClaudeCodeExecutable = getDefaultClaudeCodePath(),
 	            permissionMode = 'default',
 	            forcePermissionMode = false,
-	            continue: continueConversation,
 	            resume,
 	            model,
-	            fallbackModel,
-	            strictMcpConfig,
-	            includeHookEvents,
 	            canCallTool,
 	            settingsPath,
 	            extraArgs,
@@ -338,9 +307,6 @@ export function query(config: {
     // Build command arguments
     const args = ['--output-format', 'stream-json', '--verbose']
 
-    if (customSystemPrompt) args.push('--system-prompt', customSystemPrompt)
-    if (appendSystemPrompt) args.push('--append-system-prompt', appendSystemPrompt)
-    if (maxTurns) args.push('--max-turns', maxTurns.toString())
     if (model) args.push('--model', model)
     if (canCallTool) {
         if (typeof prompt === 'string') {
@@ -348,10 +314,7 @@ export function query(config: {
         }
         args.push('--permission-prompt-tool', 'stdio')
     }
-	    if (continueConversation) args.push('--continue')
 	    if (resume) args.push('--resume', resume)
-	    if (strictMcpConfig) args.push('--strict-mcp-config')
-	    if (includeHookEvents) args.push('--include-hook-events')
 	    // Omit `--permission-mode default` so the Claude CLI honors the user's
 	    // `permissions.defaultMode` from `.claude/settings.json` (user/project/local).
 	    // Any non-'default' mode still wins, overriding settings.json as before.
@@ -359,13 +322,6 @@ export function query(config: {
 	        args.push('--permission-mode', permissionMode)
 	    }
 	    if (settingsPath) args.push('--settings', settingsPath)
-
-	    if (fallbackModel) {
-        if (model && fallbackModel === model) {
-            throw new Error('Fallback model cannot be the same as the main model. Please specify a different model for fallbackModel option.')
-        }
-        args.push('--fallback-model', fallbackModel)
-	    }
 
 	    if (Array.isArray(extraArgs) && extraArgs.length > 0) {
 	        // Forward raw args before the prompt/positional payload is appended.
@@ -385,7 +341,6 @@ export function query(config: {
     // - If it's a full path to binary → spawn(path, args)
     const isJsFile = pathToClaudeCodeExecutable.endsWith('.js') || pathToClaudeCodeExecutable.endsWith('.cjs')
     const isCommandOnly = pathToClaudeCodeExecutable === 'claude'
-    const isFirstPartyWrapper = pathToClaudeCodeExecutable === resolveCliRuntimeAssetPath('scripts', 'claude_remote_launcher.cjs')
     const isBunRuntime = typeof process.versions.bun === 'string'
     const resolvedExecutable =
       executable === 'node'
@@ -406,7 +361,7 @@ export function query(config: {
 
     const spawnCommand = isJsFile ? resolvedExecutable! : pathToClaudeCodeExecutable
     const spawnArgs = isJsFile
-        ? [...executableArgs, pathToClaudeCodeExecutable, ...args]
+        ? [pathToClaudeCodeExecutable, ...args]
         : args
 
     // Spawn Claude Code process
@@ -430,7 +385,7 @@ export function query(config: {
 
     const child = spawn(invocation.command, invocation.args, {
         cwd,
-        stdio: isFirstPartyWrapper ? ['pipe', 'pipe', 'pipe', 'ipc'] : ['pipe', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'],
         signal: config.options?.abort,
         env: spawnEnv,
         windowsHide: true,
@@ -438,15 +393,6 @@ export function query(config: {
         ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     }) as ChildProcessWithoutNullStreams
     const managedChild = createManagedChildProcess(child)
-    let nativeExited = false
-    let providerInLauncher = false
-    child.on('message', (message: unknown) => {
-        if (isNativeProcessExited(message)) nativeExited = true
-        if (isFirstPartyWrapper && isProviderInLauncher(message)) providerInLauncher = true
-    })
-    const processChannelClosedPromise = isFirstPartyWrapper && child.connected
-        ? new Promise<void>((resolve) => { child.once('disconnect', resolve) })
-        : Promise.resolve()
 
     // Handle stdin
     let childStdin: Writable | null = null
@@ -524,38 +470,12 @@ export function query(config: {
     process.on('SIGINT', cleanupOnSigint)
     process.on('exit', cleanupOnExit)
 
-    let processExitObservationError: Error | null = null
     const processClosedPromise = new Promise<void>((resolve) => {
         child.once('close', resolve)
-    })
-    // A native descendant can keep inherited pipes open after its wrapper exits. Observe
-    // ownership at exit, independently of stream drainage, so unverified death can fail closed.
-    const processExitObservationPromise = managedChild.waitForTermination().then(async (event) => {
-        if (event.type === 'spawn_error') return
-        await processChannelClosedPromise
-        // An actual exit of a launcher that imported the provider is the provider's physical exit.
-        if (event.type === 'exited' || event.type === 'signaled') nativeExited ||= providerInLauncher
-        const processTreeStopped = cleanupPromise
-            ? await cleanupPromise.then((result) => result.rootObservedAlive, () => false)
-            : false
-        // Proven normal/tree exits still drain buffered messages before retiring activity.
-        // Only an unverified abrupt exit must surface before inherited pipes close.
-        if ((event.type === 'exited' && !isFirstPartyWrapper) || nativeExited || processTreeStopped) await processClosedPromise
-        try {
-            await config.onProcessExited?.({ signal: event.type === 'signaled' ? event.signal : null, processTreeStopped, nativeExited })
-        } catch (error) {
-            processExitObservationError = error instanceof Error ? error : new Error(String(error))
-            if (!(error instanceof ClaudeNativeProviderExitUnverifiedError)) {
-                logger.debug('[claude-sdk-query] Provider process-exit observation failed', error)
-            }
-            query.setError(processExitObservationError)
-        }
     })
 
     // Handle process exit
     const processExitPromise = managedChild.waitForTermination().then(async (event) => {
-        await processExitObservationPromise
-        if (processExitObservationError) return
         await processClosedPromise
         if (config.options?.abort?.aborted) {
             query.setError(new AbortError('Claude Code process aborted by user'))
@@ -581,17 +501,8 @@ export function query(config: {
     })
 
     // Create query instance
-    const query = new Query(childStdin, child.stdout, processExitPromise, canCallTool, config.onMessageReceived, async () => {
-        try {
-            await cleanup()
-        } catch (error) {
-            if (processExitObservationError) {
-                throw new AggregateError([processExitObservationError, error], 'Claude process exit was unverified and cleanup failed', { cause: processExitObservationError })
-            }
-            throw error
-        }
-        await processExitObservationPromise
-        if (processExitObservationError) throw processExitObservationError
+    const query = new Query(childStdin, child.stdout, processExitPromise, canCallTool, async () => {
+        await cleanup()
         await processClosedPromise
     })
 

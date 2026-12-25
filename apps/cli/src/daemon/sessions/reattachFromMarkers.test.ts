@@ -160,12 +160,9 @@ describe('reattachTrackedSessionsFromMarkers', () => {
         resume: `claude-thread-${index}`,
       },
     })) satisfies DaemonSessionMarker[];
-    const evaluateLiveness = vi.fn(async () => ({ paneAlive: true, observedAt: 1 }));
+    const evaluateLiveness = vi.fn(async () => 'alive' as const);
     const adapter: TerminalHostAdapter = {
       kind: 'zellij',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
       evaluateLiveness,
       dispose: vi.fn(),
     };
@@ -229,10 +226,7 @@ describe('reattachTrackedSessionsFromMarkers', () => {
     };
     const adapter: TerminalHostAdapter = {
       kind: 'tmux',
-      createOrAttachHost: vi.fn(async () => handle),
-      injectUserPrompt: vi.fn(async () => ({ status: 'injected', at: 1, bytesWritten: 1 } as const)),
-      interruptTurn: vi.fn(async () => {}),
-      evaluateLiveness: vi.fn(async () => ({ paneAlive: true, observedAt: 1 })),
+      evaluateLiveness: vi.fn(async () => 'alive' as const),
       dispose: vi.fn(async () => {}),
     };
     vi.mocked(listSessionMarkers).mockResolvedValue([marker]);
@@ -364,10 +358,7 @@ describe('reattachTrackedSessionsFromMarkers', () => {
     } satisfies DaemonSessionMarker;
     const adapter: TerminalHostAdapter = {
       kind: 'tmux',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
-      evaluateLiveness: vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 1 })),
+      evaluateLiveness: vi.fn(async () => 'dead' as const),
       dispose: vi.fn(async () => {}),
     };
 
@@ -914,13 +905,10 @@ describe('reattachTrackedSessionsFromMarkers', () => {
     } satisfies DaemonSessionMarker;
     const adapter: TerminalHostAdapter = {
       kind: 'tmux',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
       evaluateLiveness: vi
         .fn()
-        .mockResolvedValueOnce({ paneAlive: false, probeInconclusive: true, observedAt: 1 })
-        .mockResolvedValueOnce({ paneAlive: true, observedAt: 2 }),
+        .mockResolvedValueOnce('inconclusive')
+        .mockResolvedValueOnce('alive'),
       dispose: vi.fn(),
     };
 
@@ -971,9 +959,6 @@ describe('reattachTrackedSessionsFromMarkers', () => {
     } satisfies DaemonSessionMarker;
     const adapter: TerminalHostAdapter = {
       kind: 'zellij',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
       evaluateLiveness: vi.fn(async () => {
         throw new Error('zellij list-panes timed out');
       }),

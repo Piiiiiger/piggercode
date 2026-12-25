@@ -4,7 +4,6 @@ import {
   buildClaudeEffortCliArgs,
   resolveClaudeDefaultEffortForModel,
   resolveClaudeUltracodeLaunchSetting,
-  resolveModeEffortLevelsForModel,
 } from './claudeEffort';
 
 describe('buildClaudeEffortCliArgs', () => {
@@ -139,19 +138,6 @@ describe('resolveClaudeUltracodeLaunchSetting', () => {
       ultracode: true,
       supportedLevels: ['low', 'medium', 'high'],
     })).toBeNull();
-  });
-});
-
-describe('resolveModeEffortLevelsForModel', () => {
-  it('only supplies tiers when they belong to the model being launched', () => {
-    const mode = { modelEffortLevels: ['low', 'xhigh'], modelEffortLevelsModelId: 'claude-opus-9' };
-
-    expect(resolveModeEffortLevelsForModel(mode, 'claude-opus-9')).toEqual(['low', 'xhigh']);
-    // A launch-time override (e.g. `--model` inside claudeArgs) must not reuse another model's
-    // tiers as evidence.
-    expect(resolveModeEffortLevelsForModel(mode, 'claude-opus-8')).toBeUndefined();
-    expect(resolveModeEffortLevelsForModel(mode, '')).toBeUndefined();
-    expect(resolveModeEffortLevelsForModel({ modelEffortLevels: ['low'] }, 'claude-opus-9')).toBeUndefined();
   });
 });
 

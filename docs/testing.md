@@ -14,7 +14,7 @@ Canonical lanes:
 - `yarn test:e2e:core:fast` — default local core e2e loop.
 - `yarn test:e2e:core:slow` — long orchestration core e2e.
 - `yarn test:e2e:ui` — Playwright UI/browser e2e exercising real UI + server + CLI/daemon flows.
-- `yarn test:providers` — provider contracts; opt-in/flag-driven.
+- `yarn test:providers` — tests of the test kit, recorded agent screens, and opt-in probes of the installed Claude CLI.
 - `yarn test:db-contract:docker` — server DB contract via Docker.
 
 Use the smallest relevant subset during RED/GREEN loops. Before handoff, run the touched package typecheck/build-enforcing lane and at least one broader relevant lane when shared contracts are touched.

@@ -75,145 +75,6 @@ describe('zellij actions', () => {
     vi.useRealTimers();
   });
 
-  it('pastes text with pane id as one zellij action without shell interpolation', async () => {
-    const { pasteText } = await import('./actions');
-    await pasteText({
-      zellijBinary: '/tools/zellij',
-      paneId: 'terminal_1',
-      text: 'hello $(rm -rf /)\nsecond line',
-      env: { ZELLIJ_SOCKET_DIR: '/tmp/zellij sock' },
-    });
-
-    expect(spawnMock).toHaveBeenCalledWith(
-      '/tools/zellij',
-      ['action', 'paste', '--pane-id', 'terminal_1', 'hello $(rm -rf /)\nsecond line'],
-      expect.objectContaining({ shell: false }),
-    );
-    const options = spawnMock.mock.calls[0]?.[2] as SpawnOptions | undefined;
-    expect(options?.env).toMatchObject({ ZELLIJ_SOCKET_DIR: '/tmp/zellij sock' });
-  });
-
-  it('resolves conservative zellij action-paste byte caps by host platform', async () => {
-    const { resolveZellijActionPasteSafeBytes } = await import('./actions');
-
-    expect(resolveZellijActionPasteSafeBytes('darwin')).toBe(300_000);
-    expect(resolveZellijActionPasteSafeBytes('linux')).toBe(65_536);
-    expect(resolveZellijActionPasteSafeBytes('win32')).toBe(16_384);
-    expect(resolveZellijActionPasteSafeBytes('freebsd')).toBe(65_536);
-  });
-
-  it('runs raw-byte write chunks and Enter without shell interpolation', async () => {
-    const { writeBytesChunked, sendEnter } = await import('./actions');
-    await writeBytesChunked({
-      zellijBinary: '/tools/zellij',
-      paneId: 'terminal_1',
-      text: 'hello $(rm -rf /)',
-      chunkSize: 5,
-      env: { ZELLIJ_SOCKET_DIR: '/tmp/zellij sock' },
-    });
-    await sendEnter({
-      zellijBinary: '/tools/zellij',
-      paneId: 'terminal_1',
-      env: { ZELLIJ_SOCKET_DIR: '/tmp/zellij sock' },
-    });
-
-    expect(spawnMock).toHaveBeenNthCalledWith(
-      1,
-      '/tools/zellij',
-      ['action', 'write', '--pane-id', 'terminal_1', '104', '101', '108', '108', '111'],
-      expect.objectContaining({ shell: false }),
-    );
-    expect(spawnMock).toHaveBeenNthCalledWith(
-      2,
-      '/tools/zellij',
-      ['action', 'write', '--pane-id', 'terminal_1', '32', '36', '40', '114', '109'],
-      expect.objectContaining({ shell: false }),
-    );
-    expect(spawnMock).toHaveBeenLastCalledWith(
-      '/tools/zellij',
-      ['action', 'send-keys', '--pane-id', 'terminal_1', 'Enter'],
-      expect.objectContaining({ shell: false }),
-    );
-    const options = spawnMock.mock.calls[0]?.[2] as SpawnOptions | undefined;
-    expect(options?.env).toMatchObject({ ZELLIJ_SOCKET_DIR: '/tmp/zellij sock' });
-  });
-
-  it('dumps the screen with --ansi so dim placeholder styling survives (QA-B F6)', async () => {
-    const { dumpScreen } = await import('./actions');
-    spawnMock.mockImplementationOnce(() => mockChild(0, '\u001b[2mdim hint\u001b[22m\n'));
-    const text = await dumpScreen({
-      zellijBinary: '/tools/zellij',
-      paneId: 'terminal_1',
-      env: { ZELLIJ_SOCKET_DIR: '/tmp/sock' },
-    });
-    expect(spawnMock).toHaveBeenCalledWith(
-      '/tools/zellij',
-      ['action', 'dump-screen', '--ansi', '--pane-id', 'terminal_1'],
-      expect.objectContaining({ shell: false }),
-    );
-    expect(text).toBe('\u001b[2mdim hint\u001b[22m\n');
-  });
-
-  it('falls back to a plain dump-screen when the binary rejects --ansi', async () => {
-    const { dumpScreen } = await import('./actions');
-    spawnMock
-      .mockImplementationOnce(() => mockChild(2, '', "error: Found argument '--ansi' which wasn't expected"))
-      .mockImplementationOnce(() => mockChild(0, 'plain screen\n'));
-    const text = await dumpScreen({
-      zellijBinary: '/tools/zellij',
-      paneId: 'terminal_1',
-      env: { ZELLIJ_SOCKET_DIR: '/tmp/sock' },
-    });
-    expect(spawnMock).toHaveBeenLastCalledWith(
-      '/tools/zellij',
-      ['action', 'dump-screen', '--pane-id', 'terminal_1'],
-      expect.objectContaining({ shell: false }),
-    );
-    expect(text).toBe('plain screen\n');
-  });
-
-  it('passes leading-dash bytes as numeric input instead of zellij options', async () => {
-    const { writeBytesChunked } = await import('./actions');
-    await writeBytesChunked({
-      zellijBinary: '/tools/zellij',
-      paneId: 'terminal_1',
-      text: 'abcd-ef',
-      chunkSize: 4,
-      env: {},
-    });
-
-    expect(spawnMock).toHaveBeenNthCalledWith(
-      2,
-      '/tools/zellij',
-      ['action', 'write', '--pane-id', 'terminal_1', '45', '101', '102'],
-      expect.objectContaining({ shell: false }),
-    );
-  });
-
-  it('chunks zellij writes by UTF-8 byte count', async () => {
-    const { writeBytesChunked } = await import('./actions');
-    await writeBytesChunked({
-      zellijBinary: '/tools/zellij',
-      paneId: 'terminal_1',
-      text: 'a😊b',
-      chunkSize: 4,
-      env: {},
-    });
-
-    expect(spawnMock).toHaveBeenNthCalledWith(
-      1,
-      '/tools/zellij',
-      ['action', 'write', '--pane-id', 'terminal_1', '97', '240', '159', '152'],
-      expect.any(Object),
-    );
-    expect(spawnMock).toHaveBeenNthCalledWith(
-      2,
-      '/tools/zellij',
-      ['action', 'write', '--pane-id', 'terminal_1', '138', '98'],
-      expect.any(Object),
-    );
-  });
-
   it('lists panes from zellij json output', async () => {
     spawnMock.mockImplementationOnce(() => mockChild(0, '[{"id":1,"is_plugin":false,"is_focused":true}]\n'));
     const { listPanes } = await import('./actions');
@@ -341,39 +202,6 @@ describe('zellij actions', () => {
     }
   });
 
-  it('counts detached command launchers in the same zellij action limit until they close', async () => {
-    process.env.PIGGERCODE_ZELLIJ_ACTION_MAX_CONCURRENCY = '1';
-    const detachedChild = mockHangingChild();
-    spawnMock
-      .mockImplementationOnce(() => detachedChild)
-      .mockImplementation(() => mockChild(0, '[]'));
-
-    try {
-      vi.resetModules();
-      const { listPanes, startCommandDetached } = await import('./actions');
-      const detached = await startCommandDetached({
-        zellijBinary: '/tools/zellij',
-        env: {},
-        sessionName: 'happy-claude',
-        command: ['/managed/node', 'claude_local_launcher.cjs'],
-        timeoutMs: 1_000,
-      });
-      const list = listPanes({ zellijBinary: '/tools/zellij', env: {} });
-
-      await Promise.resolve();
-      expect(spawnMock).toHaveBeenCalledTimes(1);
-
-      detached.dispose();
-      detachedChild.emit('close', 0);
-      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalledTimes(2));
-      await list;
-    } finally {
-      detachedChild.emit('close', 0);
-      delete process.env.PIGGERCODE_ZELLIJ_ACTION_MAX_CONCURRENCY;
-      vi.resetModules();
-    }
-  });
-
   it('reclaims a shared zellij action slot whose owner process is gone', async () => {
     const socketDir = await mkdtemp(join(tmpdir(), 'happier-zellij-dead-owner-'));
     const slotDir = join(socketDir, '.piggercode-action-slots', 'slot-0');
@@ -434,37 +262,6 @@ describe('zellij actions', () => {
     }
   });
 
-  it('kills a hung background attach action when its timeout elapses', async () => {
-    vi.useFakeTimers();
-    const child = mockHangingChild();
-    spawnMock.mockImplementationOnce(() => child);
-    const { attachCreateBackground, ZellijActionTimeoutError } = await import('./actions');
-
-    const result = attachCreateBackground({
-      zellijBinary: '/tools/zellij',
-      env: {},
-      sessionName: 'happy-claude',
-      timeoutMs: 25,
-    } as Parameters<typeof attachCreateBackground>[0] & { timeoutMs: number });
-    await expectTimedOutAndKilled(result, child, 25, ZellijActionTimeoutError);
-  });
-
-  it('kills a hung run action when its timeout elapses', async () => {
-    vi.useFakeTimers();
-    const child = mockHangingChild();
-    spawnMock.mockImplementationOnce(() => child);
-    const { runCommand, ZellijActionTimeoutError } = await import('./actions');
-
-    const result = runCommand({
-      zellijBinary: '/tools/zellij',
-      env: {},
-      sessionName: 'happy-claude',
-      command: ['/managed/node', 'claude_local_launcher.cjs'],
-      timeoutMs: 25,
-    } as Parameters<typeof runCommand>[0] & { timeoutMs: number });
-    await expectTimedOutAndKilled(result, child, 25, ZellijActionTimeoutError);
-  });
-
   it('kills a hung kill-session action when its timeout elapses', async () => {
     vi.useFakeTimers();
     const child = mockHangingChild();
@@ -511,69 +308,6 @@ describe('zellij actions', () => {
     } finally {
       killProcessGroup.mockRestore();
     }
-  });
-
-  it('creates background sessions with explicit cwd and default shell options', async () => {
-    const { attachCreateBackground } = await import('./actions');
-
-    await attachCreateBackground({
-      zellijBinary: '/tools/zellij',
-      env: {},
-      sessionName: 'happy-claude',
-      cwd: '/workspace',
-      defaultShell: 'cmd.exe',
-    });
-
-    expect(spawnMock).toHaveBeenCalledWith(
-      '/tools/zellij',
-      [
-        'attach',
-        '--create-background',
-        'happy-claude',
-        'options',
-        '--default-cwd',
-        '/workspace',
-        '--default-shell',
-        'cmd.exe',
-      ],
-      expect.objectContaining({ cwd: '/workspace', shell: false }),
-    );
-  });
-
-  it('inherits stdin for Windows background session creation while suppressing bootstrap output', async () => {
-    if (!originalPlatformDescriptor) {
-      throw new Error('process.platform descriptor unavailable');
-    }
-    Object.defineProperty(process, 'platform', { ...originalPlatformDescriptor, value: 'win32' });
-    try {
-      const { attachCreateBackground } = await import('./actions');
-
-      await attachCreateBackground({
-        zellijBinary: 'C:\\Tools\\zellij.exe',
-        env: { ZELLIJ_SOCKET_DIR: 'C:\\Temp\\zellij' },
-        sessionName: 'happy-claude',
-        defaultShell: 'cmd.exe',
-      });
-    } finally {
-      Object.defineProperty(process, 'platform', originalPlatformDescriptor);
-    }
-
-    expect(spawnMock).toHaveBeenCalledWith(
-      'C:\\Tools\\zellij.exe',
-      [
-        'attach',
-        '--create-background',
-        'happy-claude',
-        'options',
-        '--default-shell',
-        'cmd.exe',
-      ],
-      expect.objectContaining({
-        shell: false,
-        stdio: ['inherit', 'ignore', 'ignore'],
-        windowsHide: true,
-      }),
-    );
   });
 
   it('foreground-attaches to an existing zellij session with inherited stdio', async () => {
@@ -680,131 +414,6 @@ describe('zellij actions', () => {
 
   });
 
-  it('sends Escape to a specific zellij pane for turn interruption', async () => {
-    const actions = await import('./actions') as typeof import('./actions') & {
-      sendEscape?: (params: {
-        zellijBinary: string;
-        env: Record<string, string>;
-        paneId: string;
-      }) => Promise<unknown>;
-    };
-    expect(typeof actions.sendEscape).toBe('function');
-
-    await actions.sendEscape?.({
-      zellijBinary: '/tools/zellij',
-      env: { ZELLIJ_SESSION_NAME: 'happy-claude' },
-      paneId: 'terminal_7',
-    });
-
-    expect(spawnMock).toHaveBeenCalledWith(
-      '/tools/zellij',
-      ['action', 'send-keys', '--pane-id', 'terminal_7', 'Esc'],
-      expect.objectContaining({ shell: false }),
-    );
-  });
-
-  it('runs commands in the named background session without shell interpolation', async () => {
-    const { runCommand } = await import('./actions');
-    const previousHugeEnv = process.env.HUGE_UNRELATED_ZELLIJ_ENV;
-    process.env.HUGE_UNRELATED_ZELLIJ_ENV = 'z'.repeat(80_000);
-
-    try {
-      await runCommand({
-        zellijBinary: '/tools/zellij',
-        env: { ZELLIJ_SOCKET_DIR: '/tmp/zellij-sock', PIGGERCODE_CLAUDE_PATH: '/opt/claude/cli.js' },
-        sessionName: 'happy-claude',
-        cwd: '/workspace',
-        command: ['/managed/node', 'claude_local_launcher.cjs', '--model', 'sonnet'],
-      });
-    } finally {
-      if (previousHugeEnv === undefined) {
-        delete process.env.HUGE_UNRELATED_ZELLIJ_ENV;
-      } else {
-        process.env.HUGE_UNRELATED_ZELLIJ_ENV = previousHugeEnv;
-      }
-    }
-
-    expect(spawnMock).toHaveBeenCalledWith(
-      '/tools/zellij',
-      [
-        '-s',
-        'happy-claude',
-        'run',
-        '--cwd',
-        '/workspace',
-        '--',
-        '/managed/node',
-        'claude_local_launcher.cjs',
-        '--model',
-        'sonnet',
-      ],
-      expect.objectContaining({
-        cwd: '/workspace',
-        env: expect.objectContaining({
-          PIGGERCODE_CLAUDE_PATH: '/opt/claude/cli.js',
-          ZELLIJ_SOCKET_DIR: '/tmp/zellij-sock',
-        }),
-        shell: false,
-      }),
-    );
-    const options = spawnMock.mock.calls[0]?.[2] as SpawnOptions | undefined;
-    expect(options?.env?.HUGE_UNRELATED_ZELLIJ_ENV).toBeUndefined();
-  });
-
-  it('starts detached command launchers without inheriting stdio and kills only the launcher on dispose', async () => {
-    const child = mockHangingChild();
-    spawnMock.mockImplementationOnce(() => child);
-    const actions = await import('./actions') as typeof import('./actions') & {
-      startCommandDetached?: (params: {
-        zellijBinary: string;
-        env: Record<string, string>;
-        sessionName: string;
-        cwd?: string;
-        command: readonly string[];
-      }) => Promise<{ pid?: number; dispose(): void }>;
-    };
-    expect(typeof actions.startCommandDetached).toBe('function');
-
-    const handle = await actions.startCommandDetached?.({
-      zellijBinary: '/tools/zellij',
-      env: { ZELLIJ_SOCKET_DIR: '/tmp/zellij-sock', PIGGERCODE_CLAUDE_PATH: '/opt/claude/cli.js' },
-      sessionName: 'happy-claude',
-      cwd: '/workspace',
-      command: ['/managed/node', 'claude_local_launcher.cjs', '--model', 'sonnet'],
-    });
-
-    expect(handle?.pid).toBe(12345);
-    expect(spawnMock).toHaveBeenCalledWith(
-      '/tools/zellij',
-      [
-        '-s',
-        'happy-claude',
-        'run',
-        '--cwd',
-        '/workspace',
-        '--',
-        '/managed/node',
-        'claude_local_launcher.cjs',
-        '--model',
-        'sonnet',
-      ],
-      expect.objectContaining({
-        cwd: '/workspace',
-        env: expect.objectContaining({
-          PIGGERCODE_CLAUDE_PATH: '/opt/claude/cli.js',
-          ZELLIJ_SOCKET_DIR: '/tmp/zellij-sock',
-        }),
-        shell: false,
-        stdio: ['ignore', 'ignore', 'ignore'],
-        windowsHide: true,
-      }),
-    );
-
-    handle?.dispose();
-    expect(child.kill).toHaveBeenCalledTimes(1);
-    child.emit('close', 0);
-  });
-
   it('preserves Windows Path casing for zellij host actions', async () => {
     const previousPath = process.env.PATH;
     const previousWindowsPath = process.env.Path;
@@ -815,12 +424,11 @@ describe('zellij actions', () => {
     delete process.env.PATH;
     process.env.Path = 'C:\\Windows\\System32;C:\\Tools';
     try {
-      const { runCommand } = await import('./actions');
-      await runCommand({
+      const { closePane } = await import('./actions');
+      await closePane({
         zellijBinary: 'C:\\Tools\\zellij.exe',
         env: { ZELLIJ_SOCKET_DIR: 'C:\\Temp\\zellij' },
-        sessionName: 'happy-claude',
-        command: ['C:\\Managed\\node.exe', 'claude_local_launcher.cjs'],
+        paneId: 'terminal_1',
       });
     } finally {
       Object.defineProperty(process, 'platform', originalPlatformDescriptor);

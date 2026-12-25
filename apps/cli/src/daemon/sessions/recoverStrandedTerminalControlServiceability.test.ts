@@ -16,11 +16,6 @@ function createAdapter(
 ): TerminalHostAdapter {
   return {
     kind: 'tmux',
-    createOrAttachHost: async () => {
-      throw new Error('not used');
-    },
-    injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }),
-    interruptTurn: async () => undefined,
     evaluateLiveness,
     dispose: async () => undefined,
   };
@@ -105,7 +100,7 @@ describe('recoverStrandedTerminalControlServiceability', () => {
 
 
   it('retires exact stranded serviceability only after the canonical host probe proves death', async () => {
-    const evaluateLiveness = vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 200 }));
+    const evaluateLiveness = vi.fn(async () => 'dead' as const);
     const retireExactTerminalControlServiceability = vi.fn(async () => 'retired' as const);
 
     await expect(recoverStrandedTerminalControlServiceability({
@@ -142,15 +137,15 @@ describe('recoverStrandedTerminalControlServiceability', () => {
       retireExactTerminalControlServiceability: retire,
     });
 
-    await expect(run(async () => ({ paneAlive: true, observedAt: 200 })))
+    await expect(run(async () => 'alive' as const))
       .resolves.toEqual({ status: 'incomplete', reason: 'tracked_runner_absent' });
-    await expect(run(async () => ({ paneAlive: false, probeInconclusive: true, observedAt: 201 })))
+    await expect(run(async () => 'inconclusive' as const))
       .resolves.toEqual({ status: 'incomplete', reason: 'missing_topology_proof' });
     expect(retire).not.toHaveBeenCalled();
   });
 
   it('does not probe or retire remote, retired, replacement, or unserviceable evidence', async () => {
-    const evaluateLiveness = vi.fn(async () => ({ paneAlive: false, observedAt: 200 }));
+    const evaluateLiveness = vi.fn(async () => 'dead' as const);
     const retire = vi.fn(async () => 'retired' as const);
     const cases = [
       createMetadata({ machineId: 'machine-other' }),
@@ -196,7 +191,7 @@ describe('recoverStrandedTerminalControlServiceability', () => {
       happyHomeDir: '/happy-home',
       sessionId: 'session-1',
       loadTerminalHostAdapters: async () => ({
-        tmux: createAdapter(async () => ({ paneAlive: false, observedAt: 200 })),
+        tmux: createAdapter(async () => 'dead' as const),
       }),
       fetchSession: async () => createRawSession(createMetadata()),
       retireExactTerminalControlServiceability: async () => 'superseded',
@@ -204,7 +199,7 @@ describe('recoverStrandedTerminalControlServiceability', () => {
   });
 
   it('reproves a pinned dead host so local cleanup can retry after server retirement', async () => {
-    const evaluateLiveness = vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 200 }));
+    const evaluateLiveness = vi.fn(async () => 'dead' as const);
     const retireExactTerminalControlServiceability = vi.fn(async () => 'retired' as const);
     const retiredMetadata = createMetadata({
       terminal: {
@@ -235,7 +230,7 @@ describe('recoverStrandedTerminalControlServiceability', () => {
   });
 
   it('does not probe or retire serviceability for a replacement attachment', async () => {
-    const evaluateLiveness = vi.fn(async () => ({ paneAlive: false, observedAt: 200 }));
+    const evaluateLiveness = vi.fn(async () => 'dead' as const);
     const retireExactTerminalControlServiceability = vi.fn(async () => 'retired' as const);
     const request = {
       credentials,

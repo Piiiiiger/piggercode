@@ -139,6 +139,22 @@ describe('computeDaemonSpawnRequestKey', () => {
     });
   });
 
+  it('never merges two first messages for the same session, but keeps them in one queue', () => {
+    const reopen = { directory: '/tmp', existingSessionId: 'sess_1' } satisfies SpawnSessionOptions;
+    const withInput = (localId: string) => computeDaemonSpawnRequestKey({
+      ...reopen, pendingFirstInput: { text: 'Run the nightly report.', localId },
+    } satisfies SpawnSessionOptions);
+    const plain = computeDaemonSpawnRequestKey(reopen);
+
+    expect(withInput('run-1').key).not.toBe(withInput('run-2').key);
+    expect(withInput('run-1').key).not.toBe(plain.key);
+    // The same run sent twice is one request.
+    expect(withInput('run-1').key).toBe(withInput('run-1').key);
+    for (const key of [withInput('run-1'), withInput('run-2'), plain]) {
+      expect(key).toMatchObject({ kind: 'existing', serializationKey: 'existing:sess_1' });
+    }
+  });
+
   it('distinguishes exact requests while keeping one serialization lane per existing session', () => {
     const first = computeDaemonSpawnRequestKey({
       directory: '/tmp',
@@ -210,18 +226,6 @@ describe('computeDaemonSpawnRequestKey', () => {
     expect(a.kind).toBe('new');
     expect(b.kind).toBe('new');
     expect(a.key).not.toBe(b.key);
-  });
-
-  it('never coalesces a terminal session with a chat session for the same folder', () => {
-    const chat = computeDaemonSpawnRequestKey({ directory: '/tmp/repo', backendTarget: { kind: 'builtInAgent', agentId: 'claude' } });
-    const terminal = computeDaemonSpawnRequestKey({
-      directory: '/tmp/repo',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      nativeTerminal: true,
-    });
-    expect(chat.kind).toBe('new');
-    expect(terminal.kind).toBe('new');
-    expect(terminal.key).not.toBe(chat.key);
   });
 
   it('includes the Windows Terminal window name in the new-session key', () => {

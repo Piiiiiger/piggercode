@@ -3,8 +3,6 @@ import type { ConnectedServiceLimitCategoryV1 } from '@piggercode/protocol';
 
 import { parseProviderResetAt, parseProviderTimestampMs } from '@/daemon/connectedServices/quotas/normalization';
 
-import { readSessionHookSidechainAgentId } from '../utils/sessionHookAttribution';
-
 export type NormalizedProviderUsageLimitDetailsV1 = Readonly<{
   v: 1;
   resetAtMs: number | null;
@@ -61,12 +59,6 @@ function readTimestampMs(value: unknown): number | null {
 function readUtilization(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   return Math.max(0, Math.min(100, value));
-}
-
-function readUtilizationPercent(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  const percent = value >= 0 && value <= 1 ? value * 100 : value;
-  return Math.max(0, Math.min(100, percent));
 }
 
 function readHttpStatus(value: unknown): number | null {
@@ -379,84 +371,6 @@ function mapClaudeHeadersToUsageDetails(value: unknown): NormalizedProviderUsage
   };
 }
 
-export function mapClaudeStopFailureErrorToUsageDetails(
-  errorType: string | null | undefined,
-): NormalizedProviderUsageLimitDetailsV1 | null {
-  if (readString(errorType) !== 'rate_limit') return null;
-  return {
-    v: 1,
-    resetAtMs: null,
-    retryAfterMs: null,
-    quotaScope: 'account',
-    recoverability: 'wait',
-    planType: null,
-    utilization: null,
-    overage: null,
-    action: null,
-    connectedService: null,
-  };
-}
-
-export function mapClaudeStopFailureHookToUsageDetails(hook: unknown): NormalizedProviderUsageLimitDetailsV1 | null {
-  const record = isRecord(hook) ? hook : null;
-  if (!record) return null;
-  // Hook payloads attribute subagent activity via `agent_id` (not the transcript-row
-  // `isSidechain` flag): a sidechain usage-limit StopFailure must carry the sidechain
-  // marker so it never fails the PARENT turn (shared predicate, sessionHookAttribution).
-  return markHookSidechainSourcedUsageDetails(record, mapStopFailureHookRecordToUsageDetails(record));
-}
-
-function markHookSidechainSourcedUsageDetails(
-  record: Record<string, unknown>,
-  details: NormalizedProviderUsageLimitDetailsV1 | null,
-): NormalizedProviderUsageLimitDetailsV1 | null {
-  if (!details || readSessionHookSidechainAgentId(record) === null) return details;
-  return { ...details, sourcedFromSidechain: true };
-}
-
-function mapStopFailureHookRecordToUsageDetails(record: Record<string, unknown>): NormalizedProviderUsageLimitDetailsV1 | null {
-  const hookEventName = readString(record.hook_event_name ?? record.hookEventName);
-  if (hookEventName !== 'StopFailure') return null;
-  const direct = mapClaudeStopFailureErrorToUsageDetails(readString(record.error) ?? readString(record.error_type));
-  const lastAssistantMessage = readString(record.last_assistant_message ?? record.lastAssistantMessage);
-  const assistantTiming = lastAssistantMessage
-    ? parseProviderResetAt({
-        body: { message: lastAssistantMessage },
-        nowMs: Date.now(),
-      })
-    : { resetAtMs: null, retryAfterMs: null };
-  const fromAssistant = !lastAssistantMessage
-    ? null
-    : mapSyntheticClaudeApiErrorToUsageDetails({
-    type: 'assistant',
-    isApiErrorMessage: true,
-    text: lastAssistantMessage,
-    content: lastAssistantMessage,
-    error: record.error,
-    error_type: record.error_type,
-    apiErrorStatus: record.apiErrorStatus
-      ?? record.api_error_status
-      ?? record.errorStatus
-      ?? record.error_status
-      ?? record.status,
-  });
-  if (direct && (assistantTiming.resetAtMs !== null || assistantTiming.retryAfterMs !== null)) {
-    return {
-      ...direct,
-      resetAtMs: assistantTiming.resetAtMs,
-      retryAfterMs: assistantTiming.retryAfterMs,
-    };
-  }
-  if (!fromAssistant) return direct;
-  return direct
-    ? {
-        ...direct,
-        ...fromAssistant,
-        providerLimitId: fromAssistant.providerLimitId ?? direct.providerLimitId,
-      }
-    : fromAssistant;
-}
-
 function markSidechainSourcedUsageDetails(
   record: Record<string, unknown> | null,
   details: NormalizedProviderUsageLimitDetailsV1 | null,
@@ -519,80 +433,4 @@ export function mapClaudeRateLimitEventToUsageDetails(event: unknown): Normalize
     action: null,
     connectedService: null,
   });
-}
-
-/**
- * Claude reports a unified window's usage as the fraction of the window used — 0-1, above 1 once
- * usage runs past the cap. Rounded to one decimal percent, as Claude's own statusline does.
- */
-function readUnifiedWindowUsedPercent(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  return Math.max(0, Math.min(100, Math.round(value * 1000) / 10));
-}
-
-function buildPassiveQuotaEvidence(input: Readonly<{
-  providerLimitId: string | null;
-  utilization: number;
-  resetAtMs: number | null;
-}>): NormalizedProviderUsageLimitDetailsV1 {
-  return {
-    v: 1,
-    resetAtMs: input.resetAtMs,
-    retryAfterMs: null,
-    quotaScope: 'account',
-    recoverability: 'wait',
-    ...(input.providerLimitId ? { providerLimitId: input.providerLimitId } : {}),
-    planType: null,
-    utilization: input.utilization,
-    overage: null,
-    action: null,
-    connectedService: null,
-  };
-}
-
-/**
- * Every usage window a Claude `rate_limit_event` reports, one entry per window, whatever its
- * status. Current Claude Code reports every window under `rate_limit_info.unifiedWindows` and
- * leaves the top-level `utilization` unset; older builds only carry the surfaced window's
- * top-level `utilization`.
- */
-export function readClaudeRateLimitEventWindows(event: unknown): readonly NormalizedProviderUsageLimitDetailsV1[] {
-  const record = isRecord(event) ? event : null;
-  if (record?.type !== 'rate_limit_event') return [];
-  const info = isRecord(record.rate_limit_info) ? record.rate_limit_info : null;
-  if (!info) return [];
-
-  const unifiedWindows = isRecord(info.unifiedWindows) ? info.unifiedWindows : {};
-  const windowEvidence = Object.entries(unifiedWindows).flatMap(([windowId, window]) => {
-    if (!isRecord(window)) return [];
-    const utilization = readUnifiedWindowUsedPercent(window.utilization);
-    if (utilization === null) return [];
-    return [buildPassiveQuotaEvidence({
-      providerLimitId: windowId,
-      utilization,
-      resetAtMs: readTimestampMs(window.resetsAt),
-    })];
-  });
-  if (windowEvidence.length > 0) return windowEvidence;
-
-  const utilization = readUtilizationPercent(info.utilization);
-  if (utilization === null) return [];
-  return [buildPassiveQuotaEvidence({
-    providerLimitId: readString(info.rateLimitType ?? info.rate_limit_type),
-    utilization,
-    resetAtMs: readTimestampMs(info.resetsAt ?? info.resets_at),
-  })];
-}
-
-/** Availability is quota evidence even when an optional allowance is rejected. */
-export function mapClaudeRateLimitEventToQuotaEvidence(event: unknown): readonly NormalizedProviderUsageLimitDetailsV1[] {
-  const record = isRecord(event) ? event : null;
-  if (record && record.type !== 'rate_limit_event' && isClaudeSidechainRuntimeEvidence(record)) {
-    const details = mapSyntheticClaudeApiErrorToUsageDetails(record);
-    return details ? [{ ...details, sourcedFromSidechain: true }] : [];
-  }
-  const info = isRecord(record?.rate_limit_info) ? record.rate_limit_info : null;
-  const status = readString(info?.status);
-  return status === 'allowed' || status === 'allowed_warning' || status === 'rejected'
-    ? readClaudeRateLimitEventWindows(event) : [];
 }

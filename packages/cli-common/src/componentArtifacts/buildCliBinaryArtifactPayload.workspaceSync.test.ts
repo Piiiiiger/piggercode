@@ -161,11 +161,6 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
         const staticRuntimeScriptAssets = await collectStaticRuntimeScriptAssetSegments();
         const sidecarPaths = [
             ['apps', 'cli', 'scripts', 'childProcessOptions.cjs'],
-            ['apps', 'cli', 'scripts', 'claude_launcher_runtime.cjs'],
-            ['apps', 'cli', 'scripts', 'claude_local_launcher.cjs'],
-            ['apps', 'cli', 'scripts', 'claude_remote_launcher.cjs'],
-            ['apps', 'cli', 'scripts', 'session_hook_forwarder.cjs'],
-            ['apps', 'cli', 'scripts', 'permission_hook_forwarder.cjs'],
             ['apps', 'cli', 'scripts', 'ripgrep_launcher.cjs'],
             // On-disk launchers still need this packaged sidecar even when CLI consumers embed it.
             ['apps', 'cli', 'scripts', 'process_tree.cjs'],
@@ -177,7 +172,7 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
             await writeRepoFile(join(repoRoot, ...sidecarPath), 'placeholder\n', older);
         }
         // Import the real installed launcher, including its transitive native-exit dependency.
-        for (const script of ['claude_launcher_runtime.cjs', 'childProcessOptions.cjs', 'native_process_exit.cjs']) {
+        for (const script of ['terminal_launch_spec_runner.cjs', 'process_tree.cjs', 'native_process_exit.cjs']) {
             await writeRepoFile(join(repoRoot, 'apps', 'cli', 'scripts', script),
                 await readFile(join(sourceRepoRoot, 'apps', 'cli', 'scripts', script), 'utf8'), older);
         }
@@ -274,8 +269,8 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
         await expect(readFile(join(payloadDir, 'node_modules', '@img', 'sharp-libvips-darwin-arm64', 'index.js'), 'utf8'))
             .resolves.toBe('module.exports = {};\n');
         expect(compileObservedContents).toEqual([currentSourceContent]);
-        const requireFromPayload = createRequire(join(payloadDir, 'scripts', 'claude_remote_launcher.cjs'));
-        expect(requireFromPayload('./claude_launcher_runtime.cjs')).toHaveProperty('runClaudeCli', expect.any(Function));
+        const requireFromPayload = createRequire(join(payloadDir, 'scripts', 'ripgrep_launcher.cjs'));
+        expect(requireFromPayload('./terminal_launch_spec_runner.cjs')).toHaveProperty('runLaunchSpec', expect.any(Function));
         expect(await readdir(join(payloadDir, 'node_modules', 'node-pty', 'prebuilds'))).toEqual(['darwin-arm64']);
         await expect(readFile(join(payloadDir, 'node_modules', '@huggingface', 'transformers', 'index.js'), 'utf8'))
             .rejects.toMatchObject({ code: 'ENOENT' });
@@ -285,7 +280,7 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
             .resolves.toBe(currentSourceContent);
         for (const segments of staticRuntimeScriptAssets) {
             await expect(readFile(join(payloadDir, 'scripts', ...segments), 'utf8'))
-                .resolves.toBe('placeholder\n');
+                .resolves.toBe(await readFile(join(repoRoot, 'apps', 'cli', 'scripts', ...segments), 'utf8'));
         }
         await expect(readFile(join(payloadDir, 'tools', 'unpacked', '.piggercode-tools-manifest.json'), 'utf8'))
             .resolves.toContain('"zellij"');

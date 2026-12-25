@@ -23,6 +23,7 @@ import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLo
 import { agyCommandOnLogin, prepareAgyLoginMountPoints } from '@/backends/agy/accounts/agyAccountNamespace';
 import { readAgyLoginEntry } from '@/backends/agy/accounts/agyAccountUsageOwner';
 import { isAgyHomeAdopted, resolveAgyAccountsDir } from '@/backends/agy/accounts/agyHomeAdoption';
+import { describeAgyLaunchRefusal } from '@/backends/agy/accounts/agyLaunchRefusal';
 import { createAgyAccountUsageReporter } from '@/backends/agy/accounts/agyAccountUsageReporter';
 import {
   readAgyAccountUsageFromStatus,
@@ -291,7 +292,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         return fallbackAccount;
       };
       const account = await chooseAccount(controls.modelId?.trim() || null);
-      if (!account) throw new Error(noLoginMessage(refusal));
+      if (!account) throw new Error(describeAgyLaunchRefusal(refusal));
       const statusLineCommand = (await deps.resolveStatusLineCommand?.()) ?? null;
       const pane = deps.createPane();
       const buildChild = (plan: AgyChildPlan): NativeTerminalCliSpec => {
@@ -321,7 +322,7 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
         const checkTargetCurrent = async () => {
           if (plan.accountId === AGY_DEFAULT_ACCOUNT_ID) {
             if (homeAdopted || await deps.isHomeAdopted()) {
-              throw new Error(noLoginMessage('no_usable_login'));
+              throw new Error(describeAgyLaunchRefusal('no_usable_login'));
             }
             return;
           }
@@ -426,17 +427,6 @@ export function createAgyNativeTerminal(deps: AgyNativeTerminalDeps = DEFAULT_DE
 }
 
 export const agyNativeTerminal: NativeTerminalProvider = createAgyNativeTerminal();
-
-/** Why a session could not start on any login, once the real home joined the logins (nothing to fall back to). */
-function noLoginMessage(refusal: string | null): string {
-  if (refusal === 'daemon_unreachable') {
-    return 'The PiggerCode daemon did not answer, so no Gemini account could be chosen for this session.';
-  }
-  if (refusal === 'namespace_unavailable') {
-    return 'Gemini accounts cannot run on this machine any more: it no longer allows the user namespace they run in.';
-  }
-  return `No Gemini account can run this session (${refusal ?? 'no_usable_login'}). Add or sign in an account under Accounts & usage.`;
-}
 
 export function planAgyNativeTerminalLaunch(params: Readonly<{
   resumeConversationId: string | null;

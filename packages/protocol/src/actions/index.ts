@@ -36,6 +36,7 @@ export {
   SessionEventsGetInputSchema,
   SessionForkActionInputSchema,
   SessionSpawnNewInputSchema,
+  SessionSpawnTerminalInputSchema,
   SessionTranscriptGetInputSchema,
   ActionInputFieldHintSchema,
   ActionInputHintsSchema,

@@ -13,21 +13,6 @@ export interface SDKMessage {
     [key: string]: unknown
 }
 
-export interface SDKUserMessage extends SDKMessage {
-    type: 'user'
-    parent_tool_use_id?: string | null
-    message: {
-        role: 'user'
-        content: string | Array<{
-            type: string
-            text?: string
-            tool_use_id?: string
-            content?: unknown
-            [key: string]: unknown
-        }>
-    }
-}
-
 export interface SDKAssistantMessage extends SDKMessage {
     type: 'assistant'
     parent_tool_use_id?: string | null
@@ -104,10 +89,6 @@ export interface SDKLog extends SDKMessage {
  */
 export interface ControlRequest {
     subtype: string
-}
-
-export interface InterruptRequest extends ControlRequest {
-    subtype: 'interrupt'
 }
 
 export interface CanUseToolRequest extends ControlRequest {
@@ -191,23 +172,14 @@ export interface QueryOptions {
      * Note: callers are responsible for avoiding duplicates with other modeled options.
      */
     extraArgs?: string[]
-    appendSystemPrompt?: string
-    customSystemPrompt?: string
     cwd?: string
     executable?: string
-    executableArgs?: string[]
-    maxTurns?: number
     pathToClaudeCodeExecutable?: string
     permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'dontAsk' | 'auto'
     /** Emit even the default mode explicitly so ambient Claude settings cannot change this launch. */
     forcePermissionMode?: boolean
-    continue?: boolean
     resume?: string
     model?: string
-    fallbackModel?: string
-    strictMcpConfig?: boolean
-    /** Include Claude hook lifecycle records in the stream-json output. */
-    includeHookEvents?: boolean
     canCallTool?: CanCallToolCallback
     /** Path to a settings JSON file to pass to Claude via --settings */
     settingsPath?: string
@@ -236,21 +208,4 @@ export class AbortError extends Error {
         super(message)
         this.name = 'AbortError'
     }
-}
-
-export class ClaudeNativeProviderExitUnverifiedError extends Error {
-    readonly code = 'claude_native_provider_exit_unverified'
-
-    constructor() {
-        super('Claude launcher exited without verified native provider termination')
-        this.name = 'ClaudeNativeProviderExitUnverifiedError'
-    }
-}
-
-export function hasUnverifiedProviderTermination(error: unknown): boolean {
-    if (error instanceof ClaudeNativeProviderExitUnverifiedError) return true;
-    if (error && typeof error === 'object' && 'code' in error
-        && error.code === 'process_tree_termination_incomplete') return true;
-    return error instanceof AggregateError
-        && error.errors.some(hasUnverifiedProviderTermination);
 }

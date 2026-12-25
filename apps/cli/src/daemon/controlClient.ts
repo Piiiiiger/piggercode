@@ -15,21 +15,9 @@ import { inspectDaemonPublicationPresence, probeDaemonAuthenticatedControl, type
 import type { SpawnDaemonSessionRequest } from '@/rpc/handlers/spawnSessionOptionsContract';
 import { DEFAULT_SESSION_WEBHOOK_TIMEOUT_MS } from '@/daemon/spawn/waitForSessionWebhook';
 import {
-  CODEX_CHATGPT_AUTH_TOKENS_REFRESH_PATH,
-  CodexChatGptAuthTokensRefreshResponseSchema,
   type CodexChatGptAuthTokensRefreshResponse,
   type CodexChatGptAuthTokensRefreshSelection,
 } from '@/backends/codex/connectedServices/codexChatGptAuthTokensRefreshBridgeContract';
-import {
-  CLAUDE_SUBSCRIPTION_AUTH_TOKENS_REFRESH_PATH,
-  ClaudeSubscriptionAuthTokensRefreshResponseSchema,
-  type ClaudeSubscriptionAuthTokensRefreshResponse,
-  type ClaudeSubscriptionAuthTokensRefreshSelection,
-} from '@/backends/claude/connectedServices/claudeSubscriptionAuthTokensRefreshBridgeContract';
-import {
-  ConnectedServiceBridgeRefreshFailureResponseSchema,
-  type ConnectedServiceBridgeRefreshFailureResponse,
-} from './connectedServices/refresh/bridgeRefreshFailureContract';
 import {
   deriveConnectedServiceBrokerRefreshToken,
   deriveConnectedServiceRunMaterializeToken,
@@ -383,13 +371,16 @@ export async function inspectDaemonRunningStateAndCleanupStaleState(): Promise<D
   }
 }
 
+/** What someone reads whose command needs the service on this computer. */
+export const SERVICE_NOT_RUNNING_MESSAGE =
+  'The PiggerCode service is not running on this computer. Start it with: piggercode daemon start';
+
 async function daemonPost(path: string, body?: any, options: DaemonPostOptions = {}): Promise<{ error?: string } | any> {
   const state = await readDaemonState();
   if (!state?.httpPort) {
-    const errorMessage = 'No daemon running, no state file found';
-    logger.debug(`[CONTROL CLIENT] ${errorMessage}`);
+    logger.debug('[CONTROL CLIENT] No service running: its state file names no port');
     return {
-      error: errorMessage
+      error: SERVICE_NOT_RUNNING_MESSAGE
     };
   }
 
@@ -464,27 +455,6 @@ async function daemonPost(path: string, body?: any, options: DaemonPostOptions =
   }
 }
 
-export class DaemonConnectedServiceRefreshError extends Error {
-  readonly errorCode: ConnectedServiceBridgeRefreshFailureResponse['errorCode'];
-  readonly credentialHealthStatus: ConnectedServiceBridgeRefreshFailureResponse['credentialHealthStatus'];
-
-  constructor(response: ConnectedServiceBridgeRefreshFailureResponse) {
-    super(response.errorCode);
-    this.name = 'DaemonConnectedServiceRefreshError';
-    this.errorCode = response.errorCode;
-    this.credentialHealthStatus = response.credentialHealthStatus;
-  }
-}
-
-function throwDaemonConnectedServiceRefreshErrorIfPresent(result: unknown): void {
-  const response = ConnectedServiceBridgeRefreshFailureResponseSchema.safeParse(
-    result && typeof result === 'object' && 'response' in result
-      ? (result as { response?: unknown }).response
-      : result,
-  );
-  if (response.success) throw new DaemonConnectedServiceRefreshError(response.data);
-}
-
 export async function notifyDaemonSessionStarted(
   sessionId: string,
   metadata: Metadata,
@@ -494,6 +464,11 @@ export async function notifyDaemonSessionStarted(
     sessionId,
     metadata,
   }, options);
+}
+
+/** For the process of a session that cannot come up: whoever started the session reads there why. */
+export async function notifyDaemonSessionStartFailed(errorMessage: string): Promise<void> {
+  await daemonPost('/session-start-failed', { pid: process.pid, errorMessage });
 }
 
 const DAEMON_SESSION_CONNECTED_SERVICE_AUTH_SWITCH_TIMEOUT_ENV_KEY =
@@ -616,31 +591,6 @@ export async function notifyDaemonConnectedServiceUsageLimitWaitResumeCancel(
   }, options);
 }
 
-export async function notifyDaemonConnectedServiceQuotaSnapshot(
-  body: Readonly<{
-    sessionId: string;
-    serviceId: string;
-    groupId?: string | null;
-    groupGeneration?: number | null;
-    sourceProviderAccountId?: string | null;
-    credentialFingerprint?: string | null;
-    policyDisposition?: 'evidence_only';
-    snapshot: unknown;
-  }>,
-  options: DaemonControlRequestOptions = {},
-): Promise<{ error?: string } | any> {
-  return await daemonPost('/connected-service-quota-snapshot', {
-    sessionId: body.sessionId,
-    serviceId: body.serviceId,
-    ...(body.groupId !== undefined ? { groupId: body.groupId } : {}),
-    ...(body.groupGeneration !== undefined ? { groupGeneration: body.groupGeneration } : {}),
-    ...(body.sourceProviderAccountId !== undefined ? { sourceProviderAccountId: body.sourceProviderAccountId } : {}),
-    ...(body.credentialFingerprint !== undefined ? { credentialFingerprint: body.credentialFingerprint } : {}),
-    ...(body.policyDisposition ? { policyDisposition: body.policyDisposition } : {}),
-    snapshot: body.snapshot,
-  }, options);
-}
-
 export async function notifyDaemonAgyAccountUsage(
   report: AgyAccountUsageReportV1,
   options: DaemonControlRequestOptions = {},
@@ -702,68 +652,6 @@ export async function notifyDaemonConnectedServiceQuotaRecoveryCreditConsume(
     idempotencyKey: body.idempotencyKey,
     ...(body.providerCreditId ? { providerCreditId: body.providerCreditId } : {}),
   }, options);
-}
-
-export async function refreshDaemonOpenAiCodexChatGptAuthTokensForBridge(
-  body: Readonly<{
-    sessionId: string;
-    selection: CodexChatGptAuthTokensRefreshSelection;
-    chatgptPlanType: string | null;
-    forceRefresh?: boolean;
-    failingAccessTokenFingerprint?: string | null;
-  }>,
-  options: DaemonControlRequestOptions = {},
-): Promise<CodexChatGptAuthTokensRefreshResponse> {
-  const result = await daemonPost(CODEX_CHATGPT_AUTH_TOKENS_REFRESH_PATH, {
-    sessionId: body.sessionId,
-    selection: body.selection,
-    chatgptPlanType: body.chatgptPlanType,
-    ...(body.forceRefresh === true ? { forceRefresh: true } : {}),
-    ...(body.failingAccessTokenFingerprint ? { failingAccessTokenFingerprint: body.failingAccessTokenFingerprint } : {}),
-    // SEC-F1: per-session SDK callbacks authenticate with the MASTER control token (session mode).
-    // The scoped broker-refresh token is identity-mode only and would be rejected for this
-    // sessionId-keyed request shape.
-  }, options);
-  if (result?.error) {
-    throwDaemonConnectedServiceRefreshErrorIfPresent(result);
-    throw new Error(String(result.error));
-  }
-  const parsed = CodexChatGptAuthTokensRefreshResponseSchema.safeParse(
-    (result as { result?: unknown } | null)?.result,
-  );
-  if (!parsed.success) {
-    throw new Error('Invalid daemon Codex ChatGPT refresh response');
-  }
-  return parsed.data;
-}
-
-export async function refreshDaemonClaudeSubscriptionAnthropicAuthTokensForBridge(
-  body: Readonly<{
-    sessionId: string;
-    selection: ClaudeSubscriptionAuthTokensRefreshSelection;
-    forceRefresh?: boolean;
-    failingAccessTokenFingerprint?: string | null;
-  }>,
-  options: DaemonControlRequestOptions = {},
-): Promise<ClaudeSubscriptionAuthTokensRefreshResponse> {
-  const result = await daemonPost(CLAUDE_SUBSCRIPTION_AUTH_TOKENS_REFRESH_PATH, {
-    sessionId: body.sessionId,
-    selection: body.selection,
-    ...(body.forceRefresh === true ? { forceRefresh: true } : {}),
-    ...(body.failingAccessTokenFingerprint ? { failingAccessTokenFingerprint: body.failingAccessTokenFingerprint } : {}),
-    // SEC-F1: session mode uses the MASTER control token (see Codex twin above).
-  }, options);
-  if (result?.error) {
-    throwDaemonConnectedServiceRefreshErrorIfPresent(result);
-    throw new Error(String(result.error));
-  }
-  const parsed = ClaudeSubscriptionAuthTokensRefreshResponseSchema.safeParse(
-    (result as { result?: unknown } | null)?.result,
-  );
-  if (!parsed.success) {
-    throw new Error('Invalid daemon Claude subscription refresh response');
-  }
-  return parsed.data;
 }
 
 /**

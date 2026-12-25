@@ -28,9 +28,8 @@ import { type Fastify } from "../../types";
  * outcome rides the HTTP status — 200 for a committed cutover, 409/500 carrying
  * the explicit partial-effect discriminator, and 400/403/404 for the refusals
  * that wrote nothing. That is how every other session route in this server
- * reports itself, and the daemon reader
- * (`apps/cli/src/session/transport/http/sessionAgentTransitionHttp.ts`) is the
- * other half of it.
+ * reports itself. The caller is the daemon of CLI versions up to 0.3.83; newer
+ * ones do not switch the Agent of a Session (`docs/agent-transition.md`).
  */
 /**
  * `sessions.agentSwitching` is enforced HERE, through the shared server feature

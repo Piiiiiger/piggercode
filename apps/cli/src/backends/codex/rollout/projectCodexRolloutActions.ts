@@ -21,10 +21,6 @@ export function projectCodexRolloutActions(
     const projected: CodexProjectedRolloutEvent[] = [];
 
     for (const action of actions) {
-        if (action.type === 'turn-lifecycle') {
-            continue;
-        }
-
         if (action.type === 'context-compaction') {
             projected.push({
                 ...action,

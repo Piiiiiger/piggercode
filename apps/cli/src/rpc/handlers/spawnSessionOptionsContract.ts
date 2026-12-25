@@ -7,10 +7,8 @@ import {
   ConnectedServiceMaterializationIdentityV1Schema,
   PendingFirstInputV1Schema,
   SessionAuditModeSchema,
-  SessionInitialGoalRequestV1Schema,
   SessionAttachMetadataIdentityPolicySchema,
   SessionMcpSelectionV1Schema,
-  SessionSpawnSourceContextV1Schema,
   SpawnSessionExecutionAuthorizationSchema,
   TerminalAccountAssignmentV1Schema,
 } from '@piggercode/protocol';
@@ -48,7 +46,6 @@ const SpawnDaemonSessionRequestCompatSchema = z.object({
   existingSessionId: z.string().trim().min(1).optional(),
   initialTranscriptAfterSeq: z.number().int().min(0).optional(),
   executionAuthorization: SpawnSessionExecutionAuthorizationSchema.optional(),
-  initialGoal: SessionInitialGoalRequestV1Schema.optional(),
   attachMetadataIdentityPolicy: SessionAttachMetadataIdentityPolicySchema.optional(),
   approvedNewDirectoryCreation: z.boolean().optional(),
   resume: z.string().trim().min(1).optional(),
@@ -79,18 +76,11 @@ const SpawnDaemonSessionRequestCompatSchema = z.object({
   terminalAccountAssignmentV1: TerminalAccountAssignmentV1Schema.optional(),
   mcpSelection: SessionMcpSelectionV1Schema.optional(),
   transcriptStorage: z.enum(['persisted', 'direct']).optional(),
-  /** A 「终端」 session: the provider's own terminal app in tmux, with nothing PiggerCode adds. */
-  nativeTerminal: z.boolean().optional(),
   /**
-   * Typed source recipe for a Replay-seeded child.
-   *
-   * Declared here so the machine-RPC creation ingress carries it instead of
-   * stripping it: this schema is a plain `z.object`, and an undeclared field
-   * would be dropped silently, producing an ordinary blank Session that reports
-   * success. Honouring it is required semantics — the daemon resolves the seed
-   * before creating the child and creates no child on failure.
+   * Accepted and ignored: every session is the agent's own terminal. Clients still send it, because a daemon
+   * up to 0.3.83 starts the old chat without it.
    */
-  sourceContext: SessionSpawnSourceContextV1Schema.optional(),
+  nativeTerminal: z.boolean().optional(),
 });
 
 type SpawnDaemonSessionRequestCompat = z.output<typeof SpawnDaemonSessionRequestCompatSchema>;
@@ -138,7 +128,6 @@ const SPAWN_SESSION_OPTION_KEYS = [
   'existingSessionId',
   'initialTranscriptAfterSeq',
   'executionAuthorization',
-  'initialGoal',
   'attachMetadataIdentityPolicy',
   'permissionMode',
   'permissionModeUpdatedAt',
@@ -164,7 +153,6 @@ const SPAWN_SESSION_OPTION_KEYS = [
   'materializationDiagnostics',
   'mcpSelection',
   'transcriptStorage',
-  'nativeTerminal',
 ] as const satisfies readonly (keyof SpawnSessionOptions)[];
 
 type SpawnSessionOptionKey = (typeof SPAWN_SESSION_OPTION_KEYS)[number];

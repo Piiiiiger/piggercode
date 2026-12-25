@@ -8,16 +8,16 @@ This folder documents how Happier works internally, with a focus on protocol, ba
 - encryption.md: Encryption boundaries, on-wire encoding, and session storage modes.
 - feature-gating.md: Canonical feature catalog, payload, policy, and gate-consumption contracts.
 - compatibility.md: Released/predecessor baselines, mixed-version seams, rollout directions, and compatibility-path lifecycle.
-- agent-transition.md: Same-Session cross-Agent continuation — ownership, ordering, effect depth, handed-over context, native return, and the operator surface.
-- pending-delivery.md: Pending queue ownership, Pending Delivery Attempt V1 vocabulary, admission, authorization, and compatibility boundaries.
+- agent-transition.md: What stays of changing the agent inside a session, for transcripts and computers of older versions.
+- pending-delivery.md: The queue of messages a chat of an older version still reads — ownership, settlement, and the abandoned Attempt V1 design.
 - project-map.md: The project map — file format, owners, saving and conflicts, and how prompts are made from it.
 - testing.md: Repository test lanes, placement rules, and e2e conventions.
 - binary-runtime.md: Binary-safe runtime rules and bundled internal workspace packaging.
 - backend-architecture.md: Internal backend structure, data flow, and key subsystems.
 - deployment.md: How to deploy the backend and required infrastructure.
 - cli-architecture.md: CLI and daemon architecture and how they interact with the server.
-- codex-feature-matrix.md: Low-level Codex implementation matrix and unified-architecture migration notes.
-- claude-feature-matrix.md: Low-level Claude implementation matrix and unified-architecture migration notes.
+- codex-feature-matrix.md: What PiggerCode does with Codex and where that code is.
+- claude-feature-matrix.md: What PiggerCode does with Claude Code and where that code is.
 - acp-provider-feature-matrix.md: Canonical-source map for shared ACP agent behavior and documentation boundaries.
 - issue-triage.md: How the GitHub issue triage workflows are wired to maintainer tooling.
 - upstream.md: The upstream Happier commit PiggerCode has been reviewed through, and what each review ported or deferred.

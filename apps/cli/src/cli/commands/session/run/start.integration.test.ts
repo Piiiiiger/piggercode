@@ -54,6 +54,10 @@ describe('piggercode session run start (integration)', () => {
       'base64',
     );
     const dataEncryptionKeyBase64 = encodeBase64Session(envelope, 'base64');
+    const machineMetadataCiphertext = encodeBase64Session(
+      encryptWithDataKey({ host: 'studio', daemonNativeTerminalSessionsSupported: true }, machineKeySeed),
+      'base64',
+    );
 
     server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
@@ -117,6 +121,14 @@ describe('piggercode session run start (integration)', () => {
             },
           }),
         );
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/machines/machine-integration-1') {
+        res.statusCode = 200;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({
+          machine: { id: 'machine-integration-1', metadata: machineMetadataCiphertext, dataEncryptionKey: null },
+        }));
         return;
       }
       res.statusCode = 404;
@@ -249,6 +261,7 @@ describe('piggercode session run start (integration)', () => {
               ? {
                   type: 'success',
                   sessionId: 'sess_integration_run_start_123',
+                  spawnNonce: submittedNonce,
                 }
               : { status: 'success', sessionId: 'sess_integration_run_start_123' }),
             'base64',

@@ -28,9 +28,8 @@ export type BoundTerminalAttachmentInfo = {
 };
 
 /**
- * Exact identity for a terminal that existed before Happier launched the provider.
- * Version 3 is intentionally distinct from the owned v2 shape: an older Happier
- * binary must reject it rather than treating the user's terminal as disposable.
+ * Exact identity for a terminal that existed before the agent started in it: a chat of versions up to
+ * 0.3.83, started in the user's own terminal. Sessions of this version run in windows the daemon opens.
  */
 export type BorrowedTerminalAttachmentInfo = {
   version: 3;
@@ -125,6 +124,20 @@ export function terminalMetadataMatchesHostHandle(
   return handle.kind === 'windows_console' && terminal.mode === 'windows_console';
 }
 
+/**
+ * A tmux runner reports its window by the name it was opened with, because the id only exists once the window does; the
+ * binding holds the id. A name therefore proves the tmux server and session, an id also the window.
+ */
+function withBoundTmuxWindow(
+  terminal: NonNullable<Metadata['terminal']>,
+  handle: TerminalHostHandle,
+): NonNullable<Metadata['terminal']> {
+  const target = normalizeOptionalString(terminal.tmux?.target);
+  const separator = target.lastIndexOf(':');
+  if (handle.kind !== 'tmux' || separator < 0 || target.startsWith('@', separator + 1)) return terminal;
+  return { ...terminal, tmux: { ...terminal.tmux, target: `${target.slice(0, separator)}:${normalizeOptionalString(handle.paneId)}` } };
+}
+
 /** Match hosting identity, not transient presentation or serviceability fields. */
 export function terminalAttachmentMatchesTerminal(
   attachment: TerminalAttachmentInfo,
@@ -139,7 +152,7 @@ export function terminalAttachmentMatchesTerminal(
     return (attachment.handle.kind !== 'windows_console' || Boolean(terminalId || expectedId))
       && (!terminalId || attachment.attachmentId === terminalId)
       && (!expectedId || attachment.attachmentId === expectedId)
-      && terminalMetadataMatchesHostHandle(terminal, attachment.handle);
+      && terminalMetadataMatchesHostHandle(withBoundTmuxWindow(terminal, attachment.handle), attachment.handle);
   }
   if (normalizeOptionalString(expectedAttachmentId)) return false;
   // Regular Windows hosting retains its released v1 descriptor. Its accepted
@@ -233,8 +246,6 @@ export async function writeTerminalAttachmentInfo(params: {
   sessionId: string;
   attachmentId?: TerminalAttachmentId | string | undefined;
   handle?: TerminalHostHandle | undefined;
-  lifecycle?: 'owned' | 'borrowed' | undefined;
-  nativeClientProcess?: OwnedTerminalProcessIdentity;
   terminal: NonNullable<Metadata['terminal']>;
 }): Promise<TerminalAttachmentInfo> {
   const dir = sessionsDir(params.happyHomeDir);
@@ -249,18 +260,7 @@ export async function writeTerminalAttachmentInfo(params: {
     throw new Error('Terminal attachment root does not match its bound host handle');
   }
   const info: TerminalAttachmentInfo = attachmentId && params.handle
-    ? params.lifecycle === 'borrowed'
-      ? {
-        version: 3,
-        lifecycle: 'borrowed',
-        ...(params.nativeClientProcess ? { nativeClientProcess: params.nativeClientProcess } : {}),
-        attachmentId,
-        sessionId: params.sessionId,
-        handle: { ...params.handle, attachmentId },
-        terminal: params.terminal,
-        updatedAt: Date.now(),
-      }
-      : {
+    ? {
         version: 2,
         attachmentId,
         sessionId: params.sessionId,

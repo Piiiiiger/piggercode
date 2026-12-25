@@ -36,15 +36,14 @@ import { fetchAccountProfile } from '@/api/accountProfile';
 import { getPreferredHostName } from '@/daemon/machine/metadata';
 import type { Credentials } from '@/persistence';
 import { readSettings } from '@/persistence';
+import { NO_CALLING_SESSION_ID } from '@/agent/runtime/session/currentSessionIdEnv';
 import { readNonBlankSessionControlIdentifier } from '@/agent/runtime/sessionControlIdentifiers';
 import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
 import {
   createSpawnedSession,
-  type CreateSpawnedSessionParams,
   type DirectSpawnedSessionTransport,
 } from '@/session/services/createSpawnedSession';
-import { buildReplaySeededSpawnRecipe } from '@/session/replay/buildReplaySeededSpawnRecipe';
-import { resolveReplaySourceContextAuthority } from '@/session/replay/resolveReplaySourceContextAuthority';
+import { SOURCE_CONTEXT_UNSUPPORTED_MESSAGE } from '@/session/services/spawn/sourceContextUnsupported';
 import {
   normalizeSessionAgentSpawnActionRequest,
   resolveSessionAgentSpawnPolicy,
@@ -668,6 +667,8 @@ export function createCliActionDeps(params: Readonly<{
   };
 
   const fetchCurrentSessionMetadata = async (): Promise<Record<string, unknown> | null> => {
+    // Looking for it would go through every session of the account.
+    if (params.sessionId === NO_CALLING_SESSION_ID) return null;
     try {
       const transport = params.credentials
         ? await resolveSessionTransportContext({
@@ -1206,7 +1207,6 @@ export function createCliActionDeps(params: Readonly<{
           localId: `execution.run.start:${randomUUID()}`,
           rawSession: transport.rawSession,
           metadata,
-          waitForReady: true,
         });
         if (!resumed.ok) {
           return {
@@ -1418,6 +1418,9 @@ export function createCliActionDeps(params: Readonly<{
       if (!params.credentials) {
         notSupported();
       }
+      if (sourceContext) {
+        return { type: 'error', errorCode: 'unsupported', errorMessage: SOURCE_CONTEXT_UNSUPPORTED_MESSAGE };
+      }
 
       const toolSurface = normalizeActionToolExposureSurface(surface ?? callerSurface);
       const currentCallerPermissionMode = toolSurface === 'session_agent'
@@ -1484,84 +1487,6 @@ export function createCliActionDeps(params: Readonly<{
       if (spawnNonce && !resumeOnly) {
         ambiguousSpawnActionRequestIds.add(spawnNonce);
       }
-      const releaseUnsubmittedSpawnAttempt = () => {
-        if (spawnNonce) ambiguousSpawnActionRequestIds.delete(spawnNonce);
-      };
-
-      // A source-context spawn is required semantics: the Replay seed is
-      // resolved before any Session row exists, and a failure creates no child.
-      // Creation still runs through the one canonical creator, in its
-      // Replay-seeded mode, so this ingress adds no second row creator.
-      let replaySeededCreation: CreateSpawnedSessionParams['replaySeededCreation'];
-      if (sourceContext && !resumeOnly) {
-        try {
-          const sourceAuthority = await resolveReplaySourceContextAuthority({
-            credentials: params.credentials,
-            sourceSessionId: sourceContext.sourceSessionId,
-          });
-          if (sourceAuthority.status !== 'owned') {
-            releaseUnsubmittedSpawnAttempt();
-            return sourceAuthority.status === 'not_owned'
-              ? {
-                type: 'error',
-                errorCode: 'permission_denied',
-                errorMessage: 'permission_denied',
-              }
-              : {
-                type: 'error',
-                errorCode: 'invalid_parameters',
-                errorMessage: 'source_context_unavailable',
-              };
-          }
-          const spawnAgentId = normalized.createParams.backendTarget.kind === 'builtInAgent'
-            ? normalized.createParams.backendTarget.agentId
-            : null;
-          if (!spawnAgentId) {
-            releaseUnsubmittedSpawnAttempt();
-            return {
-              type: 'error',
-              errorCode: 'invalid_parameters',
-              errorMessage: 'invalid_parameters',
-            };
-          }
-          const recipe = await buildReplaySeededSpawnRecipe({
-            credentials: params.credentials,
-            cwd: normalized.createParams.directory,
-            source: {
-              sourceSessionId: sourceContext.sourceSessionId,
-              forkPoint: sourceContext.forkPoint,
-            },
-            providerHintAgentId: spawnAgentId,
-            strategy: 'recent_messages',
-          });
-          if (!recipe.ok) {
-            releaseUnsubmittedSpawnAttempt();
-            return {
-              type: 'error',
-              errorCode: recipe.errorCode,
-              errorMessage: recipe.errorMessage,
-            };
-          }
-          replaySeededCreation = {
-            // Retry identity stays this tree's existing per-attempt `tag`: the
-            // caller-supplied tag when there is one, otherwise the durable
-            // action-request spawn identity this ingress already owns.
-            tag: normalized.createParams.tag
-              ?? spawnNonce
-              ?? `sourceContext:${sourceContext.sourceSessionId}:${recipe.recipe.cutoffSeqInclusive}:${randomUUID()}`,
-            agentId: spawnAgentId,
-            metadata: recipe.recipe.metadata,
-            sourceRecipe: {
-              sourceSessionId: sourceContext.sourceSessionId,
-              cutoffSeqInclusive: recipe.recipe.cutoffSeqInclusive,
-            },
-          };
-        } catch (error) {
-          releaseUnsubmittedSpawnAttempt();
-          throw error;
-        }
-      }
-
       let created: Awaited<ReturnType<typeof createSpawnedSession>>;
       try {
         created = await createSpawnedSession({
@@ -1575,8 +1500,6 @@ export function createCliActionDeps(params: Readonly<{
           ...(typeof experimentalCodexAcp === 'boolean' ? { experimentalCodexAcp } : {}),
           ...(spawnNonce ? { spawnNonce } : {}),
           ...(resumeOnly ? { resumeOnly: true } : {}),
-          ...(replaySeededCreation ? { replaySeededCreation } : {}),
-          ...(sourceContext ? { sourceContext } : {}),
           ...(params.directSpawnTransport ? { directTransport: params.directSpawnTransport } : {}),
           ...(signal ? { signal } : {}),
         });
@@ -1726,9 +1649,8 @@ export function createCliActionDeps(params: Readonly<{
         return {
           ok: false,
           errorCode: res.code,
-          error: res.code,
+          error: res.message ?? res.code,
           ...(res.candidates ? { candidates: res.candidates } : {}),
-          ...(res.message ? { message: res.message } : {}),
         };
       }
       return res;

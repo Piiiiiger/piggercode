@@ -420,7 +420,7 @@ describe('parseAutomationTemplateExecution', () => {
     expect(parsed.value.prompt).toBe('Run checks');
   });
 
-  it('parses existing-session plaintext session encryption mode when present', () => {
+  it('accepts the session encryption fields the app still writes, and hands none of them on', () => {
     const parsed = parseAutomationTemplateExecution(
       buildClaimedRun({
         automation: {
@@ -431,7 +431,10 @@ describe('parseAutomationTemplateExecution', () => {
           templateCiphertext: buildEncryptedTemplateCiphertext({
             directory: '/tmp/project',
             existingSessionId: 'session-plain',
-            sessionEncryptionMode: 'plain',
+            sessionEncryptionMode: 'e2ee',
+            sessionEncryptionKeyBase64: 'sV5GvMBrN+41qh6QleA1zoao46PdM6f95wo4keJ2H2Y=',
+            sessionEncryptionVariant: 'dataKey',
+            displayText: 'Checks',
             prompt: 'Run checks',
           }),
         },
@@ -444,8 +447,12 @@ describe('parseAutomationTemplateExecution', () => {
 
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.value.sessionEncryptionMode).toBe('plain');
-    expect(parsed.value.sessionEncryptionKeyBase64).toBeUndefined();
+    expect(parsed.value).toEqual({
+      targetType: 'existing_session',
+      directory: '/tmp/project',
+      existingSessionId: 'session-plain',
+      prompt: 'Run checks',
+    });
   });
 
   it('rejects existing-session templates when envelope existingSessionId mismatches payload existingSessionId', () => {

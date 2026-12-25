@@ -24,20 +24,16 @@ describe('configuration runtime-context bootstrap', () => {
   ] as const)('restores the real managed argv scope before configuration loads (%s)', async (_runtime, entrypoint) => {
     await withTempDir('happier-runtime-context-', async (tempDir) => {
       const homeDir = join(tempDir, "selected user's 日本語 home");
-      envScope.patch({
+      // The command that the older version had Herdr keep for reopening a session.
+      const context = Buffer.from(JSON.stringify({
         PIGGERCODE_HOME_DIR: homeDir,
         PIGGERCODE_ACTIVE_SERVER_ID: 'selected-profile',
         PIGGERCODE_DAEMON_LIFECYCLE_SCOPE_ID: 'selected-daemon',
         PIGGERCODE_SERVER_URL: 'http://127.0.0.1:43101',
-        PIGGERCODE_LOCAL_SERVER_URL: 'http://127.0.0.1:43101',
         PIGGERCODE_PUBLIC_SERVER_URL: 'https://selected.example.test',
         PIGGERCODE_WEBAPP_URL: 'https://selected-web.example.test',
-      });
-      process.argv = ['node', '/repo/apps/cli/src/index.ts', 'resume', 'session-sentinel'];
-      vi.resetModules();
-      const { createHerdrResumeArgv } = await import('./integrations/herdr/bindManagedSession');
-      const managedArgv = createHerdrResumeArgv('session-sentinel', 'publicdev');
-      expect(managedArgv[0]).toBe('hdev');
+      })).toString('base64url');
+      const keptArgs = ['--runtime-context', context, 'resume', 'session-sentinel'];
 
       const hostileHome = join(tempDir, 'hostile-home');
       envScope.patch({
@@ -49,7 +45,7 @@ describe('configuration runtime-context bootstrap', () => {
         PIGGERCODE_PUBLIC_SERVER_URL: 'https://hostile.example.test',
         PIGGERCODE_WEBAPP_URL: 'https://hostile-web.example.test',
       });
-      process.argv = [...entrypoint, ...managedArgv.slice(1)];
+      process.argv = [...entrypoint, ...keptArgs];
       vi.resetModules();
       const { configuration, reloadConfiguration } = await import('./configuration');
       expect(configuration.happyHomeDir).toBe(homeDir);
@@ -73,7 +69,7 @@ describe('configuration runtime-context bootstrap', () => {
         homeDir: configuration.happyHomeDir,
         publicReleaseRing: 'publicdev',
         packageName: '@piggercode/cli',
-        argv: managedArgv.slice(1),
+        argv: keptArgs,
         env: { ...process.env, PIGGERCODE_CLI_RUNTIME_DISABLE: '0', PIGGERCODE_CLI_RUNTIME_REEXEC: '0' },
         exists: () => true,
         readVersion: (path) => path.includes('runtime.dev') ? '9.9.9' : '1.0.0',
@@ -84,7 +80,7 @@ describe('configuration runtime-context bootstrap', () => {
       })).rejects.toThrow('sentinel-reexec-exit');
       expect(exec).toHaveBeenCalledWith(
         '/managed/runtime',
-        [join(homeDir, 'runtime.dev', 'node_modules', '@piggercode', 'cli', 'dist', 'index.mjs'), ...managedArgv.slice(1)],
+        [join(homeDir, 'runtime.dev', 'node_modules', '@piggercode', 'cli', 'dist', 'index.mjs'), ...keptArgs],
         expect.objectContaining({ env: expect.objectContaining({
           PIGGERCODE_HOME_DIR: homeDir,
           PIGGERCODE_ACTIVE_SERVER_ID: 'selected-profile',

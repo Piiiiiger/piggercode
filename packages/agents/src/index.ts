@@ -36,7 +36,7 @@ export {
     type VendorResumeIdField,
     type VendorResumeSupportLevel,
 } from './types.js';
-export { AGENTS_CORE, DEFAULT_AGENT_ID, isAgentExecutionRunsSupported, isAgentTerminalOnly } from './manifest.js';
+export { AGENTS_CORE, DEFAULT_AGENT_ID, isAgentExecutionRunsSupported, isAgentTaskRunsSupported } from './manifest.js';
 export {
   getAgentMediaCapabilities,
   getAgentMediaCapability,
@@ -92,24 +92,11 @@ export {
   type ConnectedServicesSessionAgentCore,
 } from './connectedServices/sessionOptions.js';
 export {
-  type TerminalHostKind,
-  type TerminalInjectionDuplicateRisk,
-  type TerminalInjectionFailurePhase,
-  type TerminalInputInjectionResult,
-  type TerminalInputInjectionV1,
-  type TerminalPromptInput,
-  type TerminalPromptWriteBoundaryV1,
-} from './runtime/terminal/inputInjection.js';
-export {
-  TERMINAL_SHIFT_TAB_SEQUENCE,
-  TERMINAL_SPECIAL_KEYS,
   type TerminalControlCapture,
   type TerminalControlCaptureResult,
-  type TerminalControlPort,
   type TerminalControlSendFailureReason,
   type TerminalControlSendResult,
-  type TerminalControlUnsupportedReason,
-  type TerminalSpecialKey,
+  type TerminalHostKind,
 } from './runtime/terminal/control.js';
 export { resolveAgentIdFromFlavor } from './resolveAgentIdFromFlavor.js';
 export {
@@ -357,7 +344,6 @@ export {
 export {
   resolveProviderSessionIdForBackendTarget,
   resolveVendorResumeIdFromSessionMetadata,
-  resolveAgentNativeTranscriptPathFromSessionMetadata,
   evaluateVendorResumeEligibility,
   type VendorResumeEligibility,
   type VendorResumeEligibilityReasonCode,

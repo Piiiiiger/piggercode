@@ -129,13 +129,12 @@ export async function dispatchBuiltInHappierTool(params: Readonly<{
   sessionId: string;
   surface?: 'mcp' | 'cli' | 'session_agent';
   actionsSettings?: ActionsSettingsV1 | null;
-  getActionsSettings?: (() => ActionsSettingsV1 | null) | null;
   approvalOrigin?: ApprovalRequestOriginV1 | null;
   deps: DispatchDeps;
 }>): Promise<HappierBuiltInToolDispatchResult> {
   const isActionEnabled = params.deps.isActionEnabled ?? (() => true);
   const surface = params.surface ?? 'session_agent';
-  const actionsSettings = params.getActionsSettings?.() ?? params.actionsSettings ?? null;
+  const actionsSettings = params.actionsSettings ?? null;
   const actionExecutionOptions = params.approvalOrigin ? { approvalOrigin: params.approvalOrigin } : undefined;
   const actionExecutionOptionsArgs = actionExecutionOptions ? [actionExecutionOptions] as const : [] as const;
 

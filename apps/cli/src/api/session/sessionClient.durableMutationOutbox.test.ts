@@ -12,14 +12,13 @@ import {
   SESSION_TRANSCRIPT_OBSERVATION_EVENT_V1,
 } from '@piggercode/protocol';
 
-import { createPlainSessionFixture, createSessionRecordFixture } from '@/testkit/backends/sessionFixtures';
+import { createPlainSessionFixture } from '@/testkit/backends/sessionFixtures';
 import {
   type ApiSessionSocketStub,
   createApiSessionSocketStub,
 } from '@/testkit/backends/apiSessionSocketHarness';
 import type { ACPMessageData } from './sessionMessageTypes';
 import type { StreamedTranscriptWriterSession } from './streamedTranscriptWriter';
-import type { DeferredApiSessionClient, DeferredApiSessionTarget } from '@/agent/runtime/startup/DeferredApiSessionClient';
 import type { AgentState } from '@/api/types';
 import type { createSessionSocketTransport } from './connection/createSessionSocketTransport';
 import type { createUserScopedSocket } from './sockets';
@@ -36,30 +35,12 @@ let supervisorControl: null | Readonly<{
   stop(): Promise<void>;
 }> = null;
 let supervisorConnectedTransitions = 0;
-let realSupervisorConnectedCompletion: Promise<void> | null = null;
 let useRealSupervisor = false;
 let transportCreationCount = 0;
 let sessionConnectionGate: Promise<void> | null = null;
 let disconnectSessionTransport: (() => void) | null = null;
 let tempHomeDir: string | null = null;
 const originalHappyHomeDir = process.env.PIGGERCODE_HOME_DIR;
-let pendingConsumerModules: Awaited<ReturnType<typeof loadPendingConsumerModules>> | null = null;
-
-async function loadPendingConsumerModules() {
-  const [client, queue, consumer, logging] = await Promise.all([
-    import('./sessionClient'),
-    import('@/agent/runtime/modeMessageQueue'),
-    import('@/agent/runtime/sessionInput/SessionProviderInputConsumer'),
-    import('@/ui/logger'),
-  ]);
-  return {
-    ApiSessionClient: client.ApiSessionClient,
-    MessageQueue2: queue.MessageQueue2,
-    createSessionProviderInputConsumer: consumer.createSessionProviderInputConsumer,
-    logger: logging.logger,
-  };
-}
-
 async function createRuntimePersistenceContext(sessionId: string) {
   const { configuration } = await import('@/configuration');
   const { createSessionMutationPersistenceContext, parseQueuedSessionMutation } = await import('./mutations/sessionMutationPersistence');
@@ -122,14 +103,7 @@ vi.mock('@piggercode/connection-supervisor', async (importOriginal) => {
     DEFAULT_MANAGED_CONNECTION_POLICY: actual.DEFAULT_MANAGED_CONNECTION_POLICY,
     createManagedConnectionSupervisor: (params: Parameters<typeof actual.createManagedConnectionSupervisor>[0]) => {
       if (useRealSupervisor) {
-        return actual.createManagedConnectionSupervisor({
-          ...params,
-          onConnected: (context) => {
-            const completion = Promise.resolve(params.onConnected?.(context));
-            realSupervisorConnectedCompletion = completion;
-            return completion;
-          },
-        });
+        return actual.createManagedConnectionSupervisor(params);
       }
       let phase = 'idle';
       supervisorConnect = async () => {
@@ -233,162 +207,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 describe('ApiSessionClient durable mutation outbox', () => {
-  it('acknowledges a fast-start permission through the attached Deferred client before resolving its provider', async () => {
-    const request = { tool: 'Write', arguments: {}, createdAt: 1 };
-    let serverState: AgentState = {};
-    let version = 0;
-    sessionSocketStub = createApiSessionSocketStub({ connected: true, emitWithAck: async (event, payload) => {
-      if (event !== 'update-state') return { ok: true };
-      const value = payload as { agentState: string };
-      serverState = JSON.parse(value.agentState);
-      return { result: 'success', version: ++version, agentState: value.agentState };
-    } });
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-    const { ApiSessionClient } = await import('./sessionClient');
-    const { DeferredApiSessionClient } = await import('@/agent/runtime/startup/DeferredApiSessionClient');
-    const { AgentStateRequestStore } = await import('@/agent/permissions/agentStateRequestStore');
-    const { createPermissionRequestCoordinator } = await import('@/agent/permissions/permissionRequestCoordinator');
-    const deferred = new DeferredApiSessionClient({
-      placeholderSessionId: 'PID-permission', limits: { maxEntries: 10, maxBytes: 10_000 },
-    });
-    const coordinator = createPermissionRequestCoordinator<boolean>({ store: new AgentStateRequestStore({ session: deferred, logPrefix: '[Test]' }) });
-    const provider = coordinator.requestDecision({ requestId: 'permission', toolName: request.tool, toolInput: request.arguments, createdAt: 1 });
-    void provider.catch(() => undefined);
-    const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's-deferred-permission' }));
-    try {
-      // Match the production Claude fast-start attachment boundary in runClaude.
-      await deferred.attach(client as unknown as import('@/agent/runtime/startup/DeferredApiSessionClient').DeferredApiSessionTarget);
-      await expect.poll(() => serverState.requests?.permission).toEqual(expect.objectContaining(request));
-      await expect(coordinator.completeRpcResponse({
-        context: coordinator.getResponseContext('permission')!,
-        completion: { result: true, completedRequest: { status: 'approved' } },
-      })).resolves.toBe(true);
-      await expect(provider).resolves.toBe(true);
-      expect(serverState.requests?.permission).toBeUndefined();
-      expect(serverState.completedRequests?.permission.status).toBe('approved');
-    } finally {
-      coordinator.cancelRequest('permission', 'test cleanup');
-      await client.close();
-    }
-  });
-
-  it('answers a still-pending permission after reconnecting to a new real session client', async () => {
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
-    const states: AgentState[] = [{}, {}];
-    const versions = [0, 0];
-    let transportIndex = 0;
-    sessionSocketStubFactory = () => {
-      const index = transportIndex++;
-      return createApiSessionSocketStub({ connected: true, emitWithAck: async (event, payload) => {
-        if (event !== 'update-state') return { ok: true };
-        const value = payload as { expectedVersion: number; agentState: string };
-        if (value.expectedVersion !== versions[index]) {
-          return { result: 'version-mismatch', version: versions[index], agentState: JSON.stringify(states[index]) };
-        }
-        states[index] = JSON.parse(value.agentState);
-        return { result: 'success', version: ++versions[index]!, agentState: value.agentState };
-      } });
-    };
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-    const { ApiSessionClient } = await import('./sessionClient');
-    const { ProviderEnforcedPermissionHandler } = await import('@/agent/permissions/ProviderEnforcedPermissionHandler');
-    const { SESSION_RPC_METHODS } = await import('@piggercode/protocol');
-    const oldClient = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's-before-reconnect' }));
-    const newClient = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's-after-reconnect' }));
-    const handler = new ProviderEnforcedPermissionHandler(oldClient, { logPrefix: '[ReconnectTest]' });
-    const input = { questions: [{ question: 'Continue?', options: [{ label: 'Yes' }] }] };
-    const pending = handler.handleToolCall('reconnect-question', 'AskUserQuestion', input);
-    void pending.catch(() => undefined);
-    try {
-      await expect.poll(() => states[0]?.requests?.['reconnect-question']).toBeDefined();
-      const original = states[0]!.requests!['reconnect-question'];
-      clock.mockReturnValue(2_000);
-      handler.updateSession(newClient);
-      await expect.poll(() => states[1]?.requests?.['reconnect-question']).toEqual(original);
-      await newClient.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.SESSION_STRUCTURED_QUESTION_RESPOND_V1, {
-        id: 'reconnect-question', structuredAnswersV1: { 'Continue?': ['Yes'] },
-      });
-      await expect(pending).resolves.toMatchObject({ answers: { 'Continue?': ['Yes'] } });
-      expect(states[1]?.requests?.['reconnect-question']).toBeUndefined();
-      expect(states[1]?.completedRequests?.['reconnect-question']).toMatchObject({ createdAt: 1_000, status: 'approved' });
-    } finally {
-      clock.mockRestore();
-      await handler.abortPendingRequestsAndFlush('test cleanup');
-      await Promise.all([oldClient.close(), newClient.close()]);
-      await pending.catch(() => undefined);
-    }
-  });
-
-  it('keeps a next-turn question routable across real reset journal admission', async () => {
-    const token = `header.${Buffer.from(JSON.stringify({ sub: 'reset-account' })).toString('base64url')}.sig`;
-    const { writeCredentialsLegacy } = await import('@/persistence');
-    await writeCredentialsLegacy({ secret: new Uint8Array(32).fill(7), token });
-    let serverState: AgentState = {};
-    let version = 0;
-    sessionSocketStub = createApiSessionSocketStub({ connected: true, emit: (event, args) => {
-      const acknowledge = args.at(-1);
-      if (event === 'ping' && typeof acknowledge === 'function') acknowledge({ v: 1 });
-    }, emitWithAck: async (event, payload) => {
-      if (event !== 'update-state') return { ok: true };
-      const value = payload as { expectedVersion: number; agentState: string };
-      if (value.expectedVersion !== version) return { result: 'version-mismatch', version, agentState: JSON.stringify(serverState) };
-      serverState = JSON.parse(value.agentState);
-      return { result: 'success', version: ++version, agentState: value.agentState };
-    } });
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-    const { ApiSessionClient } = await import('./sessionClient');
-    const { ProviderEnforcedPermissionHandler } = await import('@/agent/permissions/ProviderEnforcedPermissionHandler');
-    const { SESSION_RPC_METHODS } = await import('@piggercode/protocol');
-    const client = new ApiSessionClient(token, createPlainSessionFixture({ id: 's-real-reset-routing' }));
-    const handler = new ProviderEnforcedPermissionHandler(client, { logPrefix: '[ResetTest]' });
-    const enteredDiskAdmission = createDeferred<void>();
-    const releaseDiskAdmission = createDeferred<void>();
-    const rename = fsBoundary.rename;
-    let held = false;
-    const disk = vi.spyOn(fsBoundary, 'rename').mockImplementation(async (from, to) => {
-      if (!held && String(to).endsWith('session-s-real-reset-routing.json')) {
-        held = true;
-        enteredDiskAdmission.resolve();
-        await releaseDiskAdmission.promise;
-      }
-      await rename(from, to);
-    });
-    const old = handler.handleToolCall('old-turn', 'AskUserQuestion', { questions: [{ question: 'Old?', options: [{ label: 'Yes' }] }] });
-    const oldRejected = expect(old).rejects.toThrow('Session reset');
-    let next: Promise<unknown> | undefined;
-    try {
-      await expect.poll(() => serverState.requests?.['old-turn']).toBeDefined();
-      handler.reset();
-      await enteredDiskAdmission.promise;
-      next = handler.handleToolCall('next-turn', 'AskUserQuestion', { questions: [{ question: 'Next?', options: [{ label: 'Yes' }] }] });
-      void next.catch(() => undefined);
-      // The normal ACK writer stays usable while the old journal's disk rename is held.
-      await expect.poll(() => serverState.requests?.['next-turn']).toBeDefined();
-      releaseDiskAdmission.resolve();
-      await oldRejected;
-      await client.flush();
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(client.getAgentStateSnapshot()?.requests?.['next-turn']).toBeDefined();
-      await client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.SESSION_STRUCTURED_QUESTION_RESPOND_V1, {
-        id: 'next-turn', structuredAnswersV1: { 'Next?': ['Yes'] },
-      });
-      await expect(next).resolves.toMatchObject({ answers: { 'Next?': ['Yes'] } });
-    } finally {
-      releaseDiskAdmission.resolve();
-      disk.mockRestore();
-      await handler.abortPendingRequestsAndFlush('test cleanup');
-      await client.close();
-      await oldRejected;
-      await next?.catch(() => undefined);
-    }
-  });
-
-  it('preserves an observed completion before later Stop when credential reads finish out of order', async () => {
+  it('keeps the settlement that came first when credential reads finish out of order', async () => {
     const { writeCredentialsLegacy } = await import('@/persistence');
     await writeCredentialsLegacy({ secret: new Uint8Array(32).fill(7), token: 'tok' });
     const { configuration } = await import('@/configuration');
     const credentialBytes = await readFile(configuration.privateKeyFile, 'utf8');
-    const request = { tool: 'Write', arguments: { path: '/tmp/observed' }, createdAt: 1 };
+    const request = { tool: 'Write', arguments: { path: '/tmp/settled' }, createdAt: 1 };
     let serverState: AgentState = { requests: { request } };
     let version = 0;
     sessionSocketStub = createApiSessionSocketStub({ connected: true, emitWithAck: async (event, payload) => {
@@ -420,21 +244,21 @@ describe('ApiSessionClient durable mutation outbox', () => {
       }
       return actualReadFile(...args);
     }) as typeof fsBoundary.readFile);
-    const observed = store.completeRequest({ requestId: 'request', status: 'approved', observedCompletion: true });
+    const settled = store.completeRequest({ requestId: 'request', status: 'canceled', reason: 'Settled first' });
     let canceled: Promise<void> | undefined;
     try {
       await firstReadEntered.promise;
-      canceled = store.cancelAllRequests({ reason: 'Stopped after tool completion', decision: 'abort' });
+      canceled = store.cancelAllRequests({ reason: 'Stopped later', decision: 'abort' });
       // This FIFO ACK write runs after both snapshots were captured, without waiting for sealing.
       await client.updateAgentState((state) => state);
       releaseFirstRead.resolve();
-      await Promise.all([observed, canceled]);
+      await Promise.all([settled, canceled]);
       await client.flush();
       expect(serverState.requests?.request).toBeUndefined();
-      expect(serverState.completedRequests?.request).toMatchObject({ ...request, status: 'approved' });
+      expect(serverState.completedRequests?.request).toMatchObject({ ...request, status: 'canceled', reason: 'Settled first' });
     } finally {
       releaseFirstRead.resolve();
-      await Promise.allSettled([observed, ...(canceled ? [canceled] : [])]);
+      await Promise.allSettled([settled, ...(canceled ? [canceled] : [])]);
       disk.mockRestore();
       await client.close();
     }
@@ -611,7 +435,7 @@ describe('ApiSessionClient durable mutation outbox', () => {
     let serverVersion = 0;
     const failAcknowledgement = createDeferred<void>();
     const automatic = { tool: 'Write', arguments: { path: 'private-automatic' }, createdAt: 1_000, completedAt: 1_000,
-      kind: 'permission', status: 'approved', decision: 'approved' };
+      kind: 'permission', status: 'approved', decision: 'approved_for_session', allowedTools: ['Write'] };
     const makeSocket = () => createApiSessionSocketStub({ connected: true, emitWithAck: async (event, payload) => {
       if (event === 'ping') return { v: 1 };
       if (event !== 'update-state') return { ok: true };
@@ -636,9 +460,9 @@ describe('ApiSessionClient durable mutation outbox', () => {
     sessionSocketStub.connected = failure !== 'before-handler';
     userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
     const { ApiSessionClient } = await import('./sessionClient');
-    const { ProviderEnforcedPermissionHandler } = await import('@/agent/permissions/ProviderEnforcedPermissionHandler');
+    const { CodexLikePermissionHandler } = await import('@/agent/permissions/CodexLikePermissionHandler');
     const first = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's-auto-history', agentState: serverState }));
-    const handler = new ProviderEnforcedPermissionHandler(first, { logPrefix: '[AutomaticHistoryTest]' });
+    const handler = new CodexLikePermissionHandler({ session: first, logPrefix: '[AutomaticHistoryTest]' });
     handler.setPermissionMode('yolo');
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     const enteredDiskAdmission = createDeferred<void>();
@@ -656,7 +480,7 @@ describe('ApiSessionClient durable mutation outbox', () => {
     let ordinaryAck: Promise<void> | undefined;
     try {
       await expect(handler.handleToolCall('automatic', automatic.tool, automatic.arguments))
-        .resolves.toEqual({ decision: 'approved' });
+        .resolves.toEqual({ decision: 'approved_for_session' });
       failAcknowledgement.resolve();
       if (failure === 'ack') {
         await enteredDiskAdmission.promise;
@@ -749,8 +573,7 @@ describe('ApiSessionClient durable mutation outbox', () => {
     const first = new ApiSessionClient(token, createPlainSessionFixture({ id: 's-settlement', agentState: serverState }));
     try {
       await new AgentStateRequestStore({ session: first, logPrefix: '[Test]' }).completeRequest({
-        requestId: 'foreground', status: variant === 'tokenOnly' ? 'canceled' : 'approved',
-        ...(variant === 'tokenOnly' ? {} : { decision: 'approved', observedCompletion: true }),
+        requestId: 'foreground', status: 'canceled',
       });
     } catch (error) {
       await first.close();
@@ -797,7 +620,7 @@ describe('ApiSessionClient durable mutation outbox', () => {
     }));
     await expect.poll(async () => await readPersistedOutboxMutations('s-settlement')).toEqual([]);
     expect(serverState.requests).toEqual({ background, newer: { ...foreground, createdAt: 30 } });
-    expect(serverState.completedRequests).toMatchObject({ foreground: { status: variant === 'tokenOnly' ? 'canceled' : 'approved' } });
+    expect(serverState.completedRequests).toMatchObject({ foreground: { status: 'canceled' } });
     expect(publishedCounts).toContainEqual({ pendingPermissionRequestCount: 2, pendingUserActionRequestCount: 0 });
     await restarted.close();
   });
@@ -809,7 +632,6 @@ describe('ApiSessionClient durable mutation outbox', () => {
     supervisorConnect = null;
     supervisorControl = null;
     supervisorConnectedTransitions = 0;
-    realSupervisorConnectedCompletion = null;
     useRealSupervisor = false;
     transportCreationCount = 0;
     sessionConnectionGate = null;
@@ -817,7 +639,6 @@ describe('ApiSessionClient durable mutation outbox', () => {
     sessionSocketStub = null;
     sessionSocketStubFactory = null;
     userSocketStub = null;
-    pendingConsumerModules = null;
     await useTempHappyHome();
   });
 
@@ -949,8 +770,8 @@ describe('ApiSessionClient durable mutation outbox', () => {
     userSocketStub = createApiSessionSocketStub({ id: 'user-socket', connected: false });
 
     const { ApiSessionClient } = await import('./sessionClient');
-    const lifecycle = bindLifecycleBeforeConnection
-      ? await (await import('@/agent/runtime/initializeBackendRunSession')).createBackendRunRuntimeActivityLifecycle(undefined)
+    const activity = bindLifecycleBeforeConnection
+      ? (await import('@/session/runtimeActivity/createSessionRuntimeActivity')).createSessionRuntimeActivity('not_applicable')
       : null;
     const fixture = createPlainSessionFixture({
       id: 's1',
@@ -961,10 +782,10 @@ describe('ApiSessionClient durable mutation outbox', () => {
     const client = new ApiSessionClient('tok', {
       ...fixture,
       metadata: { ...fixture.metadata, machineId: 'machine-1' },
-    }, lifecycle?.clientConfig());
+    }, activity ? { executionRunContributionHandle: activity.executionRunsContributionHandle } : undefined);
 
-    if (lifecycle) {
-      await lifecycle.attachSession(client);
+    if (activity) {
+      await activity.bindPublisher(client.getRuntimeActivitySnapshotPublisher());
       expect(fetchFeatures).not.toHaveBeenCalled();
       connectionReady.resolve();
     } else {
@@ -999,7 +820,7 @@ describe('ApiSessionClient durable mutation outbox', () => {
         sessionSyncPendingInputServerContract: { mode?: unknown } | null;
       }).sessionSyncPendingInputServerContract?.mode
     )).toBe('session_sync_v2_pending_input_v1');
-    if (lifecycle) {
+    if (activity) {
       const axiosBoundary = (await import('axios')).default;
       vi.mocked(axiosBoundary.get).mockResolvedValue({ status: 200, data: {} });
       fetchFeatures.mockImplementation(async () => new Response(currentFeaturesResponseBody, { status: 200 }));
@@ -1022,172 +843,12 @@ describe('ApiSessionClient durable mutation outbox', () => {
     await expect(recoveryMaterialization ?? client.materializeNextPendingMessageSafely({ reconcileWhenEmpty: 'force' }))
       .resolves.toEqual({ type: 'no_pending' });
 
-    await lifecycle?.dispose();
+    await activity?.dispose();
     await client.close();
     if (!recoverFeatures) expect(beforePublisherAck).toMatchObject({ type: 'retryable_transport' });
     expect(materializationsBeforePublisherAck).toBe(0);
     expect(pendingMaterializeCount).toBe(1);
-    expect(transportCreationCount).toBe(lifecycle ? 2 : 1);
-  });
-
-  describe('Pending consumer convergence', () => {
-    beforeEach(async () => {
-      pendingConsumerModules = await loadPendingConsumerModules();
-    });
-
-    it.each([
-      'publisher readiness',
-      'version-mismatch acknowledgement and matching hint',
-      'version-mismatch acknowledgement without another hint',
-    ] as const)('delivers Pending through the real consumer after %s without another queue mutation', async (contract) => {
-      const versionMismatch = contract !== 'publisher readiness';
-      const withoutSecondHint = contract === 'version-mismatch acknowledgement without another hint';
-      useRealSupervisor = true;
-      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-        features: { sharing: { pendingQueueV2: { enabled: true }, pendingDeliveryState: { enabled: true } } },
-        capabilities: { session: { runtimeActivity: { protocolVersion: 2 }, pendingInput: { protocolVersion: 1 } } },
-      }), { status: 200 })));
-
-      const activityRequest = createDeferred<void>();
-      const activityAck = createDeferred<void>();
-      const metadata = { ...createPlainSessionFixture().metadata, machineId: 'machine-1' };
-      let pendingClaims = 0;
-      sessionSocketStub = createApiSessionSocketStub({
-        connected: true,
-        emit: (event, args) => {
-          if (event === 'ping' && typeof args[0] === 'function') args[0]();
-        },
-        emitWithAck: async (event, payload) => {
-          if (event === 'ping') return { v: 1 };
-          if (event === 'session-runtime-activity-snapshot') {
-            activityRequest.resolve();
-            await activityAck.promise;
-            const request = payload as Readonly<{
-              sessionId: string;
-              mutationId: string;
-              snapshot: Readonly<{ state: string; activeCount: number }>;
-            }>;
-            return {
-              status: 'applied', sessionId: request.sessionId, mutationId: request.mutationId,
-              projection: { ...request.snapshot, observedAt: 1, revision: 1 },
-            };
-          }
-          if (event === 'pending-materialize-next') {
-            pendingClaims += 1;
-            if (versionMismatch) {
-              expect(payload).toMatchObject({
-                sid: 's1',
-                expectedPendingVersion: pendingClaims === 1 ? 1 : 2,
-              });
-            }
-            if (versionMismatch && pendingClaims === 1) {
-              return {
-                ok: true, didMaterialize: false, deferredReason: 'pending_version_mismatch',
-                pendingCount: 1, pendingBlockedCount: 0, pendingVersion: 2,
-              };
-            }
-            return {
-              ok: true, didMaterialize: true, didWrite: false,
-              pendingCount: 1, pendingBlockedCount: 0, pendingVersion: versionMismatch ? 3 : 2,
-              message: {
-                id: null, seq: null, localId: 'early-pending', messageRole: 'user',
-                providerAction: 'send', requestedAction: { v: 1, kind: 'enqueue' },
-                deliveryState: { mode: 'provider', unresolved: true },
-                content: { t: 'plain', v: {
-                  role: 'user', localId: 'early-pending',
-                  content: { type: 'text', text: 'prompt accepted before publisher readiness' },
-                  meta: { source: 'ui', sentFrom: 'e2e' },
-                } },
-                createdAt: 1, updatedAt: 1,
-              },
-            };
-          }
-          if (event === 'session-runtime-activity-close') return { status: 'closed', sessionId: 's1' };
-          throw new Error(`Unexpected session socket ACK event: ${event}`);
-        },
-      });
-      userSocketStub = createApiSessionSocketStub({ connected: false });
-      // The optional user-scoped transport stays offline; delivery must use the exact session socket.
-      userSocketStub.connect.mockImplementation(() => userSocketStub);
-      vi.mocked(axios.get).mockResolvedValue({ status: 200, data: { session: createSessionRecordFixture({
-        id: 's1', encryptionMode: 'plain', metadataVersion: 0, metadata: JSON.stringify(metadata),
-        pendingCount: 1, pendingBlockedCount: 0, pendingVersion: 1, latestTurnStatus: null,
-      }) } });
-
-      if (!pendingConsumerModules) throw new Error('Missing real Pending consumer test preparation');
-      const { ApiSessionClient, MessageQueue2, createSessionProviderInputConsumer, logger } = pendingConsumerModules;
-      const decisions = vi.spyOn(logger, 'infoFile');
-      const client = new ApiSessionClient('tok', createPlainSessionFixture({
-        id: 's1', pendingCount: 0, pendingBlockedCount: 0, pendingVersion: 0,
-        metadata,
-      }));
-      const controller = new AbortController();
-      const queue = new MessageQueue2<null>(() => 'mode');
-      const consumer = createSessionProviderInputConsumer({ messageQueue: queue, session: client });
-      let publication: Promise<void> | null = null;
-      try {
-        client.onUserMessage((message, info) => queue.push(message.content.text, null, {
-          userMessageLocalId: message.localId,
-          userMessageSeq: info?.seq ?? null,
-          providerAcceptancePending: info?.providerAcceptancePending,
-        }));
-        publication = client.getRuntimeActivitySnapshotPublisher().publish({ state: 'idle', activeCount: 0 });
-        await activityRequest.promise;
-        if (versionMismatch) {
-          activityAck.resolve();
-          await publication;
-          // Finish the real connection callback so its readiness wake cannot rescue a later lost ACK wake.
-          expect(realSupervisorConnectedCompletion).not.toBeNull();
-          await realSupervisorConnectedCompletion;
-        }
-        sessionSocketStub.trigger('update', {
-          id: 'early-pending-hint', seq: 1, createdAt: 1,
-          body: { t: 'pending-changed', sid: 's1', pendingCount: 1, pendingBlockedCount: 0, pendingVersion: 1 },
-        });
-        const batch = consumer.waitForNextInput({ abortSignal: controller.signal });
-        const received: Array<Awaited<typeof batch>> = [];
-        void batch.then((value) => { received.push(value); });
-        if (!versionMismatch) {
-          // Observe the real consumer's bounded pre-readiness rejoin before releasing the OS/network ACK.
-          await expect.poll(() => decisions.mock.calls.filter(([label, detail]) => (
-            label === '[pendingQueue] input consumer materialization decision'
-            && detail !== null && typeof detail === 'object'
-            && 'resultType' in detail && detail.resultType === 'retryable_transport'
-          )).length).toBeGreaterThanOrEqual(2);
-          expect(pendingClaims).toBe(0);
-          activityAck.resolve();
-        } else {
-          await expect.poll(() => decisions.mock.calls.filter(([label, detail]) => (
-            label === '[pendingQueue] input consumer materialization decision'
-            && detail !== null && typeof detail === 'object'
-            && 'deferredReason' in detail && detail.deferredReason === 'pending_version_mismatch'
-          )).length).toBe(1);
-          expect(pendingClaims).toBeGreaterThanOrEqual(1);
-          if (!withoutSecondHint) {
-            // The ordinary hint may arrive after the ACK taught us this same projection.
-            // Deduplicating that hint must not strand the newly learned deliverable row.
-            sessionSocketStub.trigger('update', {
-              id: 'matching-pending-hint', seq: 2, createdAt: 2,
-              body: { t: 'pending-changed', sid: 's1', pendingCount: 1, pendingBlockedCount: 0, pendingVersion: 2 },
-            });
-          }
-        }
-        await expect.poll(() => received).toEqual([expect.objectContaining({
-          message: 'prompt accepted before publisher readiness',
-          userMessageLocalIds: ['early-pending'], providerAcceptancePending: true,
-        })]);
-        await batch;
-        expect(pendingClaims).toBe(versionMismatch ? 2 : 1);
-        expect(queue.size()).toBe(0);
-      } finally {
-        controller.abort();
-        activityAck.resolve();
-        await publication;
-        await consumer.closeProviderInputAdmissionAndWaitForDispatches();
-        await client.close();
-        decisions.mockRestore();
-      }
-    });
+    expect(transportCreationCount).toBe(activity ? 2 : 1);
   });
 
   it('does not queue a terminal session turn mutation when no turn is active', async () => {

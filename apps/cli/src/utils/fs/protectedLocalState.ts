@@ -6,10 +6,8 @@ import {
   mkdtemp,
   open,
   readdir,
-  rename,
   rm,
 } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 
 import {
@@ -236,55 +234,6 @@ export async function readProtectedLocalStateFile(
   } finally {
     await handle.close();
   }
-}
-
-/**
- * Reads a one-time protected payload and removes its directory entry before
- * returning it. Callers still need an idempotent durable receipt for
- * crash-before-removal recovery; local file deletion is not a transaction.
- */
-export async function consumeProtectedLocalStateFile(
-  path: string,
-  options: ProtectedLocalStateOptions = {},
-): Promise<string> {
-  const contents = await readProtectedLocalStateFile(path, options);
-  await removeProtectedLocalStateFile(path, options);
-  return contents;
-}
-
-export async function writeProtectedLocalStateFileAtomic(
-  path: string,
-  contents: string | Uint8Array,
-  options: ProtectedLocalStateOptions = {},
-): Promise<void> {
-  await ensureProtectedLocalStateDirectory(dirname(path), options);
-  if (await pathExists(path)) {
-    await assertProtectedPath(path, 'file', options);
-  }
-  const temporaryPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  let published = false;
-  try {
-    await createProtectedLocalStateFileExclusive(temporaryPath, contents, options);
-    await rename(temporaryPath, path);
-    published = true;
-    await assertProtectedPath(path, 'file', options);
-    await fsyncDirectory(dirname(path), resolvePlatform(options));
-  } catch (error) {
-    await rm(temporaryPath, { force: true }).catch(() => {});
-    if (published) {
-      await rm(path, { force: true }).catch(() => {});
-    }
-    throw error;
-  }
-}
-
-export async function removeProtectedLocalStateFile(
-  path: string,
-  options: ProtectedLocalStateOptions = {},
-): Promise<void> {
-  await assertProtectedPath(path, 'file', options);
-  await rm(path);
-  await fsyncDirectory(dirname(path), resolvePlatform(options));
 }
 
 export async function listProtectedLocalStateDirectory(

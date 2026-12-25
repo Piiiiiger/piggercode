@@ -33,8 +33,8 @@ describe('resolveCliRuntimeAssetPath', () => {
 
     const { resolveCliRuntimeAssetPath } = await import('./resolveCliRuntimeAssetPath');
 
-    expect(resolveCliRuntimeAssetPath('scripts', 'claude_local_launcher.cjs')).toBe(
-      '/runtime/payload/scripts/claude_local_launcher.cjs',
+    expect(resolveCliRuntimeAssetPath('scripts', 'terminal_launch_spec_runner.cjs')).toBe(
+      '/runtime/payload/scripts/terminal_launch_spec_runner.cjs',
     );
   });
 
@@ -52,8 +52,8 @@ describe('resolveCliRuntimeAssetPath', () => {
 
     const { resolveCliRuntimeAssetPath } = await import('./resolveCliRuntimeAssetPath');
 
-    expect(resolveCliRuntimeAssetPath('scripts', 'claude_local_launcher.cjs')).toBe(
-      '/repo/apps/cli/scripts/claude_local_launcher.cjs',
+    expect(resolveCliRuntimeAssetPath('scripts', 'terminal_launch_spec_runner.cjs')).toBe(
+      '/repo/apps/cli/scripts/terminal_launch_spec_runner.cjs',
     );
   });
 
@@ -71,8 +71,8 @@ describe('resolveCliRuntimeAssetPath', () => {
 
     const { resolveCliRuntimeAssetPath } = await import('./resolveCliRuntimeAssetPath');
 
-    expect(resolveCliRuntimeAssetPath('scripts', 'claude_local_launcher.cjs')).toBe(
-      '/Users/test/.piggercode/cli/current/scripts/claude_local_launcher.cjs',
+    expect(resolveCliRuntimeAssetPath('scripts', 'terminal_launch_spec_runner.cjs')).toBe(
+      '/Users/test/.piggercode/cli/current/scripts/terminal_launch_spec_runner.cjs',
     );
   });
 
@@ -104,7 +104,7 @@ describe('resolveCliRuntimeAssetPathFromModuleUrl', () => {
       mkdirSync(scriptsDir, { recursive: true });
       for (const scriptName of [
         'terminal_launch_spec_runner.cjs',
-        'claude_local_launcher.cjs',
+        'process_tree.cjs',
         'env-wrapper.cjs',
       ]) {
         writeFileSync(join(scriptsDir, scriptName), 'module.exports = {};\n', 'utf8');
@@ -114,7 +114,7 @@ describe('resolveCliRuntimeAssetPathFromModuleUrl', () => {
 
       for (const scriptName of [
         'terminal_launch_spec_runner.cjs',
-        'claude_local_launcher.cjs',
+        'process_tree.cjs',
         'env-wrapper.cjs',
       ]) {
         const resolved = resolveCliRuntimeAssetPathFromModuleUrl(moduleUrl, 'scripts', scriptName);

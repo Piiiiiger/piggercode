@@ -1,380 +1,73 @@
-# Tool Normalization & Rendering (End-to-End)
+# Tool calls: one shape for every agent
 
-This document describes the **final, current** tool pipeline in Happier:
+When an agent works through PiggerCode, every tool it uses (reading a file, running a command, changing a file) reaches the
+command line as a tool call and its result, named and shaped the way that agent does it. Before they are stored they are
+brought into one shape, so that no reader has to know which agent they came from.
 
-- how tool calls/results are captured from providers
-- how the CLI normalizes tool payloads into canonical shapes (V2)
-- how the app renders those tools consistently (including legacy sessions + Claude local-control)
-- how to capture traces, curate fixtures, and update the normalization safely when providers drift
+## Where tool calls come from
 
-It is written for developers working on **tool reliability and UX** (not for historical context).
+- **Background runs** (reviews, plans, delegation, voice, audits): Claude through its Agent SDK, Codex through its app server
+  (or its ACP or MCP program), Antigravity through ACP. The host session stores their tool calls in the shape below.
+- **Conversations found on a computer** are read from the agent's own files and are not stored: Codex's rollouts are mapped by
+  `apps/cli/src/backends/codex/rollout/**`, with the tool names of `backends/codex/localControl/rolloutToolNameMapping.ts`;
+  the lines of Claude's transcripts go to the app as they are.
+- **Chats** that CLI versions up to 0.3.83 started stored theirs in the same shape.
 
----
+A session's terminal stores none: the agent shows its tools on its own screen.
 
-## Goals
+## The shape (V2)
 
-- Provide stable, renderer-friendly tool shapes across providers and protocols.
-- Preserve raw provider payloads for debugging without leaking provider-specific shapes into the UI.
-- Make provider drift visible and easy to update via trace + fixture-driven regression tests.
-- Keep tool rendering configurable (title/summary/full + optional debug/raw view) without branching per provider.
+The names, the input and result schemas of each tool and the schema of `_happier` live in `packages/protocol/src/tools/v2/*`
+(import `@piggercode/protocol/tools/v2`, or `@piggercode/protocol`). A stored input or result carries:
 
----
+- `_happier`: `v: 2`, `protocol` (`acp | codex | claude`), `provider` (the agent), `rawToolName`, `canonicalToolName`
+- `_raw`: what the agent sent, shortened
 
-## Glossary
+Older development sessions may hold `_happy` instead of `_happier`; readers accept both.
 
-- **Tool call**: a request from the model to run a tool (e.g. `Read`, `Bash`, `Patch`).
-- **Tool result**: the output from running that tool.
-- **Canonical tool name**: the UI renderer key (e.g. `Read`, `Bash`, `Patch`, `TodoWrite`).
-- **V2 tool payload**: a normalized tool input/result that includes stable tool metadata under `_happier` (and `_raw`).
-- **Legacy session**: sessions created before V2 tool normalization was emitted by the CLI.
-- **Claude local-control**: sessions where the app mirrors a local terminal transcript and reconstructs tool events client-side.
-- **Codex local-control**: sessions where the CLI mirrors Codex rollout JSONL (`~/.codex/sessions`) into the session as V2-normalized tool calls/results.
-- **Task / progress event**: a high-level “progress report” emitted by an agent (not always a concrete tool invocation).
+- `_happier.canonicalToolName` is a string, not a closed list, so a new tool name can ship before the protocol package knows
+  it. Most schemas are permissive, because agents change their tools; they are enforced in tests, not at runtime.
+- An unknown tool is never dropped: it keeps its name, and `_raw` keeps the evidence.
+- Tools of MCP servers keep their name (`mcp__<server>__<tool>`).
+- Starting a subagent is `SubAgent`; `Task` and `Agent` are its older names.
 
----
+Code: `apps/cli/src/agent/tools/normalization/index.ts` (`canonicalizeToolNameV2` chooses the name) and `families/*` beside it
+(one file per kind of tool). `apps/cli/src/api/session/sessionOutboundMessageNormalization.ts` applies it to what a session
+stores.
 
-## Architecture: the tool pipeline
+## Who reads it
 
-### 1) Provider → backend/protocol
+The app draws no tool calls. It reads them to know which files changed
+(`apps/ui/sources/sync/domains/session/changes/**`, `apps/ui/sources/scm/refresh/workspaceMutationDetection/**`);
+`apps/ui/sources/sync/typesRaw/**` accepts every stored format, also Claude's transcript lines and the older ones.
 
-Backends run providers via one of the supported protocols:
+## Permission requests of an ACP program
 
-- **ACP** (agent control protocol): tool calls/results stream through the ACP engine.
-- **Codex MCP** (Codex via MCP): tool calls/results stream via Codex-specific integration.
-- **Claude**:
-  - **remote**: backend emits structured events over the daemon protocol
-  - **local-control**: the app reconstructs tool events from the transcript (no canonical V2 tool metadata)
-- **Codex**:
-  - **remote**: backend runs Codex via MCP (default) or ACP (`codex-acp`) depending on experiments
-  - **local-control**: backend runs Codex TUI in the user’s terminal and **mirrors Codex rollouts** into the session
+A permission request belongs to the exact conversation and prompt that admitted it. `AcpBackend` withdraws one without a
+current owner with the protocol's `cancelled` outcome and a warning that is on by default, before it changes the state of a
+tool or asks a policy, and checks the prompt again after a decision that took time: an old answer cannot reach the next prompt
+or a tool id used again.
 
-### Messages: user/assistant/system/developer
+## Traces and fixtures
 
-Happier stores and transports message roles broadly (user/assistant/system/developer), but the UI does **not** generally render
-system/developer messages in the main chat timeline (they are treated as internal instructions / provenance).
+A trace records the real tool calls of an agent as JSONL. `PIGGERCODE_STACK_TOOL_TRACE=1` switches it on;
+`PIGGERCODE_STACK_TOOL_TRACE_DIR` chooses the folder (default `$PIGGERCODE_HOME_DIR/tool-traces`) and
+`PIGGERCODE_STACK_TOOL_TRACE_FILE` one file. Code: `apps/cli/src/agent/tools/trace/toolTrace.ts`.
 
-Tool normalization focuses on **tool-call/tool-result** and “tool-ish” structured events, not message role rendering.
-
-### 2) CLI boundary normalization (V2)
-
-At the **CLI boundary** (before events become “session messages”), tool calls/results are normalized into V2:
-
-- tool name is canonicalized (`canonicalToolName`)
-- tool input/result is normalized into a stable shape suitable for rendering
-- `_raw` is preserved for debugging
-
-This is the **preferred** normalization path.
-
-### Codex local-control: where tool events come from
-
-Codex local-control is intentionally different from Claude local-control:
-
-- Claude local-control reconstructs tool events **in the app** from transcript text.
-- Codex local-control reconstructs tool events **in the CLI** from Codex rollout JSONL and then emits them through the
-  normal `sendCodexMessage(...)` pathway, so **V2 tool normalization + renderers apply**.
-
-Codex rollout source directory:
-
-- Default: `~/.codex/sessions`
-- Override (tests / nonstandard installs): `PIGGERCODE_CODEX_SESSIONS_DIR`
-
-Mapping Codex rollout tool names to canonical tools:
-
-- `apps/cli/src/backends/codex/localControl/rolloutToolNameMapping.ts`
-  - Keeps a conservative allowlist of observed non-MCP tool names (drift detection via unit tests).
-  - Canonicalizes known tools (`exec_command` → `Bash`, `apply_patch` → `Patch`).
-  - Treats `mcp__*` tools as pass-through (they’re already handled by the V2 normalizers/renderers).
-
-Local-control metadata:
-
-- Codex rollout mirroring injects `_happier.sessionMode='local_control'` into tool inputs so the app can make
-  session-mode-specific UI decisions (for example, default detail level).
-
-Diffs and edits:
-
-- Incremental edits are shown as Patch tool cards (`apply_patch` → `Patch`).
-- Codex per-turn diffs (`turn_diff.unified_diff`) are emitted as a single `CodexDiff` per turn and normalized to canonical `Diff`.
-  Multi-file unified diffs are rendered per-file in the app.
-
-### 3) App rendering normalization (fallback)
-
-The app prefers V2 (`_happier.canonicalToolName`) when present. For sessions without `_happier` metadata (legacy + Claude local-control),
-the app applies a **rendering-only normalization** to infer a canonical tool name and coerce a minimal render-friendly input/result.
-
-This is intentionally narrower than CLI normalization: it exists to keep older data renderable.
-
-MCP tools (`mcp__<server>__<tool>`) render through the generic MCP view (puzzle icon, `MCP: Server Tool`, collapsed to the
-title) unless the app catalog has an entry for that exact name; `isGenericMcpToolName` is the one check every header, row and
-detail-level path uses. PiggerCode's own `mcp__piggercode__machine_command_run` has such an entry and renders as a remote command.
-
----
-
-## CLI: tool normalization (V2)
-
-### Shared protocol (single source of truth)
-
-The canonical **V2 tool contract** (tool names + per-tool input/result schemas + `_happier` metadata schema) lives in:
-
-- `packages/protocol/src/tools/v2/*`
-
-Preferred imports:
-
-- `@piggercode/protocol/tools/v2` (subpath export)
-- or `@piggercode/protocol` (re-exported from root)
-
-This shared package is the place to look if you want to answer: “what is the normalized schema the app expects?”.
-
-If you’re adding a new agent/provider, see:
-- `docs/agents-catalog.md` (how to wire a new backend/provider end-to-end)
-
-Important design choices:
-
-- Schemas are intentionally **forward-compatible**:
-  - `_happier.canonicalToolName` is a string (not a closed enum), so new tool names can ship before the protocol package updates.
-  - Most input/result schemas are permissive (`optional()` + `passthrough()`), because providers drift.
-- We avoid dropping events:
-  - Production code should prefer “best-effort normalization + preserve `_raw`” over “throw if schema changes”.
-  - Schemas are primarily enforced in tests (fixtures + provider harness) to make drift visible and actionable.
-
-### Code locations
-
-- V2 canonicalization + per-tool families:
-  - `apps/cli/src/agent/tools/normalization/index.ts`
-  - `apps/cli/src/agent/tools/normalization/families/*`
-- Entry points where tool events are normalized before sending/storing:
-  - `apps/cli/src/api/apiSession.ts` (ACP + Codex MCP paths)
-
-### Canonical tool metadata (`_happier` + `_raw`)
-
-Normalized tool input/results are wrapped with:
-
-- `_happier`: stable metadata used for routing/rendering and debugging
-- `_raw`: original provider payload (truncated for safety)
-
-The on-the-wire field name is `_happier`. Older *development* sessions may contain `_happy`; the app treats `_happy` as a legacy alias
-for routing and detail-level decisions.
-
-Example `_happier` fields (non-exhaustive):
-
-- `v`: `2`
-- `protocol`: `acp | codex | claude`
-- `provider`: provider id string (e.g. `codex`, `claude`)
-- `rawToolName`: provider tool name
-- `canonicalToolName`: canonical renderer key
-
-### Canonical tool names
-
-Canonical tool names are selected so UI renderers can be provider-agnostic. The mapping lives in:
-
-- `canonicalizeToolNameV2(...)` in `apps/cli/src/agent/tools/normalization/index.ts`
-
-Per-tool normalization is implemented in `families/*` (intention-based groupings like search/tools, file edits, etc.).
-
----
-
-## CLI: tool tracing + fixtures
-
-Tool tracing captures real provider payloads as JSONL so we can curate fixtures and prevent regressions.
-
-### Enable tracing
-
-Stack-scoped env vars:
-
-- `PIGGERCODE_STACK_TOOL_TRACE=1`
-
-Optional overrides:
-
-- `PIGGERCODE_STACK_TOOL_TRACE_DIR=/path/to/dir` (defaults to `$PIGGERCODE_HOME_DIR/tool-traces`)
-- `PIGGERCODE_STACK_TOOL_TRACE_FILE=/path/to/file.jsonl` (forces a single file)
-
-Implementation:
-
-- `apps/cli/src/agent/tools/trace/toolTrace.ts`
-
-### Curated fixtures (v1)
-
-Committed fixtures:
-
-- `apps/cli/src/agent/tools/normalization/__fixtures__/tool-trace-fixtures.v1.json`
-
-Allowlist (the “what do we keep?” control):
-
-- `apps/cli/scripts/tool-trace-fixtures.v1.allowlist.txt`
-
-Fixture generation script:
-
-- `apps/cli/scripts/tool-trace-fixtures-v1.ts`
-
-Run (from repo root):
+Representative calls are kept in `apps/cli/src/agent/tools/normalization/__fixtures__/tool-trace-fixtures.v1.json`; which ones
+is decided by `apps/cli/scripts/tool-trace-fixtures.v1.allowlist.txt`. From `apps/cli`:
 
 ```bash
-cd apps/cli
 yarn tool:trace:fixtures:v1 --stack <stack> --write
 ```
 
-### Tests
+The tests `fixtures.v1.*.test.ts` run the normalization over these calls and check the chosen name, `_happier`, and the
+important changes of shape (a command run by any agent becomes `Bash`, the error of a failed result is found). They are not a
+snapshot of every field.
 
-The drift regression suite is fixture-driven:
+## When an agent changes its tools
 
-- `apps/cli/src/agent/tools/normalization/fixtures.v1.test.ts`
-- `apps/cli/src/agent/tools/normalization/index.test.ts`
-- `apps/cli/src/agent/tools/trace/toolTraceFixturesAllowlist.test.ts`
-
-What fixtures assert (high level):
-
-- The fixtures file contains real “raw” tool-trace events we’ve curated as representative.
-- Tests run the CLI normalizers over those raw events and assert:
-  - the canonical tool name chosen for each tool-call/tool-result
-  - that `_happier` metadata is present and correct
-  - that key normalization behaviors exist (e.g. execute→Bash, tool-result error extraction, etc.)
-
-Fixtures are not a brittle “exact output snapshot” of every field; they are a drift detector paired with targeted invariants.
-
-Run:
-
-```bash
-yarn workspace @piggercode/cli test
-```
-
-### Provider contract baselines (optional, e2e-style)
-
-In addition to unit/fixture tests inside `apps/cli`, the provider contract runner in `packages/tests` can validate that:
-
-- the **set of observed fixture keys** matches an expected baseline for a scenario
-- the **shape** (structure) of representative payloads does not drift unexpectedly
-- extracted fixtures include V2 `_happier` metadata and match shared protocol schemas where applicable
-
-Key locations:
-
-- Baselines: `packages/tests/baselines/providers/<provider>/<scenario>.json`
-- Baseline diff logic: `packages/tests/src/testkit/providers/baselines.ts`
-- Provider runner: `packages/tests/src/testkit/providers/harness.ts`
-- Schema validation: `packages/tests/src/testkit/providers/validateToolSchemas.ts`
-
-These tests compare **shapes**, not full values, to avoid brittle failures on dynamic content.
-
-Strictness controls:
-
-- By default, **extra observed fixture keys** do not fail (forward-compatible). Missing baselined keys still fail.
-- To fail on extra keys as well, set `HAPPY_E2E_PROVIDER_STRICT_KEYS=1`.
-
----
-
-## App: rendering + fallback normalization
-
-### Tool renderers
-
-The app uses **one renderer per canonical tool name**, registered in:
-
-- `apps/ui/sources/components/tools/views/_registry.tsx`
-
-The timeline tool card renderer:
-
-- `apps/ui/sources/components/tools/ToolView.tsx`
-
-The full tool view (always uses the same renderer with `detailLevel="full"` when available):
-
-- `apps/ui/sources/components/tools/ToolFullView.tsx`
-
-### Detail levels + user preferences
-
-Tool cards support multiple levels:
-
-- `title`: header only (no tool body)
-- `summary`: compact body
-- `full`: expanded in-place body (when supported by the tool view)
-
-Additionally, `ToolFullView` supports an optional debug/raw view toggle controlled by:
-
-- `toolViewShowDebugByDefault`
-
-Preferences are synced per-user in:
-
-- `apps/ui/sources/sync/settings.ts`
-
-Relevant keys:
-
-- `toolViewDetailLevelDefault`
-- `toolViewDetailLevelDefaultLocalControl`
-- `toolViewDetailLevelByToolName`
-- `toolViewExpandedDetailLevelDefault`
-- `toolViewExpandedDetailLevelByToolName`
-- `toolViewTapAction` (`expand | open`)
-
-### Fallback normalization for rendering (legacy + Claude local-control)
-
-When `_happier.canonicalToolName` is missing (or when only legacy `_happy` metadata exists), the app normalizes tool calls for rendering via:
-
-- `apps/ui/sources/components/tools/utils/normalizeToolCallForRendering.ts`
-- helpers in `apps/ui/sources/components/tools/utils/normalize/*`
-
-This normalization:
-
-- infers a canonical tool name for renderer routing
-- coerces common legacy aliases into a stable renderable shape
-- keeps the original raw values in `tool.input`/`tool.result` when possible (no data loss)
-
-This path covers two cases:
-
-1) **Legacy sessions** (pre V2 CLI normalization)
-2) **Claude local-control** reconstructed tools (transcript-derived; no canonical V2 tool metadata)
-
----
-
-## Claude local-control: reconstructing tool events
-
-Claude local-control sessions reconstruct tool events from the transcript and normalize them into the app’s raw message schema.
-
-Key files:
-
-- `apps/ui/sources/sync/typesRaw/schemas.ts` (accepts/transforms tool formats)
-- `apps/ui/sources/sync/typesRaw/normalize.ts` (canonicalizes tool_use/tool_result blocks)
-
-These reconstructed tools then flow into the same UI pipeline and render via the same registry + views.
-
-The development UI reducer projects pending AgentState requests immediately. Completed requests without a transcript tool row are projected once their creation time falls within loaded main-transcript history, paging reaches the beginning, or a loaded tool result needs the missing tool placeholder. Completing an already displayed pending request updates that same row. The messages store publishes full-history coverage even when the final page has no renderable rows, preserving questions that exist only in AgentState. This keeps historical questions from bridging the unloaded gap before a recent transcript page while preserving submitted answers when their history is reached. Public-share responses in the development server report `hasMore` while preserving the existing message-page cap. Both plaintext and encrypted viewers forward full-history coverage only for an explicit `hasMore: false`; older responses without that field keep coverage unknown.
-
-Grouped tool rows use the same message identity as ungrouped rows (`msg:<messageId>`). Group headers and controls retain group identities; loading history that splits a group must not change the identities of the individual tools. Saved viewport anchors continue to recover by message identity or sequence when their former item identity is unavailable. In the development web list patch, geometry maintenance reads the physical scroll offset and refreshes its existing visible-row anchor before applying measurement changes, because a browser gesture can advance before its scroll event is delivered. The list remains the sole owner of that geometry compensation.
-
----
-
-## Tools vs Tasks (why they differ)
-
-In Happier, **tools** and **tasks** are related but not identical concepts:
-
-- **Tool**: “A concrete action the agent asked the runtime to perform.”
-  - Examples: run a shell command, read a file, apply a patch, search the repo.
-  - Tools have an input and (usually) a result.
-  - Tools are primarily what the tool normalization pipeline targets.
-
-- **Task / progress**: “A higher-level progress report or structured step.”
-  - Examples: “enter plan mode”, “exit plan mode”, or an agent emitting progress updates.
-  - Tasks may be hierarchical conceptually, but today the system does not enforce a universal, cross-provider Task object.
-
-Current state:
-
-- Many “task-like” things are represented as **tool-ish structured events** (e.g. `EnterPlanMode`, `AskUserQuestion`).
-- Generic subagent launches normalize to `SubAgent`; `Task` and `Agent` are legacy aliases. ACP result-time child replay import uses this same tool family when a launch result identifies a child session, so transport-resolved `SubAgent` calls retain their child transcript. Disposing the read-only replay attachment releases its transport while preserving the provider child session. The current development UI uses an explicit `input.sidechainId` or `result.sidechainId` as the exact child transcript identity, independently of the per-turn tool call id. Repeated launches sharing a child transcript identity use the newest occurrence for that roster row; per-turn transcript identities retain their separate history. Explicit interrupted, aborted, or cancelled results render as cancelled.
-- ACP turn-scoped permission requests belong to the exact provider session and prompt that admitted them. The backend withdraws requests without current ownership with the protocol `cancelled` outcome and a default-on bounded warning before changing tool state or invoking policy. It rechecks the captured prompt after asynchronous decisions, so old refusals or approvals cannot affect a successor or its reused tool id. Replay attachments borrow no interactive handler, and disposal skips native session cancel/close while still closing their transport and process.
-
-This keeps the pipeline coherent (everything renders through one tool registry) while leaving room to introduce a future, universal Task model if needed.
-
----
-
-## Updating normalization when providers drift
-
-When a provider changes tool shapes, the recommended workflow is:
-
-1) Enable tool tracing and reproduce the tool calls.
-2) Curate fixture keys (edit allowlist).
-3) Regenerate fixtures.
-4) Update CLI normalization (`families/*` + canonical name mapping) and add/adjust tests.
-5) Ensure the app still renders legacy + Claude local-control sessions (fallback normalization should remain conservative).
-6) Run stack-scoped tests:
-   - `yarn workspace @piggercode/cli test`
-   - `yarn workspace @piggercode/app test` (app test suite)
-
-The canonical rule:
-
-- Prefer fixing drift in **CLI V2 normalization**.
-- Only extend the app fallback normalization when you must keep older stored shapes renderable.
+1. Switch the trace on and repeat the tool calls.
+2. Add their keys to the allowlist and write the fixtures again.
+3. Change the family and the name mapping, with a test that failed before.
+4. Run `yarn workspace @piggercode/cli test`.

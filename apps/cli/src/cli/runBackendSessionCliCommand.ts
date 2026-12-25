@@ -1,390 +1,106 @@
 import chalk from 'chalk';
-import { randomUUID } from 'node:crypto';
 
-import { isAgentTerminalOnly, type AgentId, type CodexBackendMode } from '@piggercode/agents';
-
-import type { Credentials } from '@/persistence';
-import { readCredentials } from '@/persistence';
-import { authAndSetupMachineIfNeeded, ensureMachineIdForCredentials } from '@/ui/auth';
-import type { CommandContext } from '@/cli/commandRegistry';
-import { bootstrapAccountSettingsContext, type AccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
-import { resolveSessionStartAccountSettingsContext } from '@/settings/accountSettings/resolveSessionStartAccountSettingsContext';
-import { resolveSessionStartAccountSettingsRefreshMode } from '@/settings/accountSettings/resolveSessionStartAccountSettingsRefreshMode';
-import { resolveProviderSpawnExtrasForRuntime } from '@/settings/providerSettings';
-import { ensureDaemonRunningForSessionCommand, shouldAutoStartDaemonAfterAuth } from '@/daemon/ensureDaemon';
-import { configuration } from '@/configuration';
-import { logger } from '@/ui/logger';
-import { applyProfileToProcessEnv } from '@/settings/profiles/applyProfileToProcessEnv';
-import { buildProfileEnvOverlay } from '@/settings/profiles/buildProfileEnvOverlay';
-import { readProfilesFromAccountSettings } from '@/settings/profiles/readProfilesFromAccountSettings';
-import { resolveProfileForAgent } from '@/settings/profiles/resolveProfileForAgent';
-import { isPermissionMode, type PermissionMode } from '@/api/types';
-import {
-  applyDeprecatedSessionStartAliasesForAgent,
-  type ParsedSessionStartArgs,
-} from '@/cli/sessionStartArgs';
-import { partitionProviderSessionArgs, type ProviderSessionArgPartitionResult } from '@/cli/providerSessionArgPartition';
-import { buildRootHelpText } from '@/cli/buildRootHelpText';
-import { claimSessionRunnerOwnership, withSessionRunnerOwnership } from '@/daemon/sessionRunnerLock';
-import { runNativeTerminal, type NativeTerminalProvider } from '@/terminal/nativeTerminal/runNativeTerminal';
-import { isInteractiveTerminal } from '@/terminal/prompts/promptInput';
-import { promptSecret } from '@/terminal/prompts/promptSecret';
-import { maybePassthroughProviderCliInfoRequest, passthroughProviderCliArgs } from '@/cli/providerCliPassthrough';
-import {
-  overlayDirectConnectedServiceEnvironment,
-  resolveDirectConnectedServiceEnvironment,
-} from '@/cli/connectedServices/resolveDirectConnectedServiceEnvironment';
-import { resolveDirectCliConnectedServiceBindings } from '@/cli/connectedServices/resolveDirectCliConnectedServiceBindings';
-import {
-  inheritsDirectLaunchAccount,
-  requireDirectLaunchAccount,
-} from '@/daemon/connectedServices/terminalSwitch/ensureConnectedLaunchBindings';
-import { PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY } from '@/agent/runtime/sessionConnectedServicesBindingsEnv';
+import type { AgentId } from '@piggercode/agents';
 import { fail } from '@piggercode/cli-common/output';
 
-type CommonBackendRunOptions = ParsedSessionStartArgs & {
-  credentials: Credentials;
-  terminalRuntime: CommandContext['terminalRuntime'];
-  existingSessionId: string | undefined;
-  resume: string | undefined;
-  providerArgs: string[];
-  accountSettingsContext: AccountSettingsContext | null;
-  experimentalCodexAcp?: boolean;
-  codexBackendMode?: CodexBackendMode;
-};
+import { parseAgentCommandArgs, type AgentCommandArgs } from '@/cli/agentCommandArgs';
+import { buildRootHelpText } from '@/cli/buildRootHelpText';
+import type { CommandContext } from '@/cli/commandRegistry';
+import { passthroughProviderCliArgs } from '@/cli/providerCliPassthrough';
+import { startTypedSession } from '@/cli/sessionStart/startTypedSession';
+import { notifyDaemonSessionStartFailed } from '@/daemon/controlClient';
+import { claimSessionRunnerOwnership, withSessionRunnerOwnership } from '@/daemon/sessionRunnerLock';
+import { readCredentials } from '@/persistence';
+import { LEAVE_TERMINAL_KEYS } from '@/terminal/attachment/tmuxAttach';
+import { runNativeTerminal, type NativeTerminalProvider } from '@/terminal/nativeTerminal/runNativeTerminal';
+import { authAndSetupMachineIfNeeded, ensureMachineIdForCredentials } from '@/ui/auth';
+import { logger } from '@/ui/logger';
 
-type ProviderRunOptionKeys =
-  | 'experimentalCodexAcp'
-  | 'codexBackendMode';
-
-function pickProviderRunOptions(extras: Record<string, unknown>): Pick<CommonBackendRunOptions, ProviderRunOptionKeys> {
-  const out: Pick<CommonBackendRunOptions, ProviderRunOptionKeys> = {};
-
-  if (
-    extras.codexBackendMode === 'mcp'
-    || extras.codexBackendMode === 'acp'
-    || extras.codexBackendMode === 'appServer'
-  ) {
-    out.codexBackendMode = extras.codexBackendMode;
-    return out;
-  }
-
-  if (extras.experimentalCodexAcp === true || extras.experimentalCodexAcp === false) {
-    out.experimentalCodexAcp = extras.experimentalCodexAcp;
-  }
-
-  return out;
-}
-
-function pickSessionStartArgs(parsed: ProviderSessionArgPartitionResult): ParsedSessionStartArgs {
-  return {
-    startedBy: parsed.startedBy,
-    permissionMode: parsed.permissionMode,
-    permissionModeUpdatedAt: parsed.permissionModeUpdatedAt,
-    agentModeId: parsed.agentModeId,
-    agentModeUpdatedAt: parsed.agentModeUpdatedAt,
-    modelId: parsed.modelId,
-    modelUpdatedAt: parsed.modelUpdatedAt,
-  };
-}
-
-export async function runBackendSessionCliCommand<Extra extends Record<string, unknown>>(params: {
+/**
+ * `piggercode <agent>`: typed, it has the service open a session and joins it here; started by the service, it is the
+ * process that runs the agent inside that session's terminal.
+ */
+export async function runBackendSessionCliCommand(params: Readonly<{
   context: CommandContext;
-  /** Runs chat sessions; an agent with only terminal sessions (Antigravity, `isAgentTerminalOnly`) has none. */
-  loadRun?: () => Promise<(opts: CommonBackendRunOptions & Extra) => Promise<void>>;
-  agentIdForDeprecatedAliases?: AgentId;
-  agentIdForAccountSettings?: AgentId;
-  loadAccountSettings?: boolean;
-  directoryFlags?: readonly string[];
-  forwardModelFlag?: boolean;
-  versionFlags?: readonly string[];
-  resolveExtraOptions?: (args: string[], parsed: ProviderSessionArgPartitionResult) => Extra;
-  resolveDirectConnectedServiceEnvironmentFn?: typeof resolveDirectConnectedServiceEnvironment;
-  /** Runs `--native-terminal` sessions: the provider's own CLI with nothing PiggerCode adds. */
-  loadNativeTerminal?: () => Promise<NativeTerminalProvider>;
-}): Promise<void> {
-  return withSessionRunnerOwnership(async () => {
-    try {
-      const agentId = params.agentIdForAccountSettings ?? params.agentIdForDeprecatedAliases;
-      const parsed = partitionProviderSessionArgs({
-        args: params.context.args,
-        providerSubcommand: agentId,
-        directoryFlags: params.directoryFlags,
-        forwardModelFlag: params.forwardModelFlag,
-        versionFlags: params.versionFlags,
-      });
-
-      // An agent with only terminal sessions (Antigravity) runs one whether or not `--native-terminal` asked.
-      const terminalOnly = agentId ? isAgentTerminalOnly(agentId) : false;
-      if (agentId && parsed.helpRequested && terminalOnly) {
-        console.log(`${buildRootHelpText()}
-${chalk.bold('PiggerCode session options:')}
-  piggercode ${agentId} [options]
-  --model <model-id>              Select the session model
-  --permission-mode <mode>       Set PiggerCode permission intent (read_only, default, auto, yolo)
-  --resume <session-id>          Resume a provider session
-
-${agentId} runs as its own terminal app: set its other options inside it.
-
-For scripted sessions with a title and initial prompt:
-  piggercode session create --backend ${agentId} --title "My session" --prompt "Hello"
-`);
-        return;
-      }
-
-      if (agentId && parsed.helpRequested) {
-        const providerHelpArgs = [...parsed.providerArgs, '--help'];
-        const providerHelpCommand = `${agentId} ${providerHelpArgs.join(' ')}`;
-        console.log(`${buildRootHelpText()}
-${chalk.bold('PiggerCode session options:')}
-  piggercode ${agentId} [options] [provider options]
-  --model <model-id>              Select the session model
-  --permission-mode <mode>       Set PiggerCode permission intent (read_only, default, auto, yolo)
-  --agent-mode <mode-id>          Select a provider session mode
-  --launch-profile <id-or-name>  Apply a saved launch profile
-  --auth <default|cs:id>          Choose session authentication
-  --refresh-settings            Refresh account settings before starting
-  --resume <session-id>          Resume a provider session
-
-For scripted sessions with a title and initial prompt:
-  piggercode session create --backend ${agentId} --title "My session" --prompt "Hello"
-  piggercode session create --help
-
-${chalk.gray('─'.repeat(60))}
-${chalk.bold.cyan(`${agentId} CLI Options (from \`${providerHelpCommand}\`):`)}
-`);
-        passthroughProviderCliArgs({ agentId, providerArgs: providerHelpArgs });
-        return;
-      }
-
-      if (agentId && parsed.versionRequested && maybePassthroughProviderCliInfoRequest({ agentId, args: [parsed.versionFlag ?? '--version'] })) {
-        return;
-      }
-
-      const refreshSettings = parsed.refreshSettings;
-
-      const sessionStartArgs = pickSessionStartArgs(parsed);
-      const resolved = params.agentIdForDeprecatedAliases
-        ? applyDeprecatedSessionStartAliasesForAgent({ agentId: params.agentIdForDeprecatedAliases, ...sessionStartArgs })
-        : { ...sessionStartArgs, warnings: [] as string[] };
-
-      for (const warning of resolved.warnings) {
-        console.error(chalk.yellow(warning));
-      }
-
-      const existingSessionId = parsed.existingSessionId;
-      const resume = parsed.resume;
-      const profileQuery = parsed.profileQuery ?? '';
-      const extraOptions = params.resolveExtraOptions ? params.resolveExtraOptions(params.context.args, parsed) : ({} as Extra);
-      const startedBy = resolved.startedBy ?? 'terminal';
-
-      const normalizedExistingSessionId = typeof existingSessionId === 'string' ? existingSessionId.trim() : '';
-      if (normalizedExistingSessionId) {
-        await claimSessionRunnerOwnership(normalizedExistingSessionId);
-      }
-
-      const nativeTerminal = parsed.nativeTerminal || terminalOnly;
-      // Its terminal takes no launch profile, session authentication, agent mode or CLI options of its own from
-      // here (it signs in and sets them itself): refuse them rather than drop them.
-      const unsupported = terminalOnly ? [
-        ...(parsed.agentModeId ? ['--agent-mode'] : []),
-        ...(parsed.profileQuery?.trim() ? ['--launch-profile'] : []),
-        ...(parsed.connectedServicesAuthRaw || parsed.connectedServicesAuthJsonRaw ? ['--auth'] : []),
-        ...(parsed.refreshSettings ? ['--refresh-settings'] : []),
-        ...parsed.providerArgs,
-      ] : [];
-      if (unsupported.length > 0) {
-        throw new Error(
-          `${agentId} sessions take no ${unsupported.join(' ')} here. `
-          + `Use --permission-mode, --model or --resume, or set the rest inside ${agentId}.`,
-        );
-      }
-      if (nativeTerminal && !params.loadNativeTerminal) {
-        throw new Error(`${agentId ?? 'This agent'} has no terminal sessions.`);
-      }
-      // The daemon starts a Codex terminal session on a PiggerCode account; typed here, it would run on the
-      // machine's own CLI login.
-      if (nativeTerminal && startedBy !== 'daemon' && agentId) requireDirectLaunchAccount(agentId, null);
-      if (!nativeTerminal && !params.loadRun) {
-        throw new Error(`${agentId ?? 'This agent'} has no chat sessions.`);
-      }
-      const nativeTerminalPromise = nativeTerminal ? params.loadNativeTerminal?.() ?? null : null;
-      const runPromise = nativeTerminalPromise ? null : params.loadRun?.() ?? null;
-
-      let credentials = await readCredentials();
-      if (!credentials) {
-        const auth = await authAndSetupMachineIfNeeded();
-        credentials = auth.credentials;
-      } else {
-        await ensureMachineIdForCredentials(credentials);
-        if (
-          shouldAutoStartDaemonAfterAuth({
-            env: process.env,
-            isDaemonProcess: configuration.isDaemonProcess,
-            startedBy,
-          })
-        ) {
-          void ensureDaemonRunningForSessionCommand().catch((error) => {
-            logger.debug('[session] Failed to auto-start daemon (non-fatal)', error);
-          });
-        }
-      }
-
-      if (nativeTerminalPromise) {
-        // A 「终端」 session: none of the account-settings defaults, profiles or connected services
-        // below; the CLI runs as the user's own.
-        await runNativeTerminal({
-          provider: await nativeTerminalPromise,
-          credentials,
-          startedBy,
-          ...(normalizedExistingSessionId ? { existingSessionId: normalizedExistingSessionId } : {}),
-          ...(resume ? { resumeId: resume } : {}),
-          controls: {
-            permissionMode: resolved.permissionMode ?? null,
-            agentModeId: resolved.agentModeId ?? null,
-            modelId: resolved.modelId ?? null,
-          },
-          terminalRuntime: params.context.terminalRuntime,
-        });
-        return;
-      }
-      if (!runPromise) throw new Error(`${agentId ?? 'This agent'} has no chat sessions.`);
-      const run = await runPromise;
-
-      let accountSettingsContext: AccountSettingsContext | null = null;
-      const agentIdForProfiles = params.agentIdForAccountSettings ?? params.agentIdForDeprecatedAliases;
-
-      if (params.agentIdForAccountSettings || params.loadAccountSettings || profileQuery) {
-        const accountSettingsBootstrapMode = startedBy === 'daemon' ? 'blocking' : 'fast';
-        const snapshot = await bootstrapAccountSettingsContext({
-          ...(agentIdForProfiles ? { agentId: agentIdForProfiles } : {}),
-          credentials,
-          mode: accountSettingsBootstrapMode,
-          refresh: resolveSessionStartAccountSettingsRefreshMode({
-            mode: accountSettingsBootstrapMode,
-            refreshRequested: refreshSettings,
-            minSettingsVersion: null,
-          }),
-        });
-        accountSettingsContext = await resolveSessionStartAccountSettingsContext({
-          startedBy,
-          snapshot,
-        });
-      }
-
-      const permissionModeSeededByProfile = profileQuery && accountSettingsContext && agentIdForProfiles
-        ? (() => {
-          const { customProfiles } = readProfilesFromAccountSettings(accountSettingsContext.settings as any);
-          const profile = resolveProfileForAgent({ agentId: agentIdForProfiles, query: profileQuery, customProfiles });
-          const promptSecretFn =
-            startedBy !== 'daemon' && isInteractiveTerminal()
-              ? promptSecret
-              : null;
-          return buildProfileEnvOverlay({
-            agentId: agentIdForProfiles,
-            profile,
-            accountSettings: accountSettingsContext.settings as any,
-            credentials,
-            processEnv: process.env,
-            promptSecretFn,
-            startedBy,
-          }).then((overlay) => {
-            applyProfileToProcessEnv({ profileId: overlay.profileId, envOverlayExpanded: overlay.envOverlayExpanded });
-            return overlay.permissionModeSeed;
-          });
-        })()
-        : null;
-
-      const permissionModeSeedRaw = permissionModeSeededByProfile ? await permissionModeSeededByProfile : null;
-      const permissionModeSeed =
-        typeof permissionModeSeedRaw === 'string' && isPermissionMode(permissionModeSeedRaw) ? permissionModeSeedRaw : null;
-      const permissionMode: PermissionMode | undefined = resolved.permissionMode ?? (permissionModeSeed ?? undefined);
-      const permissionModeUpdatedAt = resolved.permissionModeUpdatedAt ?? (permissionModeSeed ? Date.now() : undefined);
-      const providerSpawnExtras =
-        params.agentIdForAccountSettings && accountSettingsContext
-          ? pickProviderRunOptions(resolveProviderSpawnExtrasForRuntime({
-            agentId: params.agentIdForAccountSettings,
-            settings: accountSettingsContext.settings as Readonly<Record<string, unknown>>,
-            processEnv: process.env,
-          }))
-          : {};
-
-      let directConnectedServiceEnvironment: Awaited<
-        ReturnType<typeof resolveDirectConnectedServiceEnvironment>
-      > = null;
-      let restoreDirectConnectedServiceEnvironment: (() => void) | null = null;
-      let runCompleted = false;
+  agentId: AgentId;
+  loadTerminal: () => Promise<NativeTerminalProvider>;
+}>): Promise<void> {
+  const { context, agentId, loadTerminal } = params;
+  const agentNamed = context.args[0] === agentId;
+  try {
+    const args = parseAgentCommandArgs(agentNamed ? context.args.slice(1) : context.args);
+    if (args.startedByService) {
       try {
-        const shouldResolveDirectConnectedServices =
-          startedBy !== 'daemon'
-          && agentIdForProfiles !== undefined
-          && accountSettingsContext !== null
-          && !inheritsDirectLaunchAccount(
-            agentIdForProfiles,
-            process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY],
-          );
-        if (shouldResolveDirectConnectedServices) {
-          if (!accountSettingsContext) {
-            throw new Error('connected_service_auth_unsupported');
-          }
-          const directAccountSettings = accountSettingsContext.settings;
-          const connectedServices = await resolveDirectCliConnectedServiceBindings({
-            agentId: agentIdForProfiles,
-            credentials,
-            accountSettings: directAccountSettings,
-            authRaw: parsed.connectedServicesAuthRaw,
-            authJsonRaw: parsed.connectedServicesAuthJsonRaw,
-          });
-          if (connectedServices) {
-            directConnectedServiceEnvironment = await (
-              params.resolveDirectConnectedServiceEnvironmentFn
-              ?? resolveDirectConnectedServiceEnvironment
-            )({
-              agentId: agentIdForProfiles,
-              credentials,
-              accountSettings: directAccountSettings,
-              directory: parsed.directory ?? process.cwd(),
-              sessionId: normalizedExistingSessionId || `direct-${randomUUID()}`,
-              connectedServices,
-            });
-            if (directConnectedServiceEnvironment) {
-              restoreDirectConnectedServiceEnvironment = overlayDirectConnectedServiceEnvironment(
-                directConnectedServiceEnvironment.env,
-              );
-            }
-          }
-        }
-
-        await run({
-          credentials,
-          terminalRuntime: params.context.terminalRuntime,
-          startedBy,
-          permissionMode,
-          permissionModeUpdatedAt,
-          agentModeId: resolved.agentModeId,
-          agentModeUpdatedAt: resolved.agentModeUpdatedAt,
-          modelId: resolved.modelId,
-          modelUpdatedAt: resolved.modelUpdatedAt,
-          existingSessionId: normalizedExistingSessionId || undefined,
-          resume,
-          providerArgs: parsed.providerArgs,
-          accountSettingsContext,
-          ...providerSpawnExtras,
-          ...extraOptions,
-        });
-        runCompleted = true;
-      } finally {
-        restoreDirectConnectedServiceEnvironment?.();
-        if (runCompleted) directConnectedServiceEnvironment?.cleanupOnExit?.();
-        else directConnectedServiceEnvironment?.cleanupOnFailure?.();
+        await runSessionTerminal({ args, loadTerminal, terminalRuntime: context.terminalRuntime });
+      } catch (error) {
+        await notifyDaemonSessionStartFailed(readErrorMessage(error));
+        throw error;
       }
-    } catch (error) {
-      logger.fatal(error);
-      console.error(fail(error instanceof Error ? error.message : 'Unknown error'));
-      if (process.env.DEBUG) {
-        console.error(error);
-      }
-      process.exit(1);
+    } else if (args.helpRequested) {
+      printHelp(agentId);
+    } else if (args.versionRequested) {
+      passthroughProviderCliArgs({ agentId, providerArgs: ['--version'] });
+    } else {
+      await startTypedSession({ agentId, agentNamed, args });
     }
+  } catch (error) {
+    logger.fatal(error);
+    console.error(fail(readErrorMessage(error)));
+    if (process.env.DEBUG) {
+      console.error(error);
+    }
+    process.exit(1);
+  }
+}
+
+/** Never blank: a host that refuses on each of its addresses fails with a code and no words. */
+function readErrorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return 'Unknown error';
+  return error.message.trim() || String((error as NodeJS.ErrnoException).code || error.name);
+}
+
+async function runSessionTerminal(params: Readonly<{
+  args: AgentCommandArgs;
+  loadTerminal: () => Promise<NativeTerminalProvider>;
+  terminalRuntime: CommandContext['terminalRuntime'];
+}>): Promise<void> {
+  const { args } = params;
+  if (args.unknown.length > 0) {
+    logger.debug('[session] Passed over what this version does not take from the service', args.unknown);
+  }
+  await withSessionRunnerOwnership(async () => {
+    if (args.existingSessionId) await claimSessionRunnerOwnership(args.existingSessionId);
+    const terminal = params.loadTerminal();
+    let credentials = await readCredentials();
+    if (credentials) await ensureMachineIdForCredentials(credentials);
+    else credentials = (await authAndSetupMachineIfNeeded()).credentials;
+    await runNativeTerminal({
+      provider: await terminal,
+      credentials,
+      ...(args.existingSessionId ? { existingSessionId: args.existingSessionId } : {}),
+      ...(args.resume ? { resumeId: args.resume } : {}),
+      controls: { permissionMode: args.permissionMode, agentModeId: args.agentModeId, modelId: args.modelId },
+      terminalRuntime: params.terminalRuntime,
+    });
   });
+}
+
+function printHelp(agentId: AgentId): void {
+  console.log(`${buildRootHelpText()}
+${chalk.bold(`Options of piggercode ${agentId}`)}
+  --model <model-id>              Select the model
+  --permission-mode <mode>        read-only, default, auto or yolo; --auto and --yolo are short for two of them
+  --agent-mode plan               Start in plan mode (claude)
+  --resume <conversation-id>      Reopen one of the agent's own conversations
+  --launch-profile <id-or-name>   Start with a saved launch profile (claude, codex)
+  --auth <default|cs:id>          Choose the PiggerCode account (claude, codex)
+  -C, --cd <folder>               Start in this folder
+  --version                       Print the agent's version
+
+The session is the agent's own terminal, open in tmux. Set the agent's other options inside it. It goes on when you
+leave it or close the window. To leave it: ${LEAVE_TERMINAL_KEYS}.
+
+To start one from a script, with a title and a first message:
+  piggercode session create --backend ${agentId} --title "My session" --prompt "Hello"
+`);
 }

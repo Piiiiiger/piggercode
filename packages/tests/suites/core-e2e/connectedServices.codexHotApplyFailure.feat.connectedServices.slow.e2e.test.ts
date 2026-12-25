@@ -11,7 +11,7 @@ import { createConnectedServiceProfile } from '../../src/testkit/connectedServic
 import {
   readFakeCodexAppServerRequestLog,
   writeFakeCodexAppServerScript,
-} from '../../src/testkit/codexAppServerRemoteHarness';
+} from '../../src/testkit/fakeCodexAppServer';
 import { daemonControlPostJson } from '../../src/testkit/daemon/controlServerClient';
 import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import { decryptLegacyBase64Normalized } from '../../src/testkit/decryptLegacyBase64Normalized';

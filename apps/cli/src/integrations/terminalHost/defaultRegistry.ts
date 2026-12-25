@@ -1,60 +1,31 @@
 import { configuration } from '@/configuration';
 import { createTmuxTerminalHostAdapter } from '@/integrations/tmux';
-import {
-  createZellijTerminalHostAdapter,
-  DEFAULT_ZELLIJ_STARTUP_ACTION_TIMEOUT_MS,
-  type ZellijLaunchStrategy,
-} from '@/integrations/zellij/adapter';
+import { createZellijTerminalHostAdapter } from '@/integrations/zellij/adapter';
 import { resolveZellijRuntimeBinary } from '@/integrations/zellij/runtimeBinary';
 import { createHerdrTerminalHostAdapter } from '@/integrations/herdr/adapter';
 import { resolveHerdrRuntimeBinary } from '@/integrations/herdr/runtimeBinary';
-import type { TerminalPromptSubmitVerificationPolicy } from './promptSubmitVerification';
-import type { TerminalHostAdapter } from './_types';
 
 import { createTerminalHostRegistry, type TerminalHostRegistry } from './registry';
 
+const DEFAULT_STARTUP_TIMEOUT_MS = 60_000;
+
 export function resolveDefaultTerminalHostStartupTimeoutMs(): number {
-  return Math.max(configuration.claudeUnifiedTerminalHostActionTimeoutMs, DEFAULT_ZELLIJ_STARTUP_ACTION_TIMEOUT_MS);
+  return Math.max(configuration.claudeUnifiedTerminalHostActionTimeoutMs, DEFAULT_STARTUP_TIMEOUT_MS);
 }
 
-export async function createDefaultTerminalHostRegistry(options: Readonly<{
-  promptSubmitVerification?: TerminalPromptSubmitVerificationPolicy;
-  zellijBinary?: string | null;
-  zellijDefaultShell?: string;
-  zellijLaunchStrategy?: ZellijLaunchStrategy;
-  herdrSessionName?: string;
-  herdrSocketPath?: string;
-  windowsConsoleAdapter?: TerminalHostAdapter | null;
-}> = {}): Promise<TerminalHostRegistry> {
-  const zellijBinary = options.zellijBinary === undefined
-    ? await resolveZellijRuntimeBinary().catch(() => null)
-    : options.zellijBinary;
-  const herdrBinary = await resolveHerdrRuntimeBinary({
-    actionTimeoutMs: configuration.claudeUnifiedTerminalHostActionTimeoutMs,
-  });
+export async function createDefaultTerminalHostRegistry(): Promise<TerminalHostRegistry> {
+  const actionTimeoutMs = configuration.claudeUnifiedTerminalHostActionTimeoutMs;
+  const zellijBinary = await resolveZellijRuntimeBinary().catch(() => null);
+  const herdrBinary = await resolveHerdrRuntimeBinary({ actionTimeoutMs });
   return createTerminalHostRegistry([
-    ...(options.windowsConsoleAdapter ? [options.windowsConsoleAdapter] : []),
-    createTmuxTerminalHostAdapter({ promptSubmitVerification: options.promptSubmitVerification }),
+    createTmuxTerminalHostAdapter(),
     ...(zellijBinary
-      ? [
-        createZellijTerminalHostAdapter({
-          zellijBinary,
-          happyHomeDir: configuration.happyHomeDir,
-          promptSubmitVerification: options.promptSubmitVerification,
-          defaultShell: options.zellijDefaultShell,
-          launchStrategy: options.zellijLaunchStrategy,
-          actionTimeoutMs: configuration.claudeUnifiedTerminalHostActionTimeoutMs,
-          startupActionTimeoutMs: resolveDefaultTerminalHostStartupTimeoutMs(),
-        }),
-      ]
+      ? [createZellijTerminalHostAdapter({ zellijBinary, happyHomeDir: configuration.happyHomeDir, actionTimeoutMs })]
       : []),
     ...(herdrBinary
       ? [createHerdrTerminalHostAdapter({
         binary: herdrBinary,
-        sessionName: options.herdrSessionName,
-        socketPath: options.herdrSocketPath,
-        promptSubmitVerification: options.promptSubmitVerification,
-        actionTimeoutMs: configuration.claudeUnifiedTerminalHostActionTimeoutMs,
+        actionTimeoutMs,
         startupTimeoutMs: resolveDefaultTerminalHostStartupTimeoutMs(),
       })]
       : []),

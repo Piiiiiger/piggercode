@@ -42,11 +42,3 @@ export function clearSessionRuntimeControls(target: Partial<SessionRuntimeContro
         delete writableTarget[key];
     }
 }
-
-export function cloneCallableSessionRuntimeControls(
-    controls: SessionRuntimeControls | Partial<SessionRuntimeControls> | null | undefined,
-): Partial<SessionRuntimeControls> {
-    const clone: Partial<SessionRuntimeControls> = {};
-    copyCallableSessionRuntimeControls(clone, controls);
-    return clone;
-}

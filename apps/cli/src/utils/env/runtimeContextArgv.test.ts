@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRuntimeContextPrefixArgs, parseRuntimeContextPrefixArgs } from './runtimeContextArgv';
+import { parseRuntimeContextPrefixArgs } from './runtimeContextArgv';
 
 describe('runtime context credential boundary', () => {
-  it('does not render URL credentials into a saved command', () => {
-    const url = 'https://sentinel-user:sentinel-password@server.example.test';
-    expect(() => createRuntimeContextPrefixArgs({ PIGGERCODE_SERVER_URL: url }))
-      .toThrow('Invalid --runtime-context payload');
-  });
-
   it('rejects URL credentials on input with a sanitized diagnostic', () => {
     const payload = Buffer.from(JSON.stringify({
       PIGGERCODE_WEBAPP_URL: 'https://sentinel-user:sentinel-password@web.example.test',

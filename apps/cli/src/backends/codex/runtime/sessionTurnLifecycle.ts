@@ -1,18 +1,4 @@
-import {
-  emitReadyIfIdle as emitReadyIfIdleShared,
-  type EmitReadyIfIdleOptions,
-} from '@/agent/runtime/emitReadyIfIdle';
 import type { CodexToolResponse } from '../types';
-
-export type ReadyEventOptions = EmitReadyIfIdleOptions;
-
-/**
- * Notify connected clients when Codex finishes processing and the queue is idle.
- * Returns true when a ready event was emitted.
- */
-export function emitReadyIfIdle({ pending, queueSize, shouldExit, sendReady, notify }: ReadyEventOptions): boolean {
-  return emitReadyIfIdleShared({ pending, queueSize, shouldExit, sendReady, notify });
-}
 
 export function extractCodexToolErrorText(response: CodexToolResponse): string | null {
   if (!response?.isError) {
@@ -43,14 +29,4 @@ export function extractMcpToolCallResultOutput(result: unknown): unknown {
     }
   }
   return result;
-}
-
-export function nextStoredSessionIdForResumeAfterAttempt(
-  storedSessionIdForResume: string | null,
-  attempt: { attempted: boolean; success: boolean },
-): string | null {
-  if (!attempt.attempted) {
-    return storedSessionIdForResume;
-  }
-  return attempt.success ? null : storedSessionIdForResume;
 }

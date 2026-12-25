@@ -1,7 +1,5 @@
 import { join } from 'node:path';
 
-import { resolveConfiguredClaudeConfigDir } from '../utils/resolveConfiguredClaudeConfigDir';
-
 import { readClaudeOauthAccountIdentity, readClaudeRootConfigFile } from './claudeRootConfig';
 
 export type ClaudeRuntimeProviderAccountIdentity = Readonly<{
@@ -26,18 +24,4 @@ export async function readClaudeMaterializedOAuthAccountIdentity(
     providerEmail: identity.email,
     providerOrganizationId: identity.providerOrganizationId,
   };
-}
-
-/**
- * Resolve the live provider-account identity for the CURRENT runtime, from the configured Claude
- * config dir (`CLAUDE_CONFIG_DIR` override or the default home). Fails closed — returns a null
- * `providerAccountId` when the account is genuinely unknown (e.g. api-key/anthropic sessions with
- * no `oauthAccount`), so unproven evidence never forms a source link.
- */
-export async function resolveClaudeRuntimeProviderAccountIdentity(
-  params: Readonly<{ env: NodeJS.ProcessEnv }>,
-): Promise<ClaudeRuntimeProviderAccountIdentity> {
-  return readClaudeMaterializedOAuthAccountIdentity(
-    resolveConfiguredClaudeConfigDir({ env: params.env }),
-  );
 }

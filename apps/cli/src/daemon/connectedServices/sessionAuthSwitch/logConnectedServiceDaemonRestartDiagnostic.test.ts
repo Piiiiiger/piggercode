@@ -29,7 +29,6 @@ describe('logConnectedServiceDaemonRestartDiagnostic', () => {
       generation: null,
       reason: 'manual',
       pid: 123,
-      processGroupPid: 123,
       delayMs: 250,
       atMs: 1_700_000_000_000,
     };

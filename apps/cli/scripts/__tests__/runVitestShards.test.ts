@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -66,10 +69,9 @@ describe('runVitestShards', () => {
   it('runs reset-heavy suites in bounded fresh processes', () => {
     const plan = resolveVitestIsolationPlan('vitest.config.ts');
     const resetHeavyFiles = [
-      'src/daemon/startSyncOwnership.test.ts',
-      'src/commands/auth.nonInteractiveBoth.test.ts',
+      'src/cli/commands/daemon.startSyncOwnership.test.ts',
       'src/api/session/sessionClient.durableMutationOutbox.test.ts',
-      'src/agent/executionRuns/runEphemeralExecutionRunTextPrompt.test.ts',
+      'src/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt.test.ts',
     ];
 
     expect(plan.shardExcludes).toEqual(expect.arrayContaining(resetHeavyFiles));
@@ -78,6 +80,9 @@ describe('runVitestShards', () => {
     for (const file of resetHeavyFiles) {
       expect(plan.runs).toContainEqual({ file, testNamePattern: '.*' });
     }
+    // A run of a file that is gone finds no tests and fails the whole lane.
+    const cliRoot = resolve(import.meta.dirname, '../..');
+    expect(plan.shardExcludes.filter((file) => !existsSync(resolve(cliRoot, file)))).toEqual([]);
 
     // These exceptionally large suites intentionally remain split into several
     // fresh processes rather than one whole-file process.

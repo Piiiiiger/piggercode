@@ -1,9 +1,9 @@
+import { AGENT_IDS, type AgentId } from '@piggercode/agents';
 import {
   AcpConfigOptionOverridesV1Schema,
-  AgentRuntimeDescriptorV1Schema,
-  ConnectedServiceBindingsV1Schema,
   SESSION_PERMISSION_INTENT_INPUTS,
-  SessionMcpSelectionV1Schema,
+  SessionSpawnTerminalInputSchema,
+  parseBackendTargetKey,
   parseSessionPermissionModeAlias,
   type SpawnConfigOptionValue,
 } from '@piggercode/protocol';
@@ -13,20 +13,13 @@ import { DEFAULT_CATALOG_AGENT_ID } from '@/backends/types';
 import { readFlagValue, hasFlag } from '@/cli/commands/shared/argvFlags';
 import { normalizeBackendTargetKeysFromCsv } from '@/cli/commands/session/shared/normalizeBackendTargetKeys';
 import { resolveRequestedSessionDirectory } from '@/agent/runtime/resolveRequestedSessionDirectory';
-import {
-  parseConnectedServicesLaunchAuth,
-  type ConnectedServicesLaunchAuthIntent,
-} from '@/cli/connectedServicesLaunchAuth';
-
-export type SessionCreateSpawnActionInput = Record<string, unknown>;
+import { parseConnectedServicesBindingsJson, parseConnectedServicesLaunchAuth } from '@/cli/connectedServicesLaunchAuth';
+import type { CliSessionStart, CliSessionStartInput } from '@/cli/sessionStart/startCliSession';
 
 export type ParsedSessionCreateSpawnOptions = Readonly<{
-  backendRaw: string;
-  backendTargetKey: string | null;
   spawnAttemptId: string | null;
   resumeSpawnAttempt: boolean;
-  connectedServicesAuthIntent?: ConnectedServicesLaunchAuthIntent;
-  actionInput: SessionCreateSpawnActionInput;
+  start: CliSessionStart;
 }>;
 
 export const SESSION_CREATE_USAGE = [
@@ -38,14 +31,12 @@ export const SESSION_CREATE_USAGE = [
   '  [--prompt <text>|--message <text>]',
   `  [--model <model-id>] [--permission-mode <${SESSION_PERMISSION_INTENT_INPUTS.join('|')}>]`,
   '    Compatible aliases include read-only, workspace_write, safe-yolo, accept-edits, and bypass-permissions.',
-  '  [--mode <agent-mode-id>] [--config-option <id=value>]',
+  '  [--agent-mode <agent-mode-id>] [--config-option <id=value>]',
   '  [--reasoning-effort <value>] [--ultracode]',
-  '  [--config-overrides-json <json>] [--launch-profile <profile-id>]',
+  '  [--config-overrides-json <json>] [--launch-profile <id-or-name>]',
   '  [--env <KEY=VALUE>]',
   '  [--auth <default|cs:<id>>|--connected-services <selector>|--auth-json <json>]',
-  '  [--mcp-selection-json <json>] [--transcript-storage <persisted|direct>]',
-  '  [--terminal-json <json>] [--codex-backend-mode <mcp|acp|appServer>]',
-  '  [--runtime-descriptor-json <json>|--agent-runtime-descriptor-json <json>]',
+  '  [--terminal-json <json>]',
   '  [--host <host>] [--machine-id <machineId>]',
   '  [--spawn-attempt-id <id>] [--resume-spawn-attempt]',
   '  [--json]',
@@ -114,14 +105,6 @@ function parseJsonFlagValue(raw: string, flag: string): unknown {
   }
 }
 
-function parseObjectJsonFlagValue(raw: string, flag: string): Record<string, unknown> {
-  const parsed = parseJsonFlagValue(raw, flag);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`Invalid ${flag}.`);
-  }
-  return parsed as Record<string, unknown>;
-}
-
 function readParsedJsonFlag<T>(
   argv: readonly string[],
   flag: string,
@@ -155,14 +138,46 @@ function parseEnvironmentVariables(argv: readonly string[]): Record<string, stri
   return environmentVariables;
 }
 
-function parseTranscriptStorage(raw: string): 'persisted' | 'direct' {
-  if (raw === 'persisted' || raw === 'direct') return raw;
-  throw new Error('Invalid --transcript-storage.');
+/** What a chat session could be told and an agent's own terminal cannot. */
+const CHAT_SESSION_FLAGS = [
+  '--transcript-storage',
+  '--codex-backend-mode',
+  '--runtime-descriptor-json',
+  '--agent-runtime-descriptor-json',
+  '--mcp-selection-json',
+] as const;
+
+function refuseChatSessionFlags(argv: readonly string[]): void {
+  const given = CHAT_SESSION_FLAGS.filter((flag) => hasFlag(argv, flag));
+  if (given.length === 0) return;
+  throw new Error(
+    `Invalid ${given.join(', ')}: a session is the agent's own terminal, which takes no such choice from here. `
+    + 'Set it inside the agent.',
+  );
 }
 
-function parseCodexBackendMode(raw: string): 'mcp' | 'acp' | 'appServer' {
-  if (raw === 'mcp' || raw === 'acp' || raw === 'appServer') return raw;
-  throw new Error('Invalid --codex-backend-mode.');
+/** One agent; without a choice the default one. */
+function parseAgentId(argv: readonly string[]): AgentId {
+  const raw = readFlagValue(argv, '--backend') ?? readFlagValue(argv, '--agent');
+  if (!raw) return DEFAULT_CATALOG_AGENT_ID;
+  const keys = normalizeBackendTargetKeysFromCsv(raw);
+  if (keys.length !== 1) throw new Error(`Usage: ${SESSION_CREATE_USAGE}`);
+  const target = parseBackendTargetKey(keys[0]!);
+  const agentId = AGENT_IDS.find((id) => id === target.agentId);
+  if (!agentId) throw new Error(`Unknown agent "${target.agentId}". PiggerCode runs ${AGENT_IDS.join(', ')}.`);
+  return agentId;
+}
+
+/** Where in tmux the session's window opens. */
+function parseTerminalPlacement(argv: readonly string[]): CliSessionStartInput['terminal'] | null {
+  const raw = readFlagValue(argv, '--terminal-json');
+  if (!raw) return null;
+  const parsed = SessionSpawnTerminalInputSchema.safeParse(parseJsonFlagValue(raw, '--terminal-json'));
+  if (!parsed.success) throw new Error('Invalid --terminal-json.');
+  const { mode = 'tmux', tmux, herdr } = parsed.data;
+  const otherHost = mode !== 'tmux' ? mode : herdr ? 'herdr' : null;
+  if (otherHost) throw new Error(`Invalid --terminal-json: sessions run in tmux, not in "${otherHost}".`);
+  return { mode, ...(tmux ? { tmux } : {}) };
 }
 
 function parseConfigOptions(argv: readonly string[]): Record<string, SpawnConfigOptionValue> | null {
@@ -185,15 +200,14 @@ function parseConfigOptions(argv: readonly string[]): Record<string, SpawnConfig
 }
 
 export function parseSessionCreateSpawnOptions(argv: readonly string[]): ParsedSessionCreateSpawnOptions {
+  refuseChatSessionFlags(argv);
+  const agentId = parseAgentId(argv);
   const path = resolveRequestedSessionDirectory({
     requestedDirectory: readFlagValue(argv, '--path') ?? null,
   });
   const tag = (readFlagValue(argv, '--tag') ?? '').trim();
   const title = (readFlagValue(argv, '--title') ?? '').trim();
   const initialPrompt = (readFlagValue(argv, '--message') ?? readFlagValue(argv, '--prompt') ?? '').trim();
-  const backendRaw = (readFlagValue(argv, '--backend') ?? readFlagValue(argv, '--agent') ?? '').trim();
-  const backendTargetKeys = normalizeBackendTargetKeysFromCsv(backendRaw);
-  const backendTargetKey = backendTargetKeys.length === 1 ? backendTargetKeys[0] : null;
   const modelId = readOpaqueFlagValue(argv, '--model') ?? '';
   const permissionModeRaw = (readFlagValue(argv, '--permission-mode') ?? '').trim();
   const permissionMode = permissionModeRaw ? parseSessionPermissionModeAlias(permissionModeRaw) : null;
@@ -202,13 +216,12 @@ export function parseSessionCreateSpawnOptions(argv: readonly string[]): ParsedS
       `Invalid --permission-mode "${permissionModeRaw}". Expected one of: ${SESSION_PERMISSION_INTENT_INPUTS.join(', ')}.`,
     );
   }
-  const agentModeId = readOpaqueFlagValue(argv, '--mode') ?? '';
-  const launchProfileId = readFlagValue(argv, '--launch-profile');
-  const legacyProfileId = readFlagValue(argv, '--profile');
-  if (launchProfileId !== null && legacyProfileId !== null) {
+  const agentModeId = readOpaqueFlagValue(argv, '--agent-mode') ?? readOpaqueFlagValue(argv, '--mode') ?? '';
+  const launchProfile = readFlagValue(argv, '--launch-profile');
+  const legacyLaunchProfile = readFlagValue(argv, '--profile');
+  if (launchProfile !== null && legacyLaunchProfile !== null) {
     throw new Error('Choose only one of --launch-profile or --profile.');
   }
-  const profileId = (launchProfileId ?? legacyProfileId ?? '').trim();
   const host = (readFlagValue(argv, '--host') ?? '').trim();
   const machineId = (readFlagValue(argv, '--machine-id') ?? '').trim();
   const spawnAttemptId = (readFlagValue(argv, '--spawn-attempt-id') ?? '').trim() || null;
@@ -219,8 +232,6 @@ export function parseSessionCreateSpawnOptions(argv: readonly string[]): ParsedS
   if (resumeSpawnAttempt && !spawnAttemptId) {
     throw new Error('Invalid --resume-spawn-attempt without --spawn-attempt-id.');
   }
-  const transcriptStorageRaw = (readFlagValue(argv, '--transcript-storage') ?? '').trim();
-  const codexBackendModeRaw = (readFlagValue(argv, '--codex-backend-mode') ?? '').trim();
   const sessionConfigOptionOverrides = readParsedJsonFlag(
     argv,
     '--config-overrides-json',
@@ -240,61 +251,34 @@ export function parseSessionCreateSpawnOptions(argv: readonly string[]): ParsedS
   if (connectedServicesAuthRaw && connectedServicesRaw) {
     throw new Error('Choose only one connected-services auth option.');
   }
-  const connectedServices = connectedServicesRaw ? (() => {
-    const flag = authJsonRaw ? '--auth-json' : '--connected-services-json';
-    const parsed = parseJsonFlagValue(connectedServicesRaw, flag);
-    try {
-      return ConnectedServiceBindingsV1Schema.parse(parsed);
-    } catch {
-      throw new Error(`Invalid ${flag}.`);
-    }
-  })() : null;
-  const connectedServicesAuthIntent = connectedServicesAuthRaw
-    ? parseConnectedServicesLaunchAuth(connectedServicesAuthRaw)
-    : undefined;
-  const mcpSelection = readParsedJsonFlag(
-    argv,
-    '--mcp-selection-json',
-    (value) => SessionMcpSelectionV1Schema.parse(value),
-  );
-  const terminalRaw = readFlagValue(argv, '--terminal-json');
-  const terminal = terminalRaw ? parseObjectJsonFlagValue(terminalRaw, '--terminal-json') : null;
-  const agentRuntimeDescriptorRaw =
-    readFlagValue(argv, '--agent-runtime-descriptor-json')
-    ?? readFlagValue(argv, '--runtime-descriptor-json');
-  const agentRuntimeDescriptorV1 = agentRuntimeDescriptorRaw
-    ? AgentRuntimeDescriptorV1Schema.parse(parseJsonFlagValue(agentRuntimeDescriptorRaw, '--agent-runtime-descriptor-json'))
+  const connectedServices = connectedServicesRaw
+    ? parseConnectedServicesBindingsJson(connectedServicesRaw, authJsonRaw ? '--auth-json' : '--connected-services-json')
     : null;
-  const transcriptStorage = transcriptStorageRaw ? parseTranscriptStorage(transcriptStorageRaw) : null;
-  const codexBackendMode = codexBackendModeRaw ? parseCodexBackendMode(codexBackendModeRaw) : null;
+  const terminal = parseTerminalPlacement(argv);
 
   return {
-    backendRaw,
-    backendTargetKey,
     spawnAttemptId,
     resumeSpawnAttempt,
-    ...(connectedServicesAuthIntent ? { connectedServicesAuthIntent } : {}),
-    actionInput: {
-      path,
-      ...(backendTargetKey ? { backendTargetKey } : { agentId: DEFAULT_CATALOG_AGENT_ID }),
-      ...(title ? { title } : {}),
-      ...(tag ? { tag } : {}),
-      ...(initialPrompt ? { initialMessage: initialPrompt } : {}),
-      ...(modelId ? { modelId } : {}),
-      ...(permissionMode ? { permissionMode } : {}),
-      ...(agentModeId ? { agentModeId } : {}),
-      ...(sessionConfigOptionOverrides ? { sessionConfigOptionOverrides } : {}),
-      ...(configOptions ? { configOptions } : {}),
-      ...(profileId ? { profileId } : {}),
-      ...(environmentVariables ? { environmentVariables } : {}),
-      ...(connectedServices ? { connectedServices } : {}),
-      ...(mcpSelection ? { mcpSelection } : {}),
-      ...(transcriptStorage ? { transcriptStorage } : {}),
-      ...(terminal ? { terminal } : {}),
-      ...(codexBackendMode ? { codexBackendMode } : {}),
-      ...(agentRuntimeDescriptorV1 ? { agentRuntimeDescriptorV1 } : {}),
-      ...(host ? { host } : {}),
-      ...(machineId ? { machineId } : {}),
+    start: {
+      agentId,
+      launchProfile: launchProfile ?? legacyLaunchProfile,
+      account: connectedServicesAuthRaw ? parseConnectedServicesLaunchAuth(connectedServicesAuthRaw) : null,
+      input: {
+        path,
+        ...(title ? { title } : {}),
+        ...(tag ? { tag } : {}),
+        ...(initialPrompt ? { initialMessage: initialPrompt } : {}),
+        ...(modelId ? { modelId } : {}),
+        ...(permissionMode ? { permissionMode } : {}),
+        ...(agentModeId ? { agentModeId } : {}),
+        ...(sessionConfigOptionOverrides ? { sessionConfigOptionOverrides } : {}),
+        ...(configOptions ? { configOptions } : {}),
+        ...(environmentVariables ? { environmentVariables } : {}),
+        ...(connectedServices ? { connectedServices } : {}),
+        ...(terminal ? { terminal } : {}),
+        ...(host ? { host } : {}),
+        ...(machineId ? { machineId } : {}),
+      },
     },
   };
 }

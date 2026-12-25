@@ -4,31 +4,9 @@ import {
     expandHomeRelativePath,
     normalizeSessionHandoffTargetPathForLocalMachine,
     resolveSessionHandoffLocalHomeDir,
-    toHomeRelativePath,
 } from './sessionHandoffPathNormalization';
 
 describe('sessionHandoffPathNormalization', () => {
-    it('toHomeRelativePath converts a home-contained absolute path to ~/', () => {
-        expect(toHomeRelativePath({
-            absolutePath: '/Users/alice/projects/demo',
-            homeDir: '/Users/alice',
-        })).toBe('~/projects/demo');
-    });
-
-    it('toHomeRelativePath leaves non-home absolute paths unchanged', () => {
-        expect(toHomeRelativePath({
-            absolutePath: '/tmp/demo',
-            homeDir: '/Users/alice',
-        })).toBe('/tmp/demo');
-    });
-
-    it('toHomeRelativePath converts a Windows home-contained absolute path to ~/', () => {
-        expect(toHomeRelativePath({
-            absolutePath: 'C:\\Users\\alice\\projects\\demo',
-            homeDir: 'C:\\Users\\alice\\',
-        })).toBe('~/projects/demo');
-    });
-
     it('expandHomeRelativePath expands ~/', () => {
         expect(expandHomeRelativePath({
             path: '~/.piggercode/wsrepl-qa-fixtures/large-repo',

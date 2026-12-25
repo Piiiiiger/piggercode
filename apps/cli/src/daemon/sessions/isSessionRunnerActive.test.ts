@@ -314,25 +314,6 @@ describe('isSessionRunnerActive', () => {
     expect(res).toBe(true);
   });
 
-  it('treats a tracked child-process PID as active when legacy classification no longer recognizes its command', async () => {
-    const tracked: TrackedSession = {
-      startedBy: 'daemon',
-      pid: 456,
-      happySessionId: 'sess_1',
-      processCommandHash: 'a'.repeat(64),
-      // Boundary fixture: only `pid` is read from the ChildProcess handle in this path.
-      childProcess: { pid: 456 } as TrackedSession['childProcess'],
-    };
-    const res = await isSessionRunnerActive({
-      sessionId: 'sess_1',
-      trackedSessions: [tracked],
-      readProcessRunState: async () => 'servable',
-      readSessionRunnerLockStatus: async () => ({ ok: false, reason: 'not_found' }),
-      getProcessCommandHash: async () => null,
-    });
-    expect(res).toBe(true);
-  });
-
   it('treats a tracked session PID as active when process identity cannot be inspected', async () => {
     const tracked: TrackedSession = {
       startedBy: 'daemon',
@@ -352,13 +333,11 @@ describe('isSessionRunnerActive', () => {
     expect(res).toBe(true);
   });
 
-  it('treats a STOPPED tracked session PID as inactive even with a live child handle', async () => {
+  it('treats a STOPPED tracked session PID as inactive', async () => {
     const tracked: TrackedSession = {
       startedBy: 'daemon',
       pid: 456,
       happySessionId: 'sess_1',
-      // Boundary fixture: only `pid` is read from the ChildProcess handle in this path.
-      childProcess: { pid: 456 } as TrackedSession['childProcess'],
     };
     const res = await isSessionRunnerActive({
       sessionId: 'sess_1',

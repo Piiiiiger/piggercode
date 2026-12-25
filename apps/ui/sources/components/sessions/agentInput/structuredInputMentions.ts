@@ -200,8 +200,8 @@ function buildLegacySkillRecord(mention: ComposerSkillMention): LegacySkillMenti
  * submitted — which is a TRANSFORM of the composer text (`messageToSend.trim()`, an attachments
  * block, a review-comments wrapper). The offsets were correct for the text they were measured
  * against and wrong for the one that shipped, so the reference was silently dropped and the
- * agent received a bare `@…`. Nothing read a position: `sessionReferenceBlock` and
- * `messageStructuredReferences` both key on `{kind, ref}`.
+ * agent received a bare `@…`. Nothing read a position: `messageStructuredReferences` keys on
+ * `{kind, ref}`.
  */
 export function structuredInputMentionSurvivesText(
     text: string,

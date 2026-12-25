@@ -21,29 +21,6 @@ describe('resolveLiveRunnerSnapshotFingerprints', () => {
     expect([...live.fingerprints].sort()).toEqual(['2ee2ef1b2f776a89', '6d3b1f462ef4a643']);
   });
 
-  it('prefers the untruncated spawn argv over a truncated process command', () => {
-    const live = resolveLiveRunnerSnapshotFingerprints([
-      {
-        // ps-truncated command loses the entrypoint entirely.
-        processCommand: 'node --no-warnings --no-deprecation /Users/alice/dev/happier/apps/cli/.runner-sna',
-        childProcess: {
-          spawnargs: [
-            'node',
-            '--no-warnings',
-            '--no-deprecation',
-            `${SNAPSHOT_ROOT}/0c53de7737667471/index.mjs`,
-            'claude',
-            '--happy-starting-mode',
-            'remote',
-          ],
-        },
-      },
-    ]);
-
-    expect(live.reliable).toBe(true);
-    expect([...live.fingerprints]).toEqual(['0c53de7737667471']);
-  });
-
   it('stays reliable for runners positively identified as non-snapshot', () => {
     const live = resolveLiveRunnerSnapshotFingerprints([
       { processCommand: 'node /opt/happier/versions/1.2.3/dist/index.mjs claude' },
@@ -65,10 +42,10 @@ describe('resolveLiveRunnerSnapshotFingerprints', () => {
     expect(live.reliable).toBe(false);
   });
 
-  it('marks the live set UNRELIABLE when a runner identity cannot be parsed (truncated command, no spawnargs)', () => {
+  it('marks the live set UNRELIABLE when a runner identity cannot be parsed (truncated command)', () => {
     const live = resolveLiveRunnerSnapshotFingerprints([
       {
-        // Adopted after daemon restart: no spawnargs, and ps truncated the command before the
+        // ps truncated the command before the
         // entrypoint — the runner MAY be snapshot-backed but we cannot prove which one.
         processCommand: 'node --no-warnings --no-deprecation /Users/alice/dev/happier/apps/cli/.runner-sna',
       },

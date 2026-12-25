@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  resolveProviderOutgoingMessageMetaExtras,
   resolveProviderSpawnExtras,
   resolveProviderSpawnExtrasForRuntime,
 } from './providerSettings';
@@ -94,23 +93,5 @@ describe('providerSettings', () => {
         processEnv: { PIGGERCODE_CODEX_BACKEND_MODE: '  mcp_resume  ' },
       }),
     ).toEqual({ codexBackendMode: 'acp' });
-  });
-
-  it('builds Claude outgoing meta defaults from account settings', () => {
-    const extras = resolveProviderOutgoingMessageMetaExtras({
-      agentId: 'claude',
-      settings: {
-        claudeRemoteAgentSdkEnabled: true,
-        claudeRemoteSettingSourcesV2: ['user', 'project', 'local'],
-        claudeRemoteAdvancedOptionsJson: '{\"plugins\":[]}',
-      },
-      session: null,
-    });
-
-    expect(extras.claudeRemoteAgentSdkEnabled).toBe(true);
-    expect(extras.claudeRemoteSettingSourcesV2).toEqual(['user', 'project', 'local']);
-    expect(extras.claudeRemoteSettingSources).toBeUndefined();
-    // Normalized JSON.
-    expect(extras.claudeRemoteAdvancedOptionsJson).toBe('{\"plugins\":[]}');
   });
 });

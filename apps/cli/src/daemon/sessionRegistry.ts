@@ -12,7 +12,6 @@ import {
 } from './processSupervision/sessionRunnerRespawnDescriptor';
 import { resolveReleaseRingScopedBasename } from '@/cli/runtime/publicReleaseChannel';
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
-import type { TerminalHostHealthState } from './types';
 import { writeJsonAtomic } from '@/utils/fs/writeJsonAtomic';
 import { withJsonOwnerFileLock } from '@/utils/fs/jsonOwnerFileLock';
 
@@ -109,21 +108,13 @@ async function ensureDir(dir: string): Promise<void> {
 
 export type WriteSessionMarkerOptions = Readonly<{
   preserveConnectedServiceRestartIntent?: boolean;
-  preserveTerminalHostHealth?: boolean;
 }>;
 
 /**
- * A replay seed is the user's prior conversation in cleartext. The marker mirrors the
- * session metadata reported at startup and then carries that snapshot verbatim for the
- * whole process lifetime, so mirroring the seed would leave the plaintext of an e2ee
- * Session in a temp file long after the provider consumed it — and long after the
- * Session-metadata owner retired its own copy.
- *
- * No marker reader consumes the seed: readers take `flavor`, terminal state, resume
- * bindings and connected-service snapshots. Retirement itself belongs to the seed's
- * canonical owner in `agent/runtime/replaySeed/replaySeedV1.ts`, and this blanks the
- * mirror the same way that owner does — `seedText: ''`, identity fields intact —
- * rather than dropping `replaySeedV1` or the marker file.
+ * A session that a version up to 0.3.83 started from the messages of another one can still hold them in cleartext
+ * (`replaySeedV1.seedText`). The marker carries the session metadata reported at startup for the whole life of the
+ * process, so it would leave them in a file outside the encrypted session. Nobody reads them from there: they are
+ * blanked, and the rest of the metadata stays as it was reported.
  */
 function withoutMirroredReplaySeedText(metadata: unknown): unknown {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata;
@@ -173,8 +164,7 @@ async function writeSessionMarkerUnlocked(
       ? existingMarkerFromDisk.connectedServiceRestartIntent
       : undefined;
   const preservedTerminalHostHealth =
-    options.preserveTerminalHostHealth !== false
-    && marker.terminalHostHealth === undefined
+    marker.terminalHostHealth === undefined
     && existingMarkerFromDisk?.happySessionId === marker.happySessionId
       ? existingMarkerFromDisk.terminalHostHealth
       : undefined;
@@ -286,43 +276,6 @@ export async function refreshSessionMarkerRespawn(params: Readonly<{
       ...(nextMetadata !== undefined ? { metadata: nextMetadata } : {}),
       respawn,
     });
-  });
-}
-
-export async function publishSessionMarkerTerminalHostHealth(params: Readonly<{
-  pid: number;
-  health: TerminalHostHealthState;
-}>): Promise<boolean> {
-  return await runWithSessionMarkerMutationLock(params.pid, async () => {
-    const existing = await readSessionMarkerForPid(params.pid);
-    if (!existing) return false;
-    if (existing.happySessionId !== params.health.sessionId) return false;
-
-    const { happyHomeDir: _happyHomeDir, updatedAt: _updatedAt, ...rest } = existing;
-    await writeSessionMarkerUnlocked({
-      ...rest,
-      terminalHostHealth: params.health,
-    });
-    return true;
-  });
-}
-
-export async function clearSessionMarkerTerminalHostHealth(params: Readonly<{
-  pid: number;
-  sessionId: string;
-}>): Promise<boolean> {
-  return await runWithSessionMarkerMutationLock(params.pid, async () => {
-    const existing = await readSessionMarkerForPid(params.pid);
-    if (!existing || existing.happySessionId !== params.sessionId) return false;
-
-    const {
-      happyHomeDir: _happyHomeDir,
-      updatedAt: _updatedAt,
-      terminalHostHealth: _terminalHostHealth,
-      ...rest
-    } = existing;
-    await writeSessionMarkerUnlocked(rest, { preserveTerminalHostHealth: false });
-    return true;
   });
 }
 

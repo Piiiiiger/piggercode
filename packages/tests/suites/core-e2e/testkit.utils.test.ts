@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { parsePositiveInt } from '../../src/testkit/numbers';
 import * as processCommands from '../../src/testkit/process/commands';
 import { yarnCommand, which } from '../../src/testkit/process/commands';
-import { hasStringSubstring } from '../../src/testkit/providers/assertions';
 import { countNewMessageUpdatesWithLocalId, hasNewMessageUpdateWithLocalId } from '../../src/testkit/updates';
 
 type YarnInvocationResolver = (
@@ -52,11 +51,6 @@ describe('testkit utilities', () => {
     // Node must exist for these tests to run at all, so it should be discoverable.
     expect(which('node')).not.toBeNull();
     expect(which('definitely_not_a_real_bin_12345')).toBeNull();
-  });
-
-  it('hasStringSubstring detects nested substrings', () => {
-    expect(hasStringSubstring({ a: ['hello world'] }, 'world')).toBe(true);
-    expect(hasStringSubstring({ a: ['hello'] }, 'world')).toBe(false);
   });
 
   it('new-message update helpers find and count by localId', () => {

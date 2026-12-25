@@ -3,18 +3,17 @@ import axios, { AxiosHeaders } from 'axios';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import { mkdir, writeFile } from 'node:fs/promises';
 import { withConfiguredDaemonTestHome } from '../testkit/fakeDaemonLifecycle.testkit';
 import { readTerminalAttachmentInfo, writeTerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
 import { createStopSession } from './stopSession';
 import { createOnChildExited } from './onChildExited';
-import { readSessionMarkerForPid, writeSessionMarker } from '../sessionRegistry';
 import { waitForTrackedRunnerProcessesExit } from './waitForTrackedRunnerProcessesExit';
 import type { TrackedSession } from '../types';
 import type { StopSessionResult } from './stopSessionContract';
+import { writeOlderChatBorrowedTerminalFile } from '@/testkit/backends/olderChatFiles';
 import { createSessionRecordFixture } from '@/testkit/backends/sessionFixtures';
+import { createTestMetadata } from '@/testkit/backends/sessionMetadata';
 import { retireExactTerminalControlServiceability } from './retireTerminalControlServiceability';
-import { probeSessionRunnerServiceability } from './isSessionRunnerActive';
 
 // Socket.IO is an external network boundary. A superseded projection must not write to it.
 vi.mock('socket.io-client', async (importOriginal) => ({
@@ -65,83 +64,21 @@ const handle: TerminalHostHandle & { attachmentId: NonNullable<TerminalHostHandl
 };
 
 describe('disconnected terminal-host supervision', () => {
-  it.each(['absent', 'unreadable', 'owned', 'borrowed'] as const)(
-    'settles an optional controller exit against its %s current terminal custody', async (custody) => {
-      await withConfiguredDaemonTestHome({ prefix: `optional-marker-${custody}-` }, async ({ homeDir }) => {
-        const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
-        await once(child, 'spawn');
-        const pid = child.pid!;
-        await once(child, 'exit');
-        const sessionId = 'session-optional-marker';
-        const terminal = { mode: 'tmux' as const, tmux: { target: `${handle.sessionName}:${handle.paneId}` } };
-        const tracked: TrackedSession = {
-          pid, startedBy: 'daemon', happySessionId: sessionId,
-          hostedTerminal: terminal,
-          publishedTerminalControlServiceabilityAttachmentId: handle.attachmentId,
-          spawnOptions: { directory: homeDir, backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            terminal: { mode: 'tmux' } },
-        };
-        await writeSessionMarker({ pid, happySessionId: sessionId });
-        if (custody === 'unreadable') {
-          const directory = join(homeDir, 'terminal', 'sessions');
-          await mkdir(directory, { recursive: true });
-          await writeFile(join(directory, `${sessionId}.json`), '{', 'utf8');
-        } else if (custody !== 'absent') {
-          await writeTerminalAttachmentInfo({ happyHomeDir: homeDir, sessionId, handle,
-            attachmentId: handle.attachmentId, terminal, lifecycle: custody });
-        }
-        const tracking = new Map([[pid, tracked]]);
-        await createOnChildExited({ pidToTrackedSession: tracking, spawnResourceCleanupByPid: new Map(),
-          sessionAttachCleanupByPid: new Map(), getApiMachineForSessions: () => null,
-          shouldPreserveSessionMarkerOnExit: async () => await shouldRetainTrackedTerminalHostExitMarker({
-            tracked, happyHomeDir: homeDir,
-          }),
-        })(pid, { reason: 'process-exited', code: 0, signal: null });
-        expect(tracking.has(pid)).toBe(false);
-        expect(Boolean(await readSessionMarkerForPid(pid))).toBe(custody === 'owned' || custody === 'unreadable');
-      });
-    },
-  );
-
-  it('disposes an exact optional client after its controller is proven absent, preserving a newer remote projection', async () => {
-    await withConfiguredDaemonTestHome({ prefix: 'optional-controller-exit-' }, async ({ homeDir }) => {
-      const client = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-      await once(client, 'spawn');
-      const exit = once(client, 'exit');
-      const sessionId = 'session-live-1';
-      const metadata = JSON.stringify({ terminal: { mode: 'tmux', controlServiceabilityV1: {
-        v: 1, attachmentId: 'newer-remote-attachment', state: 'servable', observedAt: 20,
-      } }, unrelated: 'retained' });
-      const raw = createSessionRecordFixture({ id: sessionId, encryptionMode: 'plain', metadata });
-      const get = vi.spyOn(axios, 'get').mockResolvedValue({ status: 200, statusText: 'OK', headers: {},
-        config: { headers: new AxiosHeaders() }, data: { session: raw } });
-      const adapter: TerminalHostAdapter = {
-        kind: 'tmux', createOrAttachHost: async () => handle,
-        injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
-        evaluateLiveness: async () => ({ paneAlive: client.exitCode === null && client.signalCode === null, observedAt: Date.now() }),
-        dispose: async () => { client.kill('SIGTERM'); await exit; },
-      };
-      try {
-        await writeTerminalAttachmentInfo({ happyHomeDir: homeDir, sessionId, attachmentId: handle.attachmentId, handle,
-          terminal: { mode: 'tmux', tmux: { target: `${handle.sessionName}:${handle.paneId}` } } });
-        const candidate = { sessionId, pid: process.pid, happyHomeDir: homeDir, attachmentId: handle.attachmentId, handle,
-          controlDescriptorStatus: 'not_applicable' as const, spawnOptions: {
-            directory: homeDir, backendTarget: { kind: 'builtInAgent' as const, agentId: 'codex' }, terminal: { mode: 'tmux' as const },
-          } } satisfies DisconnectedTerminalHostCandidate;
-        await expect(superviseDisconnectedTerminalHostCandidate({ candidate, terminalHostAdapters: { tmux: adapter },
-          probeSessionServiceability: async (id) => await probeSessionRunnerServiceability({ sessionId: id, trackedSessions: [],
-            probeCapability: async () => { throw new Error('Absent runner cannot provide RPC controls'); } }),
-          retireExactTerminalControlServiceability: async ({ attachmentInfo }) => await retireExactTerminalControlServiceability({
-            credentials: { token: 'synthetic-token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
-            sessionId, attachmentId: attachmentInfo.attachmentId, terminalMode: attachmentInfo.terminal.mode,
-          }),
-        })).resolves.toEqual({ state: 'stopped' });
-        expect(client.signalCode).toBe('SIGTERM');
-        expect(await readTerminalAttachmentInfo({ happyHomeDir: homeDir, sessionId })).toBeNull();
-        expect(raw.metadata).toBe(metadata);
-      } finally { get.mockRestore(); client.kill('SIGTERM'); await exit; }
-    });
+  it.each([
+    { ranIn: 'its own window', terminal: { mode: 'tmux' }, lifecycle: 'owned', kept: true },
+    { ranIn: 'a window someone else owns', terminal: { mode: 'tmux' }, lifecycle: 'borrowed', kept: false },
+    { ranIn: 'no window (an old chat)', terminal: { mode: 'plain' }, lifecycle: undefined, kept: false },
+  ] as const)('keeps the marker of an exited runner only while the window it ran in is still ours to let go: $ranIn', ({ terminal, lifecycle, kept }) => {
+    expect(shouldRetainTrackedTerminalHostExitMarker({
+      pid: 1, startedBy: 'daemon', happySessionId: 'session-live-1',
+      happySessionMetadataFromLocalWebhook: createTestMetadata({ terminal }),
+      ...(lifecycle ? {
+        publishedTerminalControlServiceabilityAttachmentId: handle.attachmentId,
+        publishedTerminalControlServiceabilityAttachmentLifecycle: lifecycle,
+      } : {}),
+    })).toBe(kept);
   });
+
   async function createStopFixture(
     homeDir: string,
     adapter: TerminalHostAdapter,
@@ -196,15 +133,15 @@ describe('disconnected terminal-host supervision', () => {
     await withConfiguredDaemonTestHome({ prefix: 'stop-descriptor-denied-' }, async ({ homeDir }) => {
       const dispose = vi.fn(async () => undefined);
       const adapter: TerminalHostAdapter = {
-        kind: 'tmux', createOrAttachHost: async () => handle,
-        injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
-        evaluateLiveness: async () => ({ paneAlive: true, observedAt: 1 }), dispose,
+        kind: 'tmux',
+        evaluateLiveness: async () => 'alive' as const, dispose,
       };
       const fixture = await createStopFixture(homeDir, adapter);
-      await writeTerminalAttachmentInfo({
-        happyHomeDir: homeDir, sessionId: fixture.candidate.sessionId, attachmentId: handle.attachmentId, handle, lifecycle,
+      const record = {
+        happyHomeDir: homeDir, sessionId: fixture.candidate.sessionId, attachmentId: handle.attachmentId, handle,
         terminal: { mode: 'tmux', tmux: { target: `${handle.sessionName}:${handle.paneId}` } },
-      });
+      } as const;
+      await (lifecycle === 'borrowed' ? writeOlderChatBorrowedTerminalFile(record) : writeTerminalAttachmentInfo(record));
       const descriptorPath = join(homeDir, 'terminal', 'sessions', `${fixture.candidate.sessionId}.json`);
       filesystemGates.beforeUnlink = async (path) => {
         if (String(path) === descriptorPath) throw Object.assign(new Error('OS unlink denied'), { code: 'EACCES' });
@@ -241,14 +178,13 @@ describe('disconnected terminal-host supervision', () => {
         }
         const dispose = vi.fn(async () => undefined);
         const fixture = await createStopFixture(homeDir, {
-          kind: 'tmux', createOrAttachHost: async () => handle,
-          injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
-          evaluateLiveness: async () => ({ paneAlive: true, observedAt: 1 }), dispose,
+          kind: 'tmux',
+          evaluateLiveness: async () => 'alive' as const, dispose,
         }, async ({ attachmentInfo }) => await retireExactTerminalControlServiceability({
           credentials, sessionId, attachmentId: attachmentInfo.attachmentId, terminalMode: attachmentInfo.terminal.mode,
         }));
-        await writeTerminalAttachmentInfo({
-          happyHomeDir: homeDir, sessionId, attachmentId: handle.attachmentId, handle, lifecycle: 'borrowed',
+        await writeOlderChatBorrowedTerminalFile({
+          happyHomeDir: homeDir, sessionId, attachmentId: handle.attachmentId, handle,
           terminal: { mode: 'tmux', tmux: { target: `${handle.sessionName}:${handle.paneId}` } },
         });
         await expect(fixture.requestStop()).resolves.toEqual(remoteState === 'superseded'
@@ -267,9 +203,8 @@ describe('disconnected terminal-host supervision', () => {
     await withConfiguredDaemonTestHome({ prefix: 'stop-host-owner-' }, async ({ homeDir }) => {
       // Terminal adapter calls are the OS boundary; process/descriptor/lifecycle logic is real.
       const adapter: TerminalHostAdapter = {
-        kind: 'tmux', createOrAttachHost: async () => handle,
-        injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
-        evaluateLiveness: async () => ({ paneAlive: false, paneDead: true, observedAt: Date.now() }),
+        kind: 'tmux',
+        evaluateLiveness: async () => 'dead' as const,
         dispose: async () => {},
       };
       const fixture = await createStopFixture(homeDir, adapter);
@@ -291,9 +226,8 @@ describe('disconnected terminal-host supervision', () => {
       const entered = new Promise<void>((resolve) => { enteredProbe = resolve; });
       const blocked = new Promise<void>((resolve) => { releaseProbe = resolve; });
       const adapter: TerminalHostAdapter = {
-        kind: 'tmux', createOrAttachHost: async () => handle,
-        injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
-        evaluateLiveness: async () => { enteredProbe(); await blocked; return { paneAlive: false, paneDead: true, observedAt: Date.now() }; },
+        kind: 'tmux',
+        evaluateLiveness: async () => { enteredProbe(); await blocked; return 'dead'; },
         dispose: async () => {},
       };
       const fixture = await createStopFixture(homeDir, adapter);
@@ -311,9 +245,8 @@ describe('disconnected terminal-host supervision', () => {
     await withConfiguredDaemonTestHome({ prefix: 'stop-host-recovery-' }, async ({ homeDir }) => {
       let confirmedDead = false;
       const adapter: TerminalHostAdapter = {
-        kind: 'tmux', createOrAttachHost: async () => handle,
-        injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
-        evaluateLiveness: async () => confirmedDead ? { paneAlive: false, paneDead: true, observedAt: Date.now() } : { paneAlive: false, probeInconclusive: true, observedAt: Date.now() },
+        kind: 'tmux',
+        evaluateLiveness: async () => confirmedDead ? 'dead' : 'inconclusive',
         dispose: async () => { throw new Error('OS disposal unavailable'); },
       };
       const fixture = await createStopFixture(homeDir, adapter);
@@ -329,9 +262,8 @@ describe('disconnected terminal-host supervision', () => {
   it('confirms exact owned retirement when Stop captures its descriptor during a normal-exit filesystem commit', async () => {
     await withConfiguredDaemonTestHome({ prefix: 'stop-host-commit-' }, async ({ homeDir }) => {
       const adapter: TerminalHostAdapter = {
-        kind: 'tmux', createOrAttachHost: async () => handle,
-        injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
-        evaluateLiveness: async () => ({ paneAlive: false, paneDead: true, observedAt: Date.now() }),
+        kind: 'tmux',
+        evaluateLiveness: async () => 'dead' as const,
         dispose: async () => {},
       };
       const fixture = await createStopFixture(homeDir, adapter);
@@ -372,16 +304,13 @@ describe('disconnected terminal-host supervision', () => {
     await withConfiguredDaemonTestHome({ prefix: 'stop-host-unproven-' }, async ({ homeDir }) => {
       let recoveryProbeCompleted = false;
       const adapter: TerminalHostAdapter = {
-        kind: 'tmux', createOrAttachHost: async () => handle,
-        injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
+        kind: 'tmux',
         evaluateLiveness: async () => {
           if (!recoveryProbeCompleted) {
             recoveryProbeCompleted = true;
-            return { paneAlive: false, paneDead: true, observedAt: Date.now() };
+            return 'dead';
           }
-          return state === 'alive'
-            ? { paneAlive: true, observedAt: Date.now() }
-            : { paneAlive: false, probeInconclusive: true, observedAt: Date.now() };
+          return state;
         },
         dispose: async () => { throw new Error('OS disposal unavailable'); },
       };
@@ -395,9 +324,8 @@ describe('disconnected terminal-host supervision', () => {
     await withConfiguredDaemonTestHome({ prefix: 'stop-host-replacement-' }, async ({ homeDir }) => {
       const replacement = { ...handle, attachmentId: 'attachment-replacement' as typeof handle.attachmentId };
       const adapter: TerminalHostAdapter = {
-        kind: 'tmux', createOrAttachHost: async () => handle,
-        injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }), interruptTurn: async () => {},
-        evaluateLiveness: async () => ({ paneAlive: false, paneDead: true, observedAt: Date.now() }),
+        kind: 'tmux',
+        evaluateLiveness: async () => 'dead' as const,
         dispose: async () => {
           await writeTerminalAttachmentInfo({ happyHomeDir: homeDir, sessionId: 'session-live-1', attachmentId: replacement.attachmentId,
             handle: replacement, terminal: { mode: 'tmux', tmux: { target: `${replacement.sessionName}:${replacement.paneId}` } } });
@@ -425,10 +353,7 @@ describe('disconnected terminal-host supervision', () => {
   it('classifies a live bound provider host as running without mutating its attachment', async () => {
     const adapter: TerminalHostAdapter = {
       kind: 'tmux',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
-      evaluateLiveness: vi.fn(async () => ({ paneAlive: true, observedAt: 123 })),
+      evaluateLiveness: vi.fn(async () => 'alive' as const),
       dispose: vi.fn(),
     };
     await expect(superviseDisconnectedTerminalHostCandidate({
@@ -457,8 +382,8 @@ describe('disconnected terminal-host supervision', () => {
 
   it('classifies an alive host with unavailable exact-session controls as recoverable without mutation', async () => {
     const adapter: TerminalHostAdapter = {
-      kind: 'tmux', createOrAttachHost: vi.fn(), injectUserPrompt: vi.fn(), interruptTurn: vi.fn(),
-      evaluateLiveness: vi.fn(async () => ({ paneAlive: true, observedAt: 123 })), dispose: vi.fn(),
+      kind: 'tmux',
+      evaluateLiveness: vi.fn(async () => 'alive' as const), dispose: vi.fn(),
     };
     await expect(superviseDisconnectedTerminalHostCandidate({
       candidate: { sessionId: 'session-live-1', pid: 43214, happyHomeDir: '/tmp/happy', attachmentId: handle.attachmentId, handle, controlDescriptorStatus: 'available' },
@@ -476,8 +401,8 @@ describe('disconnected terminal-host supervision', () => {
 
   it('classifies an exact alive host without its attachment-bound control descriptor as recoverable', async () => {
     const adapter: TerminalHostAdapter = {
-      kind: 'tmux', createOrAttachHost: vi.fn(), injectUserPrompt: vi.fn(), interruptTurn: vi.fn(),
-      evaluateLiveness: vi.fn(async () => ({ paneAlive: true, observedAt: 123 })), dispose: vi.fn(),
+      kind: 'tmux',
+      evaluateLiveness: vi.fn(async () => 'alive' as const), dispose: vi.fn(),
     };
 
     await expect(superviseDisconnectedTerminalHostCandidate({
@@ -506,10 +431,7 @@ describe('disconnected terminal-host supervision', () => {
     const calls: string[] = [];
     const adapter: TerminalHostAdapter = {
       kind: 'tmux',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
-      evaluateLiveness: vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 123 })),
+      evaluateLiveness: vi.fn(async () => 'dead' as const),
       dispose: vi.fn(async () => {}),
     };
     const attachmentInfo = {
@@ -554,10 +476,7 @@ describe('disconnected terminal-host supervision', () => {
     const onExactTerminalAttachmentRetired = vi.fn(async () => undefined);
     const adapter: TerminalHostAdapter = {
       kind: 'tmux',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
-      evaluateLiveness: vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 123 })),
+      evaluateLiveness: vi.fn(async () => 'dead' as const),
       dispose: vi.fn(async () => {}),
     };
 
@@ -610,10 +529,7 @@ describe('disconnected terminal-host supervision', () => {
       try {
         const adapter: TerminalHostAdapter = {
           kind: 'tmux',
-          createOrAttachHost: vi.fn(),
-          injectUserPrompt: vi.fn(),
-          interruptTurn: vi.fn(),
-          evaluateLiveness: vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 123 })),
+          evaluateLiveness: vi.fn(async () => 'dead' as const),
           dispose: vi.fn(async () => {}),
         };
 
@@ -644,10 +560,7 @@ describe('disconnected terminal-host supervision', () => {
   it('does not release marker evidence when provider cleanup fails after successful host retirement', async () => {
     const adapter: TerminalHostAdapter = {
       kind: 'tmux',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
-      evaluateLiveness: vi.fn(async () => ({ paneAlive: false, paneDead: true, observedAt: 123 })),
+      evaluateLiveness: vi.fn(async () => 'dead' as const),
       dispose: vi.fn(async () => {}),
     };
     await expect(superviseDisconnectedTerminalHostCandidate({

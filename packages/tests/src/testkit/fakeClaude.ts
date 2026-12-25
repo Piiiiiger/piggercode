@@ -9,7 +9,7 @@ import {
 import { repoRootDir } from './paths';
 import { sleep } from './timing';
 
-export type FakeClaudeInvocation = {
+type FakeClaudeInvocation = {
   type: 'invocation';
   invocationId?: string;
   mode: 'sdk' | 'local';
@@ -221,23 +221,6 @@ export async function waitForFakeClaudeLocalStdinText(
  * unified-terminal runner performs as part of session setup — so a live
  * `SESSION_GOAL_SET` RPC will not race ahead of that registration.
  */
-export async function waitForFakeClaudeLocalIdleComposer(
-  logPath: string,
-  opts?: { timeoutMs?: number; pollMs?: number },
-): Promise<void> {
-  const timeoutMs = opts?.timeoutMs ?? 60_000;
-  const pollMs = opts?.pollMs ?? 100;
-  const startedAt = Date.now();
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const events = await readJsonlFile(logPath);
-    if (events.some((event) => event?.type === 'local_idle_composer_rendered')) return;
-    await sleep(pollMs);
-  }
-
-  throw new Error(`Timed out waiting for fake Claude local idle composer in ${logPath}`);
-}
-
 export async function waitForFakeClaudeNativeAuthContract(
   logPath: string,
   predicate: (event: FakeClaudeNativeAuthContract) => boolean = () => true,

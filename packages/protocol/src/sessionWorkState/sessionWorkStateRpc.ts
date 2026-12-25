@@ -63,12 +63,6 @@ const SessionGoalMutationFieldsV1Schema = z
 export const SessionGoalSetRequestV1Schema = SessionGoalMutationFieldsV1Schema;
 export type SessionGoalSetRequestV1 = z.infer<typeof SessionGoalSetRequestV1Schema>;
 
-export const SessionInitialGoalRequestV1Schema = SessionGoalSetRequestV1Schema.refine(
-  (value) => typeof value.objective === 'string' && value.objective.trim().length > 0,
-  { message: 'Initial goal requires an objective' },
-);
-export type SessionInitialGoalRequestV1 = z.infer<typeof SessionInitialGoalRequestV1Schema>;
-
 export const SessionGoalClearRequestV1Schema = z.object({}).passthrough();
 export type SessionGoalClearRequestV1 = z.infer<typeof SessionGoalClearRequestV1Schema>;
 

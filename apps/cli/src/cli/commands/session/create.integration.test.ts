@@ -47,10 +47,10 @@ describe('piggercode session create (integration)', () => {
     'PIGGERCODE_WEBAPP_URL',
     'PIGGERCODE_ACTIVE_SERVER_ID',
     'PIGGERCODE_HOME_DIR',
-    'PIGGERCODE_SESSION_ID',
     'PIGGERCODE_STACK_INVOKED_CWD',
     'PIGGERCODE_SESSION_REQUESTED_DIRECTORY',
     'PIGGERCODE_SESSION_SOCKET_CONNECT_TIMEOUT_MS',
+    'PIGGERCODE_ACTIONS_SETTINGS_V1',
   ] as const;
   let envScope = createEnvKeyScope(envKeys);
   let server: Server | null = null;
@@ -60,11 +60,12 @@ describe('piggercode session create (integration)', () => {
   let observedSpawnBody: Record<string, unknown> | null = null;
   let sessionGetAttempts = 0;
   let sessionGetNotFoundUntil = 0;
-  let callerSessionGetAttempts = 0;
-  let callerPermissionMode: 'default' | 'safe-yolo' | 'yolo' = 'yolo';
+  let sessionListRequests = 0;
   let sessionSocket: ApiSessionSocketStub;
+  let accountSettings: Record<string, unknown> = {};
 
   beforeEach(async () => {
+    accountSettings = {};
     happyHomeDir = await createTempDir('happier-cli-session-create-');
 
     const sessionId = 'sess_integration_create_123';
@@ -87,11 +88,17 @@ describe('piggercode session create (integration)', () => {
     observedSpawnBody = null;
     sessionGetAttempts = 0;
     sessionGetNotFoundUntil = 0;
-    callerSessionGetAttempts = 0;
-    callerPermissionMode = 'yolo';
+    sessionListRequests = 0;
 
     server = createServer(async (req, res) => {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+
+      if (req.method === 'GET' && url.pathname === '/v2/account/settings') {
+        res.statusCode = 200;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ version: 1, content: { t: 'plain', v: accountSettings } }));
+        return;
+      }
 
       if (req.method === 'POST' && url.pathname === `/spawn-session`) {
         const chunks: Buffer[] = [];
@@ -104,38 +111,11 @@ describe('piggercode session create (integration)', () => {
         return;
       }
 
-      if (req.method === 'GET' && url.pathname === '/v2/sessions/sess_integration_caller_123') {
-        callerSessionGetAttempts += 1;
-        const callerMetadataCiphertext = encodeBase64(
-          encryptWithDataKey({
-            path: process.cwd(),
-            host: 'spawn-host',
-            permissionMode: callerPermissionMode,
-            permissionModeUpdatedAt: 10,
-          }, dek),
-          'base64',
-        );
+      if (req.method === 'GET' && (url.pathname === '/v2/sessions' || url.pathname === '/v2/sessions/archived')) {
+        sessionListRequests += 1;
         res.statusCode = 200;
         res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({
-          session: {
-            id: 'sess_integration_caller_123',
-            seq: 1,
-            createdAt: 1,
-            updatedAt: 2,
-            active: true,
-            activeAt: 2,
-            archivedAt: null,
-            metadata: callerMetadataCiphertext,
-            metadataVersion: 0,
-            agentState: null,
-            agentStateVersion: 0,
-            pendingCount: 0,
-            pendingVersion: 0,
-            dataEncryptionKey: encodeBase64(envelope, 'base64'),
-            share: null,
-          },
-        }));
+        res.end(JSON.stringify({ sessions: [], nextCursor: null, hasNext: false }));
         return;
       }
 
@@ -223,16 +203,17 @@ describe('piggercode session create (integration)', () => {
       PIGGERCODE_ACTIVE_SERVER_ID: undefined,
       PIGGERCODE_STACK_INVOKED_CWD: undefined,
       PIGGERCODE_SESSION_REQUESTED_DIRECTORY: undefined,
+      PIGGERCODE_ACTIONS_SETTINGS_V1: undefined,
     });
 
-    const { reloadConfiguration } = await import('@/configuration');
+    const { configuration, reloadConfiguration } = await import('@/configuration');
     reloadConfiguration();
 
     writeDaemonState({
       pid: process.pid,
       httpPort: address.port,
       startedAt: Date.now(),
-      startedWithCliVersion: 'test',
+      startedWithCliVersion: configuration.currentCliVersion,
       controlToken: 'test-token',
     });
 
@@ -288,7 +269,6 @@ describe('piggercode session create (integration)', () => {
 
   it('returns a session_create JSON envelope and marks created=true when tag does not exist', async () => {
     const { handleSessionCommand } = await import('./index');
-    envScope.patch({ PIGGERCODE_SESSION_ID: 'sess_integration_caller_123' });
 
     const output = captureConsoleJsonOutput();
 
@@ -326,25 +306,19 @@ describe('piggercode session create (integration)', () => {
         agentId: DEFAULT_CATALOG_AGENT_ID,
       });
       expect(observedSpawnBody).toEqual(expect.objectContaining({ permissionMode: 'yolo' }));
-      expect(callerSessionGetAttempts).toBeGreaterThan(0);
       expect(observedInitialMessageRpc).toBe(false);
     } finally {
       output.restore();
     }
   });
 
-  it('treats ambient session permission as an inherited default, not direct-CLI authority', async () => {
+  it('starts it without going through the sessions of the account', async () => {
     const { handleSessionCommand } = await import('./index');
-    envScope.patch({ PIGGERCODE_SESSION_ID: 'sess_integration_caller_123' });
-    callerPermissionMode = 'safe-yolo';
+
     const output = captureConsoleJsonOutput();
 
     try {
-      await handleSessionCommand([
-        'create',
-        '--permission-mode', 'yolo',
-        '--json',
-      ], {
+      await handleSessionCommand(['create', '--json'], {
         readCredentialsFn: async () => ({
           token: 'token_test',
           encryption: {
@@ -355,14 +329,9 @@ describe('piggercode session create (integration)', () => {
         }),
       });
 
-      expect(output.json()).toMatchObject({
-        v: 1,
-        ok: true,
-        kind: 'session_create',
-        data: { created: true },
-      });
-      expect(callerSessionGetAttempts).toBeGreaterThan(0);
-      expect(observedSpawnBody).toEqual(expect.objectContaining({ permissionMode: 'yolo' }));
+      expect(output.json().ok).toBe(true);
+      expect(observedSpawnBody).toEqual(expect.objectContaining({ directory: process.cwd() }));
+      expect(sessionListRequests).toBe(0);
     } finally {
       output.restore();
     }
@@ -478,6 +447,133 @@ describe('piggercode session create (integration)', () => {
       expect(parsed.ok).toBe(true);
       expect(parsed.kind).toBe('session_create');
       expectSpawnFirstInput(observedSpawnBody, { kind: 'builtInAgent', agentId: 'codex' });
+    } finally {
+      output.restore();
+    }
+  });
+
+  describe('with a launch profile', () => {
+    const profileSettings = {
+      profiles: [{
+        id: 'router',
+        name: 'Router',
+        envVarRequirements: [{ name: 'ROUTER_TOKEN', kind: 'secret', required: true }],
+        environmentVariables: [
+          { name: 'ANTHROPIC_BASE_URL', value: '${ROUTER_URL:-https://router.example.test}' },
+          { name: 'ANTHROPIC_AUTH_TOKEN', value: '${ROUTER_TOKEN}' },
+        ],
+        defaultPermissionModeByTargetKey: { 'agent:claude': 'safe-yolo' },
+        compatibilityByTargetKey: { 'agent:claude': true, 'agent:codex': false },
+        createdAt: 0,
+        updatedAt: 0,
+        version: '1.0.0',
+      }],
+      secrets: [{
+        id: 'saved-1',
+        name: 'Router',
+        kind: 'apiKey',
+        encryptedValue: { _isSecretValue: true, value: 'saved-token' },
+        createdAt: 0,
+        updatedAt: 0,
+      }],
+      secretBindingsByProfileId: { router: { ROUTER_TOKEN: 'saved-1' } },
+      sessionDefaultPermissionModeByTargetKey: { 'agent:claude': 'read-only' },
+    };
+    const create = async (options: readonly string[]) => {
+      const { handleSessionCommand } = await import('./index');
+      const output = captureConsoleJsonOutput();
+      try {
+        await handleSessionCommand(['create', ...options, '--json'], {
+          readCredentialsFn: async () => ({
+            token: 'token_test',
+            encryption: {
+              type: 'dataKey',
+              publicKey: deriveBoxPublicKeyFromSeed(machineKeySeed),
+              machineKey: machineKeySeed,
+            },
+          }),
+        });
+        return output.json();
+      } finally {
+        output.restore();
+      }
+    };
+
+    it('starts the session with what the profile sets, and with its permission mode ahead of the account\'s', async () => {
+      accountSettings = profileSettings;
+
+      expect(await create(['--launch-profile', 'Router', '--env', 'EXTRA=1'])).toMatchObject({ ok: true });
+      expect(observedSpawnBody).toMatchObject({
+        profileId: 'router',
+        permissionMode: 'safe-yolo',
+        environmentVariables: {
+          ANTHROPIC_BASE_URL: '${ROUTER_URL:-https://router.example.test}',
+          ANTHROPIC_AUTH_TOKEN: '${ROUTER_TOKEN}',
+          ROUTER_TOKEN: 'saved-token',
+          EXTRA: '1',
+        },
+      });
+    });
+
+    it('keeps a permission mode that was typed ahead of the profile\'s, and takes the account\'s without either', async () => {
+      accountSettings = profileSettings;
+
+      await create(['--launch-profile', 'router', '--permission-mode', 'yolo']);
+      expect(observedSpawnBody).toMatchObject({ permissionMode: 'yolo' });
+      await create([]);
+      expect(observedSpawnBody).toMatchObject({ permissionMode: 'read-only' });
+      expect(observedSpawnBody).not.toHaveProperty('environmentVariables');
+    });
+
+    it.each([
+      ['an unknown one', ['--launch-profile', 'nowhere'], {}, 'Unknown profile "nowhere"'],
+      ['one whose secret is nowhere to be found', ['--launch-profile', 'router'], { secretBindingsByProfileId: {} }, 'ROUTER_TOKEN'],
+      ['one that is not for the agent', ['--launch-profile', 'router', '--backend', 'codex'], {}, 'not compatible with codex'],
+    ])('starts nothing with %s', async (_what, options, settings, reason) => {
+      accountSettings = { ...profileSettings, ...settings };
+
+      expect(await create(options)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_arguments', message: expect.stringContaining(reason) },
+      });
+      expect(observedSpawnBody).toBeNull();
+    });
+
+    it('does not put the profile\'s secrets into a request that waits for approval', async () => {
+      accountSettings = {
+        ...profileSettings,
+        actionsSettingsV1: {
+          v: 1,
+          actions: { 'session.spawn_new': { approvalRequiredSurfaces: ['cli'] } },
+        },
+      };
+
+      expect(await create(['--launch-profile', 'router'])).toMatchObject({
+        ok: false,
+        error: { code: 'unsupported', message: expect.stringContaining('approval') },
+      });
+      expect(observedSpawnBody).toBeNull();
+    });
+  });
+
+  it('starts nothing for an agent that the account has switched off', async () => {
+    accountSettings = { backendEnabledByTargetKey: { 'agent:codex': false } };
+    const { handleSessionCommand } = await import('./index');
+    const output = captureConsoleJsonOutput();
+    try {
+      await handleSessionCommand(['create', '--backend', 'codex', '--json'], {
+        readCredentialsFn: async () => ({
+          token: 'token_test',
+          encryption: {
+            type: 'dataKey',
+            publicKey: deriveBoxPublicKeyFromSeed(machineKeySeed),
+            machineKey: machineKeySeed,
+          },
+        }),
+      });
+
+      expect(output.json()).toMatchObject({ ok: false, error: { message: expect.stringContaining('codex is disabled') } });
+      expect(observedSpawnBody).toBeNull();
     } finally {
       output.restore();
     }

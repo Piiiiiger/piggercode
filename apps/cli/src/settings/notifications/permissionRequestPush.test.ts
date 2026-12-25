@@ -2,33 +2,28 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { accountSettingsParse } from '@piggercode/protocol';
 import { logger } from '@/ui/logger';
-import {
-  resetActiveAccountSettingsSnapshotForTests,
-  setActiveAccountSettingsSnapshot,
-} from '@/settings/accountSettings/activeAccountSettingsSnapshot';
+import { resetActiveAccountSettingsSnapshotForTests } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
 
-import {
-  sendPermissionRequestPushNotificationAsync,
-  sendPermissionRequestPushNotificationForActiveAccount,
-} from './permissionRequestPush';
+import { sendAgentRequestPushNotificationAsync } from './permissionRequestPush';
 
 beforeEach(() => {
   resetActiveAccountSettingsSnapshotForTests();
 });
 
-describe('sendPermissionRequestPushNotificationAsync', () => {
+describe('sendAgentRequestPushNotificationAsync', () => {
   it('does not send when permissionRequest pushes are disabled', async () => {
     const sendToAllDevicesAsync = vi.fn(async () => {});
     const settings = accountSettingsParse({
       notificationsSettingsV1: { v: 1, pushEnabled: true, ready: true, permissionRequest: false },
     });
 
-    await sendPermissionRequestPushNotificationAsync({
+    await sendAgentRequestPushNotificationAsync({
+      kind: 'permission',
       pushSender: { sendToAllDevicesAsync },
       sessionId: 's1',
       sessionTitle: 'Review branch',
       agentDisplayName: 'Claude',
-      permissionId: 'p1',
+      requestId: 'p1',
       toolName: 'Read',
       settings,
     });
@@ -42,12 +37,13 @@ describe('sendPermissionRequestPushNotificationAsync', () => {
       notificationsSettingsV1: { v: 1, pushEnabled: true, ready: true, permissionRequest: true },
     });
 
-    await sendPermissionRequestPushNotificationAsync({
+    await sendAgentRequestPushNotificationAsync({
+      kind: 'permission',
       pushSender: { sendToAllDevicesAsync },
       sessionId: 's1',
       sessionTitle: 'Review branch',
       agentDisplayName: 'Claude',
-      permissionId: 'p1',
+      requestId: 'p1',
       toolName: 'Read',
       settings,
     });
@@ -60,30 +56,6 @@ describe('sendPermissionRequestPushNotificationAsync', () => {
     );
   });
 
-  it('notifies for an actual safe-yolo permission request instead of predicting Auto approval', async () => {
-    const sendToAllDevicesAsync = vi.fn(async () => {});
-    const settings = accountSettingsParse({
-      notificationsSettingsV1: { v: 1, pushEnabled: true, ready: true, permissionRequest: true },
-    });
-    setActiveAccountSettingsSnapshot({
-      source: 'network',
-      settings,
-      settingsVersion: 1,
-      loadedAtMs: Date.now(),
-      settingsSecretsReadKeys: [],
-    });
-
-    sendPermissionRequestPushNotificationForActiveAccount({
-      pushSender: { sendToAllDevicesAsync },
-      sessionId: 's-auto',
-      permissionId: 'p-auto',
-      toolName: 'Read',
-      permissionMode: 'safe-yolo',
-    });
-
-    await vi.waitFor(() => expect(sendToAllDevicesAsync).toHaveBeenCalledTimes(1));
-  });
-
   it('does not throw when push sender throws', async () => {
     const settings = accountSettingsParse({
       notificationsSettingsV1: { v: 1, pushEnabled: true, ready: true, permissionRequest: true },
@@ -94,10 +66,11 @@ describe('sendPermissionRequestPushNotificationAsync', () => {
     };
 
     await expect(
-      sendPermissionRequestPushNotificationAsync({
+      sendAgentRequestPushNotificationAsync({
+        kind: 'permission',
         pushSender: { sendToAllDevicesAsync },
         sessionId: 's1',
-        permissionId: 'p1',
+        requestId: 'p1',
         toolName: 'Read',
         settings,
       }),
@@ -117,10 +90,11 @@ describe('sendPermissionRequestPushNotificationAsync', () => {
 
     try {
       await expect(
-        sendPermissionRequestPushNotificationAsync({
+        sendAgentRequestPushNotificationAsync({
+          kind: 'permission',
           pushSender: { sendToAllDevicesAsync },
           sessionId: 's1',
-          permissionId: 'p1',
+          requestId: 'p1',
           toolName: 'Read',
           settings,
         }),

@@ -7,7 +7,22 @@ import { readProfilesFromAccountSettings } from '@/settings/profiles/readProfile
 import { deriveSettingsSecretsReadKeysForCredentials } from '@/settings/secrets/settingsSecretsKey';
 import { indexSavedSecretsByIdFromAccountSettings } from '@/settings/secrets/indexSavedSecretsById';
 
-type SecretPromptFn = (promptLabel: string) => Promise<string>;
+export type SecretPromptFn = (promptLabel: string) => Promise<string>;
+
+type ProfileVariablesParams = Readonly<{
+  agentId: string;
+  profile: AIBackendProfile;
+  accountSettings: Readonly<Record<string, unknown>>;
+  credentials: Credentials;
+  processEnv: NodeJS.ProcessEnv;
+  promptSecretFn: SecretPromptFn | null;
+}>;
+
+export type ProfileStartVariables = Readonly<{
+  profileId: string;
+  environmentVariables: Record<string, string>;
+  permissionModeSeed: PermissionMode | null;
+}>;
 
 export type BuildProfileEnvOverlayResult = Readonly<{
   profileId: string;
@@ -53,24 +68,14 @@ function resolvePermissionModeSeed(profile: AIBackendProfile, agentId: string): 
   return isPermissionMode(trimmed) ? trimmed : null;
 }
 
-export async function buildProfileEnvOverlay(params: Readonly<{
-  agentId: string;
-  profile: AIBackendProfile;
-  accountSettings: Readonly<Record<string, unknown>>;
-  credentials: Credentials;
-  processEnv: NodeJS.ProcessEnv;
-  promptSecretFn: SecretPromptFn | null;
-  startedBy: 'terminal' | 'daemon' | undefined;
-}>): Promise<BuildProfileEnvOverlayResult> {
+/** The profile's own variables, their references unexpanded, and the values it asks for. */
+async function collectProfileVariables(params: ProfileVariablesParams): Promise<Readonly<{
+  variables: Record<string, string>;
+  /** Which of them are values it asks for: taken from the environment, a saved secret or a prompt. */
+  suppliedNames: readonly string[];
+}>> {
   const requiredConfigMissing: string[] = [];
-
-  const overlayRaw: Record<string, string> = {
-    ...getProfileEnvironmentVariables(params.profile),
-  };
-
-  const requiredEnvNames = new Set<string>(
-    (params.profile.envVarRequirements ?? []).filter((r) => r.required === true).map((r) => r.name),
-  );
+  const supplied: Record<string, string> = {};
 
   const secretRequirements = (params.profile.envVarRequirements ?? [])
     .filter((r) => (r.kind ?? 'secret') === 'secret');
@@ -81,7 +86,7 @@ export async function buildProfileEnvOverlay(params: Readonly<{
   for (const req of configRequirements) {
     const value = readNonEmptyEnv(params.processEnv, req.name);
     if (value) {
-      overlayRaw[req.name] = value;
+      supplied[req.name] = value;
       continue;
     }
     if (req.required === true) {
@@ -102,7 +107,7 @@ export async function buildProfileEnvOverlay(params: Readonly<{
   for (const req of secretRequirements) {
     const fromEnv = readNonEmptyEnv(params.processEnv, req.name);
     if (fromEnv) {
-      overlayRaw[req.name] = fromEnv;
+      supplied[req.name] = fromEnv;
       continue;
     }
 
@@ -116,7 +121,7 @@ export async function buildProfileEnvOverlay(params: Readonly<{
       const container = savedSecretsById.get(bindingId) ?? null;
       const plaintext = decryptSecretValueWithKeysV1(container, settingsSecretsReadKeys);
       if (typeof plaintext === 'string' && plaintext.trim().length > 0) {
-        overlayRaw[req.name] = plaintext.trim();
+        supplied[req.name] = plaintext.trim();
         continue;
       }
     }
@@ -128,7 +133,7 @@ export async function buildProfileEnvOverlay(params: Readonly<{
       if (!normalized) {
         throw new Error(`Missing required secret value for ${req.name}.`);
       }
-      overlayRaw[req.name] = normalized;
+      supplied[req.name] = normalized;
       continue;
     }
 
@@ -143,6 +148,40 @@ export async function buildProfileEnvOverlay(params: Readonly<{
       throw new Error(guidance);
     }
   }
+
+  return {
+    variables: { ...getProfileEnvironmentVariables(params.profile), ...supplied },
+    suppliedNames: Object.keys(supplied),
+  };
+}
+
+/**
+ * What a session started with the profile is given. The service that starts it expands the references, on the
+ * machine it runs on: expanded here as well, a value would be read for references twice.
+ */
+export async function collectProfileStartVariables(params: ProfileVariablesParams): Promise<ProfileStartVariables> {
+  const { variables, suppliedNames } = await collectProfileVariables(params);
+  // The expansion has no way to write a "${" that is meant literally.
+  const misread = suppliedNames.filter((name) => variables[name]?.includes('${'));
+  if (misread.length > 0) {
+    throw new Error(
+      `The value of ${misread.join(', ')} for profile "${params.profile.name}" contains "\${", `
+      + 'which a session start reads as a reference to another variable. It cannot be passed on unchanged.',
+    );
+  }
+  return {
+    profileId: params.profile.id,
+    environmentVariables: variables,
+    permissionModeSeed: resolvePermissionModeSeed(params.profile, params.agentId),
+  };
+}
+
+/** The variables expanded in this process, for a look at the agent with the profile applied that starts no session. */
+export async function buildProfileEnvOverlay(params: ProfileVariablesParams): Promise<BuildProfileEnvOverlayResult> {
+  const { variables: overlayRaw } = await collectProfileVariables(params);
+  const requiredEnvNames = new Set<string>(
+    (params.profile.envVarRequirements ?? []).filter((r) => r.required === true).map((r) => r.name),
+  );
 
   const sourceEnv: NodeJS.ProcessEnv = { ...params.processEnv, ...overlayRaw };
   const envOverlayExpanded = expandEnvironmentVariables(overlayRaw, sourceEnv, { warnOnUndefined: false });

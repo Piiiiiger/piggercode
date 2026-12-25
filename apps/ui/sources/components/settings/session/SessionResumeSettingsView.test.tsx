@@ -156,10 +156,9 @@ describe('SessionResumeSettingsView', () => {
         expect(settingsState.values.sessionReplayMaxSeedChars).toBe(stored);
     });
 
-    // Both live replay routes pass `recentMessagesCount: null` on purpose: the
-    // seed is bounded by CHARACTERS. Only the compatibility-only
-    // `continueWithReplay` ingress reads the count, so the control could not
-    // change any outcome a user can reach. The stored key stays.
+    // There is no control for the number of recent messages: the seed is bounded
+    // by CHARACTERS, so it could not change any outcome a user can reach. The
+    // stored key stays.
     it('states the budget bounds it will clamp to, and names the field programmatically', async () => {
         const mod = await import('./SessionResumeSettingsView');
         const screen = await renderSettingsView(React.createElement(mod.default));

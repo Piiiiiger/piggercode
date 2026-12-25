@@ -248,6 +248,38 @@ describe('buildContinueSelectionModel', () => {
   });
 });
 
+describe('buildContinueSelectionModel with a stopped session of another machine', () => {
+  it.each([
+    ['another computer', { machineId: 'machine-elsewhere', host: 'studio' }, true],
+    ['this computer before it was signed in again', { machineId: 'machine-before', host: 'local-host' }, false],
+  ])('offers it only when it can be reopened here: %s', async (_whose, machine, disabled) => {
+    const { credentials, encryptionSecret } = buildLegacyCredentials();
+    const stopped = buildEncryptedSessionListRow({
+      sessionId: 'sid-stopped',
+      agentId: 'claude',
+      active: false,
+      encryptionSecret,
+      metadata: { ...machine, path: '/p', flavor: 'claude', claudeSessionId: 'vendor-id' },
+    });
+
+    const model = await buildContinueSelectionModel({
+      credentials,
+      accountSettings: accountSettingsParse({}),
+      currentMachineId: 'machine-local',
+      currentMachineHost: 'local-host',
+      fetchSessionsPageFn: async ({ activeOnly }) => ({ sessions: activeOnly ? [] : [stopped], nextCursor: null, hasNext: false }),
+      readTerminalAttachmentInfoFn: async () => null,
+      isTmuxAvailableFn: async () => true,
+    });
+
+    expect(model.rows).toEqual([expect.objectContaining({
+      sessionId: 'sid-stopped',
+      disabled,
+      annotation: disabled ? 'on another machine' : 'stopped',
+    })]);
+  });
+});
+
 describe('formatResumeSelectionFooter', () => {
   it('returns null when nothing useful to surface', () => {
     expect(formatResumeSelectionFooter({ ineligibleCount: 0, resumableCount: 3, activeRunningCount: 0 })).toBeNull();

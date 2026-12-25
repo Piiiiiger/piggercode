@@ -3,13 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { createTestMetadata } from './sessionMetadata';
 
 describe('session fixtures', () => {
-    it('defaults runtime session metadata to the canonical metadata helper', async () => {
-        const mod = await import('./sessionFixtures');
-        const { getMetadata } = mod.createSessionClientWithMetadata();
-
-        expect(getMetadata()).toEqual(createTestMetadata());
-    });
-
     it('creates a mock session with canonical metadata defaults', async () => {
         const mod = await import('./sessionFixtures');
         const mockSession = mod.createMockSession();
@@ -114,19 +107,5 @@ describe('session fixtures', () => {
         const replacement = createTestMetadata({ permissionMode: 'acceptEdits' });
         session.__setMetadata(replacement);
         expect(session.getMetadataSnapshot?.()).toEqual(replacement);
-    });
-
-    it('creates basic session clients with selective overrides', async () => {
-        const mod = await import('./sessionFixtures');
-        const seen: string[] = [];
-        const session = mod.createBasicSessionClientWithOverrides({
-            sendAgentMessage: (_provider, body) => {
-                seen.push(String((body as { type?: string })?.type ?? 'unknown'));
-            },
-        });
-
-        session.sendAgentMessage('provider', { type: 'thinking' } as never);
-
-        expect(seen).toEqual(['thinking']);
     });
 });

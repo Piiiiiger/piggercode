@@ -4,7 +4,6 @@
 
 import { Metadata } from '@/api/types';
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
-import { ChildProcess } from 'child_process';
 
 export type TerminalHostHealthState = Readonly<{
   status: 'host_dead';
@@ -29,11 +28,6 @@ export interface TrackedSession {
   vendorResumeId?: string;
   /** Exact session-owned foreground turn currently open in this runner. */
   activeTurnId?: string;
-  /**
-   * Expected terminal host metadata for visible/hosted daemon launches.
-   * Used to correlate wrapper host PIDs (for example wt.exe) with the child session runner webhook.
-   */
-  hostedTerminal?: Metadata['terminal'];
   pid: number;
   /**
    * When the daemon spawns a wrapper script that then spawns the actual runner
@@ -50,14 +44,14 @@ export interface TrackedSession {
   processInstanceFingerprint?: string;
   /** Best-effort observed process command line used for startup runtime refresh checks. */
   processCommand?: string;
-  childProcess?: ChildProcess;
   /** Transient correlated report writes; shared across wrapper promotion, never persisted. */
   reportMarkerCustody?: { pending: Promise<void>; retiring: boolean };
   /** Transient startup custody only; never persisted or projected to public metadata. */
   startupCustody?: Readonly<{
     finalization: Promise<void>;
     promotePid?: (pid: number) => void;
-    observeExit: (exit: Readonly<{ reason: string; code: number | null; signal: string | null }>) => void;
+    /** Also before the exit itself, from a process that cannot come up and says why (`errorMessage`). */
+    observeExit: (exit: Readonly<{ reason: string; code: number | null; signal: string | null; errorMessage?: string }>) => void;
   }>;
   error?: string;
   directoryCreated?: boolean;

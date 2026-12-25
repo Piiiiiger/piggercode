@@ -3,23 +3,18 @@ import { encodeBase64, encrypt } from '@/api/encryption';
 import * as processInstanceBoundary from '@piggercode/cli-common/processInstance';
 import type { Metadata } from '@/api/types';
 import { access, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import psList from 'ps-list';
 
 import { createHttpStatusError } from '@/api/client/httpStatusError';
-import { ensureMachineRegistered } from '@/api/machine/ensureMachineRegistered';
-import {
-  materializeNextPendingQueueV2MessageViaHttp,
-  readPendingQueueV2ActivationEligibilityFromServer,
-} from '@/api/session/pendingQueueV2Transport';
 import { resolveConnectedServiceSwitchContinuity } from '@/backends/catalog';
 import { SPAWN_SESSION_ERROR_CODES } from '@/rpc/handlers/registerSessionHandlers';
-import { fetchSessionByIdCompat, fetchSessionsPage } from '@/session/transport/http/sessionsHttp';
+import { fetchSessionByIdCompat } from '@/session/transport/http/sessionsHttp';
 import { callSessionRpc } from '@/session/transport/rpc/sessionRpc';
 import { resolveSessionTransportContext } from '@/session/services/resolveSessionTransportContext';
+import { writeOlderChatBorrowedTerminalFile } from '@/testkit/backends/olderChatFiles';
 import { createSessionRecordFixture } from '@/testkit/backends/sessionFixtures';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 import {
@@ -27,6 +22,8 @@ import {
   parseSessionConnectedServicesBindingsJson,
 } from '@/agent/runtime/sessionConnectedServicesBindingsEnv';
 import { waitForSessionWebhook } from './spawn/waitForSessionWebhook';
+import { parseAndStripTerminalRuntimeFlags } from '@/terminal/runtime/terminalRuntimeFlags';
+import { buildTerminalMetadataFromRuntimeFlags } from '@/terminal/runtime/terminalMetadata';
 import { ConnectedServiceManagementDeniedError } from './connectedServices/management/connectedServiceManagement';
 import { readPendingFirstInputFromEnv } from './spawn/pendingFirstInput';
 import type { ConnectedServicesMaterializationDiagnostic } from './connectedServices/materialize/providerMaterializerTypes';
@@ -35,20 +32,17 @@ import { accountSettingsParse, isConnectedServiceUxDiagnosticSpawnErrorDetail } 
 import { UsageLimitRecoveryScheduler } from './connectedServices/usageLimitRecovery/UsageLimitRecoveryScheduler';
 import { RuntimeAuthRecoveryScheduler } from './connectedServices/runtimeAuth/RuntimeAuthRecoveryScheduler';
 import { TemporaryThrottleRecoveryScheduler } from './connectedServices/temporaryThrottle/TemporaryThrottleRecoveryScheduler';
-import { withHerdrApi } from '@/integrations/herdr/herdrApi.testkit';
 import { writeExecutableShim } from '@/testkit/fs/executableShim';
-import { parseAndStripTerminalRuntimeFlags } from '@/terminal/runtime/terminalRuntimeFlags';
 import type { StopSessionResult } from './sessions/stopSessionContract';
 import type { TerminalHostAdapter } from '@/integrations/terminalHost/_types';
-import type { TerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
-import {
-  PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY,
-  type AttachmentBoundClaudeEndpointState,
-} from '@/backends/claude/endpointRecovery/claudeEndpointArtifacts';
+import type { BoundTerminalAttachmentInfo, TerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
 import {
   resetActiveAccountSettingsSnapshotForTests,
   setActiveAccountSettingsSnapshot,
 } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
+
+/** Only the command line asks what a terminal would drop of a start; the service takes over what it is sent. */
+const getTerminalLaunchOptionCheck = async () => () => [];
 
 type ShutdownSource = 'happier-app' | 'happier-cli' | 'os-signal' | 'exception';
 type BuildHappyCliSubprocessLaunchSpec = typeof import('@/utils/spawnHappyCLI').buildHappyCliSubprocessLaunchSpec;
@@ -78,68 +72,6 @@ function createRegisteredMachine(machineId: string) {
   };
 }
 
-async function findAvailableLocalPort(excludedPort?: number): Promise<number> {
-  for (;;) {
-    const server = createServer();
-    const port = await new Promise<number>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        const address = server.address();
-        if (!address || typeof address === 'string') {
-          reject(new Error('Failed to allocate a local endpoint port'));
-          return;
-        }
-        resolve(address.port);
-      });
-    });
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-    if (port !== excludedPort) return port;
-  }
-}
-
-async function createValidClaudeEndpointFixture(
-  attachmentId: AttachmentBoundClaudeEndpointState['attachmentId'],
-): Promise<Readonly<{
-  state: AttachmentBoundClaudeEndpointState;
-  cleanup: () => Promise<void>;
-}>> {
-  const root = await mkdtemp(join(tmpdir(), 'happier-daemon-claude-endpoint-'));
-  const hookPluginDir = join(root, 'plugin');
-  const hooksDir = join(hookPluginDir, 'hooks');
-  const hookSettingsPath = join(root, 'settings.json');
-  const hookServerPort = await findAvailableLocalPort();
-  const mcpPort = await findAvailableLocalPort(hookServerPort);
-  await mkdir(hooksDir, { recursive: true });
-  await Promise.all([
-    writeFile(join(hookPluginDir, 'permission-hook-secret'), 'permission-secret'),
-    writeFile(hookSettingsPath, '{}'),
-    writeFile(hookSettingsPath.replace(/\.json$/, '.statusline-secret'), 'statusline-secret'),
-    writeFile(join(hooksDir, 'hooks.json'), JSON.stringify({
-      hooks: {
-        SessionStart: [{
-          matcher: '',
-          hooks: [{
-            type: 'command',
-            command: `node session_hook_forwarder.cjs ${hookServerPort}`,
-          }],
-        }],
-      },
-    })),
-  ]);
-  return {
-    state: {
-      v: 2,
-      attachmentId,
-      hookServerPort,
-      hookPluginDir,
-      hookSettingsPath,
-      mcpUrl: `http://127.0.0.1:${mcpPort}`,
-      mcpPort,
-    },
-    cleanup: async () => await rm(root, { recursive: true, force: true }),
-  };
-}
-
 const ORIGINAL_PLATFORM_DESCRIPTOR = Object.getOwnPropertyDescriptor(process, 'platform');
 
 async function stubRunnerProcessCensus(agent: 'claude' | 'codex') {
@@ -158,24 +90,9 @@ async function stubRunnerProcessCensus(agent: 'claude' | 'codex') {
   }) as typeof childProcessBoundary.execFileSync);
 }
 
+// No process may start here by itself: a case that needs the real tmux client stands in for its `tmux` calls.
 const { spawnChildProcess } = vi.hoisted(() => ({
-  spawnChildProcess: vi.fn(() => ({
-    pid: 12345,
-    stdout: null,
-    stderr: null,
-    on: vi.fn(),
-    unref: vi.fn(),
-  })),
-}));
-
-const spawnHappyCliCapture = vi.hoisted(() => ({
-  children: [] as Array<{
-    pid: number;
-    stdout: null;
-    stderr: null;
-    on: ReturnType<typeof vi.fn>;
-    unref: ReturnType<typeof vi.fn>;
-  }>,
+  spawnChildProcess: vi.fn((command: string) => { throw new Error(`Unexpected process: ${command}`); }),
 }));
 const resolveConnectedServiceAuthForSpawnMock = vi.hoisted(() => vi.fn(async (): Promise<{
   env: Record<string, string>;
@@ -255,8 +172,8 @@ const disconnectedTerminalHostSupervisionMock = vi.hoisted(() => vi.fn(async () 
 const claudeEndpointRecoveryBoundaryMocks = vi.hoisted(() => ({
   readTerminalAttachmentInfo: vi.fn<typeof import('@/terminal/attachment/terminalAttachmentInfo').readTerminalAttachmentInfo>(async () => null),
   removeTerminalAttachmentInfo: vi.fn<typeof import('@/terminal/attachment/terminalAttachmentInfo').removeTerminalAttachmentInfo>(async () => false),
-  readClaudeEndpointDescriptor: vi.fn<() => Promise<AttachmentBoundClaudeEndpointState | null>>(async () => null),
-  evaluateLiveness: vi.fn<TerminalHostAdapter['evaluateLiveness']>(async () => ({ paneAlive: true, observedAt: 1 })),
+  hasClaudeEndpointDescriptorForSession: vi.fn(async () => false),
+  evaluateLiveness: vi.fn<TerminalHostAdapter['evaluateLiveness']>(async () => 'alive' as const),
   dispose: vi.fn<TerminalHostAdapter['dispose']>(async () => {}),
 }));
 const sessionRunnerActivityBoundaryMocks = vi.hoisted(() => ({
@@ -264,30 +181,6 @@ const sessionRunnerActivityBoundaryMocks = vi.hoisted(() => ({
   readSessionRunnerLockStatus: vi.fn<ReadSessionRunnerLockStatus>(async () => ({ ok: false, reason: 'not_found' })),
 }));
 const ensureSessionMachineAccessKeyBindingMock = vi.hoisted(() => vi.fn(async () => {}));
-const herdrSpawnCapture = vi.hoisted(() => ({
-  createPane: vi.fn(async (_input: unknown) => ({ paneId: 'pane_1', terminalId: 'terminal_1', workspaceId: 'workspace_1', tabId: 'tab_1' })),
-  processInfo: vi.fn(async (_paneId: string) => ({ shellPid: 12345, foregroundProcesses: [] })),
-  findPane: vi.fn(async (_terminalId: string) => ({ paneId: 'pane_1', terminalId: 'terminal_1', workspaceId: 'workspace_1', tabId: 'tab_1' })),
-  closePane: vi.fn(async (_paneId: string) => undefined),
-}));
-const zellijSpawnCapture = vi.hoisted(() => ({
-  createOrAttachHost: vi.fn(async () => ({
-    kind: 'zellij' as const,
-    sessionName: 'happier-codex',
-    paneId: 'terminal_42',
-    socketDir: '/tmp/zellij-test',
-    attachMetadata: {
-      attachStrategy: 'terminal_host' as const,
-      topology: 'shared' as const,
-      locality: 'same_machine' as const,
-      maxClients: null,
-      requiresLocalAttachmentInfo: true,
-      liveProbe: 'required' as const,
-    },
-  })),
-  evaluateLiveness: vi.fn(async () => ({ paneAlive: true, panePid: 12346, observedAt: 1 })),
-  dispose: vi.fn(async () => undefined),
-}));
 const harness = vi.hoisted(() => {
   let resolveShutdown: ((value: { source: ShutdownSource; errorMessage?: string }) => void) | null = null;
   let requestShutdownRef: ((source: ShutdownSource, errorMessage?: string) => void) | null = null;
@@ -304,13 +197,8 @@ const harness = vi.hoisted(() => {
     turnId?: string;
   }) => Promise<unknown>) | null = null;
   let resolveSpawnSessionByNonceRef: ((spawnNonce: string) => Promise<unknown> | unknown) | null = null;
+  let onSessionStartFailedRef: ((failure: { pid: number; errorMessage: string }) => void) | null = null;
   let sessionRunnerStatusHandlerRef: ((input: { sessionId: string }) => Promise<any>) | null = null;
-  let pendingSessionActivationHintListenerRef: ((hint: {
-    sessionId: string;
-    requestId: string;
-    pendingVersion: number;
-    source: 'changes' | 'live';
-  }) => Promise<void> | void) | null = null;
 
   // Codex and Claude launch only on a PiggerCode account (never the machine's own CLI login). A launch request here
   // that names none stands for one whose account the person chose in the app: the API-key account the relay lists.
@@ -347,14 +235,6 @@ const harness = vi.hoisted(() => {
     setRPCHandlers: vi.fn(),
     onUpdate: vi.fn(),
     onAccountSettingsVersionHint: vi.fn(() => () => {}),
-    onPendingSessionActivationHint: vi.fn((listener) => {
-      pendingSessionActivationHintListenerRef = listener;
-      return () => {
-        if (pendingSessionActivationHintListenerRef === listener) {
-          pendingSessionActivationHintListenerRef = null;
-        }
-      };
-    }),
     onConnectedServicesProjectionChange: vi.fn(() => () => {}),
     onConnectionStateChange: vi.fn(() => () => {}),
     onMachineTransferEnvelope: vi.fn(() => () => {}),
@@ -381,6 +261,10 @@ const harness = vi.hoisted(() => {
       resolveSpawnSessionByNonceRef = fn;
     },
     getResolveSpawnSessionByNonce: () => resolveSpawnSessionByNonceRef,
+    setOnSessionStartFailed: (fn: typeof onSessionStartFailedRef) => {
+      onSessionStartFailedRef = fn;
+    },
+    getOnSessionStartFailed: () => onSessionStartFailedRef,
     setSessionRunnerStatusHandler: (fn: (input: { sessionId: string }) => Promise<any>) => {
       sessionRunnerStatusHandlerRef = fn;
     },
@@ -409,12 +293,6 @@ const harness = vi.hoisted(() => {
       turnLifecycleHandlerRef = fn;
     },
     getTurnLifecycleHandler: () => turnLifecycleHandlerRef,
-    emitPendingSessionActivationHint: async (hint: {
-      sessionId: string;
-      requestId: string;
-      pendingVersion: number;
-      source: 'changes' | 'live';
-    }) => await pendingSessionActivationHintListenerRef?.(hint),
     resetControlRefs: () => {
       spawnSessionRef = null;
       spawnSessionAsSentRef = null;
@@ -424,8 +302,8 @@ const harness = vi.hoisted(() => {
       isShuttingDownRef = null;
       turnLifecycleHandlerRef = null;
       resolveSpawnSessionByNonceRef = null;
+      onSessionStartFailedRef = null;
       sessionRunnerStatusHandlerRef = null;
-      pendingSessionActivationHintListenerRef = null;
     },
   };
 });
@@ -486,6 +364,7 @@ vi.mock('@/ui/logger', () => ({
     info: vi.fn(),
     infoFile: vi.fn(),
     warn: vi.fn(),
+    warnFile: vi.fn(),
     logFilePath: '/tmp/piggercode-daemon.log',
   },
 }));
@@ -521,16 +400,6 @@ vi.mock('@/configuration', () => ({
   },
 }));
 
-vi.mock('@/integrations/herdr/runtimeBinary', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/integrations/herdr/runtimeBinary')>();
-  return { ...actual, resolveHerdrRuntimeBinary: vi.fn(actual.resolveHerdrRuntimeBinary) };
-});
-
-vi.mock('@/integrations/herdr/client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/integrations/herdr/client')>();
-  return { ...actual, createHerdrClient: vi.fn(actual.createHerdrClient) };
-});
-
 vi.mock('@/integrations/caffeinate', () => ({
   startCaffeinate: vi.fn(() => false),
   stopCaffeinate: vi.fn(async () => {}),
@@ -540,18 +409,6 @@ vi.mock('@/ui/doctor', () => ({
   getEnvironmentInfo: vi.fn(() => ({})),
 }));
 
-function spawnHappyCliBoundary(argv: string[], _opts?: unknown) {
-  const child = {
-    pid: 12345,
-    stdout: null,
-    stderr: null,
-    on: vi.fn(),
-    unref: vi.fn(),
-  };
-  spawnHappyCliCapture.children.push(child);
-  return child;
-}
-const spawnHappyCLI = vi.fn(spawnHappyCliBoundary);
 const resolveHappyCliSubprocessRuntimeDecision = vi.hoisted(() =>
   vi.fn<() => HappyCliSubprocessRuntimeDecision | null>(() => null),
 );
@@ -629,17 +486,12 @@ const providerActivityRecorderCapture = vi.hoisted(() => ({
   createConnectedServiceProviderActivityProofRecorder: vi.fn(() => providerActivityRecorderCapture.record),
 }));
 
-const applySpawnedChildOomScoreAdjustmentMock = vi.hoisted(() => vi.fn(async () => false));
-
 vi.mock('@/utils/spawnHappyCLI', () => ({
-  buildHappyCliSubprocessLaunchSpec: vi.fn<BuildHappyCliSubprocessLaunchSpec>(),
+  buildHappyCliSubprocessLaunchSpec: vi.fn<BuildHappyCliSubprocessLaunchSpec>((args) => ({
+    runtime: 'node', filePath: '/test/admitted-happier', args: [...args],
+  })),
   pruneHappyCliRunnerSnapshots: vi.fn(),
   resolveHappyCliSubprocessRuntimeDecision,
-  spawnHappyCLI,
-}));
-
-vi.mock('./platform/linux/applySpawnedChildOomScoreAdjustment', () => ({
-  applySpawnedChildOomScoreAdjustment: applySpawnedChildOomScoreAdjustmentMock,
 }));
 
 vi.mock('./processSupervision/sessionRunnerRespawn', () => ({
@@ -670,18 +522,6 @@ vi.mock('./connectedServices/recovery/providerActivityProofRecorder', async (imp
       providerActivityRecorderCapture.createConnectedServiceProviderActivityProofRecorder,
   };
 });
-
-vi.mock('./platform/windows/windowsSessionConsoleMode', () => ({
-  resolveWindowsRemoteSessionConsoleMode: vi.fn(() => 'hidden'),
-}));
-
-vi.mock('./platform/windows/spawnHappyCliVisibleConsole', () => ({
-  startHappySessionInVisibleWindowsConsole: vi.fn(async () => ({ ok: true, pid: 7777 })),
-}));
-
-vi.mock('./platform/windows/spawnHappyCliWindowsTerminal', () => ({
-  startHappySessionInWindowsTerminal: vi.fn(async () => ({ ok: true, pid: 8888 })),
-}));
 
 vi.mock('@/backends/catalog', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/backends/catalog')>();
@@ -779,6 +619,7 @@ vi.mock('./controlServer', () => ({
     isShuttingDown,
     handleConnectedServiceTurnLifecycle,
     resolveSpawnSessionByNonce,
+    onSessionStartFailed,
     handleSessionRunnerStatusGet,
   }: {
     spawnSession: (options: any) => Promise<any>;
@@ -792,8 +633,10 @@ vi.mock('./controlServer', () => ({
       terminalStatus?: string;
     }) => Promise<unknown>;
     resolveSpawnSessionByNonce?: (spawnNonce: string) => Promise<unknown> | unknown;
+    onSessionStartFailed?: Parameters<typeof harness.setOnSessionStartFailed>[0];
     handleSessionRunnerStatusGet?: (input: { sessionId: string }) => Promise<any>;
   }) => {
+    harness.setOnSessionStartFailed(onSessionStartFailed ?? null);
     harness.setSpawnSession(spawnSession);
     harness.setStopSession(stopSession);
     if (prepareStopSession) {
@@ -836,13 +679,20 @@ vi.mock('./sessions/disconnectedTerminalHostSupervision', async (importOriginal)
   };
 });
 
+type WriteTerminalAttachmentInfo = typeof import('@/terminal/attachment/terminalAttachmentInfo').writeTerminalAttachmentInfo;
+async function recordBoundWindow({ sessionId, attachmentId, handle, terminal }: Parameters<WriteTerminalAttachmentInfo>[0]): ReturnType<WriteTerminalAttachmentInfo> {
+  if (!attachmentId || !handle) throw new Error('Expected the exact window of the started session');
+  const exactId = attachmentId as BoundTerminalAttachmentInfo['attachmentId'];
+  return { version: 2, attachmentId: exactId, sessionId, handle: { ...handle, attachmentId: exactId }, terminal, updatedAt: 1 };
+}
+
 vi.mock('@/terminal/attachment/terminalAttachmentInfo', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/terminal/attachment/terminalAttachmentInfo')>();
   return {
     ...actual,
     readTerminalAttachmentInfo: claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo,
     removeTerminalAttachmentInfo: claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo,
-    writeTerminalAttachmentInfo: vi.fn(async () => undefined),
+    writeTerminalAttachmentInfo: vi.fn(recordBoundWindow),
   };
 });
 
@@ -850,7 +700,7 @@ vi.mock('@/backends/claude/endpointRecovery/claudeEndpointArtifacts', async (imp
   const actual = await importOriginal<typeof import('@/backends/claude/endpointRecovery/claudeEndpointArtifacts')>();
   return {
     ...actual,
-    readClaudeEndpointDescriptor: claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor,
+    hasClaudeEndpointDescriptorForSession: claudeEndpointRecoveryBoundaryMocks.hasClaudeEndpointDescriptorForSession,
   };
 });
 
@@ -859,53 +709,13 @@ vi.mock('@/integrations/terminalHost/defaultRegistry', async importOriginal => (
   createDefaultTerminalHostRegistry: vi.fn(async () => ({
     zellij: {
       kind: 'zellij' as const,
-      createOrAttachHost: zellijSpawnCapture.createOrAttachHost,
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
-      evaluateLiveness: zellijSpawnCapture.evaluateLiveness,
-      dispose: zellijSpawnCapture.dispose,
+      evaluateLiveness: vi.fn(async () => 'alive' as const),
+      dispose: vi.fn(async () => {}),
     },
     herdr: {
       kind: 'herdr' as const,
-      createOrAttachHost: vi.fn(async (opts: Readonly<{
-        sessionName: string;
-        workingDirectory: string;
-        spawnArgv: readonly string[];
-        spawnEnv: Readonly<Record<string, string>>;
-      }>) => {
-        const pane = await herdrSpawnCapture.createPane({
-          label: opts.sessionName,
-          cwd: opts.workingDirectory,
-          argv: opts.spawnArgv,
-          env: opts.spawnEnv,
-        });
-        return {
-          kind: 'herdr' as const,
-          sessionName: opts.sessionName,
-          socketPath: '/tmp/herdr-test.sock',
-          terminalId: pane.terminalId,
-          paneId: pane.paneId,
-          attachMetadata: {
-            attachStrategy: 'terminal_host' as const,
-            topology: 'shared' as const,
-            locality: 'same_machine' as const,
-            maxClients: null,
-            requiresLocalAttachmentInfo: true,
-            liveProbe: 'required' as const,
-          },
-        };
-      }),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
-      evaluateLiveness: vi.fn(async (handle: { paneId?: string }) => ({
-        paneAlive: true,
-        panePid: (await herdrSpawnCapture.processInfo(handle.paneId ?? '')).shellPid,
-        observedAt: 1,
-      })),
-      dispose: vi.fn(async (handle: { terminalId?: string }) => {
-        const pane = await herdrSpawnCapture.findPane(handle.terminalId ?? '');
-        if (pane) await herdrSpawnCapture.closePane(pane.paneId);
-      }),
+      evaluateLiveness: vi.fn(async () => 'alive' as const),
+      dispose: vi.fn(async () => {}),
     },
   })),
 }));
@@ -931,15 +741,6 @@ vi.mock('./sessionRunnerLock', async (importOriginal) => {
   };
 });
 
-vi.mock('@/api/session/pendingQueueV2Transport', () => ({
-  readPendingQueueV2ActivationEligibilityFromServer: vi.fn(async () => 'missing'),
-  materializeNextPendingQueueV2MessageViaHttp: vi.fn(async () => ({
-    didMaterialize: false,
-    localId: null,
-    didWrite: false,
-  })),
-}));
-
 vi.mock('@/session/transport/rpc/sessionRpc', () => ({
   callSessionRpc: pendingMaterializationRpcMocks.callSessionRpc,
 }));
@@ -951,15 +752,6 @@ vi.mock('@/session/services/resolveSessionTransportContext', () => ({
 vi.mock('./sessions/onChildExited', () => ({
   createOnChildExited: vi.fn(() => vi.fn()),
 }));
-
-vi.mock('./sessions/visibleConsoleSpawnWaiter', async () => {
-  const actual = await vi.importActual<typeof import('./spawn/waitForSessionWebhook')>('./spawn/waitForSessionWebhook');
-  return { waitForVisibleConsoleSessionWebhook: vi.fn((params: Parameters<typeof import('./sessions/visibleConsoleSpawnWaiter').waitForVisibleConsoleSessionWebhook>[0]) => {
-    const completion = actual.waitForSessionWebhook({ ...params, timeoutErrorMessage: 'Fixture session report timeout' });
-    queueMicrotask(() => params.pidToAwaiter.get(params.pid)?.({ pid: params.pid, startedBy: 'daemon', happySessionId: 'sess_visible_console' }));
-    return completion;
-  }) };
-});
 
 vi.mock('./sessions/stopSession', () => ({
   createStopSession: stopSessionMocks.createStopSession,
@@ -981,10 +773,31 @@ vi.mock('@/runtime/assets/resolveCliRuntimeAssetPath', () => ({
   resolveCliRuntimeAssetPath: vi.fn((...segments: string[]) => join(process.cwd(), ...segments)),
 }));
 
+// The tmux server is the process boundary of every start: a window it opens is one runner launch, whose command line,
+// folder and environment are what the daemon decided. A case about tmux's own answers sets `actualClient` and stands in
+// for the `tmux` process instead.
+const tmuxServer = vi.hoisted(() => ({ actualClient: false, killedWindows: [] as string[] }));
+const launchRunner = vi.fn((_argv: string[], _options: Readonly<{ cwd?: string; env?: Record<string, string> }>) => ({ pid: 12345 }));
 vi.mock('@/integrations/tmux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/integrations/tmux')>();
-  return { ...actual, selectPreferredTmuxSessionName: vi.fn(actual.selectPreferredTmuxSessionName),
-    isTmuxAvailable: vi.fn(async () => false) };
+  class TmuxServerClient extends actual.TmuxUtilities {
+    override async spawnInTmux(...call: Parameters<InstanceType<typeof actual.TmuxUtilities>['spawnInTmux']>) {
+      if (tmuxServer.actualClient) return await super.spawnInTmux(...call);
+      const [commandTokens, options, env] = call;
+      const sessionName = options?.sessionName || 'happy';
+      const windowName = options?.windowName;
+      const { pid } = launchRunner(commandTokens.slice(1), { ...(typeof options?.cwd === 'string' ? { cwd: options.cwd } : {}), env });
+      return { success: true as const, pid, sessionName, sessionId: `${sessionName}:${windowName}`, windowName, windowId: '@1' };
+    }
+    override async killWindow(target: string) {
+      if (tmuxServer.actualClient) return await super.killWindow(target);
+      tmuxServer.killedWindows.push(target);
+      return true;
+    }
+  }
+  return { ...actual, TmuxUtilities: TmuxServerClient,
+    selectPreferredTmuxSessionName: vi.fn(actual.selectPreferredTmuxSessionName),
+    isTmuxAvailable: vi.fn(async () => true) };
 });
 
 vi.mock('./lifecycle/shutdown', () => ({
@@ -1048,7 +861,6 @@ vi.mock('@/session/transport/http/sessionsHttp', () => ({
       dataEncryptionKey: null,
     }),
   ),
-  fetchSessionsPage: vi.fn(async () => ({ sessions: [], nextCursor: null, hasNext: false })),
 }));
 
 vi.mock('./sessionAttachFile', () => ({
@@ -1077,9 +889,6 @@ const [actualReattachmentOwner, actualChildExitOwner, actualMetadataUpdateOwner,
 ]);
 
 describe('startDaemon spawn resume wiring (integration)', () => {
-  let closeHerdrFixture: (() => void) | undefined;
-  let herdrFixtureRun: Promise<void> | undefined;
-  let previousHerdrFixtureBinary: string | undefined;
   let deliverShutdownWatchdog: (() => unknown) | undefined;
   let firedShutdownTimerWork: Promise<unknown>[] = [];
 
@@ -1106,52 +915,26 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       deliverShutdownWatchdog = watchdogCallback;
       return scheduleTimeout(watchdogCallback, delay);
     }) as typeof setTimeout);
-    previousHerdrFixtureBinary = process.env.HERDR_BIN_PATH;
     if (ORIGINAL_PLATFORM_DESCRIPTOR) {
       // Most cases exercise platform-independent daemon lifecycle behavior. Keep their
       // launch adapter deterministic; dedicated cases below opt into Linux/macOS behavior.
       Object.defineProperty(process, 'platform', { ...ORIGINAL_PLATFORM_DESCRIPTOR, value: 'darwin' });
     }
-    let fixtureReady!: () => void;
-    const ready = new Promise<void>(resolve => { fixtureReady = resolve; });
-    const closed = new Promise<void>(resolve => { closeHerdrFixture = resolve; });
-    herdrFixtureRun = withHerdrApi(async api => {
-      process.env.HERDR_BIN_PATH = api.binary;
-      const clients = await import('@/integrations/herdr/client');
-      const actualClients = await vi.importActual<typeof import('@/integrations/herdr/client')>('@/integrations/herdr/client');
-      // Keep endpoint admission and version parsing real, substituting only the native socket.
-      vi.mocked(clients.createHerdrClient).mockImplementation(params => actualClients.createHerdrClient({ ...params, socketPath: api.socketPath }));
-      fixtureReady();
-      await closed;
-    });
-    await Promise.race([ready, herdrFixtureRun]);
   });
 
   afterEach(async () => {
     await Promise.all(firedShutdownTimerWork);
-    closeHerdrFixture?.();
-    await herdrFixtureRun;
-    if (previousHerdrFixtureBinary === undefined) delete process.env.HERDR_BIN_PATH;
-    else process.env.HERDR_BIN_PATH = previousHerdrFixtureBinary;
     resetActiveAccountSettingsSnapshotForTests();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     harness.resetControlRefs();
     harness.apiMachine.recoverDaemonTerminalSessionMutationJournals.mockClear();
-    spawnHappyCLI.mockReset();
-    spawnHappyCLI.mockImplementation(spawnHappyCliBoundary);
-    herdrSpawnCapture.createPane.mockClear();
-    herdrSpawnCapture.processInfo.mockClear();
-    herdrSpawnCapture.findPane.mockClear();
-    herdrSpawnCapture.closePane.mockClear();
-    zellijSpawnCapture.createOrAttachHost.mockClear();
-    zellijSpawnCapture.evaluateLiveness.mockClear();
-    zellijSpawnCapture.dispose.mockClear();
+    launchRunner.mockReset();
+    tmuxServer.actualClient = false;
+    tmuxServer.killedWindows.length = 0;
     resolveHappyCliSubprocessRuntimeDecision.mockReset();
     resolveHappyCliSubprocessRuntimeDecision.mockReturnValue(null);
-    spawnHappyCliCapture.children.length = 0;
     spawnChildProcess.mockClear();
-    applySpawnedChildOomScoreAdjustmentMock.mockClear();
     sessionRespawnManagerCapture.createSessionRunnerRespawnManager.mockClear();
     sessionRespawnManagerCapture.instances.length = 0;
     sessionRegistryCapture.clearSessionMarkerConnectedServiceRestartIntent.mockClear();
@@ -1166,11 +949,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       version: (params.rawSession.metadataVersion ?? 0) + 1,
       metadata: params.updater({}),
     }));
-    vi.mocked(materializeNextPendingQueueV2MessageViaHttp).mockClear();
-    vi.mocked(readPendingQueueV2ActivationEligibilityFromServer).mockReset();
-    vi.mocked(readPendingQueueV2ActivationEligibilityFromServer).mockResolvedValue('missing');
-    vi.mocked(fetchSessionsPage).mockReset();
-    vi.mocked(fetchSessionsPage).mockResolvedValue({ sessions: [], nextCursor: null, hasNext: false });
     vi.mocked(callSessionRpc).mockClear();
     vi.mocked(resolveSessionTransportContext).mockClear();
     stopSessionMocks.createStopSession.mockClear();
@@ -1263,174 +1041,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
       } else {
         process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      }
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('activates one exact Pending row after the UI disappears and delegates stale active state to runner serviceability', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    const rawSession = createSessionRecordFixture({
-      id: 'sess_plain',
-      seq: 12,
-      active: false,
-      encryptionMode: 'plain',
-      metadata: JSON.stringify({
-        machineId: 'machine-1',
-        flavor: 'codex',
-        codexSessionId: 'vendor-plain-1',
-        path: '/tmp',
-        ...CODEX_SESSION_ON_ACCOUNT,
-      }),
-      dataEncryptionKey: null,
-      pendingCount: 1,
-      pendingVersion: 9,
-      pendingActivationAuthorization: {
-        requestId: 'pending-after-ui-death',
-        requestedAt: 10,
-        status: 'waiting',
-      },
-    });
-    vi.mocked(fetchSessionByIdCompat).mockResolvedValue(rawSession);
-    vi.mocked(readPendingQueueV2ActivationEligibilityFromServer).mockResolvedValue('eligible');
-    let run: Promise<void> | null = null;
-
-    try {
-      const activationModule = await import('./sessions/activatePendingInactiveSession');
-      const activationSpy = vi.spyOn(activationModule, 'activatePendingSessionRuntime');
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      await waitForSpawnSessionRegistration();
-      await vi.waitFor(
-        () => expect(harness.apiMachine.onPendingSessionActivationHint).toHaveBeenCalledTimes(1),
-        { timeout: 10_000 },
-      );
-      expect(ensureMachineRegistered).toHaveBeenCalledWith(expect.objectContaining({
-        daemonState: expect.objectContaining({ daemonPendingSessionActivationSupported: true }),
-      }));
-
-      await harness.emitPendingSessionActivationHint({
-        sessionId: 'sess_plain',
-        requestId: 'pending-after-ui-death',
-        pendingVersion: 9,
-        source: 'changes',
-      });
-
-      expect(fetchSessionByIdCompat).toHaveBeenCalledWith(expect.objectContaining({
-        sessionId: 'sess_plain',
-        reason: 'manual-recovery',
-      }));
-      expect(readPendingQueueV2ActivationEligibilityFromServer).toHaveBeenCalled();
-      expect(activationSpy).toHaveBeenCalledTimes(1);
-      await expect(activationSpy.mock.results[0]?.value).resolves.toMatchObject({ status: 'activated' });
-      expect(readPendingQueueV2ActivationEligibilityFromServer).toHaveBeenCalledWith({
-        token: 'token-daemon',
-        sessionId: 'sess_plain',
-        requestId: 'pending-after-ui-death',
-      });
-
-      await harness.emitPendingSessionActivationHint({
-        sessionId: 'sess_plain',
-        requestId: 'pending-after-ui-death',
-        pendingVersion: 9,
-        source: 'live',
-      });
-      expect(activationSpy).toHaveBeenCalledTimes(2);
-      await expect(activationSpy.mock.results[1]?.value).resolves.toMatchObject({ status: 'activated' });
-
-      vi.mocked(fetchSessionByIdCompat).mockResolvedValue({ ...rawSession, active: true });
-      await harness.emitPendingSessionActivationHint({
-        sessionId: 'sess_plain',
-        requestId: 'pending-after-ui-death',
-        pendingVersion: 9,
-        source: 'live',
-      });
-      expect(activationSpy).toHaveBeenCalledTimes(3);
-      await expect(activationSpy.mock.results[2]?.value).resolves.toMatchObject({ status: 'activated' });
-
-      harness.requestShutdown('happier-cli');
-      await run;
-    } finally {
-      if (refreshEnvOriginal === undefined) {
-        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      } else {
-        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      }
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run.catch(() => {});
-      }
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('recovers a waiting exact-machine activation from one reconnect scan without a live hint', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    const rawSession = createSessionRecordFixture({
-      id: 'sess_reconnect_activation',
-      seq: 12,
-      active: false,
-      encryptionMode: 'plain',
-      metadata: JSON.stringify({
-        machineId: 'machine-1',
-        flavor: 'codex',
-        codexSessionId: 'vendor-reconnect-1',
-        path: '/tmp',
-        ...CODEX_SESSION_ON_ACCOUNT,
-      }),
-      dataEncryptionKey: null,
-      machineId: 'machine-1',
-      path: '/tmp',
-      pendingCount: 1,
-      pendingVersion: 9,
-      pendingActivationAuthorization: {
-        requestId: 'pending-reconnect',
-        requestedAt: 10,
-        status: 'waiting',
-      },
-    });
-    vi.mocked(fetchSessionsPage).mockResolvedValue({
-      sessions: [rawSession],
-      nextCursor: null,
-      hasNext: false,
-    });
-    vi.mocked(fetchSessionByIdCompat).mockResolvedValue(rawSession);
-    vi.mocked(readPendingQueueV2ActivationEligibilityFromServer).mockResolvedValue('eligible');
-    harness.apiMachine.connect.mockImplementationOnce((params?: { onConnect?: () => void | Promise<void> }) => {
-      void params?.onConnect?.();
-    });
-    let run: Promise<void> | null = null;
-
-    try {
-      const activationModule = await import('./sessions/activatePendingInactiveSession');
-      const activationSpy = vi.spyOn(activationModule, 'activatePendingSessionRuntime');
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      await vi.waitFor(() => expect(fetchSessionsPage).toHaveBeenCalled(), { timeout: 10_000 });
-      await vi.waitFor(() => expect(readPendingQueueV2ActivationEligibilityFromServer).toHaveBeenCalled(), { timeout: 10_000 });
-      await vi.waitFor(() => expect(activationSpy).toHaveBeenCalledTimes(1), { timeout: 10_000 });
-      await expect(activationSpy.mock.results[0]?.value).resolves.toMatchObject({ status: 'activated' });
-
-      expect(fetchSessionsPage).toHaveBeenCalledWith({ token: 'token-daemon', limit: 200 });
-      expect(readPendingQueueV2ActivationEligibilityFromServer).toHaveBeenCalledWith({
-        token: 'token-daemon',
-        sessionId: 'sess_reconnect_activation',
-        requestId: 'pending-reconnect',
-      });
-
-      harness.requestShutdown('happier-cli');
-      await run;
-      run = null;
-    } finally {
-      if (refreshEnvOriginal === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run.catch(() => {});
       }
       await restoreDaemonExitBoundary(exitSpy);
     }
@@ -1542,7 +1152,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         directory: '/tmp',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         token: 'token-daemon',
-        codexBackendMode: 'acp',
         spawnNonce: 'spawn-nonce-fast-ack',
         pendingFirstInput: {
           text: 'Promote this first prompt once.',
@@ -1550,18 +1159,10 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         },
       };
       const claimRunner = vi.fn(async () => {
-        expect(spawnHappyCLI).not.toHaveBeenCalled();
+        expect(launchRunner).not.toHaveBeenCalled();
       });
-      const resultPromise = spawnSession(spawnOptions, { onBeforeRunnerLaunchAccepted: claimRunner });
-      const result = await Promise.race([
-        resultPromise,
-        new Promise<'timed-out'>((resolve) => setTimeout(() => resolve('timed-out'), 25)),
-      ]);
-
-      expect(result).not.toBe('timed-out');
-      if (result === 'timed-out') {
-        throw new Error('spawnSession waited for the session webhook');
-      }
+      // The runner's report is held back until later in this case: a start that waited for it would never answer.
+      const result = await spawnSession(spawnOptions, { onBeforeRunnerLaunchAccepted: claimRunner });
       expect(result).toEqual({
         type: 'success',
         runnerAcceptance: 'newly_accepted',
@@ -1589,11 +1190,10 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         ...result,
         runnerAcceptance: 'same_request_runner',
       });
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
       expect(waitForSessionWebhookMock).toHaveBeenCalledTimes(1);
       expect(sessionRegistryCapture.writeSessionMarker).toHaveBeenCalledTimes(1);
-      const launchedChildEnv = (spawnHappyCLI.mock.calls[0]?.[1] as { env?: NodeJS.ProcessEnv } | undefined)?.env;
-      expect(readPendingFirstInputFromEnv(launchedChildEnv)).toEqual(spawnOptions.pendingFirstInput);
+      expect(readPendingFirstInputFromEnv(launchRunner.mock.calls[0]?.[1].env)).toEqual(spawnOptions.pendingFirstInput);
 
       const childExitError = {
         type: 'error' as const,
@@ -1611,7 +1211,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         errorMessage: childExitError.errorMessage,
       });
       await expect(spawnSession(spawnOptions)).resolves.toEqual(childExitError);
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -1634,7 +1234,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   }, 120_000);
 
-  it.each(['existing', 'fresh', 'encrypted', 'stale_pid', 'legacy', 'other_machine', 'unknown_process', 'lookup_failed', 'webhook_during_lookup', 'exit_during_lookup', 'locked_runner', 'wrapper', 'windows_dispatcher'] as const)('handles an accepted %s launch before its session webhook', async (startup) => {
+  it.each(['existing', 'fresh', 'encrypted', 'stale_pid', 'legacy', 'other_machine', 'unknown_process', 'lookup_failed', 'webhook_during_lookup', 'exit_during_lookup', 'locked_runner', 'wrapper'] as const)('handles an accepted %s launch before its session webhook', async (startup) => {
     await stubRunnerProcessCensus('codex');
     const isFresh = startup !== 'existing';
     const actualPsList = await vi.importActual<typeof import('ps-list')>('ps-list');
@@ -1646,16 +1246,11 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       cmd: 'node /tmp/lib/dist/index.mjs codex --started-by daemon',
     })));
     clearProcessSnapshotCacheForTests();
-    const spawnBoundary = spawnHappyCliBoundary;
-    spawnHappyCLI.mockImplementationOnce(spawnBoundary).mockImplementationOnce((argv, options) => {
-      const child = spawnBoundary(argv, options);
-      child.pid = 12346;
-      return child;
-    });
+    launchRunner.mockImplementationOnce(() => ({ pid: 12345 })).mockImplementationOnce(() => ({ pid: 12346 }));
     const readFingerprint = processInstanceBoundary.readProcessInstanceFingerprintSync;
     const fingerprintSpy = vi.spyOn(processInstanceBoundary, 'readProcessInstanceFingerprintSync')
       .mockImplementation(pid => pid === 23456 ? 'fixture-current-generation'
-        : pid === 12345 ? (startup === 'wrapper' || startup === 'windows_dispatcher' ? 'fixture-wrapper-generation' : 'fixture-current-generation')
+        : pid === 12345 ? (startup === 'wrapper' ? 'fixture-wrapper-generation' : 'fixture-current-generation')
           : readFingerprint(pid));
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
@@ -1691,18 +1286,11 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     const metadata: Metadata = {
       flavor: 'codex', codexSessionId: 'vendor-existing-startup-pending', path: '/tmp',
       machineId: startup === 'other_machine' ? 'machine-other' : 'machine-1',
-      hostPid: startup === 'wrapper' || startup === 'windows_dispatcher' ? 23456 : 12345, startedBy: 'daemon', happyHomeDir: '/tmp/happy-home',
+      hostPid: startup === 'wrapper' ? 23456 : 12345, startedBy: 'daemon', happyHomeDir: '/tmp/happy-home',
       host: 'fixture-host', homeDir: '/tmp', happyLibDir: '/tmp/lib', happyToolsDir: '/tmp/tools',
       ...(startup === 'legacy' ? {} : { hostProcessInstanceFingerprint:
         startup === 'stale_pid' ? 'fixture-previous-generation' : 'fixture-current-generation' }),
     };
-    if (startup === 'windows_dispatcher') {
-      const { buildWindowsHostedTerminalAttachment } = await import('./platform/windows/windowsHostedSessionRuntime');
-      metadata.terminal = buildWindowsHostedTerminalAttachment({
-        actualMode: 'windows_terminal', requestedMode: 'windows_terminal', pid: 23456,
-        windowId: 'fresh-window', title: 'fresh-title',
-      });
-    }
     const rawSession = createSessionRecordFixture({
       id: sessionId,
       encryptionMode: startup === 'encrypted' ? 'e2ee' : 'plain',
@@ -1737,11 +1325,12 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         initialTranscriptAfterSeq: 17,
       };
 
-      await expect(spawnSession({
+      const firstResult = await spawnSession({
         ...baseOptions,
         ...(isFresh ? { existingSessionId: undefined, spawnNonce: 'fresh-startup-nonce' } : {}),
         executionAuthorization: { provenance: 'user_request', requestId: 'pending-local-first' },
-      })).resolves.toEqual(isFresh ? {
+      });
+      expect(firstResult).toEqual(isFresh ? {
         type: 'success',
         sessionIdStatus: 'pending',
         spawnNonce: 'fresh-startup-nonce',
@@ -1750,6 +1339,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         type: 'success',
         sessionId,
         runnerAcceptance: 'newly_accepted',
+        spawnNonce: expect.any(String),
       });
       expect(webhookControl.resolve).not.toBeNull();
 
@@ -1762,14 +1352,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       if (!trackedChild) throw new Error('Expected accepted child');
       if (startup === 'wrapper') {
         trackedChild.sessionRunnerPid = 23456;
-      }
-      if (startup === 'windows_dispatcher') {
-        const { buildWindowsHostedTerminalAttachment } = await import('./platform/windows/windowsHostedSessionRuntime');
-        trackedChild.hostedTerminal = buildWindowsHostedTerminalAttachment({
-          actualMode: 'windows_terminal', requestedMode: 'windows_terminal', pid: 12345,
-          windowId: 'fresh-window', title: 'fresh-title',
-        });
-        sessionRunnerActivityBoundaryMocks.readProcessRunState.mockImplementation(async pid => pid === 12345 ? 'dead' : 'servable');
       }
       if (startup === 'locked_runner') {
         sessionRunnerActivityBoundaryMocks.readSessionRunnerLockStatus.mockResolvedValue({
@@ -1812,17 +1394,19 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       if (shouldFence) {
         expect(resumeResult).toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED });
       } else {
+        // A start that is still under way is joined under its own nonce; a session that already runs has none to wait for.
+        const alreadyRunning = startup === 'webhook_during_lookup' || startup === 'locked_runner';
         expect(resumeResult).toEqual({
           type: 'success', sessionId,
           runnerAcceptance: shouldSpawn ? 'newly_accepted' : 'preexisting_or_adopted',
+          ...(alreadyRunning ? {} : { spawnNonce: shouldSpawn ? expect.any(String) : firstResult.spawnNonce }),
         });
       }
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(shouldSpawn ? 2 : 1);
+      expect(launchRunner).toHaveBeenCalledTimes(shouldSpawn ? 2 : 1);
       expect(waitForSessionWebhookMock).toHaveBeenCalledTimes(shouldSpawn ? 2 : 1);
       if (startup !== 'webhook_during_lookup' && startup !== 'locked_runner') {
         expect(pendingMaterializationRpcMocks.callSessionRpc).not.toHaveBeenCalled();
         expect(explicitRecoveryCheckSpy).not.toHaveBeenCalled();
-        expect(materializeNextPendingQueueV2MessageViaHttp).not.toHaveBeenCalled();
       }
       if (startup === 'stale_pid' || startup === 'legacy' || startup === 'lookup_failed' || startup === 'other_machine' || startup === 'locked_runner') {
         expect(trackedChild.happySessionId).toBeUndefined();
@@ -1832,7 +1416,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
           expect(trackedChild.happySessionId).toBe('sess_actual_fresh_child');
         }
       }
-      if (startup === 'fresh' || startup === 'encrypted' || startup === 'unknown_process' || startup === 'wrapper' || startup === 'windows_dispatcher') {
+      if (startup === 'fresh' || startup === 'encrypted' || startup === 'unknown_process' || startup === 'wrapper') {
         expect(trackedChild.happySessionId).toBe(sessionId);
         expect(reportParams.pidToAwaiter.has(12345)).toBe(true);
       }
@@ -1865,9 +1449,451 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       fingerprintSpy.mockRestore();
       vi.mocked(psList).mockImplementation(actualPsList.default);
       clearProcessSnapshotCacheForTests();
-      spawnHappyCLI.mockReset();
-      spawnHappyCLI.mockImplementation(spawnBoundary);
     }
+  });
+
+  type SpawnSessionHandler = Awaited<ReturnType<typeof waitForSpawnSessionRegistration>>;
+
+  /** Runs the daemon for one case and shuts it down again, whatever the case did. */
+  async function withRunningDaemon(body: (spawnSession: SpawnSessionHandler) => Promise<void>): Promise<void> {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const env = createEnvKeyScope(['PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED']);
+    env.patch({ PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED: 'false' });
+    const run = daemonStartupOwner.startDaemon();
+    try {
+      await body(await waitForSpawnSessionRegistration());
+    } finally {
+      harness.requestShutdown('happier-cli');
+      await run;
+      env.restore();
+      await restoreDaemonExitBoundary(exitSpy);
+    }
+  }
+
+  /** Started runners report only when the case says so; the waiter and its timeout stay the real ones. */
+  function holdRunnerReports() {
+    const starts: Parameters<typeof waitForSessionWebhook>[0][] = [];
+    vi.mocked(waitForSessionWebhook).mockImplementation((params) => {
+      starts.push(params);
+      return actualSessionWebhookOwner.waitForSessionWebhook(params);
+    });
+    const start = () => {
+      const last = starts.at(-1);
+      if (!last) throw new Error('Expected a started runner');
+      return last;
+    };
+    return {
+      report: async (sessionId: string) => {
+        const { pid, pidToAwaiter } = start();
+        await pidToAwaiter.get(pid)?.({ pid, startedBy: 'daemon', happySessionId: sessionId });
+      },
+      exitBeforeReport: () => {
+        const { pid, pidToSpawnResultResolver, pidToSpawnWebhookTimeout } = start();
+        clearTimeout(pidToSpawnWebhookTimeout.get(pid));
+        pidToSpawnResultResolver.get(pid)?.({
+          type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK, errorMessage: 'The runner exited first',
+        });
+      },
+    };
+  }
+
+  const startOutcome = async (spawnNonce: string) => await harness.getResolveSpawnSessionByNonce()!(spawnNonce);
+  const settledStartOutcome = async (spawnNonce: string) => await vi.waitFor(async () => {
+    const outcome = await startOutcome(spawnNonce);
+    expect(outcome).not.toMatchObject({ status: 'pending' });
+    return outcome;
+  });
+  const REOPEN = {
+    directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'codex' }, existingSessionId: 'sess_plain', token: 't',
+  } as const;
+  const FIRST_INPUT = { text: 'Say hello', localId: 'spawn-first:hello' } as const;
+
+  const START_NONCE = 'start-through-real-owners';
+  type RealStartOwners = Readonly<{
+    tracked: Map<number, import('./types').TrackedSession>;
+    awaiters: Map<number, (session: import('./types').TrackedSession) => void>;
+    reportTimeouts: Map<number, NodeJS.Timeout>;
+  }>;
+  type RealStart = Readonly<{
+    spawn: () => Promise<Record<string, unknown>>;
+    /** The runner reports, with the terminal its own launch flags describe. */
+    report: () => Promise<void>;
+    exit: () => void;
+    /** The runner exits and the daemon has noticed. */
+    exitObserved: () => Promise<void>;
+    owners: () => RealStartOwners;
+    respawnManager: () => import('./processSupervision/sessionRunnerRespawn').SessionRunnerRespawnManager;
+    markerPath: string;
+    bindingPath: string;
+    readMarker: () => Promise<unknown>;
+    readBinding: () => Promise<TerminalAttachmentInfo | null>;
+    writeBinding: (binding: Omit<Parameters<WriteTerminalAttachmentInfo>[0], 'happyHomeDir' | 'sessionId'>) => Promise<void>;
+    /** Stops the daemon at the moment it saves this file, until released. */
+    holdFile: (file: 'marker' | 'binding', options?: Readonly<{ after?: boolean; fails?: boolean }>) => Readonly<{ entered: Promise<void>; release: () => void }>;
+    tmuxLaunchHandoffPath: () => string;
+  }>;
+
+  /**
+   * Runs the daemon for one reopened Claude session with the owners of a start left as they are: catalog, waiter, report
+   * and exit handling, marker, window binding, respawn. Replaced stay the operating system's edges: the tmux server (or,
+   * for a case about its answers, the `tmux` process), whether the runner's process is alive, and saving a file.
+   */
+  async function withRealStartOwners(
+    options: Readonly<{ tmuxAnswer?: 'window_unconfirmed' | 'window_not_started'; respawnEnabled?: boolean; failingFile?: 'marker' | 'binding' }>,
+    body: (start: RealStart) => Promise<void>,
+  ): Promise<void> {
+    const { configuration } = await import('@/configuration');
+    const originalHome = configuration.happyHomeDir;
+    const fixtureHome = await mkdtemp(join(tmpdir(), 'happier-start-owners-'));
+    const markerPath = join(fixtureHome, 'tmp', 'daemon-sessions', 'pid-12345.json');
+    const bindingPath = join(fixtureHome, 'terminal', 'sessions', 'sess_plain.json');
+    const env = createEnvKeyScope([
+      'PIGGERCODE_CLAUDE_PATH', 'PIGGERCODE_CLI_TMUX_INLINE_SPAWN_MAX_CHARS', 'PIGGERCODE_DAEMON_HEARTBEAT_INTERVAL',
+      'PIGGERCODE_DAEMON_SESSION_RESPAWN_ENABLED', 'PIGGERCODE_DAEMON_SESSION_RESPAWN_BASE_DELAY_MS', 'PIGGERCODE_DAEMON_SESSION_RESPAWN_JITTER_MS',
+    ]);
+    env.patch({
+      PIGGERCODE_CLAUDE_PATH: await writeExecutableShim({
+        dir: fixtureHome, fileName: 'claude', contents: `#!${process.execPath}\nprocess.exit(0);\n`,
+      }),
+      PIGGERCODE_DAEMON_HEARTBEAT_INTERVAL: '10',
+      PIGGERCODE_DAEMON_SESSION_RESPAWN_ENABLED: options.respawnEnabled ? 'true' : 'false',
+      PIGGERCODE_DAEMON_SESSION_RESPAWN_BASE_DELAY_MS: '50',
+      PIGGERCODE_DAEMON_SESSION_RESPAWN_JITTER_MS: '0',
+      // A command line this long always travels in a file, which is what the cases about tmux's answer look at.
+      ...(options.tmuxAnswer ? { PIGGERCODE_CLI_TMUX_INLINE_SPAWN_MAX_CHARS: '1' } : {}),
+    });
+    Object.defineProperty(configuration, 'happyHomeDir', { value: fixtureHome });
+    setActiveAccountSettingsSnapshot({
+      source: 'network', settingsVersion: 1, loadedAtMs: Date.now(), settingsSecretsReadKeys: [], settings: accountSettingsParse({}),
+    });
+    await stubRunnerProcessCensus('claude');
+
+    const restores: Array<() => void> = [];
+    const useReal = <T extends (...args: never[]) => unknown>(target: MockInstance<T>, real: Parameters<MockInstance<T>['mockImplementation']>[0]) => {
+      const previous = target.getMockImplementation();
+      target.mockImplementation(real);
+      restores.push(() => {
+        target.mockReset();
+        if (previous) target.mockImplementation(previous);
+      });
+    };
+    const [catalog, realCatalog, waiter, resolver, realResolver, webhook, realWebhook, respawn, realRespawn, exits, attachments, realAttachments,
+      heartbeat, realHeartbeat, realMarkers, realProcessState, runtime] = await Promise.all([
+      import('@/backends/catalog'), vi.importActual<typeof import('@/backends/catalog')>('@/backends/catalog'),
+      import('./spawn/waitForSessionWebhook'),
+      import('./sessions/resolveSpawnWebhookResult'), vi.importActual<typeof import('./sessions/resolveSpawnWebhookResult')>('./sessions/resolveSpawnWebhookResult'),
+      import('./sessions/onHappySessionWebhook'), vi.importActual<typeof import('./sessions/onHappySessionWebhook')>('./sessions/onHappySessionWebhook'),
+      import('./processSupervision/sessionRunnerRespawn'), vi.importActual<typeof import('./processSupervision/sessionRunnerRespawn')>('./processSupervision/sessionRunnerRespawn'),
+      import('./sessions/onChildExited'),
+      import('@/terminal/attachment/terminalAttachmentInfo'), vi.importActual<typeof import('@/terminal/attachment/terminalAttachmentInfo')>('@/terminal/attachment/terminalAttachmentInfo'),
+      import('./lifecycle/heartbeat'), vi.importActual<typeof import('./lifecycle/heartbeat')>('./lifecycle/heartbeat'),
+      vi.importActual<typeof import('./sessionRegistry')>('./sessionRegistry'),
+      vi.importActual<typeof import('./processRunState')>('./processRunState'),
+      import('@/utils/spawnHappyCLI'),
+    ]);
+    useReal(vi.mocked(catalog.requireCatalogEntry), realCatalog.requireCatalogEntry);
+    useReal(vi.mocked(catalog.resolveCatalogAgentId), realCatalog.resolveCatalogAgentId);
+    useReal(vi.mocked(catalog.resolveAgentCliSubcommand), realCatalog.resolveAgentCliSubcommand);
+    useReal(vi.mocked(catalog.getVendorResumeSupport), realCatalog.getVendorResumeSupport);
+    useReal(vi.mocked(resolver.resolveSpawnWebhookResult), realResolver.resolveSpawnWebhookResult);
+    useReal(vi.mocked(exits.createOnChildExited), actualChildExitOwner.createOnChildExited);
+    useReal(vi.mocked(attachments.writeTerminalAttachmentInfo), realAttachments.writeTerminalAttachmentInfo);
+    useReal(vi.mocked(heartbeat.startDaemonHeartbeatLoop), realHeartbeat.startDaemonHeartbeatLoop);
+    useReal(sessionRegistryCapture.writeSessionMarker, realMarkers.writeSessionMarker);
+    useReal(sessionRegistryCapture.removeSessionMarker, realMarkers.removeSessionMarker);
+    useReal(sessionRunnerActivityBoundaryMocks.readProcessRunState, realProcessState.readProcessRunState);
+    useReal(vi.mocked(fetchSessionByIdCompat), async () => createSessionRecordFixture({
+      id: 'sess_plain', encryptionMode: 'plain', dataEncryptionKey: null,
+      metadata: JSON.stringify({ flavor: 'claude', claudeSessionId: 'vendor-claude-1', path: '/tmp' }),
+    }));
+
+    let reportTimeouts: RealStartOwners['reportTimeouts'] | undefined;
+    let reportResolvers: Parameters<typeof waitForSessionWebhook>[0]['pidToSpawnResultResolver'] | undefined;
+    useReal(vi.mocked(waiter.waitForSessionWebhook), (params) => {
+      reportTimeouts = params.pidToSpawnWebhookTimeout;
+      reportResolvers = params.pidToSpawnResultResolver;
+      return actualSessionWebhookOwner.waitForSessionWebhook(params);
+    });
+    let respawnManager: ReturnType<RealStart['respawnManager']> | undefined;
+    useReal(vi.mocked(respawn.createSessionRunnerRespawnManager), (params) => (respawnManager = realRespawn.createSessionRunnerRespawnManager(params)));
+    let report: ReturnType<typeof realWebhook.createOnHappySessionWebhook> | undefined;
+    let tracked: RealStartOwners['tracked'] | undefined;
+    let awaiters: RealStartOwners['awaiters'] | undefined;
+    useReal(vi.mocked(webhook.createOnHappySessionWebhook), (params) => {
+      tracked = params.pidToTrackedSession;
+      awaiters = params.pidToAwaiter;
+      return (report = realWebhook.createOnHappySessionWebhook(params));
+    });
+
+    vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const realKill = process.kill.bind(process);
+    let runnerAlive = true;
+    let exitSeen = false;
+    vi.spyOn(process, 'kill').mockImplementation(((pid, signal) => {
+      if (pid !== 12345 || signal !== 0) return realKill(pid, signal);
+      if (runnerAlive) return true;
+      exitSeen = true;
+      throw Object.assign(new Error('Fixture runner exited'), { code: 'ESRCH' });
+    }) as typeof process.kill);
+
+    let tmuxLaunchHandoffPath: string | undefined;
+    if (options.tmuxAnswer) {
+      tmuxServer.actualClient = true;
+      const childProcess = await import('node:child_process');
+      useReal(vi.mocked(childProcess.spawn), ((command: string, args: readonly string[]) => {
+        if (command !== 'tmux') throw new Error(`Unexpected process: ${command}`);
+        const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+        queueMicrotask(() => {
+          if (!args.includes('new-window')) child.stdout.emit('data', 'happy\n');
+          else {
+            tmuxLaunchHandoffPath = /'([^']*happier-tmux-spawn-[^']*\/spawn\.sh)'/.exec(args.at(-1) ?? '')?.[1];
+            if (options.tmuxAnswer === 'window_unconfirmed') child.stdout.emit('data', '12345\tmalformed-window-id\n');
+            else child.stderr.emit('data', 'create window failed: index 1 in use.');
+          }
+          child.emit('close', args.includes('new-window') && options.tmuxAnswer === 'window_not_started' ? 1 : 0);
+        });
+        return child;
+      }) as unknown as typeof childProcess.spawn);
+    }
+
+    const fileOf = (target: unknown) => (String(target) === markerPath ? 'marker' : String(target) === bindingPath ? 'binding' : null);
+    const releases: Array<() => void> = [];
+    const holds: Array<Readonly<{ file: 'marker' | 'binding'; after: boolean; pass: () => Promise<void> }>> = [];
+    const holdFile: RealStart['holdFile'] = (file, { after = false, fails = false } = {}) => {
+      let enter!: () => void;
+      let release!: () => void;
+      const entered = new Promise<void>((resolve) => { enter = resolve; });
+      const released = new Promise<void>((resolve) => { release = resolve; });
+      releases.push(release);
+      holds.push({ file, after, pass: async () => {
+        enter();
+        await released;
+        if (fails) throw Object.assign(new Error('Fixture file system refused the file'), { code: 'EACCES' });
+      } });
+      return { entered, release };
+    };
+    const passHolds = async (target: unknown, after: boolean) => {
+      const file = fileOf(target);
+      const index = holds.findIndex((hold) => hold.file === file && hold.after === after);
+      if (index >= 0) await holds.splice(index, 1)[0]!.pass();
+      if (!after && file && file === options.failingFile) {
+        throw Object.assign(new Error('Fixture file system refused the file'), { code: 'EACCES' });
+      }
+    };
+    acceptedMarkerBoundary.beforeCommit = async (target) => await passHolds(target, false);
+    acceptedMarkerBoundary.afterCommit = async (target) => await passHolds(target, true);
+
+    try {
+      await withRunningDaemon(async (spawnSession) => {
+        const owners = (): RealStartOwners => {
+          if (!tracked || !awaiters) throw new Error('Expected the daemon to be running');
+          return { tracked, awaiters, reportTimeouts: reportTimeouts ?? new Map() };
+        };
+        try {
+          await body({
+            spawn: async () => await spawnSession({
+              directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'claude' }, existingSessionId: 'sess_plain',
+              token: 'token-daemon', spawnNonce: START_NONCE,
+              // tmux's socket folder stays inside this fixture.
+              terminal: { mode: 'tmux', tmux: { sessionName: 'happy', isolated: true, tmpDir: join(fixtureHome, 'tmux') } },
+            }),
+            report: async () => {
+              const launchArgs = vi.mocked(runtime.buildHappyCliSubprocessLaunchSpec).mock.calls.at(-1)?.[0];
+              await report!('sess_plain', {
+                path: '/tmp', host: 'test-host', homeDir: '/tmp/home', happyHomeDir: fixtureHome,
+                happyLibDir: '/tmp/lib', happyToolsDir: '/tmp/tools', hostPid: 12345, startedBy: 'daemon', flavor: 'claude',
+                claudeSessionId: 'vendor-claude-1', nativeTerminal: true,
+                terminal: buildTerminalMetadataFromRuntimeFlags(parseAndStripTerminalRuntimeFlags([...launchArgs ?? []]).terminal),
+              });
+            },
+            exit: () => { runnerAlive = false; },
+            exitObserved: async () => {
+              runnerAlive = false;
+              await vi.waitFor(() => expect(exitSeen).toBe(true));
+            },
+            owners,
+            respawnManager: () => respawnManager!,
+            markerPath,
+            bindingPath,
+            readMarker: async () => await realMarkers.readSessionMarkerForPid(12345),
+            readBinding: async () => await realAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' }),
+            writeBinding: async (binding) => { await realAttachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain', ...binding }); },
+            holdFile,
+            tmuxLaunchHandoffPath: () => {
+              if (!tmuxLaunchHandoffPath) throw new Error('Expected the launch to be handed over in a file');
+              return tmuxLaunchHandoffPath;
+            },
+          });
+        } finally {
+          // Let everything the start still owns finish before its files go.
+          for (const release of releases) release();
+          for (const timeout of reportTimeouts?.values() ?? []) clearTimeout(timeout);
+          for (const resolve of reportResolvers?.values() ?? []) {
+            resolve({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK, errorMessage: 'Fixture cleanup' });
+          }
+          await Promise.all([...tracked?.values() ?? []].flatMap((session) => [session.startupCustody?.finalization, session.reportMarkerCustody?.pending]));
+        }
+      });
+    } finally {
+      acceptedMarkerBoundary.beforeCommit = null;
+      acceptedMarkerBoundary.afterCommit = null;
+      for (const restore of restores) restore();
+      Object.defineProperty(configuration, 'happyHomeDir', { value: originalHome });
+      env.restore();
+      if (tmuxLaunchHandoffPath) await rm(dirname(tmuxLaunchHandoffPath), { recursive: true, force: true });
+      await rm(fixtureHome, { recursive: true, force: true });
+    }
+  }
+
+  it.each(['claude', 'codex'] as const)('opens the terminal of %s in a tmux window for a start that asks for no terminal', async (agentId) => {
+    await withRunningDaemon(async (spawnSession) => {
+      expect(await spawnSession({ directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId }, token: 't' }))
+        .toMatchObject({ type: 'success' });
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      const [argv, launch] = launchRunner.mock.calls[0]!;
+      expect(argv).toEqual(expect.arrayContaining([agentId, '--happy-starting-mode', 'local', '--happy-terminal-mode', 'tmux', '--native-terminal']));
+      expect(launch.cwd).toBe('/tmp');
+    });
+  });
+
+  it('refuses a start on a machine without tmux and launches nothing in its place', async () => {
+    const tmux = await import('@/integrations/tmux');
+    vi.mocked(tmux.isTmuxAvailable).mockResolvedValue(false);
+    await withRunningDaemon(async (spawnSession) => {
+      expect(await spawnSession({ directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'claude' }, token: 't' })).toEqual({
+        type: 'error',
+        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
+        errorMessage: 'Terminal sessions need tmux on this machine. Install tmux, then try again.',
+      });
+      expect(launchRunner).not.toHaveBeenCalled();
+    });
+  });
+
+  it('hands the first input of a reopened session to its new runner', async () => {
+    await withRunningDaemon(async (spawnSession) => {
+      expect(await spawnSession({ ...REOPEN, pendingFirstInput: FIRST_INPUT })).toMatchObject({ type: 'success', sessionId: 'sess_plain' });
+      expect(readPendingFirstInputFromEnv(launchRunner.mock.calls[0]![1].env)).toEqual(FIRST_INPUT);
+    });
+  });
+
+  it('names the start of a reopened session, so whoever asked can wait for that start', async () => {
+    const runner = holdRunnerReports();
+    await withRunningDaemon(async (spawnSession) => {
+      const accepted = await spawnSession(REOPEN);
+      expect(accepted).toMatchObject({ type: 'success', sessionId: 'sess_plain', runnerAcceptance: 'newly_accepted', spawnNonce: expect.any(String) });
+      expect(await startOutcome(accepted.spawnNonce)).toEqual({ status: 'pending' });
+      await runner.report('sess_plain');
+      expect(await settledStartOutcome(accepted.spawnNonce)).toEqual({ status: 'success', sessionId: 'sess_plain' });
+    });
+  });
+
+  it('joins a reopen to the start already under way and refuses one that brings a first input', async () => {
+    await stubRunnerProcessCensus('codex');
+    sessionRunnerActivityBoundaryMocks.readProcessRunState.mockResolvedValue('servable');
+    const runner = holdRunnerReports();
+    await withRunningDaemon(async (spawnSession) => {
+      const first = await spawnSession({ ...REOPEN, spawnNonce: 'first-start', pendingFirstInput: FIRST_INPUT });
+      expect(first).toMatchObject({ type: 'success', spawnNonce: 'first-start' });
+
+      expect(await spawnSession({ ...REOPEN, spawnNonce: 'second-start' })).toEqual({
+        type: 'success', sessionId: 'sess_plain', runnerAcceptance: 'preexisting_or_adopted', spawnNonce: 'first-start',
+      });
+      expect(await spawnSession({ ...REOPEN, spawnNonce: 'third-start', pendingFirstInput: { ...FIRST_INPUT, localId: 'spawn-first:other' } }))
+        .toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_ALREADY_RUNNING });
+      // The request that started it may be sent again: its input is already with the runner.
+      expect(await spawnSession({ ...REOPEN, spawnNonce: 'first-start', pendingFirstInput: FIRST_INPUT }))
+        .toMatchObject({ type: 'success', runnerAcceptance: 'same_request_runner' });
+
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      await runner.report('sess_plain');
+      expect(await settledStartOutcome('first-start')).toEqual({ status: 'success', sessionId: 'sess_plain' });
+    });
+  });
+
+  it.each([
+    ['bound', { status: 'success', sessionId: 'sess_plain' }],
+    ['lost', { status: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED, errorMessage: 'The descriptor could not be written' }],
+  ] as const)('counts a session as starting until its window is bound (%s)', async (binding, outcome) => {
+    await stubRunnerProcessCensus('codex');
+    sessionRunnerActivityBoundaryMocks.readProcessRunState.mockResolvedValue('servable');
+    const attachments = await import('@/terminal/attachment/terminalAttachmentInfo');
+    let releaseBinding!: () => void;
+    const bindingReleased = new Promise<void>((resolve) => { releaseBinding = resolve; });
+    vi.mocked(attachments.writeTerminalAttachmentInfo).mockImplementationOnce(async (params) => {
+      await bindingReleased;
+      if (binding === 'lost') throw new Error('The descriptor could not be written');
+      return await recordBoundWindow(params);
+    });
+    const runner = holdRunnerReports();
+    await withRunningDaemon(async (spawnSession) => {
+      try {
+        await spawnSession({ ...REOPEN, spawnNonce: 'first-start' });
+        await runner.report('sess_plain');
+
+        expect(await spawnSession({ ...REOPEN, spawnNonce: 'second-start' })).toMatchObject({ type: 'success', spawnNonce: 'first-start' });
+        expect(await startOutcome('first-start')).toEqual({ status: 'pending' });
+        expect(await spawnSession({ ...REOPEN, spawnNonce: 'third-start', pendingFirstInput: FIRST_INPUT }))
+          .toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_ALREADY_RUNNING });
+      } finally {
+        releaseBinding();
+      }
+      expect(await settledStartOutcome('first-start')).toEqual(outcome);
+      expect(tmuxServer.killedWindows).toHaveLength(binding === 'lost' ? 1 : 0);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('refuses a first input for a session that already runs, before touching that session', async () => {
+    await stubRunnerProcessCensus('codex');
+    await withRunningDaemon(async (spawnSession) => {
+      expect(await settledStartOutcome((await spawnSession(REOPEN)).spawnNonce)).toEqual({ status: 'success', sessionId: 'sess_plain' });
+      sessionRunnerActivityBoundaryMocks.readProcessRunState.mockResolvedValue('servable');
+      vi.mocked(fetchSessionByIdCompat).mockClear();
+      vi.mocked(callSessionRpc).mockClear();
+
+      expect(await spawnSession({ ...REOPEN, spawnNonce: 'late-start', pendingFirstInput: FIRST_INPUT }))
+        .toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_ALREADY_RUNNING });
+      expect(await startOutcome('late-start')).toEqual({ status: 'not_found' });
+      expect(fetchSessionByIdCompat).not.toHaveBeenCalled();
+      expect(vi.mocked(callSessionRpc).mock.calls.filter(([params]) => params.method.endsWith('pendingQueue.wake.v1'))).toEqual([]);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+
+      // Without an input the request is a plain reopen of the running session, as before.
+      expect(await spawnSession({ ...REOPEN, spawnNonce: 'plain-start' }))
+        .toEqual({ type: 'success', sessionId: 'sess_plain', runnerAcceptance: 'preexisting_or_adopted' });
+    });
+  });
+
+  it('still answers for a start that took longer than an outcome is kept', async () => {
+    const env = createEnvKeyScope(['PIGGERCODE_DAEMON_SPAWN_ACCEPTED_NONCE_TTL_MS']);
+    env.patch({ PIGGERCODE_DAEMON_SPAWN_ACCEPTED_NONCE_TTL_MS: '1000' });
+    const realNow = Date.now.bind(Date);
+    let clockOffsetMs = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffsetMs);
+    const runner = holdRunnerReports();
+    try {
+      await withRunningDaemon(async (spawnSession) => {
+        await spawnSession({ ...REOPEN, existingSessionId: undefined, spawnNonce: 'slow-start' });
+        clockOffsetMs = 2_000;
+        runner.exitBeforeReport();
+        expect(await settledStartOutcome('slow-start')).toMatchObject({
+          status: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK,
+        });
+      });
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('lets automations ask for the outcome of the starts they asked for', async () => {
+    const { startAutomationWorker } = await import('./automation/automationWorker');
+    vi.mocked(startAutomationWorker).mockClear();
+    await withRunningDaemon(async (spawnSession) => {
+      await vi.waitFor(() => expect(startAutomationWorker).toHaveBeenCalled());
+      const accepted = await spawnSession(REOPEN);
+      const { resolveSpawnSessionByNonce } = vi.mocked(startAutomationWorker).mock.calls[0]![0];
+      await vi.waitFor(async () => expect(await resolveSpawnSessionByNonce(accepted.spawnNonce)).toEqual({ status: 'success', sessionId: 'sess_plain' }));
+    });
   });
 
   it('does not launch a runner when the handoff acceptance claim fails', async () => {
@@ -1898,7 +1924,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         directory: '/tmp',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         token: 'token-daemon',
-        codexBackendMode: 'acp',
         spawnNonce: `handoff-claim-failure-${claimAttemptIdentity}`,
         pendingFirstInput: {
           text: 'Keep this Pending input with the caller when acceptance fails.',
@@ -1916,7 +1941,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
         errorMessage: expect.stringContaining(claimError.message),
       });
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
       harness.requestShutdown('happier-cli');
       await run;
       run = null;
@@ -2359,6 +2384,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         id: 'claude',
         cliSubcommand: 'claude',
         vendorResumeSupport: 'supported',
+        getTerminalLaunchOptionCheck,
         getDaemonSpawnHooks: async () => ({
           ...claudeDaemonSpawnHooks,
           validateSpawn: async () => ({ ok: true as const }),
@@ -2393,19 +2419,8 @@ describe('startDaemon spawn resume wiring (integration)', () => {
 
       expect(spawnResult.type).toBe('success');
 
-      const directLaunchCall = spawnHappyCLI.mock.calls[0];
-      const wrappedLaunchCall = spawnChildProcess.mock.calls[0] as unknown;
-      const wrappedLaunchOptions =
-        Array.isArray(wrappedLaunchCall) && wrappedLaunchCall.length >= 3
-          ? (wrappedLaunchCall[2] as { env?: Record<string, string> } | undefined)
-          : undefined;
-      const launchedEnv = directLaunchCall
-        ? (directLaunchCall[1] as { env?: Record<string, string> } | undefined)?.env
-        : wrappedLaunchOptions?.env;
-
-      if (!launchedEnv) {
-        throw new Error('Expected daemon session spawn to capture the launched child environment');
-      }
+      const launchedEnv = launchRunner.mock.calls.at(-1)?.[1].env;
+      if (!launchedEnv) throw new Error('Expected the environment of the launched runner');
 
       // The Claude child runs on its PiggerCode account: its config dir is the account's, never the machine's own.
       expect(launchedEnv?.CLAUDE_CONFIG_DIR).toBe('/tmp/claude-connected');
@@ -2426,6 +2441,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         id: 'codex',
         cliSubcommand: 'codex',
         vendorResumeSupport: 'supported',
+        getTerminalLaunchOptionCheck,
       }));
       vi.mocked(backendsCatalog.resolveCatalogAgentId).mockReturnValue('codex');
       vi.mocked(backendsCatalog.resolveAgentCliSubcommand).mockReturnValue('codex');
@@ -2450,848 +2466,191 @@ describe('startDaemon spawn resume wiring (integration)', () => {
   });
 
   it.each([
-    'wake', 'wake_rpc_failed', 'resume_after_stop', 'respawn_with_nonce', 'early_webhook', 'marker_write_failed', 'early_webhook_marker_failed',
-    'tmux_creation_unconfirmed', 'tmux_creation_not_started',
-    'herdr_creation_unconfirmed', 'herdr_creation_stopped',
-    'binding_write_failed', 'windows_binding_write_failed', 'binding_exit_overlap', 'committed_binding_exit_overlap', 'heartbeat_binding_exit_overlap', 'tmux_binding_exit_overlap',
-    'early_regular_exit', 'early_regular_report_exit', 'exit_before_first_report', 'wrapper_promotion',
-    'ready_nonce_replay', 'unready_nonce_replay', 'unbound_nonce_replay', 'restored_plain_nonce_replay',
-    'wrong_binding_nonce_replay', 'sameid_wrong_mode_nonce_replay', 'late_binding_nonce_replay', 'late_geometry_nonce_replay',
-    'wrong_marker_session_nonce_replay', 'wrong_marker_pid_nonce_replay', 'wrong_marker_identity_nonce_replay',
-    'late_retiring_nonce_replay', 'late_owner_nonce_replay', 'missing_id_nonce_replay', 'legacy_windows_nonce_replay', 'wrong_windows_nonce_replay',
-    'console_nonce_replay', 'tmux_nonce_replay', 'zellij_nonce_replay', 'pty_console_missing_id_nonce_replay',
-  ] as const)('completes an accepted runner through real owners (%s)', async (contract) => {
-    const runContract = async (api?: Parameters<Parameters<typeof withHerdrApi>[0]>[0]) => {
-    const { configuration } = await import('@/configuration');
-    const originalHome = configuration.happyHomeDir;
-    const fixtureHome = await mkdtemp(join(tmpdir(), 'happier-hosted-completion-'));
-    const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    const previousNonceTtl = process.env.PIGGERCODE_DAEMON_SPAWN_ACCEPTED_NONCE_TTL_MS;
-    const previousExitPoll = process.env.PIGGERCODE_DAEMON_VISIBLE_CONSOLE_EXIT_POLL_MS;
-    const previousHeartbeatInterval = process.env.PIGGERCODE_DAEMON_HEARTBEAT_INTERVAL;
-    const previousTmuxInlineLimit = process.env.PIGGERCODE_CLI_TMUX_INLINE_SPAWN_MAX_CHARS;
-    const previousHerdrBinary = process.env.HERDR_BIN_PATH;
-    const previousClaudeBinary = process.env.PIGGERCODE_CLAUDE_PATH;
-    const previousCodexBinary = process.env.PIGGERCODE_CODEX_PATH;
-    const isTmuxCreation = contract === 'tmux_creation_unconfirmed' || contract === 'tmux_creation_not_started';
-    const isHerdrCreation = contract === 'herdr_creation_unconfirmed' || contract === 'herdr_creation_stopped';
-    const isTmux = contract === 'tmux_binding_exit_overlap' || isTmuxCreation;
-    const isWindows = contract === 'windows_binding_write_failed';
-    const isHeartbeatExit = contract === 'heartbeat_binding_exit_overlap' || contract === 'tmux_binding_exit_overlap';
-    const isCommittedBindingExit = contract === 'committed_binding_exit_overlap';
-    const isBindingExit = contract === 'binding_exit_overlap' || isCommittedBindingExit || isHeartbeatExit;
-    const isRestoredPlain = contract === 'restored_plain_nonce_replay';
-    const isWrapperPromotion = contract === 'wrapper_promotion';
-    const isExitBeforeFirstReport = contract === 'exit_before_first_report';
-    const isEarlyRegularExit = contract === 'early_regular_exit' || contract === 'early_regular_report_exit' || isWrapperPromotion || isExitBeforeFirstReport;
-    const fixtureAgent = isEarlyRegularExit || isRestoredPlain || isWindows ? 'codex' : 'claude';
-    await stubRunnerProcessCensus(fixtureAgent);
-    const isNonceReplay = contract.endsWith('_nonce_replay');
-    const recoveredReady = contract === 'ready_nonce_replay' || isRestoredPlain || contract === 'missing_id_nonce_replay' || contract === 'legacy_windows_nonce_replay'
-      || contract === 'console_nonce_replay' || contract === 'tmux_nonce_replay' || contract === 'zellij_nonce_replay';
-    let replayClockOffset = 0;
-    const realNow = Date.now.bind(Date);
-    const replayClock = isNonceReplay ? vi.spyOn(Date, 'now').mockImplementation(() => realNow() + replayClockOffset) : undefined;
-    if (isNonceReplay) {
-      process.env.PIGGERCODE_DAEMON_SPAWN_ACCEPTED_NONCE_TTL_MS = '3000';
-    }
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    process.env.PIGGERCODE_DAEMON_SESSION_RESPAWN_ENABLED = isEarlyRegularExit || isBindingExit ? 'false' : 'true';
-    if (contract === 'binding_exit_overlap' || isCommittedBindingExit) process.env.PIGGERCODE_DAEMON_VISIBLE_CONSOLE_EXIT_POLL_MS = '10';
-    if (isHeartbeatExit) {
-      process.env.PIGGERCODE_DAEMON_HEARTBEAT_INTERVAL = '10';
-      process.env.PIGGERCODE_DAEMON_VISIBLE_CONSOLE_EXIT_POLL_MS = '60000';
-    }
-    process.env.PIGGERCODE_DAEMON_SESSION_RESPAWN_BASE_DELAY_MS = '50';
-    process.env.PIGGERCODE_DAEMON_SESSION_RESPAWN_JITTER_MS = '0';
-    Object.defineProperty(configuration, 'happyHomeDir', { value: fixtureHome });
-    vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    // OS presence is the boundary; the webhook wait, binding, presentation and restart policy stay real.
-    const originalKill = process.kill.bind(process);
-    let fixtureRunnerAlive = true;
-    let fixtureExitObserved = false;
-    vi.spyOn(process, 'kill').mockImplementation(((pid, signal) => {
-      if (isWrapperPromotion && pid === 23456 && signal === 0) return true;
-      if (pid === 12345 && signal === 0) {
-        if (!fixtureRunnerAlive) {
-          fixtureExitObserved = true;
-          throw Object.assign(new Error('Fixture runner exited'), { code: 'ESRCH' });
-        }
-        return true;
-      }
-      return originalKill(pid, signal);
-    }) as typeof process.kill);
-    const [catalog, actualCatalog, waiter, actualWaiter, visible, actualVisible, resolver, actualResolver,
-      webhook, actualWebhook, respawn, actualRespawn, attachments, actualAttachments, runtime] = await Promise.all([
-      import('@/backends/catalog'), vi.importActual<typeof import('@/backends/catalog')>('@/backends/catalog'),
-      import('./spawn/waitForSessionWebhook'), vi.importActual<typeof import('./spawn/waitForSessionWebhook')>('./spawn/waitForSessionWebhook'),
-      import('./sessions/visibleConsoleSpawnWaiter'), vi.importActual<typeof import('./sessions/visibleConsoleSpawnWaiter')>('./sessions/visibleConsoleSpawnWaiter'),
-      import('./sessions/resolveSpawnWebhookResult'), vi.importActual<typeof import('./sessions/resolveSpawnWebhookResult')>('./sessions/resolveSpawnWebhookResult'),
-      import('./sessions/onHappySessionWebhook'), vi.importActual<typeof import('./sessions/onHappySessionWebhook')>('./sessions/onHappySessionWebhook'),
-      import('./processSupervision/sessionRunnerRespawn'), vi.importActual<typeof import('./processSupervision/sessionRunnerRespawn')>('./processSupervision/sessionRunnerRespawn'),
-      import('@/terminal/attachment/terminalAttachmentInfo'), vi.importActual<typeof import('@/terminal/attachment/terminalAttachmentInfo')>('@/terminal/attachment/terminalAttachmentInfo'),
-      import('@/utils/spawnHappyCLI'),
-    ]);
-    const restoreDelegates: Array<() => void> = [];
-    const delegateToActual = <T extends (...args: never[]) => unknown>(
-      target: MockInstance<T>,
-      actual: Parameters<MockInstance<T>['mockImplementation']>[0],
-    ) => {
-      const previous = target.getMockImplementation();
-      target.mockImplementation(actual);
-      restoreDelegates.push(() => {
-        target.mockReset();
-        if (previous) target.mockImplementation(previous);
-      });
-    };
-    if (fixtureAgent === 'codex') {
-      // Spawn admission requires the Codex CLI the runner would launch.
-      process.env.PIGGERCODE_CODEX_PATH = await writeExecutableShim({
-        dir: fixtureHome, fileName: 'codex', contents: `#!${process.execPath}\nprocess.exit(0);\n`,
-      });
-    }
-    if (fixtureAgent === 'claude') {
-      process.env.PIGGERCODE_CLAUDE_PATH = await writeExecutableShim({
-        dir: fixtureHome, fileName: 'claude', contents: `#!${process.execPath}\nprocess.exit(0);\n`,
-      });
-      setActiveAccountSettingsSnapshot({
-        source: 'network', settingsVersion: 1, loadedAtMs: Date.now(), settingsSecretsReadKeys: [],
-        settings: accountSettingsParse({ claudeUnifiedTerminalEnabled: false }),
-      });
-      delegateToActual(vi.mocked(fetchSessionByIdCompat), async () => createSessionRecordFixture({
-        id: 'sess_plain', encryptionMode: 'plain', dataEncryptionKey: null,
-        metadata: JSON.stringify({ flavor: 'claude', claudeSessionId: 'vendor-claude-1', path: '/tmp' }),
-      }));
-    }
-    if (isHerdrCreation && api) {
-      // The shim substitutes only the external native executable; registry, version
-      // admission, socket protocol, and creation/cleanup decisions remain real.
-      process.env.HERDR_BIN_PATH = api.binary;
-      const binaries = await import('@/integrations/herdr/runtimeBinary');
-      const actualBinaries = await vi.importActual<typeof import('@/integrations/herdr/runtimeBinary')>('@/integrations/herdr/runtimeBinary');
-      delegateToActual(vi.mocked(binaries.resolveHerdrRuntimeBinary), actualBinaries.resolveHerdrRuntimeBinary);
-      api.faults.set('pane.get', 'error');
-      if (contract === 'herdr_creation_unconfirmed') api.faults.set('pane.close', 'error');
-      const clients = await import('@/integrations/herdr/client');
-      const actualClients = await vi.importActual<typeof import('@/integrations/herdr/client')>('@/integrations/herdr/client');
-      // Only the external socket address changes; inventory parsing and creation/cleanup stay real.
-      delegateToActual(vi.mocked(clients.createHerdrClient), (params) => actualClients.createHerdrClient({ ...params, socketPath: api.socketPath }));
-      const hosts = await import('@/integrations/terminalHost/defaultRegistry');
-      const actualHosts = await vi.importActual<typeof import('@/integrations/terminalHost/defaultRegistry')>('@/integrations/terminalHost/defaultRegistry');
-      delegateToActual(vi.mocked(hosts.createDefaultTerminalHostRegistry), () => actualHosts.createDefaultTerminalHostRegistry({ zellijBinary: null }));
-    }
-    delegateToActual(vi.mocked(catalog.requireCatalogEntry), actualCatalog.requireCatalogEntry);
-    delegateToActual(vi.mocked(catalog.resolveCatalogAgentId), actualCatalog.resolveCatalogAgentId);
-    delegateToActual(vi.mocked(catalog.resolveAgentCliSubcommand), actualCatalog.resolveAgentCliSubcommand);
-    if (isWindows) {
-      Object.defineProperty(process, 'platform', { ...ORIGINAL_PLATFORM_DESCRIPTOR, value: 'win32' });
-      const modes = await import('./platform/windows/windowsSessionConsoleMode');
-      const actualModes = await vi.importActual<typeof import('./platform/windows/windowsSessionConsoleMode')>('./platform/windows/windowsSessionConsoleMode');
-      delegateToActual(vi.mocked(modes.resolveWindowsRemoteSessionConsoleMode), actualModes.resolveWindowsRemoteSessionConsoleMode);
-      const consoleTransport = await import('./platform/windows/spawnHappyCliVisibleConsole');
-      delegateToActual(vi.mocked(consoleTransport.startHappySessionInVisibleWindowsConsole), async () => ({ ok: true as const, pid: 12345 }));
-    }
-    if (isHeartbeatExit) {
-      const heartbeat = await import('./lifecycle/heartbeat');
-      const actualHeartbeat = await vi.importActual<typeof import('./lifecycle/heartbeat')>('./lifecycle/heartbeat');
-      delegateToActual(vi.mocked(heartbeat.startDaemonHeartbeatLoop), actualHeartbeat.startDaemonHeartbeatLoop);
-    }
-    delegateToActual(vi.mocked(catalog.getVendorResumeSupport), actualCatalog.getVendorResumeSupport);
-    if (isNonceReplay || isCommittedBindingExit) {
-      const actualProcessState = await vi.importActual<typeof import('./processRunState')>('./processRunState');
-      delegateToActual(sessionRunnerActivityBoundaryMocks.readProcessRunState, actualProcessState.readProcessRunState);
-    }
-    let webhookTimeouts: Parameters<typeof actualWaiter.waitForSessionWebhook>[0]['pidToSpawnWebhookTimeout'] | undefined;
-    let webhookResolvers: Parameters<typeof actualWaiter.waitForSessionWebhook>[0]['pidToSpawnResultResolver'] | undefined;
-    delegateToActual(vi.mocked(waiter.waitForSessionWebhook), (params) => {
-      webhookTimeouts = params.pidToSpawnWebhookTimeout;
-      webhookResolvers = params.pidToSpawnResultResolver;
-      return actualWaiter.waitForSessionWebhook(params);
-    });
-    const exitPolls: ReturnType<typeof setInterval>[] = [];
-    const originalSetInterval = globalThis.setInterval;
-    vi.spyOn(globalThis, 'setInterval').mockImplementation(((...args: Parameters<typeof setInterval>) => {
-      const timer = originalSetInterval(...args);
-      exitPolls.push(timer);
-      return timer;
-    }) as typeof setInterval);
-    const availabilityTimers: ReturnType<typeof setTimeout>[] = [];
-    let tmuxLaunchHandoffPath: string | undefined;
-    if (isTmux) {
-      if (isTmuxCreation) process.env.PIGGERCODE_CLI_TMUX_INLINE_SPAWN_MAX_CHARS = '1';
-      const originalSetTimeout = globalThis.setTimeout;
-      vi.spyOn(globalThis, 'setTimeout').mockImplementation(((...args: Parameters<typeof setTimeout>) => {
-        const timer = originalSetTimeout(...args);
-        if (args[1] === 60_000) availabilityTimers.push(timer);
-        return timer;
-      }) as typeof setTimeout);
-      const tmux = await import('@/integrations/tmux');
-      const actualTmux = await vi.importActual<typeof import('@/integrations/tmux')>('@/integrations/tmux');
-      delegateToActual(vi.mocked(tmux.isTmuxAvailable), actualTmux.isTmuxAvailable);
-      const childProcess = await import('node:child_process');
-      // Only the OS tmux client transport is replaced; parsing, argv construction,
-      // launch ownership and attachment binding remain the actual implementation.
-      delegateToActual(vi.mocked(childProcess.spawn), ((command: string, args: readonly string[]) => {
-        if (command !== 'tmux') throw new Error('Unexpected fixture process');
-        const child = new EventEmitter();
-        const stdout = new EventEmitter();
-        const stderr = new EventEmitter();
-        Object.assign(child, { stdout, stderr });
-        queueMicrotask(() => {
-          if (args.includes('new-window') && isTmuxCreation) {
-            tmuxLaunchHandoffPath = /'([^']*happier-tmux-spawn-[^']*\/spawn\.sh)'/.exec(args[args.length - 1] ?? '')?.[1];
-            if (contract === 'tmux_creation_not_started') {
-              stderr.emit('data', 'create window failed: index 1 in use.');
-              child.emit('close', 1);
-            } else {
-              // The tmux server has accepted creation; the client reply cannot
-              // prove the immutable window identity. It is not a failed spawn.
-              stdout.emit('data', '12345\tmalformed-window-id\n');
-              child.emit('close', 0);
-            }
-          } else {
-            stdout.emit('data', args.includes('new-window') ? '12345\t@1\n' : 'happier-fixture\n');
-            child.emit('close', 0);
-          }
-        });
-        return child;
-      }) as unknown as typeof childProcess.spawn);
-    }
-    delegateToActual(vi.mocked(visible.waitForVisibleConsoleSessionWebhook), actualVisible.waitForVisibleConsoleSessionWebhook);
-    delegateToActual(vi.mocked(resolver.resolveSpawnWebhookResult), actualResolver.resolveSpawnWebhookResult);
-    delegateToActual(vi.mocked(attachments.writeTerminalAttachmentInfo), actualAttachments.writeTerminalAttachmentInfo);
-    delegateToActual(vi.mocked(runtime.buildHappyCliSubprocessLaunchSpec), (args) => ({
-      runtime: 'node' as const, filePath: '/test/admitted-happier', args: [...args],
-    }));
-    let manager: import('./processSupervision/sessionRunnerRespawn').SessionRunnerRespawnManager | undefined;
-    delegateToActual(vi.mocked(respawn.createSessionRunnerRespawnManager), (params) => {
-      manager = actualRespawn.createSessionRunnerRespawnManager(params);
-      return manager;
-    });
-    let report: ReturnType<typeof actualWebhook.createOnHappySessionWebhook> | undefined;
-    let reportedPublication: Promise<void> | undefined;
-    let releaseReportCensus!: () => void;
-    const reportCensusReleased = new Promise<void>((resolve) => { releaseReportCensus = resolve; });
-    let firstReportOwner: import('./types').TrackedSession | undefined;
-    let tracked: Map<number, import('./types').TrackedSession> | undefined;
-    let awaiters: Map<number, (session: import('./types').TrackedSession) => void> | undefined;
-    delegateToActual(vi.mocked(webhook.createOnHappySessionWebhook), (params) => {
-      tracked = params.pidToTrackedSession;
-      awaiters = params.pidToAwaiter;
-      report = actualWebhook.createOnHappySessionWebhook({
-        ...params,
-        ...(contract === 'pty_console_missing_id_nonce_replay' ? {
-          onTrackedSessionReported: (session: import('./types').TrackedSession) => {
-            reportedPublication = Promise.resolve(params.onTrackedSessionReported?.(session));
-            return reportedPublication;
-          },
-        } : {}),
-        ...(isWrapperPromotion ? { getParentPidFn: () => 12345 } : {}),
-        ...(isExitBeforeFirstReport ? { findHappyProcessByPidFn: async () => { await reportCensusReleased; return null; } } : {}),
-      });
-      return report;
-    });
-    let enteredMarker!: () => void;
-    let releaseMarker!: () => void;
-    const markerEntered = new Promise<void>((resolve) => { enteredMarker = resolve; });
-    const markerReleased = new Promise<void>((resolve) => { releaseMarker = resolve; });
-    let enteredBinding!: () => void;
-    let releaseBinding!: () => void;
-    const bindingEntered = new Promise<void>((resolve) => { enteredBinding = resolve; });
-    const bindingReleased = new Promise<void>((resolve) => { releaseBinding = resolve; });
-    const regularChildEvents = new EventEmitter();
-    let regularAttachFilePath: string | undefined;
-    if (isEarlyRegularExit || isHerdrCreation) {
-      const exits = await import('./sessions/onChildExited');
-      delegateToActual(vi.mocked(exits.createOnChildExited), actualChildExitOwner.createOnChildExited);
-      const attachFiles = await import('./sessionAttachFile');
-      const actualAttachFiles = await vi.importActual<typeof import('./sessionAttachFile')>('./sessionAttachFile');
-      delegateToActual(vi.mocked(attachFiles.createSessionAttachFile), async (params) => {
-        const attachment = await actualAttachFiles.createSessionAttachFile(params);
-        regularAttachFilePath = attachment.filePath;
-        return attachment;
-      });
-      if (isEarlyRegularExit) spawnHappyCLI.mockImplementationOnce(() => ({
-        pid: 12345, stdout: null, stderr: null, unref: vi.fn(),
-        on: vi.fn((event: string, listener: (...args: unknown[]) => void) => regularChildEvents.on(event, listener)),
-      }));
-    }
-    if (isBindingExit) {
-      const exits = await import('./sessions/onChildExited');
-      delegateToActual(vi.mocked(exits.createOnChildExited), actualChildExitOwner.createOnChildExited);
-    }
-    if (isNonceReplay || isCommittedBindingExit || contract === 'early_webhook' || contract === 'marker_write_failed' || contract === 'early_webhook_marker_failed' || isEarlyRegularExit) {
-      const actualMarkers = await vi.importActual<typeof import('./sessionRegistry')>('./sessionRegistry');
-      delegateToActual(sessionRegistryCapture.writeSessionMarker, actualMarkers.writeSessionMarker);
-      if (isEarlyRegularExit) {
-        delegateToActual(sessionRegistryCapture.removeSessionMarker, actualMarkers.removeSessionMarker);
-      }
-      if (!isNonceReplay && !isCommittedBindingExit) acceptedMarkerBoundary.beforeCommit = async (target) => {
-        if (String(target).startsWith(fixtureHome) && String(target).endsWith('pid-12345.json')) {
-          acceptedMarkerBoundary.beforeCommit = null;
-          if (contract === 'marker_write_failed') throw Object.assign(new Error('Fixture OS commit denied'), { code: 'EACCES' });
-          enteredMarker();
-          await markerReleased;
-          if (contract === 'early_webhook_marker_failed') throw Object.assign(new Error('Fixture OS commit denied'), { code: 'EACCES' });
-        }
-      };
-    }
-    if (contract === 'binding_write_failed' || isWindows) {
-      acceptedMarkerBoundary.beforeCommit = async (target) => {
-        if (String(target) === join(fixtureHome, 'terminal', 'sessions', 'sess_plain.json')) {
-          throw Object.assign(new Error('Fixture attachment commit denied'), { code: 'EACCES' });
-        }
-      };
-    }
-    if (isBindingExit) {
-      const holdBinding = async (target: unknown) => {
-        if (String(target) === join(fixtureHome, 'terminal', 'sessions', 'sess_plain.json')) {
-          enteredBinding();
-          await bindingReleased;
-        }
-      };
-      if (isCommittedBindingExit) acceptedMarkerBoundary.afterCommit = holdBinding;
-      else acceptedMarkerBoundary.beforeCommit = holdBinding;
-    }
-    const guardedRpc = vi.mocked(callSessionRpc);
-    let replayingNonce = false;
-    let replayTransitionApplied = false;
-    let replayOriginalTerminal: import('./types').TrackedSession['hostedTerminal'];
-    const { logger } = await import('@/ui/logger');
-    vi.mocked(logger.warn).mockClear();
-    guardedRpc.mockImplementation(async ({ method }) => {
-      if (replayingNonce && !replayTransitionApplied) {
-        replayTransitionApplied = true;
-        const acceptedRunner = tracked!.get(12345)!;
-        if (contract === 'late_binding_nonce_replay') {
-          const bound = await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' });
-          if (!bound || bound.version === 1) throw new Error('Missing fixture exact host');
-          await actualAttachments.writeTerminalAttachmentInfo({
-            happyHomeDir: fixtureHome, sessionId: 'sess_plain', attachmentId: 'replacement-attachment',
-            handle: { ...bound.handle, attachmentId: 'replacement-attachment' as typeof bound.attachmentId }, terminal: bound.terminal,
-          });
-        }
-        if (contract === 'late_geometry_nonce_replay') {
-          const bound = await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' });
-          if (!bound || bound.version === 1) throw new Error('Missing fixture exact host');
-          replayOriginalTerminal = acceptedRunner.hostedTerminal;
-          acceptedRunner.hostedTerminal = { ...bound.terminal, herdr: { ...bound.terminal.herdr!, terminalId: 'different-terminal' } };
-          await actualAttachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain', attachmentId: bound.attachmentId,
-            handle: { ...bound.handle, terminalId: 'different-terminal' }, terminal: acceptedRunner.hostedTerminal });
-        }
-        if (contract === 'late_retiring_nonce_replay') {
-          acceptedRunner.reportMarkerCustody ??= { pending: Promise.resolve(), retiring: false };
-          acceptedRunner.reportMarkerCustody.retiring = true;
-        }
-        if (contract === 'late_owner_nonce_replay') {
-          tracked!.set(12345, { ...acceptedRunner, happySessionId: 'sess_changed' });
+    'resume_after_stop', 'respawn', 'early_report', 'exit_before_report',
+    'marker_write_failed', 'early_report_marker_failed', 'window_unconfirmed', 'window_not_started',
+    'binding_write_failed', 'exit_before_binding', 'exit_after_binding',
+  ] as const)('completes an accepted start through its real owners (%s)', async (contract) => {
+    await withRealStartOwners({
+      // Only a case about tmux's own answer runs the real client.
+      ...(contract === 'window_unconfirmed' || contract === 'window_not_started' ? { tmuxAnswer: contract } : {}),
+      respawnEnabled: contract === 'resume_after_stop' || contract === 'respawn',
+      failingFile: contract === 'marker_write_failed' ? 'marker' : contract === 'binding_write_failed' ? 'binding' : undefined,
+    }, async (start) => {
+      const heldMarker = contract === 'early_report' || contract === 'early_report_marker_failed' || contract === 'exit_before_report'
+        ? start.holdFile('marker', { fails: contract === 'early_report_marker_failed' }) : undefined;
+      const heldBinding = contract === 'exit_before_binding' ? start.holdFile('binding')
+        : contract === 'exit_after_binding' ? start.holdFile('binding', { after: true }) : undefined;
+      if (contract === 'resume_after_stop') await harness.getStopSession()!('sess_plain');
+      const accepting = start.spawn();
+
+      if (contract === 'early_report' || contract === 'early_report_marker_failed') {
+        await heldMarker!.entered;
+        await start.report();
+        expect(await startOutcome(START_NONCE)).not.toMatchObject({ status: 'success' });
+        const lateBinding = contract === 'early_report' ? start.holdFile('binding') : undefined;
+        heldMarker!.release();
+        if (lateBinding) {
+          expect(await accepting).toMatchObject({ type: 'success', sessionId: 'sess_plain' });
+          await lateBinding.entered;
+          expect(await startOutcome(START_NONCE)).toEqual({ status: 'pending' });
+          lateBinding.release();
+          expect(await settledStartOutcome(START_NONCE)).toEqual({ status: 'success', sessionId: 'sess_plain' });
+          return;
         }
       }
-      if (replayingNonce && contract === 'unready_nonce_replay') {
-        return { ok: false, errorCode: 'rpc_method_unavailable' };
+      if (contract === 'exit_before_report') {
+        await heldMarker!.entered;
+        start.exit();
+        heldMarker!.release();
       }
-      if (method.endsWith('wakeCapability.v1.get')) {
-        return { ok: true, capability: 'pending_queue_wake_v1', protocolVersion: 1, method: 'session.pendingQueue.wake.v1' };
-      }
-      if (contract === 'wake_rpc_failed') throw new Error('fixture_rpc_transport_failure');
-      return { ok: true, result: 'wake_published' };
-    });
-    let run: Promise<void> | null = null;
-    try {
-      run = daemonStartupOwner.startDaemon();
-      const spawnSession = await waitForSpawnSessionRegistration();
-      if (contract === 'resume_after_stop') {
-        await harness.getStopSession()!('sess_plain');
-      }
-      guardedRpc.mockClear();
-      const accepting = spawnSession({
-        directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: fixtureAgent },
-        existingSessionId: 'sess_plain', ...(fixtureAgent === 'codex' ? { codexBackendMode: 'appServer' as const } : {}),
-        terminal: isTmux ? { mode: 'tmux', tmux: { sessionName: 'happier-fixture' } } : isEarlyRegularExit || isRestoredPlain || isWindows ? { mode: 'plain' } : { mode: 'herdr', herdr: { sessionName: 'default' } },
-        ...(isWindows ? { windowsRemoteSessionLaunchMode: 'console' as const } : {}),
-        token: 'token-daemon', ...(contract !== 'resume_after_stop' ? { spawnNonce: `hosted-completion-${contract}` } : {}),
-      });
-      const metadata = {
-        path: '/tmp', host: 'test-host', homeDir: '/tmp/home', happyHomeDir: fixtureHome,
-        happyLibDir: '/tmp/lib', happyToolsDir: '/tmp/tools', hostPid: 12345,
-        startedBy: 'daemon' as const, flavor: fixtureAgent,
-        ...(fixtureAgent === 'claude' ? { claudeSessionId: 'vendor-claude-1' } : { codexSessionId: 'vendor-plain-1' }),
-      };
-      if (contract === 'early_webhook' || contract === 'early_webhook_marker_failed') {
-        await markerEntered;
-        await report!('sess_plain', metadata);
-        expect(guardedRpc).not.toHaveBeenCalled();
-        expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-          .not.toMatchObject({ status: 'success' });
-        if (contract === 'early_webhook') {
-          acceptedMarkerBoundary.beforeCommit = async (target) => {
-            if (String(target) === join(fixtureHome, 'terminal', 'sessions', 'sess_plain.json')) {
-              enteredBinding();
-              await bindingReleased;
-            }
-          };
-        }
-        releaseMarker();
-      }
-      if (isEarlyRegularExit) {
-        await markerEntered;
-        if (isWrapperPromotion) await report!('PID-23456', { ...metadata, hostPid: 23456 });
-        else if (contract === 'early_regular_report_exit') await report!('sess_plain', metadata);
-        // ChildProcess exit delivery is the OS boundary; the real waiter and
-        // accepted-marker owner remain in the daemon startup corridor.
-        if (isExitBeforeFirstReport) firstReportOwner = tracked?.get(12345);
-        regularChildEvents.emit('exit', 1, null);
-        expect(awaiters?.has(12345)).toBe(false);
-        if (isExitBeforeFirstReport) await report!('sess_plain', metadata);
-        if (isWrapperPromotion) {
-          expect(tracked?.has(23456)).toBe(true);
-          expect(awaiters?.has(23456)).toBe(true);
-        }
-        releaseMarker();
-      }
+
       const accepted = await accepting;
-      if (isHerdrCreation) {
-        expect(api?.requests.map((request) => request.method)).toContain('layout.apply');
+      if (contract === 'window_unconfirmed' || contract === 'window_not_started') {
         expect(accepted).toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED });
-        expect(spawnHappyCLI).not.toHaveBeenCalled();
-        expect(regularAttachFilePath).toBeDefined();
-        if (contract === 'herdr_creation_unconfirmed') {
-          await expect(access(regularAttachFilePath!)).resolves.toBeUndefined();
-          expect(api?.panes.has('managed')).toBe(true);
-          // Inspect the real private handoff to the actual runner parser. This
-          // proves daemon admission preserves the chosen endpoint across child setup.
-          const layout = api?.requests.find(request => request.method === 'layout.apply');
-          const root = layout?.params.root;
-          if (!root || typeof root !== 'object' || !('command' in root)
-            || !Array.isArray(root.command) || typeof root.command[2] !== 'string') {
-            throw new Error('Missing real hosted runner handoff');
-          }
-          const spec: unknown = JSON.parse(await readFile(root.command[2], 'utf8'));
-          if (!spec || typeof spec !== 'object' || !('args' in spec)
-            || !Array.isArray(spec.args) || !spec.args.every(arg => typeof arg === 'string')) {
-            throw new Error('Invalid real hosted runner handoff');
-          }
-          expect(parseAndStripTerminalRuntimeFlags(spec.args).terminal).toMatchObject({
-            mode: 'herdr', requested: 'herdr', herdrSessionName: 'default', herdrSocketPath: api?.socketPath,
-          });
-        } else {
-          await expect(access(regularAttachFilePath!)).rejects.toMatchObject({ code: 'ENOENT' });
-          expect(api?.panes.has('managed')).toBe(false);
-        }
+        expect(start.owners().tracked.size).toBe(0);
+        expect(start.owners().awaiters.size).toBe(0);
+        // The window may still open and read its launch handoff when tmux's answer was lost.
+        const handoff = access(start.tmuxLaunchHandoffPath());
+        if (contract === 'window_unconfirmed') await expect(handoff).resolves.toBeUndefined();
+        else await expect(handoff).rejects.toMatchObject({ code: 'ENOENT' });
         return;
       }
-      if (isTmuxCreation) {
-        if (contract === 'tmux_creation_unconfirmed') {
-          expect(accepted).toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED });
-          expect(spawnHappyCLI).not.toHaveBeenCalled();
-          expect(tracked?.has(12345)).toBe(false);
-          expect(awaiters?.size).toBe(0);
-          expect(tmuxLaunchHandoffPath).toBeDefined();
-          await expect(access(tmuxLaunchHandoffPath!)).resolves.toBeUndefined();
-        } else {
-          expect(accepted).toMatchObject({ type: 'success', sessionId: 'sess_plain' });
-          expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-          await report!('sess_plain', metadata);
-          expect(tmuxLaunchHandoffPath).toBeDefined();
-          await expect(access(tmuxLaunchHandoffPath!)).rejects.toMatchObject({ code: 'ENOENT' });
-        }
-        expect(await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' })).toBeNull();
-        return;
-      }
-      if (isWrapperPromotion) {
-        expect(accepted).toMatchObject({ type: 'success', sessionId: 'sess_plain' });
-        await report!('sess_plain', { ...metadata, hostPid: 23456 });
-        await vi.waitFor(async () => {
-          expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-            .toMatchObject({ status: 'success', sessionId: 'sess_plain' });
-        });
-        const actualMarkers = await vi.importActual<typeof import('./sessionRegistry')>('./sessionRegistry');
-        await vi.waitFor(async () => expect(await actualMarkers.readSessionMarkerForPid(12345)).toBeNull());
-        await vi.waitFor(async () => expect(await actualMarkers.readSessionMarkerForPid(23456)).toMatchObject({ happySessionId: 'sess_plain' }));
-        expect(tracked?.has(23456)).toBe(true);
-        expect(webhookTimeouts?.size).toBe(0);
-        expect(webhookResolvers?.size).toBe(0);
-        return;
-      }
-      if (isEarlyRegularExit) {
-        await vi.waitFor(async () => {
-          expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-            .toMatchObject({ status: 'error', errorCode: 'CHILD_EXITED_BEFORE_WEBHOOK' });
-        });
-        expect(awaiters?.has(12345)).toBe(false);
-        expect(webhookTimeouts?.has(12345)).toBe(false);
-        await vi.waitFor(() => expect(tracked?.has(12345)).toBe(false));
-        expect(regularAttachFilePath).toBeTruthy();
-        await expect(access(regularAttachFilePath!)).rejects.toMatchObject({ code: 'ENOENT' });
-        const actualMarkers = await vi.importActual<typeof import('./sessionRegistry')>('./sessionRegistry');
-        if (isExitBeforeFirstReport) {
-          releaseReportCensus();
-          await firstReportOwner?.reportMarkerCustody?.pending;
-        }
-        expect(await actualMarkers.readSessionMarkerForPid(12345)).toBeNull();
-        expect(guardedRpc).not.toHaveBeenCalled();
-        return;
-      }
-      if (contract === 'marker_write_failed' || contract === 'early_webhook_marker_failed') {
-        expect(accepted).toMatchObject({ type: 'error', errorCode: 'SPAWN_FAILED' });
-        expect(awaiters?.has(12345)).toBe(false);
-        expect(webhookTimeouts?.has(12345)).toBe(false);
-        expect(webhookResolvers?.has(12345)).toBe(false);
-        expect(guardedRpc).not.toHaveBeenCalled();
-        expect(await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' })).toBeNull();
+      if (contract === 'marker_write_failed' || contract === 'early_report_marker_failed') {
+        expect(accepted).toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED });
+        expect(start.owners().awaiters.size).toBe(0);
+        expect(start.owners().reportTimeouts.size).toBe(0);
+        expect(await start.readBinding()).toBeNull();
         return;
       }
       expect(accepted).toMatchObject({ type: 'success', sessionId: 'sess_plain' });
-      if (isWindows) {
-        await report!('sess_plain', metadata);
-        await vi.waitFor(async () => {
-          expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-            .toMatchObject({ status: 'error', errorCode: 'SPAWN_FAILED' });
+      if (contract === 'exit_before_report') {
+        expect(await settledStartOutcome(START_NONCE)).toMatchObject({
+          status: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK,
         });
-        expect(await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' })).toBeNull();
-        expect(tracked?.has(12345)).toBe(true);
-        expect(guardedRpc).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(start.owners().tracked.size).toBe(0));
+        expect(start.owners().reportTimeouts.size).toBe(0);
+        await vi.waitFor(async () => expect(await start.readMarker()).toBeNull());
         return;
       }
-      if (contract === 'early_webhook') {
-        await bindingEntered;
-        expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-          .toEqual({ status: 'pending' });
-        releaseBinding();
-      }
-      if (contract !== 'early_webhook') expect(guardedRpc).not.toHaveBeenCalled();
-      expect(herdrSpawnCapture.createPane).toHaveBeenCalledTimes(isRestoredPlain || isTmux ? 0 : 1);
-      expect(tracked?.get(12345)?.spawnOptions?.terminal?.mode).toBe(isTmux ? 'tmux' : isRestoredPlain ? 'plain' : 'herdr');
-      if (contract !== 'early_webhook') await report!('sess_plain', metadata);
-      if (isBindingExit) {
-        await bindingEntered;
-        if (isCommittedBindingExit) {
-          expect(tracked?.get(12345)?.startupCustody).toBeTruthy();
-          await tracked?.get(12345)?.reportMarkerCustody?.pending;
-          expect(await actualAttachments.readTerminalAttachmentState({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' }))
-            .toMatchObject({ status: 'present' });
-          expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-            .toEqual({ status: 'pending' });
-        }
-        fixtureRunnerAlive = false;
-        await vi.waitFor(() => expect(fixtureExitObserved).toBe(true));
-        expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-          .toMatchObject({ status: 'pending' });
-        expect(tracked?.has(12345)).toBe(true);
-        releaseBinding();
-        await vi.waitFor(async () => {
-          expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-            .toMatchObject({ status: 'error', errorCode: 'CHILD_EXITED_BEFORE_WEBHOOK' });
-          expect(tracked?.has(12345)).toBe(false);
+
+      await start.report();
+      if (contract === 'exit_before_binding' || contract === 'exit_after_binding') {
+        await heldBinding!.entered;
+        expect(await start.readBinding()).toEqual(contract === 'exit_after_binding' ? expect.objectContaining({ version: 2 }) : null);
+        await start.exitObserved();
+        // The exit waits for the binding it overlapped with, so that nobody is told of a session that is gone.
+        expect(await startOutcome(START_NONCE)).toEqual({ status: 'pending' });
+        expect(start.owners().tracked.has(12345)).toBe(true);
+        heldBinding!.release();
+        expect(await settledStartOutcome(START_NONCE)).toMatchObject({
+          status: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK,
         });
-        expect(guardedRpc).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(start.owners().tracked.has(12345)).toBe(false));
         return;
       }
       if (contract === 'binding_write_failed') {
-        await vi.waitFor(() => expect(herdrSpawnCapture.closePane).toHaveBeenCalledTimes(1));
-        await vi.waitFor(async () => {
-          expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-            .toMatchObject({ status: 'error', errorCode: 'SPAWN_FAILED' });
-        });
-        expect(await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' })).toBeNull();
-        expect(herdrSpawnCapture.closePane).toHaveBeenCalledTimes(1);
-        expect(guardedRpc).not.toHaveBeenCalled();
-        expect(logger.warn).toHaveBeenCalled();
+        expect(await settledStartOutcome(START_NONCE)).toMatchObject({ status: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED });
+        expect(tmuxServer.killedWindows).toEqual(['happy:@1']);
+        expect(await start.readBinding()).toBeNull();
         return;
       }
-      if (isNonceReplay) {
-        // Replay mutates an already-published runner, not an in-flight report.
-        const acceptedRunner = tracked!.get(12345)!;
-        await acceptedRunner.startupCustody?.finalization;
-        await acceptedRunner.reportMarkerCustody?.pending;
-      }
-      if (contract !== 'resume_after_stop') await vi.waitFor(async () => {
-        expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-          .toMatchObject({ status: 'success', sessionId: 'sess_plain' });
-      });
-      if (!isRestoredPlain) await vi.waitFor(async () => {
-        expect(await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' }))
-          .toMatchObject({ version: 2, handle: { kind: 'herdr', terminalId: 'terminal_1' } });
-      });
-      if (isNonceReplay) {
-        if (isRestoredPlain) {
-          const acceptedRunner = tracked!.get(12345)!;
-          const { buildTrackedSpawnOptions } = await import('./spawnHooks');
-          const { buildSessionRunnerRespawnDescriptorV1FromSpawnOptions, buildSpawnSessionOptionsFromRespawnDescriptorV1 } =
-            await import('./processSupervision/sessionRunnerRespawnDescriptor');
-          // The canonical accepted topology overrides the requested host; the
-          // descriptor round trip is the actual restart persistence boundary.
-          const descriptor = buildSessionRunnerRespawnDescriptorV1FromSpawnOptions(buildTrackedSpawnOptions({
-            options: { ...acceptedRunner.spawnOptions!, terminal: { mode: 'herdr' } },
-            terminalPresentation: { kind: 'none' },
-          }));
-          if (!descriptor) throw new Error('Fixture accepted descriptor missing');
-          const restored = buildSpawnSessionOptionsFromRespawnDescriptorV1(descriptor);
-          expect(restored.terminal).toEqual({ mode: 'plain' });
-          acceptedRunner.spawnOptions = restored;
-          delete acceptedRunner.childProcess;
-          delete acceptedRunner.hostedTerminal;
-          delete acceptedRunner.happySessionMetadataFromLocalWebhook;
-          expect(await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' })).toBeNull();
-        }
-        if (contract === 'unbound_nonce_replay') {
-          await unlink(join(fixtureHome, 'terminal', 'sessions', 'sess_plain.json'));
-        }
-        const acceptedRunner = tracked!.get(12345)!;
-        if (contract === 'wrong_binding_nonce_replay' || contract === 'sameid_wrong_mode_nonce_replay' || contract === 'missing_id_nonce_replay') {
-          const bound = await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' });
-          if (!bound || bound.version === 1) throw new Error('Missing fixture exact host');
-          if (contract === 'wrong_binding_nonce_replay') {
-            await actualAttachments.writeTerminalAttachmentInfo({
-              happyHomeDir: fixtureHome, sessionId: 'sess_plain', attachmentId: bound.attachmentId,
-              handle: { ...bound.handle, terminalId: 'different-terminal' },
-              terminal: { ...bound.terminal, herdr: { ...bound.terminal.herdr!, terminalId: 'different-terminal' } },
-            });
-          } else if (contract === 'sameid_wrong_mode_nonce_replay') {
-            await actualAttachments.writeTerminalAttachmentInfo({
-              happyHomeDir: fixtureHome, sessionId: 'sess_plain', attachmentId: bound.attachmentId,
-              handle: { ...bound.handle, kind: 'zellij', sessionName: 'different-host', paneId: 'different-pane', socketDir: '/fixture/zellij' },
-              terminal: { mode: 'zellij', zellij: { sessionName: 'different-host', paneId: 'different-pane', socketDirV1: '/fixture/zellij' } },
-            });
-          } else {
-            // Same exact host metadata remains sufficient when no attachment ID was published.
-            if (acceptedRunner.hostedTerminal?.controlServiceabilityV1) delete acceptedRunner.hostedTerminal.controlServiceabilityV1.attachmentId;
-            delete acceptedRunner.publishedTerminalControlServiceabilityAttachmentId;
-          }
-        }
-        if (contract === 'wrong_marker_session_nonce_replay') {
-          const markers = await vi.importActual<typeof import('./sessionRegistry')>('./sessionRegistry');
-          const marker = await markers.readSessionMarkerForPid(12345);
-          if (!marker) throw new Error('Missing fixture accepted marker');
-          await markers.writeSessionMarker({ ...marker, happySessionId: 'different-session' });
-        }
-        if (contract === 'wrong_marker_pid_nonce_replay') {
-          const markerPath = join(fixtureHome, 'tmp', 'daemon-sessions', 'pid-12345.json');
-          const rawMarker = JSON.parse(await readFile(markerPath, 'utf8'));
-          await writeFile(markerPath, JSON.stringify({ ...rawMarker, pid: 23456 }));
-          const markers = await vi.importActual<typeof import('./sessionRegistry')>('./sessionRegistry');
-          expect(await markers.readSessionMarkerForPid(12345)).toMatchObject({ pid: 23456 });
-        }
-        if (contract === 'wrong_marker_identity_nonce_replay') {
-          const markers = await vi.importActual<typeof import('./sessionRegistry')>('./sessionRegistry');
-          const marker = await markers.readSessionMarkerForPid(12345);
-          if (!marker) throw new Error('Missing fixture accepted marker');
-          acceptedRunner.processInstanceFingerprint = 'accepted-runner-instance';
-          await markers.writeSessionMarker({ ...marker, processInstanceFingerprint: 'different-runner-instance' });
-        }
-        if (contract === 'pty_console_missing_id_nonce_replay') {
-          const bound = await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' });
-          if (!bound || bound.version === 1) throw new Error('Missing fixture exact host');
-          acceptedRunner.hostedTerminal = { mode: 'windows_console', windows: { host: 'console', pid: 12345 } };
-          await actualAttachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain', attachmentId: bound.attachmentId,
-            handle: { ...bound.handle, kind: 'windows_console', sessionName: 'pty-console', paneId: 'pty-console' },
-            terminal: { mode: 'windows_console', windows: { host: 'console' } } });
-          delete acceptedRunner.publishedTerminalControlServiceabilityAttachmentId;
-        }
-        if (contract === 'tmux_nonce_replay' || contract === 'zellij_nonce_replay') {
-          const bound = await actualAttachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain' });
-          if (!bound || bound.version === 1) throw new Error('Missing fixture exact host');
-          const mode = contract === 'tmux_nonce_replay' ? 'tmux' : 'zellij';
-          acceptedRunner.hostedTerminal = mode === 'tmux'
-            ? { mode, tmux: { target: 'exact-session:exact-pane', tmpDir: '/fixture/socket' } }
-            : { mode, zellij: { sessionName: 'exact-session', paneId: 'exact-pane', socketDirV1: '/fixture/socket' } };
-          await actualAttachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain',
-            attachmentId: bound.attachmentId, handle: { ...bound.handle, kind: mode, sessionName: 'exact-session', paneId: 'exact-pane', socketDir: '/fixture/socket' },
-            terminal: acceptedRunner.hostedTerminal });
-        }
-        if (contract === 'legacy_windows_nonce_replay' || contract === 'wrong_windows_nonce_replay' || contract === 'console_nonce_replay') {
-          const windows = await vi.importActual<typeof import('./platform/windows/windowsHostedSessionRuntime')>('./platform/windows/windowsHostedSessionRuntime');
-          acceptedRunner.hostedTerminal = windows.buildWindowsHostedTerminalAttachment({ pid: 12345,
-            actualMode: contract === 'console_nonce_replay' ? 'windows_console' : 'windows_terminal', requestedMode: 'windows_terminal',
-            windowId: 'exact-window', title: 'exact-tab' });
-          await unlink(join(fixtureHome, 'terminal', 'sessions', 'sess_plain.json'));
-          await actualAttachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: 'sess_plain', terminal: contract === 'wrong_windows_nonce_replay'
-            ? { ...acceptedRunner.hostedTerminal, windows: { ...acceptedRunner.hostedTerminal.windows!, windowId: 'different-window' } }
-            : acceptedRunner.hostedTerminal });
-          delete acceptedRunner.publishedTerminalControlServiceabilityAttachmentId;
-        }
-        replayingNonce = true;
-        guardedRpc.mockClear();
-        replayClockOffset = 3001;
-        expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-          .toEqual(recoveredReady ? { status: 'success', sessionId: 'sess_plain' } : { status: 'pending' });
-        if (contract === 'late_geometry_nonce_replay') acceptedRunner.hostedTerminal = replayOriginalTerminal;
-        expect(await spawnSession({
-          directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-          existingSessionId: 'sess_plain', codexBackendMode: 'appServer',
-          terminal: { mode: 'herdr', herdr: { sessionName: 'default' } },
-          token: 'token-daemon', spawnNonce: `hosted-completion-${contract}`,
-        })).toMatchObject({ type: 'success', sessionId: 'sess_plain', runnerAcceptance: 'same_request_runner' });
-        // The held observation must not settle. A subsequent lookup can prove
-        // the now-stable same physical host when no attachment ID was advertised.
-        expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-          .toEqual(recoveredReady || contract === 'late_binding_nonce_replay'
-            ? { status: 'success', sessionId: 'sess_plain' } : { status: 'pending' });
-        expect(herdrSpawnCapture.createPane).toHaveBeenCalledTimes(isRestoredPlain ? 0 : 1);
-        if (contract === 'pty_console_missing_id_nonce_replay') {
-          delegateToActual(vi.mocked(attachments.readTerminalAttachmentInfo), actualAttachments.readTerminalAttachmentInfo);
-          const updates = await import('@/session/metadata/updateSessionMetadataWithRetry');
-          delegateToActual(vi.mocked(updates.updateSessionMetadataWithRetry), actualMetadataUpdateOwner.updateSessionMetadataWithRetry);
-          let serverMetadata: Record<string, unknown> = { ...metadata, terminal: { mode: 'windows_console', windows: { host: 'console' } } };
-          let serverVersion = 1;
-          vi.mocked(fetchSessionByIdCompat).mockImplementation(async () => createSessionRecordFixture({ id: 'sess_plain',
-            encryptionMode: 'plain', metadata: JSON.stringify(serverMetadata), metadataVersion: serverVersion, dataEncryptionKey: null }));
-          const sockets = await import('@/api/session/sockets');
-          // Socket.io is the external server boundary; the publication CAS and
-          // serviceability projection remain the actual canonical implementation.
-          vi.spyOn(sockets, 'createSessionScopedSocket').mockImplementation(() => {
-            const events = new EventEmitter();
-            return { connected: true, on: events.on.bind(events), off: events.off.bind(events),
-              connect: () => events.emit('connect'), disconnect: () => {}, close: () => {},
-              emit: (_event: string, payload: { expectedVersion: number; metadata: string }, ack: (answer: unknown) => void) => {
-                expect(payload.expectedVersion).toBe(serverVersion);
-                serverMetadata = JSON.parse(payload.metadata) as Record<string, unknown>;
-                serverVersion += 1;
-                ack({ result: 'success', version: serverVersion, metadata: payload.metadata });
-              },
-            } as unknown as ReturnType<typeof sockets.createSessionScopedSocket>;
-          });
-          await report!('sess_plain', { ...metadata, terminal: { mode: 'windows_console', windows: { host: 'console' } } });
-          await reportedPublication;
-          await acceptedRunner.reportMarkerCustody?.pending;
-          expect(acceptedRunner.publishedTerminalControlServiceabilityAttachmentId).toBeTruthy();
-          expect(serverMetadata.terminal).toMatchObject({ controlServiceabilityV1: {
-            attachmentId: acceptedRunner.publishedTerminalControlServiceabilityAttachmentId, state: 'servable' } });
-          expect(await harness.getResolveSpawnSessionByNonce()!(`hosted-completion-${contract}`))
-            .toEqual({ status: 'success', sessionId: 'sess_plain' });
-        }
-        return;
-      }
-      if (contract === 'wake' || contract === 'wake_rpc_failed' || contract === 'early_webhook') {
-        await vi.waitFor(() => expect(guardedRpc.mock.calls.map(([params]) => params.method))
-          .toContain('sess_plain:session.pendingQueue.wake.v1'));
-        expect(guardedRpc.mock.calls.filter(([params]) => params.method.endsWith('session.pendingQueue.wake.v1')))
-          .toHaveLength(1);
-        if (contract === 'wake_rpc_failed') {
-          await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
-            event: 'pending_queue_wake', sessionId: 'sess_plain', trigger: 'attach',
-            outcome: 'unavailable', reason: 'rpc_failed',
-          }));
-          expect(await harness.getResolveSpawnSessionByNonce()!('hosted-completion-wake_rpc_failed'))
-            .toMatchObject({ status: 'success', sessionId: 'sess_plain' });
-        }
-      } else {
-        const crashed = tracked!.get(12345)!;
-        tracked!.delete(12345);
-        manager!.handleUnexpectedExit(crashed, { reason: 'process-exited', code: 1, signal: null });
-        await vi.waitFor(() => expect(herdrSpawnCapture.createPane).toHaveBeenCalledTimes(2));
-        await vi.waitFor(() => expect(awaiters!.has(12345)).toBe(true));
-        // Finish the replacement's real waiter rather than leaving a five-minute test timer behind.
-        await report!('sess_plain', {
-          path: '/tmp', host: 'test-host', homeDir: '/tmp/home', happyHomeDir: fixtureHome,
-          happyLibDir: '/tmp/lib', happyToolsDir: '/tmp/tools', hostPid: 12345,
-          startedBy: 'daemon', flavor: fixtureAgent,
-          ...(fixtureAgent === 'claude' ? { claudeSessionId: 'vendor-claude-1' } : { codexSessionId: 'vendor-plain-1' }),
-        });
-        if (contract === 'respawn_with_nonce') {
-          // The original caller keeps its idempotent receipt; recovery is a different launch attempt.
-          expect(await harness.getResolveSpawnSessionByNonce()!('hosted-completion-respawn_with_nonce'))
-            .toMatchObject({ status: 'success', sessionId: 'sess_plain' });
-        }
-      }
-    } finally {
-      if (previousHerdrBinary === undefined) delete process.env.HERDR_BIN_PATH;
-      else process.env.HERDR_BIN_PATH = previousHerdrBinary;
-      if (previousClaudeBinary === undefined) delete process.env.PIGGERCODE_CLAUDE_PATH;
-      else process.env.PIGGERCODE_CLAUDE_PATH = previousClaudeBinary;
-      if (previousCodexBinary === undefined) delete process.env.PIGGERCODE_CODEX_PATH;
-      else process.env.PIGGERCODE_CODEX_PATH = previousCodexBinary;
-      replayClock?.mockRestore();
-      releaseMarker();
-      releaseBinding();
-      releaseReportCensus();
-      acceptedMarkerBoundary.beforeCommit = null;
-      acceptedMarkerBoundary.afterCommit = null;
-      if (isEarlyRegularExit) {
-        for (const timeout of webhookTimeouts?.values() ?? []) clearTimeout(timeout);
-        webhookTimeouts?.clear();
-        awaiters?.clear();
-        for (const resolve of webhookResolvers?.values() ?? []) resolve({ type: 'error', errorCode: 'CHILD_EXITED_BEFORE_WEBHOOK', errorMessage: 'Fixture cleanup' });
-        webhookResolvers?.clear();
-      }
-      const unfinished = tracked?.get(12345);
-      if (contract === 'early_webhook' && unfinished) await awaiters?.get(12345)?.(unfinished);
-      // The replacement report can ACK before the existing common binding
-      // finalizer. Drain actual owned work before removing its filesystem fixture.
-      for (const timeout of webhookTimeouts?.values() ?? []) clearTimeout(timeout);
-      for (const resolve of webhookResolvers?.values() ?? []) resolve({ type: 'error', errorCode: 'CHILD_EXITED_BEFORE_WEBHOOK', errorMessage: 'Fixture cleanup' });
-      await Promise.all(Array.from(tracked?.values() ?? [], (session) => session.startupCustody?.finalization));
-      await Promise.all(Array.from(tracked?.values() ?? [], (session) => session.reportMarkerCustody?.pending));
-      await firstReportOwner?.reportMarkerCustody?.pending;
-      if (run) { harness.requestShutdown('happier-cli'); await run; }
-      for (const timer of exitPolls) clearInterval(timer);
-      for (const timer of availabilityTimers) clearTimeout(timer);
-      if (tmuxLaunchHandoffPath) await rm(dirname(tmuxLaunchHandoffPath), { recursive: true, force: true });
-      if (previousTmuxInlineLimit === undefined) delete process.env.PIGGERCODE_CLI_TMUX_INLINE_SPAWN_MAX_CHARS;
-      else process.env.PIGGERCODE_CLI_TMUX_INLINE_SPAWN_MAX_CHARS = previousTmuxInlineLimit;
-      for (const restore of restoreDelegates) restore();
-      Object.defineProperty(configuration, 'happyHomeDir', { value: originalHome });
-      if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = previousRefresh;
-      if (previousNonceTtl === undefined) delete process.env.PIGGERCODE_DAEMON_SPAWN_ACCEPTED_NONCE_TTL_MS;
-      else process.env.PIGGERCODE_DAEMON_SPAWN_ACCEPTED_NONCE_TTL_MS = previousNonceTtl;
-      if (previousExitPoll === undefined) delete process.env.PIGGERCODE_DAEMON_VISIBLE_CONSOLE_EXIT_POLL_MS;
-      else process.env.PIGGERCODE_DAEMON_VISIBLE_CONSOLE_EXIT_POLL_MS = previousExitPoll;
-      if (previousHeartbeatInterval === undefined) delete process.env.PIGGERCODE_DAEMON_HEARTBEAT_INTERVAL;
-      else process.env.PIGGERCODE_DAEMON_HEARTBEAT_INTERVAL = previousHeartbeatInterval;
-      delete process.env.PIGGERCODE_DAEMON_SESSION_RESPAWN_BASE_DELAY_MS;
-      delete process.env.PIGGERCODE_DAEMON_SESSION_RESPAWN_JITTER_MS;
-      await rm(fixtureHome, { recursive: true, force: true });
-    }
-    };
-    // Native executable shebang substitution is POSIX-only; socket-owner coverage
-    // remains platform-independent in the existing Herdr client tests.
-    if ((contract === 'herdr_creation_unconfirmed' || contract === 'herdr_creation_stopped') && process.platform === 'win32') return;
-    if (contract === 'herdr_creation_unconfirmed' || contract === 'herdr_creation_stopped') await withHerdrApi(runContract);
-    else await runContract();
+
+      expect(await settledStartOutcome(START_NONCE)).toEqual({ status: 'success', sessionId: 'sess_plain' });
+      expect(await start.readBinding()).toMatchObject({ version: 2, handle: { kind: 'tmux', sessionName: 'happy', paneId: '@1' } });
+      // An explicit reopen ends the stop, and each launch has its own attempt.
+      const crashed = start.owners().tracked.get(12345)!;
+      start.owners().tracked.delete(12345);
+      start.respawnManager().handleUnexpectedExit(crashed, { reason: 'process-exited', code: 1, signal: null });
+      await vi.waitFor(() => expect(launchRunner).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(start.owners().awaiters.has(12345)).toBe(true));
+      await start.report();
+      expect(await startOutcome(START_NONCE)).toEqual({ status: 'success', sessionId: 'sess_plain' });
+    });
   });
 
-  it('returns typed host setup recovery when the actual Herdr executable is absent', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    const previousHerdr = process.env.HERDR_BIN_PATH;
-    const fixtureHome = await mkdtemp(join(tmpdir(), 'happier-host-unavailable-'));
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    process.env.HERDR_BIN_PATH = join(fixtureHome, 'absent-herdr');
-    let run: Promise<void> | null = null;
-    const hosts = await import('@/integrations/terminalHost/defaultRegistry');
-    const previousInventory = vi.mocked(hosts.createDefaultTerminalHostRegistry).getMockImplementation();
-    const runtime = await import('@/integrations/herdr/runtimeBinary');
-    const previousRuntime = vi.mocked(runtime.resolveHerdrRuntimeBinary).getMockImplementation();
+  it('ends a start with the words of its process, long before it notices the exit', async () => {
+    await withRealStartOwners({}, async (start) => {
+      expect(await start.spawn()).toMatchObject({ type: 'success', sessionId: 'sess_plain' });
+
+      harness.getOnSessionStartFailed()!({ pid: 12345, errorMessage: 'The relay cannot be reached.' });
+
+      expect(await settledStartOutcome(START_NONCE)).toEqual({
+        status: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK, errorMessage: 'The relay cannot be reached.',
+      });
+      expect(start.owners().tracked.has(12345)).toBe(true);
+      await start.exitObserved();
+      await vi.waitFor(() => expect(start.owners().tracked.size).toBe(0));
+      await vi.waitFor(async () => expect(await start.readMarker()).toBeNull());
+    });
+  });
+
+  // The daemon forgot the outcome (it restarted, or the outcome is no longer kept): what it finds on disk and what the
+  // runner answers decide whether that start counts as finished.
+  it.each([
+    ['ready', 'success'], ['ready_without_published_id', 'success'],
+    ['runner_not_answering', 'pending'], ['unbound', 'pending'], ['bound_to_another_server', 'pending'],
+    ['marker_of_another_session', 'pending'], ['marker_of_another_process', 'pending'], ['marker_of_another_run', 'pending'],
+    ['rebound_meanwhile', 'pending'], ['stopping_meanwhile', 'pending'], ['taken_over_meanwhile', 'pending'],
+  ] as const)('answers for a start whose outcome it no longer has (%s)', async (contract, expected) => {
+    const env = createEnvKeyScope(['PIGGERCODE_DAEMON_SPAWN_ACCEPTED_NONCE_TTL_MS']);
+    env.patch({ PIGGERCODE_DAEMON_SPAWN_ACCEPTED_NONCE_TTL_MS: '3000' });
+    const realNow = Date.now.bind(Date);
+    let clockOffsetMs = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffsetMs);
     try {
-      // Keep registry/version admission real; the missing executable is the OS boundary.
-      const actualRuntime = await vi.importActual<typeof import('@/integrations/herdr/runtimeBinary')>('@/integrations/herdr/runtimeBinary');
-      vi.mocked(runtime.resolveHerdrRuntimeBinary).mockImplementation(actualRuntime.resolveHerdrRuntimeBinary);
-      const actual = await vi.importActual<typeof import('@/integrations/terminalHost/defaultRegistry')>('@/integrations/terminalHost/defaultRegistry');
-      vi.mocked(hosts.createDefaultTerminalHostRegistry).mockImplementation(() => actual.createDefaultTerminalHostRegistry({ zellijBinary: null }));
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      const spawnSession = await waitForSpawnSessionRegistration();
-      const result = await spawnSession({
-        directory: fixtureHome, backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        terminal: { mode: 'herdr', herdr: { sessionName: 'default' } }, token: 't',
+      await withRealStartOwners({}, async (start) => {
+        expect(await start.spawn()).toMatchObject({ type: 'success', sessionId: 'sess_plain' });
+        await start.report();
+        expect(await settledStartOutcome(START_NONCE)).toEqual({ status: 'success', sessionId: 'sess_plain' });
+        const runner = start.owners().tracked.get(12345)!;
+        await runner.startupCustody?.finalization;
+        await runner.reportMarkerCustody?.pending;
+
+        const rebind = async (change: Readonly<{ attachmentId?: string; tmpDir?: string }>) => {
+          const bound = await start.readBinding();
+          if (!bound || bound.version === 1 || bound.terminal.mode !== 'tmux') throw new Error('Expected the bound window');
+          const attachmentId = change.attachmentId ?? bound.attachmentId;
+          const tmpDir = change.tmpDir ?? bound.handle.socketDir;
+          await start.writeBinding({
+            attachmentId, handle: { ...bound.handle, attachmentId: attachmentId as typeof bound.attachmentId, socketDir: tmpDir },
+            terminal: { ...bound.terminal, tmux: { ...bound.terminal.tmux!, tmpDir } },
+          });
+        };
+        const rewriteMarker = async (change: Record<string, unknown>) => {
+          const marker = JSON.parse(await readFile(start.markerPath, 'utf8')) as Record<string, unknown>;
+          await writeFile(start.markerPath, JSON.stringify({ ...marker, ...change }));
+        };
+        const meanwhile: Partial<Record<typeof contract, () => Promise<void> | void>> = {
+          rebound_meanwhile: async () => await rebind({ attachmentId: 'replacement-attachment' }),
+          stopping_meanwhile: () => { runner.reportMarkerCustody = { pending: Promise.resolve(), retiring: true }; },
+          taken_over_meanwhile: () => { start.owners().tracked.set(12345, { ...runner, happySessionId: 'sess_changed' }); },
+        };
+        if (contract === 'ready_without_published_id') delete runner.publishedTerminalControlServiceabilityAttachmentId;
+        if (contract === 'unbound') await unlink(start.bindingPath);
+        if (contract === 'bound_to_another_server') await rebind({ tmpDir: '/tmp/another-tmux-server' });
+        if (contract === 'marker_of_another_session') await rewriteMarker({ happySessionId: 'different-session' });
+        if (contract === 'marker_of_another_process') await rewriteMarker({ pid: 23456 });
+        if (contract === 'marker_of_another_run') {
+          runner.processInstanceFingerprint = 'accepted-runner-instance';
+          await rewriteMarker({ processInstanceFingerprint: 'different-runner-instance' });
+        }
+        let asked = false;
+        vi.mocked(callSessionRpc).mockImplementation(async () => {
+          if (!asked) await meanwhile[contract]?.();
+          asked = true;
+          if (contract === 'runner_not_answering') return { ok: false, errorCode: 'rpc_method_unavailable' };
+          return { ok: true, capability: 'pending_queue_wake_v1', protocolVersion: 1, method: 'session.pendingQueue.wake.v1' };
+        });
+
+        clockOffsetMs = 3_001;
+        expect(await startOutcome(START_NONCE)).toEqual(
+          expected === 'success' ? { status: 'success', sessionId: 'sess_plain' } : { status: 'pending' });
+        // The request itself may come again as well: it never launches a second runner.
+        expect(await start.spawn()).toMatchObject({ type: 'success', runnerAcceptance: 'same_request_runner' });
+        expect(launchRunner).toHaveBeenCalledTimes(1);
       });
-      expect(result).toMatchObject({ errorMessage: expect.stringContaining('hosting requires a supported') });
-      expect(result).toMatchObject({
-        type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
-        errorDetail: { kind: 'terminal_host_unavailable', host: 'herdr', reason: 'installation_unavailable' },
-      });
-      expect(herdrSpawnCapture.createPane).not.toHaveBeenCalled();
     } finally {
-      if (run) { harness.requestShutdown('happier-cli'); await run; }
-      if (previousInventory) vi.mocked(hosts.createDefaultTerminalHostRegistry).mockImplementation(previousInventory);
-      if (previousRuntime) vi.mocked(runtime.resolveHerdrRuntimeBinary).mockImplementation(previousRuntime);
-      if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = previousRefresh;
-      if (previousHerdr === undefined) delete process.env.HERDR_BIN_PATH;
-      else process.env.HERDR_BIN_PATH = previousHerdr;
-      await restoreDaemonExitBoundary(exitSpy);
-      await rm(fixtureHome, { recursive: true, force: true });
+      env.restore();
     }
   });
 
@@ -3303,7 +2662,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
     process.env.PIGGERCODE_DAEMON_SERVICE_MANAGED_BY = 'desktop';
     let run: Promise<void> | null = null;
-    spawnHappyCLI.mockClear();
+    launchRunner.mockClear();
     try {
       const { startDaemon } = await import('./startDaemon');
       run = startDaemon();
@@ -3312,7 +2671,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         directory: fixtureHome, backendTarget: { kind: 'builtInAgent', agentId: 'codex' }, token: 't',
       });
       expect(result).toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.AGENTS_NOT_HOSTED });
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
     } finally {
       if (run) { harness.requestShutdown('happier-cli'); await run; }
       if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
@@ -3324,71 +2683,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
-  it('launches an app-created Codex App Server controller with an optional local Herdr client', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    let run: Promise<void> | null = null;
-    try {
-      const catalog = await import('@/backends/catalog');
-      const { codexDaemonSpawnHooks } = await import('@/backends/codex/daemon/spawnHooks');
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
-        id: 'codex',
-        cliSubcommand: 'codex',
-        vendorResumeSupport: 'supported',
-        getDaemonSpawnHooks: async () => ({
-          ...codexDaemonSpawnHooks,
-          validateSpawn: async () => ({ ok: true as const }),
-        }),
-      }));
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockImplementation((args) => ({
-        runtime: 'node',
-        filePath: '/test/admitted-happier',
-        args: [...args],
-      }));
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      const spawnSession = await waitForSpawnSessionRegistration();
-      const result = await spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        codexBackendMode: 'appServer',
-        terminal: { mode: 'herdr', herdr: { sessionName: 'default' } },
-        token: 't',
-      });
-
-      if (result.type !== 'success') throw new Error(JSON.stringify(result));
-      expect(result).toMatchObject({ type: 'success' });
-      const [argv, options] = spawnHappyCLI.mock.calls[0];
-      expect(argv).toEqual(expect.arrayContaining([
-          'codex',
-          '--happy-starting-mode', 'local',
-          '--happy-terminal-mode', 'plain',
-          '--happy-terminal-requested', 'herdr',
-          '--happy-herdr-session-name', 'default',
-          '--happy-herdr-socket-path', expect.any(String),
-        ]));
-      expect(options).toMatchObject({ env: { PIGGERCODE_CODEX_BACKEND_MODE: 'appServer' } });
-      expect(herdrSpawnCapture.createPane).not.toHaveBeenCalled();
-    } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      const catalog = await import('@/backends/catalog');
-      vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
-        id: 'codex', cliSubcommand: 'codex', vendorResumeSupport: 'supported',
-      }));
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockReset();
-      if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = previousRefresh;
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('refuses a session in tmux whose socket folder lies in a shared folder whose computer is away, and only then', async () => {
+  it('refuses a session whose tmux socket folder lies in a shared folder whose computer is away, and only then', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
     process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
@@ -3403,49 +2698,34 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     let run: Promise<void> | null = null;
     try {
       const catalog = await import('@/backends/catalog');
-      const tmux = await import('@/integrations/tmux');
       const { codexDaemonSpawnHooks } = await import('@/backends/codex/daemon/spawnHooks');
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
       vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
         id: 'codex',
         cliSubcommand: 'codex',
         vendorResumeSupport: 'supported',
+        getTerminalLaunchOptionCheck,
         getDaemonSpawnHooks: async () => ({
           ...codexDaemonSpawnHooks,
           validateSpawn: async () => ({ ok: true as const }),
         }),
-      }));
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockImplementation((args) => ({
-        runtime: 'node',
-        filePath: '/test/admitted-happier',
-        args: [...args],
       }));
       const { startDaemon } = await import('./startDaemon');
       run = startDaemon();
       const spawnSession = await waitForSpawnSessionRegistration();
       process.env.HOME = home;
 
-      // Codex over ACP never runs in tmux, so its tmux settings go unused and nothing is refused.
-      expect(await spawnSession({ directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        codexBackendMode: 'acp', terminal, token: 't' })).toMatchObject({ type: 'success' });
-
-      // Codex App Server opens its own tmux client with that socket folder (--happy-tmux-tmpdir): refused, naming the computer.
-      expect(await spawnSession({ directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        codexBackendMode: 'appServer', terminal, token: 't' })).toMatchObject({
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-        errorMessage: expect.stringContaining('laptop'),
-      });
-
-      // So would a runner in tmux, which makes that socket folder itself.
-      vi.mocked(tmux.isTmuxAvailable).mockImplementation(async () => true);
-      expect(await spawnSession({ directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        codexBackendMode: 'mcp', terminal, token: 't' })).toMatchObject({
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-        errorMessage: expect.stringContaining('laptop'),
-      });
+      expect(await spawnSession({ directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'codex' }, terminal, token: 't' }))
+        .toMatchObject({
+          type: 'error',
+          errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
+          errorMessage: expect.stringContaining('laptop'),
+        });
       await expect(access(join(home, 'code'))).rejects.toThrow();
+      expect(launchRunner).not.toHaveBeenCalled();
+
+      // A socket folder on this machine is nobody else's business.
+      expect(await spawnSession({ directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        terminal: { mode: 'tmux', tmux: { ...terminal.tmux, tmpDir: join(home, 'tmux') } }, token: 't' })).toMatchObject({ type: 'success' });
     } finally {
       if (homeOriginal === undefined) delete process.env.HOME;
       else process.env.HOME = homeOriginal;
@@ -3455,12 +2735,8 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       }
       const catalog = await import('@/backends/catalog');
       vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
-        id: 'codex', cliSubcommand: 'codex', vendorResumeSupport: 'supported',
+        id: 'codex', cliSubcommand: 'codex', vendorResumeSupport: 'supported', getTerminalLaunchOptionCheck,
       }));
-      const tmux = await import('@/integrations/tmux');
-      vi.mocked(tmux.isTmuxAvailable).mockImplementation(async () => false);
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockReset();
       await rm(home, { recursive: true, force: true });
       if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
       else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = previousRefresh;
@@ -3468,7 +2744,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
-  it('treats an unsafe tmux socket root as a pre-launch tmux failure: falls back for runner sessions and reports the tmux window error for nativeTerminal', async () => {
+  it('says that the window could not open when the tmux socket folder cannot be used', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
     process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
@@ -3479,24 +2755,17 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     let run: Promise<void> | null = null;
     try {
       const catalog = await import('@/backends/catalog');
-      const tmux = await import('@/integrations/tmux');
       const { codexDaemonSpawnHooks } = await import('@/backends/codex/daemon/spawnHooks');
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
       vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
         id: 'codex',
         cliSubcommand: 'codex',
         vendorResumeSupport: 'supported',
+        getTerminalLaunchOptionCheck,
         getDaemonSpawnHooks: async () => ({
           ...codexDaemonSpawnHooks,
           validateSpawn: async () => ({ ok: true as const }),
         }),
       }));
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockImplementation((args) => ({
-        runtime: 'node',
-        filePath: '/test/admitted-happier',
-        args: [...args],
-      }));
-      vi.mocked(tmux.isTmuxAvailable).mockImplementation(async () => true);
 
       const { startDaemon } = await import('./startDaemon');
       run = startDaemon();
@@ -3505,15 +2774,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       expect(await spawnSession({
         directory: '/tmp',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        codexBackendMode: 'mcp',
-        terminal,
-        token: 't',
-      })).toMatchObject({ type: 'success' });
-
-      expect(await spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        nativeTerminal: true,
         terminal,
         token: 't',
       })).toMatchObject({
@@ -3528,147 +2788,9 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       }
       const catalog = await import('@/backends/catalog');
       vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
-        id: 'codex', cliSubcommand: 'codex', vendorResumeSupport: 'supported',
+        id: 'codex', cliSubcommand: 'codex', vendorResumeSupport: 'supported', getTerminalLaunchOptionCheck,
       }));
-      const tmux = await import('@/integrations/tmux');
-      vi.mocked(tmux.isTmuxAvailable).mockImplementation(async () => false);
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockReset();
       await rm(root, { recursive: true, force: true });
-      if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = previousRefresh;
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('launches an app-created Codex App Server controller with an optional local Zellij client', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    let run: Promise<void> | null = null;
-    try {
-      const catalog = await import('@/backends/catalog');
-      const { codexDaemonSpawnHooks } = await import('@/backends/codex/daemon/spawnHooks');
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
-        id: 'codex',
-        cliSubcommand: 'codex',
-        vendorResumeSupport: 'supported',
-        getDaemonSpawnHooks: async () => ({
-          ...codexDaemonSpawnHooks,
-          validateSpawn: async () => ({ ok: true as const }),
-        }),
-      }));
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockImplementation((args) => ({
-        runtime: 'node',
-        filePath: '/test/admitted-happier',
-        args: [...args],
-      }));
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      const spawnSession = await waitForSpawnSessionRegistration();
-      const result = await spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        codexBackendMode: 'appServer',
-        terminal: { mode: 'zellij' },
-        token: 't',
-      });
-
-      if (result.type !== 'success') throw new Error(JSON.stringify(result));
-      const [argv, options] = spawnHappyCLI.mock.calls[0];
-      expect(argv).toEqual(expect.arrayContaining([
-        'codex', '--happy-starting-mode', 'local',
-        '--happy-terminal-mode', 'plain', '--happy-terminal-requested', 'zellij',
-      ]));
-      expect(options).toMatchObject({ env: { PIGGERCODE_CODEX_BACKEND_MODE: 'appServer' } });
-      expect(zellijSpawnCapture.createOrAttachHost).not.toHaveBeenCalled();
-    } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      const catalog = await import('@/backends/catalog');
-      vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
-        id: 'codex', cliSubcommand: 'codex', vendorResumeSupport: 'supported',
-      }));
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockReset();
-      if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = previousRefresh;
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('launches app-created unified Claude in one daemon-owned Herdr pane', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const previousRefresh = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    let run: Promise<void> | null = null;
-    try {
-      const catalog = await import('@/backends/catalog');
-      const { claudeDaemonSpawnHooks } = await import('@/backends/claude/daemon/spawnHooks');
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockImplementation((args) => ({
-        runtime: 'node',
-        filePath: '/test/admitted-happier',
-        args: [...args],
-      }));
-      vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
-        id: 'claude',
-        cliSubcommand: 'claude',
-        vendorResumeSupport: 'supported',
-        getDaemonSpawnHooks: async () => ({
-          ...claudeDaemonSpawnHooks,
-          validateSpawn: async () => ({ ok: true as const }),
-        }),
-      }));
-      vi.mocked(catalog.resolveCatalogAgentId).mockReturnValue('claude');
-      vi.mocked(catalog.resolveAgentCliSubcommand).mockReturnValue('claude');
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      const spawnSession = await waitForSpawnSessionRegistration();
-      setActiveAccountSettingsSnapshot({
-        source: 'network',
-        settingsVersion: 1,
-        loadedAtMs: Date.now(),
-        settingsSecretsReadKeys: [],
-        settings: accountSettingsParse({ claudeUnifiedTerminalEnabled: true }),
-      });
-      const result = await spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        terminal: { mode: 'herdr', herdr: { sessionName: 'default' } },
-        token: 't',
-      });
-
-      if (result.type !== 'success') throw new Error(JSON.stringify(result));
-      expect(result).toMatchObject({ type: 'success' });
-      expect(herdrSpawnCapture.createPane).toHaveBeenCalledWith(expect.objectContaining({
-        argv: expect.arrayContaining([
-          'claude',
-          '--happy-starting-mode', 'local',
-          '--happy-terminal-mode', 'herdr',
-          '--happy-terminal-requested', 'herdr',
-          '--happy-herdr-session-name', 'default',
-          '--happy-terminal-attachment-id',
-        ]),
-        env: expect.objectContaining({ PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_PIN: '1' }),
-      }));
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
-    } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      const catalog = await import('@/backends/catalog');
-      vi.mocked(catalog.requireCatalogEntry).mockImplementation(() => ({
-        id: 'codex', cliSubcommand: 'codex', vendorResumeSupport: 'supported',
-      }));
-      vi.mocked(catalog.resolveCatalogAgentId).mockReturnValue('codex');
-      vi.mocked(catalog.resolveAgentCliSubcommand).mockReturnValue('codex');
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockReset();
       if (previousRefresh === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
       else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = previousRefresh;
       await restoreDaemonExitBoundary(exitSpy);
@@ -3745,19 +2867,8 @@ describe('startDaemon spawn resume wiring (integration)', () => {
 
       expect(spawnResult.type).toBe('success');
 
-      const directLaunchCall = spawnHappyCLI.mock.calls.at(-1);
-      const wrappedLaunchCall = spawnChildProcess.mock.calls.at(-1) as unknown;
-      const wrappedLaunchOptions =
-        Array.isArray(wrappedLaunchCall) && wrappedLaunchCall.length >= 3
-          ? (wrappedLaunchCall[2] as { env?: Record<string, string> } | undefined)
-          : undefined;
-      const launchedEnv = directLaunchCall
-        ? (directLaunchCall[1] as { env?: Record<string, string> } | undefined)?.env
-        : wrappedLaunchOptions?.env;
-
-      if (!launchedEnv) {
-        throw new Error('Expected daemon session spawn to capture the launched child environment');
-      }
+      const launchedEnv = launchRunner.mock.calls.at(-1)?.[1].env;
+      if (!launchedEnv) throw new Error('Expected the environment of the launched runner');
 
       expect(parseSessionConnectedServicesBindingsJson(
         launchedEnv[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY] ?? null,
@@ -3838,7 +2949,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
         errorMessage: 'Connected service account availability could not be verified before launch. Please retry.',
       });
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
 
       shutdownRequested = true;
       harness.requestShutdown('happier-cli');
@@ -3914,14 +3025,14 @@ describe('startDaemon spawn resume wiring (integration)', () => {
             anthropic: {
               source: 'connected',
               selection: 'profile',
-              profileId: 'profile-1',
+              profileId: 'key-1',
             },
           },
         },
         token: 't',
       });
 
-      expect(spawnResult.type).toBe('success');
+      expect(spawnResult).toMatchObject({ type: 'success' });
       const trackedSessions = trackedSessionCapture.current;
       if (!trackedSessions) {
         throw new Error('Expected tracked session map from webhook wiring');
@@ -3947,7 +3058,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
-  it('launches daemon-managed session runners as detached ignored-stdio children and unreferences them', async () => {
+  it('opens the window with the runner version the daemon admitted', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
     process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
@@ -3983,29 +3094,10 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         token: 't',
       });
 
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      const firstCall = spawnHappyCLI.mock.calls[0];
-      if (!firstCall) {
-        throw new Error('Expected spawnHappyCLI to be called');
-      }
-
-      expect(firstCall[1]).toEqual(expect.objectContaining({
-        detached: true,
-        stdio: 'ignore',
-      }));
-      const launchOptions = firstCall as unknown as [unknown, unknown, unknown?];
-      expect(launchOptions[2]).toEqual(expect.objectContaining({
-        preferWindowsPackagedBinary: true,
-        runtimeDecision,
-      }));
-      expect((launchOptions[2] as { runtimeDecision?: unknown }).runtimeDecision).toBe(runtimeDecision);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
+      expect(vi.mocked(buildHappyCliSubprocessLaunchSpec).mock.calls.at(-1)?.[1]?.runtimeDecision).toBe(runtimeDecision);
       expect(resolveHappyCliSubprocessRuntimeDecision).toHaveBeenCalledTimes(1);
-
-      const launchedChild = spawnHappyCliCapture.children[0];
-      if (!launchedChild) {
-        throw new Error('Expected spawned child to be captured');
-      }
-      expect(launchedChild.unref).toHaveBeenCalledTimes(1);
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -4044,14 +3136,10 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         existingSessionId: 'sess_plain',
         token: 't',
-        codexBackendMode: 'acp',
       });
 
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      const firstCall = spawnHappyCLI.mock.calls[0];
-      if (!firstCall) {
-        throw new Error('Expected spawnHappyCLI to be called');
-      }
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      const firstCall = launchRunner.mock.calls[0]!;
       const argv = firstCall[0];
       expect(argv).toEqual(expect.arrayContaining(['--existing-session', 'sess_plain']));
       expect(argv).toEqual(expect.arrayContaining(['--resume', 'vendor-plain-1']));
@@ -4113,16 +3201,12 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         token: 't',
       });
 
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      const firstCall = spawnHappyCLI.mock.calls[0];
-      if (!firstCall) {
-        throw new Error('Expected spawnHappyCLI to be called');
-      }
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      const firstCall = launchRunner.mock.calls[0]!;
       const argv = firstCall[0];
       expect(argv).toEqual(expect.arrayContaining(['--existing-session', 'sess_yolo_restore']));
       expect(argv).toEqual(expect.arrayContaining(['--resume', 'vendor-claude-restore']));
       expect(argv).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions']));
-      expect(argv).toEqual(expect.arrayContaining(['--permission-mode-updated-at', '200']));
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -4162,16 +3246,11 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         directory: '/tmp',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         token: 't',
-        codexBackendMode: 'acp',
       });
 
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      const firstCall = spawnHappyCLI.mock.calls[0];
-      if (!firstCall) {
-        throw new Error('Expected spawnHappyCLI to be called');
-      }
-      const opts = firstCall[1] as { env?: NodeJS.ProcessEnv } | undefined;
-      expect(opts?.env?.PIGGERCODE_STACK_PROCESS_KIND).toBe('session');
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      const firstCall = launchRunner.mock.calls[0]!;
+      expect(firstCall[1].env?.PIGGERCODE_STACK_PROCESS_KIND).toBe('session');
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -4190,70 +3269,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         delete process.env.PIGGERCODE_STACK_PROCESS_KIND;
       } else {
         process.env.PIGGERCODE_STACK_PROCESS_KIND = stackProcessKindOriginal;
-      }
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it.each(['background-service', 'self-restart'] as const)('launches Linux %s runners directly when the systemd user bus is unavailable', async (startupSource) => {
-    if (!ORIGINAL_PLATFORM_DESCRIPTOR) {
-      throw new Error('Expected process.platform to be configurable for this test');
-    }
-    Object.defineProperty(process, 'platform', { ...ORIGINAL_PLATFORM_DESCRIPTOR, value: 'linux' });
-    const busEnv = createEnvKeyScope(['DBUS_SESSION_BUS_ADDRESS', 'PIGGERCODE_DAEMON_SPAWN_SELF_MIGRATE_CGROUP']);
-    busEnv.patch({ DBUS_SESSION_BUS_ADDRESS: '', PIGGERCODE_DAEMON_SPAWN_SELF_MIGRATE_CGROUP: '1' });
-    process.env.PIGGERCODE_DAEMON_STARTUP_SOURCE = startupSource;
-    if (startupSource === 'self-restart') {
-      process.env.PIGGERCODE_DAEMON_SELF_RESTART_CORRELATION_ID = 'spawn-resume-direct-linux';
-      process.env.PIGGERCODE_DAEMON_SELF_RESTART_DEADLINE_MS = String(Date.now() + 60_000);
-    }
-
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-
-    let run: Promise<void> | null = null;
-    try {
-      const { startDaemon } = await import('./startDaemon');
-
-      run = startDaemon();
-
-      const spawnSession = await waitForSpawnSessionRegistration();
-
-      const result = await spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        token: 't',
-        codexBackendMode: 'acp',
-      });
-
-      expect(result.type).toBe('success');
-      expect(spawnChildProcess).not.toHaveBeenCalled();
-      expect(spawnHappyCLI).toHaveBeenCalledWith(
-        expect.arrayContaining(['codex', '--started-by', 'daemon']),
-        expect.objectContaining({ cwd: '/tmp', detached: true }),
-        expect.anything(),
-      );
-      const spawnOptions = spawnHappyCLI.mock.calls[0]?.[1] as { env?: NodeJS.ProcessEnv } | undefined;
-      expect(spawnOptions?.env?.PIGGERCODE_DAEMON_SPAWN_SELF_MIGRATE_CGROUP).toBeUndefined();
-      expect(applySpawnedChildOomScoreAdjustmentMock).toHaveBeenCalledWith(expect.objectContaining({
-        pid: 12345,
-        startupSource,
-      }));
-
-      harness.requestShutdown('happier-cli');
-      await run;
-      run = null;
-    } finally {
-      busEnv.restore();
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      if (refreshEnvOriginal === undefined) {
-        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      } else {
-        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
       }
       await restoreDaemonExitBoundary(exitSpy);
     }
@@ -4296,7 +3311,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       }
 
       expect(stopSessionSpy).not.toHaveBeenCalled();
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -4615,7 +3630,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
           pid: 6480,
           startedBy: 'daemon',
           happySessionId: 'sess-live-restart-intent',
-          childProcess: { pid: process.pid } as any,
           reattachedFromDiskMarker: true,
           spawnOptions: {
             directory: '/tmp/workspace-live-restart',
@@ -4689,7 +3703,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
           pid: 6481,
           startedBy: 'daemon',
           happySessionId: 'sess-live-terminal-restart',
-          childProcess: { pid: process.pid } as any,
           reattachedFromDiskMarker: true,
           spawnOptions: {
             directory: '/tmp/workspace-live-terminal',
@@ -4879,7 +3892,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         resolveProbeStarted();
         await probeReleased;
       }
-      return { paneAlive: descriptorCase === 'owned_alive', observedAt: 2 };
+      return descriptorCase === 'owned_alive' ? 'alive' : 'dead';
     });
     vi.mocked(supervision.superviseDisconnectedTerminalHostCandidate).mockImplementation(actualSupervision.superviseDisconnectedTerminalHostCandidate);
     let exitHandler: ReturnType<typeof exits.createOnChildExited> | undefined;
@@ -4942,13 +3955,13 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     try {
       await markers.writeSessionMarker({ pid, happySessionId: sessionId, startedBy: 'terminal',
         processCommandHash: markers.hashProcessCommand('piggercode claude'), metadata });
-      await attachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId, attachmentId,
-        lifecycle: owned ? 'owned' : 'borrowed', terminal, handle: buildTerminalHostHandleFromAttachmentMetadata(terminal)! });
+      await (owned ? attachments.writeTerminalAttachmentInfo : writeOlderChatBorrowedTerminalFile)({ happyHomeDir: fixtureHome, sessionId,
+        attachmentId, terminal, handle: buildTerminalHostHandleFromAttachmentMetadata(terminal)! });
       if (descriptorCase === 'owned_concurrent') {
         await markers.writeSessionMarker({ pid: pid + 1, happySessionId: secondSessionId, startedBy: 'terminal',
           processCommandHash: markers.hashProcessCommand('piggercode claude'), metadata: secondServer.metadata });
         await attachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId: secondSessionId,
-          attachmentId: secondAttachmentId, lifecycle: 'owned', terminal: secondTerminal,
+          attachmentId: secondAttachmentId, terminal: secondTerminal,
           handle: buildTerminalHostHandleFromAttachmentMetadata(secondTerminal)! });
       }
       run = daemonStartupOwner.startDaemon();
@@ -4958,8 +3971,8 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       const replacementTerminal = { ...terminal,
         controlServiceabilityV1: { ...terminal.controlServiceabilityV1, attachmentId: 'attachment-replacement', observedAt: 2 } };
       if (descriptorCase === 'replaced' || descriptorCase === 'owned_replaced') {
-        await attachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId, attachmentId: 'attachment-replacement',
-          lifecycle: descriptorCase === 'owned_replaced' ? 'owned' : 'borrowed', terminal: replacementTerminal,
+        await (owned ? attachments.writeTerminalAttachmentInfo : writeOlderChatBorrowedTerminalFile)({
+          happyHomeDir: fixtureHome, sessionId, attachmentId: 'attachment-replacement', terminal: replacementTerminal,
           handle: buildTerminalHostHandleFromAttachmentMetadata(replacementTerminal)! });
         serverMetadata = { ...metadata, terminal: replacementTerminal };
       }
@@ -4994,7 +4007,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       expect(await attachments.readTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId }))
         .toEqual(descriptorCase === 'owned_dead' || descriptorCase === 'owned_concurrent' ? null : replacement);
       expect(trackedSessions?.has(pid)).toBe(false);
-      expect(herdrSpawnCapture.closePane).not.toHaveBeenCalled();
+      expect(hostAdapter.dispose).not.toHaveBeenCalled();
       expect(claudeEndpointRecoveryBoundaryMocks.dispose).not.toHaveBeenCalled();
     } finally {
       releaseProbe();
@@ -5166,24 +4179,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         exit,
       })).toBe(false);
 
-      // The native client was detached earlier; its historical webhook is not
-      // current custody and must not preserve a normally exited controller.
-      const optionalPresentation = {
-        ...terminalOwned,
-        pid: 7515,
-        happySessionId: 'sess-detached-codex',
-        spawnOptions: {
-          directory: '/tmp/workspace-codex',
-          backendTarget: { kind: 'builtInAgent' as const, agentId: 'codex' as const },
-          terminal: { mode: 'zellij' as const },
-        },
-      };
-      expect(await shouldPreserveSessionMarkerOnExit({
-        pid: optionalPresentation.pid,
-        trackedSession: optionalPresentation,
-        exit: { reason: 'process-exited', code: 0, signal: null },
-      })).toBe(false);
-
       await onFinalTrackedSessionExitStaged({
         pid: terminalOwned.pid,
         trackedSession: terminalOwned,
@@ -5253,11 +4248,10 @@ describe('startDaemon spawn resume wiring (integration)', () => {
             paneId: 'replacement-pane',
           },
         };
-        await attachments.writeTerminalAttachmentInfo({
+        await writeOlderChatBorrowedTerminalFile({
           happyHomeDir: replacementHome,
           sessionId: terminalBorrowed.happySessionId,
           attachmentId: 'attachment-terminal-borrowed-replacement',
-          lifecycle: 'borrowed',
           handle: buildTerminalHostHandleFromAttachmentMetadata(replacementTerminal)!,
           terminal: replacementTerminal,
         });
@@ -5381,7 +4375,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
 
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(resumeSettled).toBe(false);
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
 
       releaseHostRetirement();
       await expect(stopPromise).resolves.toEqual({ status: 'stopped' });
@@ -5389,8 +4383,9 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         type: 'success',
         sessionId: 'sess-stop-resume-serialized',
         runnerAcceptance: 'newly_accepted',
+        spawnNonce: expect.any(String),
       });
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
     } finally {
       releaseHostRetirement();
       if (run) {
@@ -5435,19 +4430,21 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         type: 'success',
         sessionId: 'sess-pre-resolved-1',
         runnerAcceptance: 'newly_accepted',
+        spawnNonce: expect.any(String),
       });
 
       expect(fetchSessionByIdCompat).not.toHaveBeenCalled();
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      expect(spawnHappyCLI.mock.calls[0]?.[0]).toEqual(
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      expect(launchRunner.mock.calls[0]?.[0]).toEqual(
         expect.arrayContaining([
           'codex',
           '--happy-starting-mode',
-          'remote',
+          'local',
           '--started-by',
           'daemon',
           '--existing-session',
           'sess-pre-resolved-1',
+          '--native-terminal',
         ]),
       );
 
@@ -5576,7 +4573,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         existingSessionId: 'sess_already_running',
         token: 'token-from-spawn-options',
-        codexBackendMode: 'appServer',
         permissionMode: 'default',
         permissionModeUpdatedAt: 100,
         agentModeId: 'chat',
@@ -5623,7 +4619,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         },
         connectedServicesUpdatedAt: 203,
       });
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
       expect(explicitRecoveryCheckSpy).toHaveBeenCalledExactlyOnceWith({ sessionId: 'sess_already_running' });
       expect(callSessionRpc).toHaveBeenNthCalledWith(1, {
         token: 'token-daemon',
@@ -5646,7 +4642,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         method: 'sess_already_running:session.pendingQueue.wake.v1',
         request: { protocolVersion: 1 },
       }));
-      expect(materializeNextPendingQueueV2MessageViaHttp).not.toHaveBeenCalled();
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -5668,106 +4663,23 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
-  it('launches markerless explicit Claude Resume with the exact live attachment descriptor in the child environment', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    const sessionId = 'sess_markerless_exact_recovery';
-    const attachmentId = 'attachment-markerless-exact' as NonNullable<
-      import('@/integrations/terminalHost/_types').TerminalHostHandle['attachmentId']
-    >;
-    const endpointFixture = await createValidClaudeEndpointFixture(attachmentId);
-    const endpointState = endpointFixture.state;
-    let run: Promise<void> | null = null;
-
-    try {
-      vi.mocked(fetchSessionByIdCompat).mockResolvedValueOnce(createSessionRecordFixture({
-        id: sessionId,
-        encryptionMode: 'plain',
-        metadata: JSON.stringify({ flavor: 'claude', claudeSessionId: 'vendor-markerless-exact', path: '/tmp' }),
-        dataEncryptionKey: null,
-      }));
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockResolvedValue({
-        version: 2,
-        attachmentId,
-        sessionId,
-        handle: {
-          attachmentId,
-          kind: 'zellij',
-          sessionName: 'markerless-exact-zellij',
-          paneId: 'terminal_1',
-          socketDir: '/tmp/markerless-exact-zellij',
-          attachMetadata: {
-            attachStrategy: 'terminal_host',
-            topology: 'shared',
-            locality: 'same_machine',
-            liveProbe: 'required',
-          },
-        },
-        terminal: {
-          mode: 'zellij',
-          zellij: {
-            sessionName: 'markerless-exact-zellij',
-            paneId: 'terminal_1',
-            socketDirV1: '/tmp/markerless-exact-zellij',
-          },
-        },
-        updatedAt: 1,
-      });
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockResolvedValue(endpointState);
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue({ paneAlive: true, observedAt: 1 });
-
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      let spawnSession = harness.getSpawnSession();
-      for (let attempt = 0; attempt < 20 && !spawnSession; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        spawnSession = harness.getSpawnSession();
-      }
-      if (!spawnSession) throw new Error('Expected spawnSession to be registered');
-
-      await expect(spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        existingSessionId: sessionId,
-        token: 'token-from-spawn-options',
-      })).resolves.toMatchObject({ type: 'success' });
-
-      const launch = spawnHappyCLI.mock.calls.at(-1);
-      expect((launch?.[1] as { env?: Record<string, string> } | undefined)?.env?.[
-        PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY
-      ]).toBe(JSON.stringify(endpointState));
-    } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      if (refreshEnvOriginal === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      await endpointFixture.cleanup();
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('destroys an exact unusable preserved Claude host and launches fresh in the same Resume attempt', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
+  it.each([
+    ['its descriptor', false],
+    ['its descriptor and the marker its runner left', true],
+  ] as const)('closes the window an old Claude chat left behind, known by %s, and opens a terminal in its place', async (_known, hasMarker) => {
     const { configuration } = await import('@/configuration');
     const originalHome = configuration.happyHomeDir;
-    const fixtureHome = await mkdtemp(join(tmpdir(), 'happier-endpoint-retirement-'));
+    const fixtureHome = await mkdtemp(join(tmpdir(), 'happier-old-claude-window-'));
     Object.defineProperty(configuration, 'happyHomeDir', { value: fixtureHome });
     const attachments = await vi.importActual<typeof import('@/terminal/attachment/terminalAttachmentInfo')>('@/terminal/attachment/terminalAttachmentInfo');
-    const sessionId = 'sess_exact_unusable_recovery';
-    const attachmentId = 'attachment-exact-unusable' as NonNullable<
-      import('@/integrations/terminalHost/_types').TerminalHostHandle['attachmentId']
-    >;
+    const sessionId = 'sess_old_claude_chat';
+    const attachmentId = 'attachment-of-the-old-chat' as BoundTerminalAttachmentInfo['attachmentId'];
     const handle = {
       attachmentId,
       kind: 'zellij' as const,
-      sessionName: 'exact-unusable-zellij',
+      sessionName: 'old-claude-chat',
       paneId: 'terminal_1',
-      socketDir: '/tmp/exact-unusable-zellij',
+      socketDir: '/tmp/old-claude-chat',
       attachMetadata: {
         attachStrategy: 'terminal_host' as const,
         topology: 'shared' as const,
@@ -5775,354 +4687,63 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         liveProbe: 'required' as const,
       },
     };
-    const attachmentInfo: TerminalAttachmentInfo = {
-      version: 2,
-      attachmentId,
-      sessionId,
-      handle,
-      terminal: {
-        mode: 'zellij',
-        zellij: {
-          sessionName: handle.sessionName,
-          paneId: handle.paneId,
-          socketDirV1: handle.socketDir,
-        },
-      },
-      updatedAt: 1,
+    const terminal: TerminalAttachmentInfo['terminal'] = {
+      mode: 'zellij',
+      zellij: { sessionName: handle.sessionName, paneId: handle.paneId, socketDirV1: handle.socketDir },
     };
-    const endpointState: AttachmentBoundClaudeEndpointState = {
-      v: 2,
-      attachmentId,
-      hookServerPort: 45123,
-      hookPluginDir: `/tmp/happier-missing-endpoint-artifacts-${attachmentId}`,
-      hookSettingsPath: `/tmp/happier-missing-endpoint-artifacts-${attachmentId}.json`,
-      mcpUrl: 'http://127.0.0.1:45124',
-      mcpPort: 45124,
-    };
-    let run: Promise<void> | null = null;
-
+    const reattachModule = await import('./sessions/reattachFromMarkers');
+    const hosts = await import('@/integrations/terminalHost/defaultRegistry');
+    const adapters = await hosts.createDefaultTerminalHostRegistry();
+    vi.spyOn(hosts, 'createDefaultTerminalHostRegistry').mockResolvedValue(adapters);
+    const closeWindow = vi.spyOn(adapters.zellij!, 'dispose').mockResolvedValue(undefined);
+    vi.spyOn(adapters.zellij!, 'evaluateLiveness').mockResolvedValue('alive');
+    const loadSession = vi.mocked(fetchSessionByIdCompat).getMockImplementation();
     try {
-      vi.mocked(fetchSessionByIdCompat).mockResolvedValueOnce(createSessionRecordFixture({
+      vi.mocked(fetchSessionByIdCompat).mockResolvedValue(createSessionRecordFixture({
         id: sessionId,
         encryptionMode: 'plain',
-        metadata: JSON.stringify({ flavor: 'claude', claudeSessionId: 'vendor-exact-unusable', path: '/tmp' }),
+        metadata: JSON.stringify({ flavor: 'claude', claudeSessionId: 'vendor-old-claude-chat', path: '/tmp' }),
         dataEncryptionKey: null,
       }));
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockReset();
+      vi.mocked(waitForSessionWebhook).mockImplementationOnce((params) => completeReportedSession(params, sessionId));
+      await attachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId, attachmentId, handle, terminal });
       claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockImplementation(attachments.readTerminalAttachmentInfo);
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockReset();
       claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockImplementation(attachments.removeTerminalAttachmentInfo);
-      await attachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId, attachmentId,
-        handle, terminal: attachmentInfo.terminal });
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockResolvedValue(endpointState);
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue({ paneAlive: true, observedAt: 1 });
-      claudeEndpointRecoveryBoundaryMocks.dispose.mockClear();
-
-      const hosts = await import('@/integrations/terminalHost/defaultRegistry');
-      const adapters = await hosts.createDefaultTerminalHostRegistry();
-      // Configure the consumed OS adapter, not an unconsumed fixture-side liveness projection.
-      vi.spyOn(adapters.zellij!, 'evaluateLiveness').mockImplementation(claudeEndpointRecoveryBoundaryMocks.evaluateLiveness);
-      vi.spyOn(adapters.zellij!, 'dispose').mockImplementation(claudeEndpointRecoveryBoundaryMocks.dispose);
-      vi.spyOn(hosts, 'createDefaultTerminalHostRegistry').mockResolvedValue(adapters);
-
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      let spawnSession = harness.getSpawnSession();
-      for (let attempt = 0; attempt < 20 && !spawnSession; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        spawnSession = harness.getSpawnSession();
+      claudeEndpointRecoveryBoundaryMocks.hasClaudeEndpointDescriptorForSession.mockResolvedValue(true);
+      if (hasMarker) {
+        vi.mocked(reattachModule.reattachTrackedSessionsFromMarkers).mockResolvedValue({
+          orphanedDeadDaemonSessions: [],
+          disconnectedTerminalHostCandidates: [{
+            sessionId, pid: 7722, happyHomeDir: fixtureHome, attachmentId, handle, controlDescriptorStatus: 'available',
+          }],
+          connectedServiceRestartIntents: [],
+        });
+        disconnectedTerminalHostSupervisionMock.mockResolvedValue({ state: 'recoverable_unservable', reason: 'runner_absent' });
       }
-      if (!spawnSession) throw new Error('Expected spawnSession to be registered');
 
-      await expect(spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        existingSessionId: sessionId,
-        token: 'token-from-spawn-options',
-        environmentVariables: {
-          [PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY]: JSON.stringify({ stale: true }),
-        },
-      })).resolves.toMatchObject({ type: 'success' });
-
-      expect(claudeEndpointRecoveryBoundaryMocks.dispose).toHaveBeenCalledWith(handle);
-      expect(claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo).toHaveBeenCalledWith({
-        happyHomeDir: expect.any(String),
-        sessionId,
-        expectedAttachmentId: attachmentId,
-        expectedTerminal: attachmentInfo.terminal,
+      await withRunningDaemon(async (spawnSession) => {
+        expect(await spawnSession({
+          directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'claude' }, existingSessionId: sessionId, token: 't',
+        })).toMatchObject({ type: 'success', sessionId, runnerAcceptance: 'newly_accepted' });
       });
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      const launch = spawnHappyCLI.mock.calls[0];
-      expect((launch?.[1] as { env?: Record<string, string> } | undefined)?.env).not.toHaveProperty(
-        PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY,
-      );
+
+      expect(closeWindow).toHaveBeenCalledWith(handle);
+      expect(claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo).toHaveBeenCalledWith(expect.objectContaining({
+        sessionId, expectedAttachmentId: attachmentId,
+      }));
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      expect(launchRunner.mock.calls[0]![0]).toEqual(expect.arrayContaining(['--native-terminal', '--resume', 'vendor-old-claude-chat']));
     } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockResolvedValue(null);
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockResolvedValue(false);
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockResolvedValue(null);
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue({ paneAlive: true, observedAt: 1 });
-      claudeEndpointRecoveryBoundaryMocks.dispose.mockClear();
-      if (refreshEnvOriginal === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
+      vi.mocked(fetchSessionByIdCompat).mockImplementation(loadSession!);
+      vi.mocked(reattachModule.reattachTrackedSessionsFromMarkers).mockResolvedValue({
+        orphanedDeadDaemonSessions: [], connectedServiceRestartIntents: [],
+      });
+      disconnectedTerminalHostSupervisionMock.mockResolvedValue({ state: 'recoverable_unservable', reason: 'control_descriptor_missing' });
+      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockReset().mockResolvedValue(null);
+      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockReset().mockResolvedValue(false);
+      claudeEndpointRecoveryBoundaryMocks.hasClaudeEndpointDescriptorForSession.mockReset().mockResolvedValue(false);
       Object.defineProperty(configuration, 'happyHomeDir', { value: originalHome });
       await rm(fixtureHome, { recursive: true, force: true });
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('clears inherited Claude endpoint recovery proof before a fresh launch after exact positive death', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    const endpointStateEnvOriginal = process.env[PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY];
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    const { configuration } = await import('@/configuration');
-    const originalHome = configuration.happyHomeDir;
-    const fixtureHome = await mkdtemp(join(tmpdir(), 'happier-dead-endpoint-retirement-'));
-    Object.defineProperty(configuration, 'happyHomeDir', { value: fixtureHome });
-    const attachments = await vi.importActual<typeof import('@/terminal/attachment/terminalAttachmentInfo')>('@/terminal/attachment/terminalAttachmentInfo');
-    process.env[PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY] = JSON.stringify({ daemonStale: true });
-    const sessionId = 'sess_positive_dead_stale_recovery';
-    const attachmentId = 'attachment-positive-dead' as NonNullable<
-      import('@/integrations/terminalHost/_types').TerminalHostHandle['attachmentId']
-    >;
-    let run: Promise<void> | null = null;
-
-    try {
-      vi.mocked(fetchSessionByIdCompat).mockResolvedValueOnce(createSessionRecordFixture({
-        id: sessionId,
-        encryptionMode: 'plain',
-        metadata: JSON.stringify({ flavor: 'claude', claudeSessionId: 'vendor-positive-dead', path: '/tmp' }),
-        dataEncryptionKey: null,
-      }));
-      const attachmentInfo: TerminalAttachmentInfo = {
-        version: 2,
-        attachmentId,
-        sessionId,
-        handle: {
-          attachmentId,
-          kind: 'zellij',
-          sessionName: 'positive-dead-zellij',
-          paneId: 'terminal_2',
-          socketDir: '/tmp/positive-dead-zellij',
-          attachMetadata: {
-            attachStrategy: 'terminal_host',
-            topology: 'shared',
-            locality: 'same_machine',
-            liveProbe: 'required',
-          },
-        },
-        terminal: {
-          mode: 'zellij',
-          zellij: {
-            sessionName: 'positive-dead-zellij',
-            paneId: 'terminal_2',
-            socketDirV1: '/tmp/positive-dead-zellij',
-          },
-        },
-        updatedAt: 1,
-      };
-      await attachments.writeTerminalAttachmentInfo({ happyHomeDir: fixtureHome, sessionId, attachmentId,
-        handle: attachmentInfo.handle, terminal: attachmentInfo.terminal });
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockImplementation(attachments.readTerminalAttachmentInfo);
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue({
-        paneAlive: false,
-        paneDead: true,
-        observedAt: 1,
-      });
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockImplementation(attachments.removeTerminalAttachmentInfo);
-
-      const hosts = await import('@/integrations/terminalHost/defaultRegistry');
-      const adapters = await hosts.createDefaultTerminalHostRegistry();
-      // Exact death/disposal is observed through the host OS boundary used by recovery.
-      vi.spyOn(adapters.zellij!, 'evaluateLiveness').mockImplementation(claudeEndpointRecoveryBoundaryMocks.evaluateLiveness);
-      vi.spyOn(adapters.zellij!, 'dispose').mockImplementation(claudeEndpointRecoveryBoundaryMocks.dispose);
-      vi.spyOn(hosts, 'createDefaultTerminalHostRegistry').mockResolvedValue(adapters);
-
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      let spawnSession = harness.getSpawnSession();
-      for (let attempt = 0; attempt < 20 && !spawnSession; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        spawnSession = harness.getSpawnSession();
-      }
-      if (!spawnSession) throw new Error('Expected spawnSession to be registered');
-
-      await expect(spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        existingSessionId: sessionId,
-        token: 'token-from-spawn-options',
-        environmentVariables: {
-          [PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY]: JSON.stringify({ stale: true }),
-        },
-      })).resolves.toMatchObject({ type: 'success' });
-
-      expect(claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sessionId,
-          expectedAttachmentId: attachmentId,
-        }),
-      );
-      expect(spawnHappyCLI).toHaveBeenCalled();
-      const launch = spawnHappyCLI.mock.calls.at(-1);
-      expect((launch?.[1] as { env?: Record<string, string> } | undefined)?.env).not.toHaveProperty(
-        PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY,
-      );
-    } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      if (refreshEnvOriginal === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      if (endpointStateEnvOriginal === undefined) delete process.env[PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY];
-      else process.env[PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY] = endpointStateEnvOriginal;
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockResolvedValue(null);
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockResolvedValue(false);
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue({ paneAlive: true, observedAt: 1 });
-      Object.defineProperty(configuration, 'happyHomeDir', { value: originalHome });
-      await rm(fixtureHome, { recursive: true, force: true });
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('delegates marker-derived Claude runner absence to exact endpoint recovery', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    const sessionId = 'sess_marker_exact_recovery';
-    const attachmentId = 'attachment-marker-exact' as NonNullable<
-      import('@/integrations/terminalHost/_types').TerminalHostHandle['attachmentId']
-    >;
-    const handle = {
-      attachmentId,
-      kind: 'zellij' as const,
-      sessionName: 'marker-exact-zellij',
-      paneId: 'terminal_1',
-      socketDir: '/tmp/marker-exact-zellij',
-      attachMetadata: {
-        attachStrategy: 'terminal_host' as const,
-        topology: 'shared' as const,
-        locality: 'same_machine' as const,
-        liveProbe: 'required' as const,
-      },
-    };
-    const attachmentInfo: TerminalAttachmentInfo = {
-      version: 2,
-      attachmentId,
-      sessionId,
-      handle,
-      terminal: {
-        mode: 'zellij',
-        zellij: {
-          sessionName: handle.sessionName,
-          paneId: handle.paneId,
-          socketDirV1: handle.socketDir,
-        },
-      },
-      updatedAt: 1,
-    };
-    const endpointFixture = await createValidClaudeEndpointFixture(attachmentId);
-    const endpointState = endpointFixture.state;
-    let run: Promise<void> | null = null;
-
-    try {
-      const reattachModule = await import('./sessions/reattachFromMarkers');
-      vi.mocked(reattachModule.reattachTrackedSessionsFromMarkers).mockResolvedValue({
-        orphanedDeadDaemonSessions: [],
-        disconnectedTerminalHostCandidates: [{
-          sessionId,
-          pid: 7722,
-          happyHomeDir: '/tmp/happy-home',
-          attachmentId,
-          handle,
-          controlDescriptorStatus: 'available',
-        }],
-        connectedServiceRestartIntents: [],
-      });
-      disconnectedTerminalHostSupervisionMock.mockResolvedValue({
-        state: 'recoverable_unservable',
-        reason: 'runner_absent',
-      });
-      vi.mocked(fetchSessionByIdCompat).mockResolvedValueOnce(createSessionRecordFixture({
-        id: sessionId,
-        encryptionMode: 'plain',
-        metadata: JSON.stringify({ flavor: 'claude', claudeSessionId: 'vendor-marker-exact', path: '/tmp' }),
-        dataEncryptionKey: null,
-      }));
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockResolvedValue(attachmentInfo);
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockResolvedValue(false);
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockResolvedValue(endpointState);
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue({ paneAlive: true, observedAt: 1 });
-      claudeEndpointRecoveryBoundaryMocks.dispose.mockClear();
-
-      const { startDaemon } = await import('./startDaemon');
-      run = startDaemon();
-      let spawnSession = harness.getSpawnSession();
-      for (let attempt = 0; attempt < 20 && !spawnSession; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        spawnSession = harness.getSpawnSession();
-      }
-      if (!spawnSession) throw new Error('Expected spawnSession to be registered');
-
-      await expect(spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        existingSessionId: sessionId,
-        token: 'token-from-spawn-options',
-      })).resolves.toMatchObject({ type: 'success' });
-
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      const launch = spawnHappyCLI.mock.calls[0];
-      expect((launch?.[1] as { env?: Record<string, string> } | undefined)?.env?.[
-        PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY
-      ]).toBe(JSON.stringify(endpointState));
-      expect(claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo).not.toHaveBeenCalled();
-      expect(claudeEndpointRecoveryBoundaryMocks.dispose).not.toHaveBeenCalled();
-    } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      const reattachModule = await import('./sessions/reattachFromMarkers');
-      vi.mocked(reattachModule.reattachTrackedSessionsFromMarkers).mockResolvedValue({
-        orphanedDeadDaemonSessions: [],
-        connectedServiceRestartIntents: [],
-      });
-      disconnectedTerminalHostSupervisionMock.mockResolvedValue({
-        state: 'recoverable_unservable',
-        reason: 'control_descriptor_missing',
-      });
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockResolvedValue(null);
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockResolvedValue(false);
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockResolvedValue(null);
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockReset();
-      claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue({ paneAlive: true, observedAt: 1 });
-      claudeEndpointRecoveryBoundaryMocks.dispose.mockClear();
-      await endpointFixture.cleanup();
-      if (refreshEnvOriginal === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      await restoreDaemonExitBoundary(exitSpy);
     }
   });
 
@@ -6170,10 +4791,8 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     claudeEndpointRecoveryBoundaryMocks.readTerminalAttachmentInfo.mockResolvedValue(null);
     claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockReset();
     claudeEndpointRecoveryBoundaryMocks.removeTerminalAttachmentInfo.mockResolvedValue(false);
-    claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockReset();
-    claudeEndpointRecoveryBoundaryMocks.readClaudeEndpointDescriptor.mockResolvedValue(null);
     claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockReset();
-    claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue({ paneAlive: true, observedAt: 1 });
+    claudeEndpointRecoveryBoundaryMocks.evaluateLiveness.mockResolvedValue('alive');
 
       const { startDaemon } = await import('./startDaemon');
       run = startDaemon();
@@ -6194,7 +4813,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
         errorMessage: expect.any(String),
       });
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -6593,7 +5212,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       await expect(resumeResult).resolves.toMatchObject({ type: 'success' });
 
       expect(stopSessionMocks.stopSession).toHaveBeenCalledTimes(1);
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
       expect(disconnectedTerminalHostSupervisionMock).not.toHaveBeenCalled();
       expect(updateSessionMetadataWithRetryMock).toHaveBeenCalledWith(expect.objectContaining({
         sessionId,
@@ -6687,7 +5306,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         existingSessionAttachPayload: { v: 2, encryptionMode: 'plain' },
       })).resolves.toMatchObject({ type: 'success' });
       expect(stopSessionMocks.stopSession).toHaveBeenCalledWith('sess_unresolved_terminal_topology');
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
       const respawnManager = sessionRespawnManagerCapture.instances[0];
       expect(respawnManager?.markStopRequested).toHaveBeenCalledWith(
         'sess_unresolved_terminal_topology',
@@ -6751,7 +5370,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
         errorMessage: 'This session has preserved terminal topology that is unreadable or legacy. Repair or migrate that topology before trying Resume again.',
       });
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -6840,7 +5459,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         existingSessionId: 'sess_stale_runner',
         token: 'token-from-spawn-options',
-        codexBackendMode: 'appServer',
       });
 
       expect(result).toMatchObject({ type: 'success' });
@@ -6850,7 +5468,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       // The daemon never overlaps runners: it only replaces the predecessor after process
       // inspection proves that the unresponsive runner exited.
       expect(stopSessionMocks.stopSession).not.toHaveBeenCalled();
-      expect(spawnHappyCLI).toHaveBeenCalledOnce();
+      expect(launchRunner).toHaveBeenCalledOnce();
       expect(sessionRunnerActivityBoundaryMocks.readProcessRunState.mock.calls
         .filter(([pid]) => pid === 12345)).toHaveLength(2);
 
@@ -6931,7 +5549,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         existingSessionId: 'sess_terminating_predecessor',
         token: 'token-from-spawn-options',
-        codexBackendMode: 'appServer',
       });
       expect(predecessorTerminationObserved).toBe(true);
       expect(callSessionRpc).toHaveBeenNthCalledWith(1, expect.objectContaining({
@@ -6941,15 +5558,12 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         type: 'success',
         sessionId: 'sess_terminating_predecessor',
         runnerAcceptance: 'newly_accepted',
+        spawnNonce: expect.any(String),
       });
-      await vi.waitFor(() => expect(callSessionRpc).toHaveBeenCalledWith(expect.objectContaining({
-        method: 'sess_terminating_predecessor:session.pendingQueue.wake.v1',
-        request: { protocolVersion: 1 },
-      })));
-      expect(callSessionRpc).toHaveBeenCalledTimes(3);
+      expect(callSessionRpc).toHaveBeenCalledTimes(1);
 
       expect(sessionRunnerActivityBoundaryMocks.readSessionRunnerLockStatus).toHaveBeenCalledOnce();
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
       harness.requestShutdown('happier-cli');
       await run;
       run = null;
@@ -7036,6 +5650,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         type: 'success',
         sessionId: 'sess_claude_repair',
         runnerAcceptance: 'newly_accepted',
+        spawnNonce: expect.any(String),
       });
       expect(resolveConnectedServiceAuthForSpawnMock).toHaveBeenCalledWith(expect.objectContaining({
         sessionId: 'sess_claude_repair',
@@ -7047,7 +5662,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         connectedServiceMaterializationIdentityV1?: { id?: string };
       } | undefined;
       expect(authInput?.materializationKey).toBe(authInput?.connectedServiceMaterializationIdentityV1?.id);
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
 
       shutdownRequested = true;
       harness.requestShutdown('happier-cli');
@@ -7066,7 +5681,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
-  it('fails closed when resuming an existing connected-service session without identity or provider resume state', async () => {
+  it('gives a session on an account that has neither an identity nor a conversation yet a fresh identity, and starts it', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
     process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
@@ -7111,23 +5726,20 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         token: 'token-from-spawn-options',
       });
 
-      expect(result).toMatchObject({
-        type: 'error',
-        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-        errorMessage: 'connected_service_materialization_identity_missing',
-      });
-      expect(isConnectedServiceUxDiagnosticSpawnErrorDetail(result.errorDetail)).toBe(true);
-      if (!isConnectedServiceUxDiagnosticSpawnErrorDetail(result.errorDetail)) {
-        throw new Error('expected connected-service diagnostic spawn detail');
-      }
-      expect(result.errorDetail.uxDiagnostic.code).toBe('connected_service_materialization_identity_missing');
-      expect(result.errorDetail.uxDiagnostic.failurePhase).toBe('materialization');
-      expect(resolveConnectedServiceSwitchContinuity).not.toHaveBeenCalled();
-      expect(updateSessionMetadataWithRetryMock).not.toHaveBeenCalledWith(expect.objectContaining({
-        sessionId: 'sess_missing_identity_no_resume',
+      expect(result).toMatchObject({ type: 'success', sessionId: 'sess_missing_identity_no_resume', runnerAcceptance: 'newly_accepted' });
+      const identityId = (resolveConnectedServiceAuthForSpawnMock.mock.calls as unknown as ReadonlyArray<readonly [{
+        sessionId?: string;
+        connectedServiceMaterializationIdentityV1?: { id?: string };
+      }]>).map(([input]) => input).find((input) => input.sessionId === 'sess_missing_identity_no_resume')?.connectedServiceMaterializationIdentityV1?.id;
+      expect(identityId).toEqual(expect.any(String));
+      const persisted = updateSessionMetadataWithRetryMock.mock.calls
+        .map(([params]) => params as { sessionId?: string; updater: (metadata: Record<string, unknown>) => Record<string, unknown> })
+        .filter((params) => params.sessionId === 'sess_missing_identity_no_resume')
+        .map((params) => params.updater({}));
+      expect(persisted).toContainEqual(expect.objectContaining({
+        connectedServiceMaterializationIdentityV1: expect.objectContaining({ id: identityId }),
       }));
-      expect(resolveConnectedServiceAuthForSpawnMock).not.toHaveBeenCalled();
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).toHaveBeenCalledTimes(1);
 
       shutdownRequested = true;
       harness.requestShutdown('happier-cli');
@@ -7177,7 +5789,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
           managingMachineId: null,
         }).message,
       });
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
       expect(resolveConnectedServiceAuthForSpawnMock.mock.calls.length).toBe(materializationsBefore);
 
       shutdownRequested = true;
@@ -7227,7 +5839,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         terminalAccountAssignmentV1: { v: 1, mode: 'profile', serviceId: 'openai', profileId: 'key-1', assignedAtMs: 1 },
       });
 
-      expect(result).toEqual({ type: 'success', sessionId: 'sess_machine_login', runnerAcceptance: 'newly_accepted' });
+      expect(result).toEqual({ type: 'success', sessionId: 'sess_machine_login', runnerAcceptance: 'newly_accepted', spawnNonce: expect.any(String) });
       const chosenAccount = {
         v: 1,
         bindingsByServiceId: { openai: { source: 'connected', selection: 'profile', profileId: 'key-1' } },
@@ -7248,7 +5860,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         connectedServices: chosenAccount,
         connectedServiceMaterializationIdentityV1: expect.objectContaining({ id: identityId }),
       }));
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
+      expect(launchRunner).toHaveBeenCalledTimes(1);
 
       shutdownRequested = true;
       harness.requestShutdown('happier-cli');
@@ -7322,7 +5934,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       }
       expect(result.errorDetail.uxDiagnostic?.diagnostics?.reason).toBe('identity_repair_persist_failed');
       expect(removeMaterializedAccount).toHaveBeenCalled();
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
+      expect(launchRunner).not.toHaveBeenCalled();
 
       shutdownRequested = true;
       harness.requestShutdown('happier-cli');
@@ -7335,124 +5947,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       vi.mocked(fetchSessionByIdCompat).mockImplementation(fetchSessionDefault!);
       updateSessionMetadataWithRetryMock.mockImplementation(persistDefault!);
       resolveConnectedServiceAuthForSpawnMock.mockImplementation(materializeDefault!);
-      if (refreshEnvOriginal === undefined) {
-        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      } else {
-        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      }
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('publishes one idempotent pending queue wake through the guarded live session RPC after fresh attach', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-
-    const guardedRpcMock = vi.mocked(callSessionRpc);
-    guardedRpcMock
-      .mockResolvedValueOnce({ ok: true, capability: 'pending_queue_wake_v1', protocolVersion: 1, method: 'session.pendingQueue.wake.v1' })
-      .mockResolvedValueOnce({ ok: true, result: 'wake_published' });
-
-    try {
-      const { startDaemon } = await import('./startDaemon');
-
-      const run = startDaemon();
-      let spawnSession = harness.getSpawnSession();
-      for (let attempt = 0; attempt < 20 && !spawnSession; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        spawnSession = harness.getSpawnSession();
-      }
-      if (!spawnSession) {
-        throw new Error('Expected spawnSession to be registered');
-      }
-
-      const result = await spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        existingSessionId: 'sess_plain',
-        token: 'token-from-spawn-options',
-        codexBackendMode: 'appServer',
-      });
-
-      expect(result).toMatchObject({ type: 'success', sessionId: 'sess_plain' });
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-
-      expect(guardedRpcMock).toHaveBeenCalledTimes(2);
-      expect(guardedRpcMock.mock.calls[0]?.[0]).toEqual({
-        token: 'token-daemon',
-        sessionId: 'sess_plain',
-        mode: 'plain',
-        ctx: pendingMaterializationRpcMocks.ctx,
-        method: 'sess_plain:session.pendingQueue.wakeCapability.v1.get',
-        request: {},
-      });
-      expect(guardedRpcMock.mock.calls[1]?.[0]).toEqual(expect.objectContaining({
-        method: 'sess_plain:session.pendingQueue.wake.v1',
-        request: { protocolVersion: 1 },
-      }));
-      expect(materializeNextPendingQueueV2MessageViaHttp).not.toHaveBeenCalled();
-
-      harness.requestShutdown('happier-cli');
-      await run;
-    } finally {
-      guardedRpcMock.mockReset();
-      guardedRpcMock.mockResolvedValue({
-        ok: true,
-        didMaterialize: false,
-        result: { type: 'no_pending' },
-      });
-      if (refreshEnvOriginal === undefined) {
-        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      } else {
-        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      }
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('does not arm a daemon materialization retry timer after the one-shot attach wake', async () => {
-    vi.useFakeTimers();
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    vi.mocked(callSessionRpc).mockImplementation(async (raw?: unknown) =>
-      (raw as { method?: string } | undefined)?.method?.endsWith('wakeCapability.v1.get') === true
-        ? { ok: true, capability: 'pending_queue_wake_v1', protocolVersion: 1, method: 'session.pendingQueue.wake.v1' }
-        : { ok: true, result: 'wake_published' });
-
-    try {
-      const { startDaemon } = await import('./startDaemon');
-
-      const run = startDaemon();
-      await vi.waitFor(() => expect(harness.getSpawnSession()).not.toBeNull());
-      const spawnSession = harness.getSpawnSession();
-      if (!spawnSession) {
-        throw new Error('Expected spawnSession to be registered');
-      }
-
-      const resultPromise = spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        existingSessionId: 'sess_plain',
-        token: 'token-from-spawn-options',
-        codexBackendMode: 'appServer',
-      });
-      await vi.advanceTimersByTimeAsync(0);
-      await expect(resultPromise).resolves.toMatchObject({ type: 'success', sessionId: 'sess_plain' });
-
-      await vi.waitFor(() => expect(callSessionRpc).toHaveBeenCalledTimes(2));
-      const timerCountAfterWake = vi.getTimerCount();
-
-      harness.requestShutdown('happier-cli');
-      await vi.advanceTimersByTimeAsync(0);
-      await run;
-
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(callSessionRpc).toHaveBeenCalledTimes(2);
-      expect(vi.getTimerCount()).toBeLessThanOrEqual(timerCountAfterWake);
-    } finally {
-      vi.useRealTimers();
       if (refreshEnvOriginal === undefined) {
         delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
       } else {
@@ -7481,17 +5975,12 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         directory: '~/Documents',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         token: 't',
-        codexBackendMode: 'acp',
       });
 
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      const firstCall = spawnHappyCLI.mock.calls[0];
-      if (!firstCall) {
-        throw new Error('Expected spawnHappyCLI to be called');
-      }
-      const opts = firstCall[1] as { cwd?: string; env?: NodeJS.ProcessEnv } | undefined;
-      expect(opts?.cwd).toBe('/Users/tester/Documents');
-      expect(opts?.env?.PIGGERCODE_SESSION_REQUESTED_DIRECTORY).toBe('/Users/tester/Documents');
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      const firstCall = launchRunner.mock.calls[0]!;
+      expect(firstCall[1].cwd).toBe('/Users/tester/Documents');
+      expect(firstCall[1].env?.PIGGERCODE_SESSION_REQUESTED_DIRECTORY).toBe('/Users/tester/Documents');
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -7536,7 +6025,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         directory: '~/Documents/project',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         token: 't',
-        codexBackendMode: 'acp',
       });
 
       expect(result).toEqual({
@@ -7545,13 +6033,9 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         spawnNonce: expect.stringMatching(/^[0-9a-f-]{36}$/i),
         sessionIdStatus: 'pending',
       });
-      expect(spawnHappyCLI).toHaveBeenCalledTimes(1);
-      const firstCall = spawnHappyCLI.mock.calls[0];
-      if (!firstCall) {
-        throw new Error('Expected spawnHappyCLI to be called');
-      }
-      const opts = firstCall[1] as { cwd?: string } | undefined;
-      expect(opts?.cwd).toBe('/Users/tester/Documents/project');
+      expect(launchRunner).toHaveBeenCalledTimes(1);
+      const firstCall = launchRunner.mock.calls[0]!;
+      expect(firstCall[1].cwd).toBe('/Users/tester/Documents/project');
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -7596,13 +6080,13 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         existingSessionId: 'sess_plain',
         token: 't',
-        codexBackendMode: 'acp',
       });
 
       expect(result).toEqual({
         type: 'success',
         sessionId: 'sess_plain',
         runnerAcceptance: 'newly_accepted',
+        spawnNonce: expect.any(String),
       });
       expect(waitForSessionWebhookMock).toHaveBeenCalledTimes(1);
       const firstCall = waitForSessionWebhookMock.mock.calls[0]?.[0];
@@ -7641,7 +6125,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         existingSessionId: 'sess_missing',
         token: 't',
-        codexBackendMode: 'acp',
       });
 
       expect(result).toEqual({
@@ -7681,7 +6164,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         existingSessionId: 'sess_fetch_error',
         token: 't',
-        codexBackendMode: 'acp',
       });
 
       expect(result).toEqual({
@@ -7723,7 +6205,6 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         existingSessionId: 'sess_stale_auth',
         token: 't',
-        codexBackendMode: 'acp',
       });
 
       expect(result).toEqual({
@@ -7971,159 +6452,4 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       await restoreDaemonExitBoundary(exitSpy);
     }
   });
-
-  it('uses the visible Windows console spawner when the resolved launch mode is console', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    let run: Promise<void> | null = null;
-    const immutableEntrypoint = '/runtime/.runner-snapshots/0123456789abcdef/index.mjs';
-    const runtimeDecision: HappyCliSubprocessRuntimeDecision = {
-      runtime: 'node',
-      argvPrefix: ['--no-warnings', '--no-deprecation', immutableEntrypoint],
-      env: { PIGGERCODE_TEST_ADMITTED_CLOSURE: '0123456789abcdef' },
-    };
-    resolveHappyCliSubprocessRuntimeDecision.mockReturnValue(runtimeDecision);
-
-    try {
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      const { resolveWindowsRemoteSessionConsoleMode } = await import('./platform/windows/windowsSessionConsoleMode');
-      const { startHappySessionInVisibleWindowsConsole } = await import('./platform/windows/spawnHappyCliVisibleConsole');
-      const { startDaemon } = await import('./startDaemon');
-
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockImplementation((args, options) => ({
-        runtime: 'node',
-        filePath: 'node',
-        args: [...(options?.runtimeDecision?.argvPrefix ?? ['/mutable/source/index.ts']), ...args],
-        env: options?.runtimeDecision?.env ? { ...options.runtimeDecision.env } : undefined,
-      }));
-      vi.mocked(startHappySessionInVisibleWindowsConsole).mockClear();
-      vi.mocked(resolveWindowsRemoteSessionConsoleMode).mockReturnValue('console');
-
-      run = startDaemon();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      let spawnSession = harness.getSpawnSession();
-      for (let attempt = 0; !spawnSession && attempt < 100; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        spawnSession = harness.getSpawnSession();
-      }
-      if (!spawnSession) {
-        throw new Error('Expected spawnSession to be registered');
-      }
-
-      await spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        existingSessionId: 'sess_plain',
-        token: 't',
-        codexBackendMode: 'acp',
-        windowsRemoteSessionConsole: 'visible',
-      });
-
-      expect(startHappySessionInVisibleWindowsConsole).toHaveBeenCalledWith(expect.objectContaining({
-        filePath: 'node',
-        args: expect.arrayContaining([immutableEntrypoint, 'codex', '--happy-starting-mode', 'remote']),
-        workingDirectory: '/tmp',
-        env: expect.objectContaining({ PIGGERCODE_TEST_ADMITTED_CLOSURE: '0123456789abcdef' }),
-      }));
-      const launchOptions = vi.mocked(buildHappyCliSubprocessLaunchSpec).mock.calls.at(-1)?.[1];
-      expect(launchOptions).toEqual(expect.objectContaining({
-        preferWindowsPackagedBinary: true,
-        runtimeDecision,
-      }));
-      expect(launchOptions?.runtimeDecision).toBe(runtimeDecision);
-      expect(resolveHappyCliSubprocessRuntimeDecision).toHaveBeenCalledTimes(1);
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
-    } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      if (refreshEnvOriginal === undefined) {
-        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      } else {
-        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      }
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
-  it('uses the same admitted immutable runner decision for the Windows Terminal adapter', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
-    let run: Promise<void> | null = null;
-    const immutableEntrypoint = '/runtime/.runner-snapshots/fedcba9876543210/index.mjs';
-    const runtimeDecision: HappyCliSubprocessRuntimeDecision = {
-      runtime: 'node',
-      argvPrefix: ['--no-warnings', '--no-deprecation', immutableEntrypoint],
-      env: { PIGGERCODE_TEST_ADMITTED_CLOSURE: 'fedcba9876543210' },
-    };
-    resolveHappyCliSubprocessRuntimeDecision.mockReturnValue(runtimeDecision);
-
-    try {
-      const { buildHappyCliSubprocessLaunchSpec } = await import('@/utils/spawnHappyCLI');
-      const { resolveWindowsRemoteSessionConsoleMode } = await import('./platform/windows/windowsSessionConsoleMode');
-      const { startHappySessionInWindowsTerminal } = await import('./platform/windows/spawnHappyCliWindowsTerminal');
-      const { startDaemon } = await import('./startDaemon');
-
-      vi.mocked(buildHappyCliSubprocessLaunchSpec).mockImplementation((args, options) => ({
-        runtime: 'node',
-        filePath: 'node',
-        args: [...(options?.runtimeDecision?.argvPrefix ?? ['/mutable/source/index.ts']), ...args],
-        env: options?.runtimeDecision?.env ? { ...options.runtimeDecision.env } : undefined,
-      }));
-      vi.mocked(startHappySessionInWindowsTerminal).mockClear();
-      vi.mocked(resolveWindowsRemoteSessionConsoleMode).mockReturnValue('windows_terminal');
-
-      run = startDaemon();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      let spawnSession = harness.getSpawnSession();
-      for (let attempt = 0; !spawnSession && attempt < 100; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        spawnSession = harness.getSpawnSession();
-      }
-      if (!spawnSession) {
-        throw new Error('Expected spawnSession to be registered');
-      }
-
-      await spawnSession({
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        existingSessionId: 'sess_plain',
-        token: 't',
-        codexBackendMode: 'acp',
-        windowsRemoteSessionLaunchMode: 'windows_terminal',
-      });
-
-      expect(startHappySessionInWindowsTerminal).toHaveBeenCalledWith(expect.objectContaining({
-        filePath: 'node',
-        args: expect.arrayContaining([immutableEntrypoint, 'codex', '--happy-starting-mode', 'remote']),
-        workingDirectory: '/tmp',
-        env: expect.objectContaining({ PIGGERCODE_TEST_ADMITTED_CLOSURE: 'fedcba9876543210' }),
-      }));
-      const launchOptions = vi.mocked(buildHappyCliSubprocessLaunchSpec).mock.calls.at(-1)?.[1];
-      expect(launchOptions).toEqual(expect.objectContaining({
-        preferWindowsPackagedBinary: true,
-        runtimeDecision,
-      }));
-      expect(launchOptions?.runtimeDecision).toBe(runtimeDecision);
-      expect(resolveHappyCliSubprocessRuntimeDecision).toHaveBeenCalledTimes(1);
-      expect(spawnHappyCLI).not.toHaveBeenCalled();
-    } finally {
-      if (run) {
-        harness.requestShutdown('happier-cli');
-        await run;
-      }
-      if (refreshEnvOriginal === undefined) {
-        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
-      } else {
-        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
-      }
-      await restoreDaemonExitBoundary(exitSpy);
-    }
-  });
-
 });

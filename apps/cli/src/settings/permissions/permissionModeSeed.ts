@@ -8,13 +8,6 @@ import { resolvePermissionModeGroupForAgent } from '@piggercode/agents';
 import type { PermissionMode } from '@/api/types';
 import { normalizePermissionModeToIntent } from '@/agent/runtime/permission/permissionModeCanonical';
 
-export type PermissionModeSeedSource = 'explicit' | 'inferred' | 'account_default' | 'fallback';
-
-export type PermissionModeSeed = Readonly<{
-  mode: PermissionMode;
-  source: PermissionModeSeedSource;
-}>;
-
 function clampPermissionModeForAgent(agentId: AgentId, mode: PermissionMode): PermissionMode {
   const group = resolvePermissionModeGroupForAgent(agentId);
   if (group === 'codexLike' && mode === 'plan') {
@@ -47,27 +40,4 @@ export function resolveAccountDefaultPermissionModeFromAccountSettings(opts: {
   const candidate = map?.[buildBackendTargetKey(preferredTarget)]
     ?? map?.[buildBackendTargetKey({ kind: 'builtInAgent', agentId: opts.agentId })];
   return normalizePermissionModeForAgentStart({ agentId: opts.agentId, value: candidate });
-}
-
-export function resolvePermissionModeSeedForAgentStart(opts: {
-  agentId: AgentId;
-  backendTarget?: BackendTargetRefV1;
-  explicitPermissionMode: unknown;
-  inferredPermissionMode?: unknown;
-  accountSettings: unknown;
-}): PermissionModeSeed {
-  const explicit = normalizePermissionModeForAgentStart({ agentId: opts.agentId, value: opts.explicitPermissionMode });
-  if (explicit) return { mode: explicit, source: 'explicit' };
-
-  const inferred = normalizePermissionModeForAgentStart({ agentId: opts.agentId, value: opts.inferredPermissionMode });
-  if (inferred) return { mode: inferred, source: 'inferred' };
-
-  const accountDefault = resolveAccountDefaultPermissionModeFromAccountSettings({
-    agentId: opts.agentId,
-    backendTarget: opts.backendTarget,
-    accountSettings: opts.accountSettings,
-  });
-  if (accountDefault) return { mode: accountDefault, source: 'account_default' };
-
-  return { mode: 'default', source: 'fallback' };
 }

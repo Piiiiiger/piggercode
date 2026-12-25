@@ -24,7 +24,7 @@ import { waitFor } from '../../src/testkit/timing';
 import {
   readFakeCodexAppServerRequestLog,
   writeFakeCodexAppServerScript,
-} from '../../src/testkit/codexAppServerRemoteHarness';
+} from '../../src/testkit/fakeCodexAppServer';
 import { fetchAllMessages, fetchAllSidechainMessages } from '../../src/testkit/sessions';
 import { decryptLegacyBase64Normalized } from '../../src/testkit/decryptLegacyBase64Normalized';
 

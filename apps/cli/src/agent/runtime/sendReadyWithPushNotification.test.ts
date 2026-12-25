@@ -43,7 +43,7 @@ describe('sendReadyWithPushNotification', () => {
     )
   })
 
-  it('uses the latest assistant preview text when enabled', () => {
+  it('names the session in the notification', () => {
     const sendToAllDevices = vi.fn()
     const session = createSessionStub('session-123')
 
@@ -53,29 +53,6 @@ describe('sendReadyWithPushNotification', () => {
       waitingForCommandLabel: 'Codex',
       logPrefix: '[Codex]',
       sessionTitle: 'Review branch',
-      assistantPreviewText: 'The branch is ready to review.',
-      includeAssistantPreviewText: true,
-    })
-
-    expect(sendToAllDevices).toHaveBeenCalledWith(
-      'Review branch',
-      'The branch is ready to review.',
-      { sessionId: 'session-123' },
-    )
-  })
-
-  it('falls back to waiting text when assistant preview text is disabled', () => {
-    const sendToAllDevices = vi.fn()
-    const session = createSessionStub('session-123')
-
-    sendReadyWithPushNotification({
-      session: session as any,
-      pushSender: { sendToAllDevices },
-      waitingForCommandLabel: 'Codex',
-      logPrefix: '[Codex]',
-      sessionTitle: 'Review branch',
-      assistantPreviewText: 'The branch is ready to review.',
-      includeAssistantPreviewText: false,
     })
 
     expect(sendToAllDevices).toHaveBeenCalledWith(
@@ -83,22 +60,6 @@ describe('sendReadyWithPushNotification', () => {
       'Codex is waiting for your command',
       { sessionId: 'session-123' },
     )
-  })
-
-  it('can suppress push notifications while still emitting ready event', () => {
-    const sendToAllDevices = vi.fn()
-    const session = createSessionStub('session-999')
-
-    sendReadyWithPushNotification({
-      session: session as any,
-      pushSender: { sendToAllDevices },
-      waitingForCommandLabel: 'Codex',
-      logPrefix: '[Codex]',
-      shouldSendPush: () => false,
-    })
-
-    expect(session.sendSessionEvent).toHaveBeenCalledWith({ type: 'ready' })
-    expect(sendToAllDevices).not.toHaveBeenCalled()
   })
 
   it('redacts non-Axios push errors before logging', () => {
@@ -218,8 +179,6 @@ describe('sendReadyWithPushNotification', () => {
         },
       }),
       sessionTitle: 'Review branch',
-      assistantPreviewText: 'Done.',
-      shouldSendPush: () => false,
     })
 
     await vi.waitFor(() => {

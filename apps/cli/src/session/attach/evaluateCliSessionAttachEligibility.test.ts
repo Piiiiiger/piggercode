@@ -162,7 +162,7 @@ describe('evaluateCliSessionAttachEligibility', () => {
       attachStrategy: 'terminal_host',
       agentId: 'claude',
       attachScope: 'local',
-      plan: expect.objectContaining({ type: 'tmux', target: 'happy:session-1' }),
+      plan: expect.objectContaining({ type: 'tmux', target: '=happy:session-1' }),
     });
   });
 
@@ -196,7 +196,7 @@ describe('evaluateCliSessionAttachEligibility', () => {
       attachStrategy: 'terminal_host',
       agentId: 'claude',
       attachScope: 'local',
-      plan: expect.objectContaining({ type: 'tmux', target: 'happy:session-2' }),
+      plan: expect.objectContaining({ type: 'tmux', target: '=happy:session-2' }),
     });
   });
 
@@ -230,7 +230,7 @@ describe('evaluateCliSessionAttachEligibility', () => {
       attachStrategy: 'terminal_host',
       agentId: 'claude',
       attachScope: 'local',
-      plan: expect.objectContaining({ type: 'tmux', target: 'happy:session-3' }),
+      plan: expect.objectContaining({ type: 'tmux', target: '=happy:session-3' }),
     });
   });
 
@@ -294,7 +294,38 @@ describe('evaluateCliSessionAttachEligibility', () => {
       attachStrategy: 'terminal_host',
       agentId: 'claude',
       attachScope: 'local',
-      plan: expect.objectContaining({ type: 'tmux', target: 'happy:session-1' }),
+      plan: expect.objectContaining({ type: 'tmux', target: '=happy:session-1' }),
+    });
+  });
+
+  it('attaches to the tmux window of a Codex terminal whose session was an app-server chat before', async () => {
+    const rawSession = createSessionRecordFixture({
+      id: 'sid_codex_reopened_as_terminal',
+      active: true,
+      encryptionMode: 'plain',
+      metadata: JSON.stringify(projectSessionMetadataForWire({
+        flavor: 'codex',
+        machineId: 'machine-local',
+        path: '/project',
+        startedBy: 'daemon',
+        nativeTerminal: true,
+        codexSessionId: 'thread-1',
+        codexBackendMode: 'appServer',
+        terminal: { mode: 'tmux', tmux: { target: 'happy:codex-window' } },
+      })),
+    });
+
+    await expect(evaluateCliSessionAttachEligibility({
+      credentials,
+      rawSession,
+      currentMachineId: 'machine-local',
+      localAttachmentInfo: null,
+      insideTmux: false,
+    })).resolves.toMatchObject({
+      eligible: true,
+      agentId: 'codex',
+      attachStrategy: 'terminal_host',
+      terminal: { mode: 'tmux' },
     });
   });
 

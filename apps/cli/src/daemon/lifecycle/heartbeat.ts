@@ -60,18 +60,9 @@ function isPidAliveBestEffort(pid: number): boolean {
 type TrackedSessionHeartbeatPruneReason = 'process-missing' | 'process-reused';
 type ReadSessionRunnerProcessIdentity = (params: Readonly<{ pid: number }>) => Promise<SessionRunnerProcessIdentity>;
 
-function hasLiveDaemonChildProcessHandle(
-  trackedSession: Pick<TrackedSession, 'startedBy' | 'pid' | 'childProcess'>,
-): boolean {
-  if (trackedSession.startedBy !== 'daemon') return false;
-  const childProcess = trackedSession.childProcess;
-  if (!childProcess || childProcess.pid !== trackedSession.pid) return false;
-  return childProcess.exitCode === null && childProcess.signalCode === null;
-}
-
 export function getTrackedSessionHeartbeatPruneReason(params: Readonly<{
   isPidAlive: boolean;
-  trackedSession: Pick<TrackedSession, 'startedBy' | 'pid' | 'childProcess' | 'processCommandHash' | 'processInstanceFingerprint'>;
+  trackedSession: Pick<TrackedSession, 'processInstanceFingerprint'>;
   currentIdentity?: SessionRunnerProcessIdentity;
 }>): TrackedSessionHeartbeatPruneReason | null {
   if (!params.isPidAlive) return 'process-missing';
@@ -80,9 +71,7 @@ export function getTrackedSessionHeartbeatPruneReason(params: Readonly<{
     storedProcessInstanceFingerprint: params.trackedSession.processInstanceFingerprint,
     currentIdentity: params.currentIdentity,
   });
-  if (!processIdentityProvesPidReuse) return null;
-  if (hasLiveDaemonChildProcessHandle(params.trackedSession)) return null;
-  return 'process-reused';
+  return processIdentityProvesPidReuse ? 'process-reused' : null;
 }
 
 export function startDaemonHeartbeatLoop(params: Readonly<{
@@ -91,7 +80,6 @@ export function startDaemonHeartbeatLoop(params: Readonly<{
   sessionAttachCleanupByPid: Map<number, () => Promise<void>>;
   getApiMachineForSessions: () => ApiMachineClient | null;
   onChildExited?: (pid: number, exit: Readonly<{ reason: string; code: number | null; signal: string | null }>) => void | Promise<void>;
-  onTrackedSessionHealthy?: (tracked: TrackedSession) => Promise<void>;
   controlPort: number;
   fileState: DaemonLocallyPersistedState;
   currentCliVersion: string;
@@ -284,11 +272,6 @@ export function startDaemonHeartbeatLoop(params: Readonly<{
           if (marker?.happySessionId === tracked.happySessionId) {
             tracked.terminalHostHealth = marker.terminalHostHealth;
           }
-        }
-        if (pidToTrackedSession.get(pid) === tracked
-          && typeof tracked.stopRequestedAtMs !== 'number'
-          && tracked.reportMarkerCustody?.retiring !== true) {
-          await params.onTrackedSessionHealthy?.(tracked);
         }
       }
 

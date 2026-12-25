@@ -11,5 +11,3 @@ export const UsageSchema = z.object({
     // Treat null as “unknown” so we don't drop the whole message.
     service_tier: z.string().nullish(),
 }).passthrough();
-
-export type Usage = z.infer<typeof UsageSchema>;

@@ -1,111 +1,44 @@
-import { describe, expect, it, vi } from 'vitest';
-import { forwardAcpPermissionRequest, normalizePermissionRequestOptionsForAcp } from '../acpCommonHandlers';
+import { describe, expect, it } from 'vitest';
+import { normalizePermissionRequestOptionsForAcp } from '../acpCommonHandlers';
 
-describe('forwardAcpPermissionRequest', () => {
-  it('copies toolCall into options.input when input is empty', () => {
-    const sendAgentMessage = vi.fn();
-    const session = { sendAgentMessage } as any;
+describe('normalizePermissionRequestOptionsForAcp', () => {
+  it('copies the file of the tool call into an empty input', () => {
+    expect(normalizePermissionRequestOptionsForAcp({
+      toolName: 'write',
+      input: {},
+      toolCall: {
+        kind: 'edit',
+        title: 'Writing to .tmp/happy-tool-ux.txt',
+        locations: [{ path: '/tmp/happy-tool-ux.txt' }],
+        content: [{ type: 'diff', path: 'happy-tool-ux.txt', oldText: 'a', newText: 'b' }],
+        status: 'pending',
+        toolCallId: 'write_file-1',
+      },
+    })).toMatchObject({ toolName: 'write', input: { filepath: '/tmp/happy-tool-ux.txt' } });
+  });
 
-    const msg = {
-      type: 'permission-request',
-      id: 'write_file-1',
-      reason: 'write',
-      payload: {
-        toolName: 'write',
+  it('copies the file of the tool call into an empty nested input', () => {
+    expect(normalizePermissionRequestOptionsForAcp({
+      toolName: 'edit',
+      options: {
         input: {},
         toolCall: {
           kind: 'edit',
-          title: 'Writing to .tmp/happy-tool-ux.txt',
-          locations: [{ path: '/tmp/happy-tool-ux.txt' }],
-          content: [{ type: 'diff', path: 'happy-tool-ux.txt', oldText: 'a', newText: 'b' }],
-          status: 'pending',
-          toolCallId: 'write_file-1',
+          title: '.tmp/happy-tool-ux.txt: b => beta',
+          rawInput: { path: '/tmp/happy-tool-ux.txt', oldText: 'b', newText: 'beta' },
         },
       },
-    } as any;
-
-    forwardAcpPermissionRequest({ msg, session, agent: 'codex' as any });
-
-    expect(sendAgentMessage).toHaveBeenCalledTimes(1);
-    const [, message] = sendAgentMessage.mock.calls[0];
-    expect(message).toMatchObject({
-      type: 'permission-request',
-      permissionId: 'write_file-1',
-      toolName: 'write',
-      options: {
-        input: {
-          filepath: '/tmp/happy-tool-ux.txt',
-        },
-      },
-    });
+    })).toMatchObject({ toolName: 'edit', options: { input: { filepath: '/tmp/happy-tool-ux.txt' } } });
   });
 
-  it('copies toolCall into options.options.input when nested input is empty', () => {
-    const sendAgentMessage = vi.fn();
-    const session = { sendAgentMessage } as any;
-
-    const msg = {
-      type: 'permission-request',
-      id: 'edit_file-1',
-      reason: 'edit',
-      payload: {
-        toolName: 'edit',
-        options: {
-          input: {},
-          toolCall: {
-            kind: 'edit',
-            title: '.tmp/happy-tool-ux.txt: b => beta',
-            rawInput: {
-              path: '/tmp/happy-tool-ux.txt',
-              oldText: 'b',
-              newText: 'beta',
-            },
-          },
-        },
-      },
-    } as any;
-
-    forwardAcpPermissionRequest({ msg, session, agent: 'codex' as any });
-
-    expect(sendAgentMessage).toHaveBeenCalledTimes(1);
-    const [, message] = sendAgentMessage.mock.calls[0];
-    expect(message).toMatchObject({
-      type: 'permission-request',
-      permissionId: 'edit_file-1',
-      toolName: 'edit',
-      options: {
-        options: {
-          input: {
-            filepath: '/tmp/happy-tool-ux.txt',
-          },
-        },
-      },
-    });
+  it('keeps the input when the tool call names no file', () => {
+    expect(normalizePermissionRequestOptionsForAcp({
+      toolName: 'read',
+      input: { locations: [{ path: '/tmp/x' }] },
+      toolCall: { kind: 'read', title: 'ignored' },
+    })).toMatchObject({ input: { locations: [{ path: '/tmp/x' }] } });
   });
 
-  it('preserves non-empty input', () => {
-    const sendAgentMessage = vi.fn();
-    const session = { sendAgentMessage } as any;
-
-    const msg = {
-      type: 'permission-request',
-      id: 'read_file-1',
-      reason: 'read',
-      payload: {
-        toolName: 'read',
-        input: { locations: [{ path: '/tmp/x' }] },
-        toolCall: { kind: 'read', title: 'ignored' },
-      },
-    } as any;
-
-    forwardAcpPermissionRequest({ msg, session, agent: 'codex' as any });
-
-    const [, message] = sendAgentMessage.mock.calls[0];
-    expect((message as any).options.input).toEqual({ locations: [{ path: '/tmp/x' }] });
-  });
-});
-
-describe('normalizePermissionRequestOptionsForAcp', () => {
   it('backfills input.filepath from toolCall.rawInput without retaining circular references', () => {
     const rawInput: any = { filepath: '/tmp/cycle.txt', diff: 'x' };
     rawInput.self = rawInput;

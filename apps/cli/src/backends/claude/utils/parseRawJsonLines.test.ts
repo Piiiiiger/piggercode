@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseRawJsonLinesLine, parseRawJsonLinesObject } from './parseRawJsonLines';
+import { parseRawJsonLinesObject } from './parseRawJsonLines';
 
 describe('parseRawJsonLines', () => {
   it.each(['completed', 'failed', 'stopped'] as const)('retains released native task %s findings while normalizing its error status', status => {
@@ -66,24 +66,13 @@ describe('parseRawJsonLines', () => {
       message: { content: 'From <Sender>:\n\nFirst line\n\n<code>body</code>' } });
   });
 
-  it('returns null for empty lines', () => {
-    expect(parseRawJsonLinesLine('')).toBeNull();
-    expect(parseRawJsonLinesLine('   ')).toBeNull();
-  });
-
-  it('returns null for invalid JSON', () => {
-    expect(parseRawJsonLinesLine('{')).toBeNull();
-    expect(parseRawJsonLinesLine('not json')).toBeNull();
-  });
-
   it('parses a valid assistant message and preserves unknown fields', () => {
-    const line = JSON.stringify({
+    const parsed = parseRawJsonLinesObject({
       type: 'assistant',
       uuid: 'u1',
       message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
       extra_field: { nested: true },
     });
-    const parsed = parseRawJsonLinesLine(line);
     expect(parsed?.type).toBe('assistant');
     expect((parsed as any).uuid).toBe('u1');
     expect((parsed as any).extra_field).toEqual({ nested: true });

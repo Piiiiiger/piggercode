@@ -1,7 +1,12 @@
 import { normalizeCapturedScreen, stripTerminalControlSequences } from '@/integrations/terminalHost/controlCapture';
 
 import { hasComposerLineStyleEvidence, SGR_SEQUENCE_PREFIX } from './composerStyleEvidence';
-import type { ClaudeTuiModeMarker } from './types';
+
+/**
+ * Members of Claude's permission/plan mode cycle as its footer names them. A hidden footer is unknown;
+ * default requires its legacy shortcuts footer or explicit manual marker.
+ */
+export type ClaudeTuiModeMarker = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions';
 
 export type ClaudeUnifiedSafeguardPauseChoice = 'switch_model' | 'edit_prompt_and_retry';
 
@@ -377,20 +382,6 @@ function composerContentIsDimPlaceholder(
     return checkedVisibleContent && sawDimContent;
   }
   return false;
-}
-
-export function isPlainComposerCaptureAmbiguous(params: Readonly<{
-  rawText: string;
-  screen: Pick<ClaudeScreenState, 'composerContent' | 'composerCursorRelation'>;
-}>): boolean {
-  const content = params.screen.composerContent ?? '';
-  return (
-    content.length > 0
-    && content.length <= MAX_CURSOR_PROVEN_PLAIN_PLACEHOLDER_CHARS
-    && !content.includes('\n')
-    && !hasComposerLineStyleEvidence(params.rawText, content)
-    && params.screen.composerCursorRelation !== 'inside_or_after_content'
-  );
 }
 
 function readCursorComposerRelation(params: Readonly<{
@@ -845,98 +836,4 @@ export function parseClaudeScreenState(rawText: string, context?: ClaudeScreenPa
     visibleModel: resolveVisibleModel(text),
     visibleEffort: resolveVisibleEffort(text),
   };
-}
-
-function hasCapturedClaudeComposer(state: ClaudeScreenState): boolean {
-  return state.composerContent !== null;
-}
-
-function hasClaudeInteractiveComposer(state: ClaudeScreenState): boolean {
-  return state.inputBoxInteractive && hasCapturedClaudeComposer(state);
-}
-
-function hasBlockingOverlay(state: ClaudeScreenState): boolean {
-  return (
-    state.generating
-    || state.slashPickerOpen
-    || (state.composerContent?.startsWith('/') ?? false)
-    || state.permissionEditorOpen
-    || state.permissionPromptVisible
-    || state.trustFolderPromptVisible
-    || state.switchModelDialogVisible
-    || state.usageLimitDialogVisible
-    || state.resumeChoiceDialogVisible
-    || state.safeguardPauseDialogVisible
-    || state.effortChangeDialogVisible
-    || state.unrecognizedConfirmationDialogVisible
-    || state.queuedMessageBannerVisible
-    || state.userDraftPresent
-    || state.selectionListVisible
-  );
-}
-
-/**
- * Startup-readiness predicate (D15): the TUI shows a captured interactive composer and is NOT
- * generating, blocked by a dialog/editor, showing a slash command picker, or holding a visible
- * user draft. A mode footer alone is not composer readiness while the TUI redraws its transcript.
- *
- * This is the single shared screen-state owner for both startup readiness and runtime-control safe
- * windows (Section A intent), replacing the readiness bridge's narrow standalone regex which missed
- * boxed composers (`│ > │`) and produced false-negative "not ready" detections that killed live hosts.
- */
-export function isClaudeScreenReadyForInput(state: ClaudeScreenState): boolean {
-  return hasClaudeInteractiveComposer(state) && !hasBlockingOverlay(state);
-}
-
-/** Safe to type `/model` / `/effort` and submit only on a clean, interactive composer. */
-export function isSafeWindowForSlashControl(state: ClaudeScreenState): boolean {
-  return hasClaudeInteractiveComposer(state) && !hasBlockingOverlay(state);
-}
-
-/** Escape can cancel the provider's wait; preserve it while an owned draft awaits recovery. */
-export function isClaudeUsageLimitWaitBlockingComposerClear(state: ClaudeScreenState): boolean {
-  return state.usageLimitWaitVisible && (state.composerContent?.length ?? 0) > 0;
-}
-
-/** Safe to send a raw ShiftTab mode-cycle press only on a clean, interactive composer. */
-export function isSafeWindowForModeCycle(state: ClaudeScreenState): boolean {
-  return hasClaudeInteractiveComposer(state) && !hasBlockingOverlay(state);
-}
-
-/**
- * In-flight steer safe-window (D19/D19b): returns the veto reason, or null when the screen is safe
- * to steer a delivered pending prompt. Steering is "inject unless hard-blocked", not "only while
- * generating": while generating, Claude's TUI natively queues typed text and submits it at turn end
- * (probe P-D); on an idle interactive composer, typed text submits as the next message — exactly
- * what a user typing in the attached TUI gets. The queued-message banner does NOT veto: it proves
- * Claude is already queueing typed input. Hard blockers are dialogs/editors/pickers, a visible user
- * draft (text would merge), and screens with no interactive composer at all (unknown/transcript-only
- * /heavy-resume renders) — those fail closed to the deferred path.
- */
-export function resolveClaudeScreenInFlightSteerVeto(state: ClaudeScreenState): string | null {
-  if (state.permissionPromptVisible) return 'permission_prompt';
-  if (state.trustFolderPromptVisible) return 'trust_prompt';
-  if (state.switchModelDialogVisible) return 'switch_model_dialog';
-  if (state.usageLimitDialogVisible) return 'usage_limit_dialog';
-  if (state.resumeChoiceDialogVisible) return 'resume_choice_dialog';
-  if (state.safeguardPauseDialogVisible) return 'safeguard_pause_dialog';
-  if (state.effortChangeDialogVisible) return 'effort_change_dialog';
-  if (state.unrecognizedConfirmationDialogVisible) return 'unrecognized_confirmation_dialog';
-  if (state.permissionEditorOpen) return 'permission_editor';
-  if (state.slashPickerOpen || (state.composerContent?.startsWith('/') ?? false)) return 'slash_picker';
-  if (state.selectionListVisible) return 'selection_list';
-  if (isClaudeUsageLimitWaitBlockingComposerClear(state)) return 'usage_limit_wait';
-  if (state.userDraftPresent) return 'user_draft';
-  if (state.generating) return null;
-  return hasClaudeInteractiveComposer(state) ? null : 'no_interactive_composer';
-}
-
-/**
- * Mode cycling is not text injection. Live Claude TUI evidence shows raw Shift+Tab still cycles
- * permission mode while a permission prompt is visible, which is the escape hatch users need when
- * switching to yolo/bypass to resolve that prompt. Keep every other in-flight steer blocker intact.
- */
-export function resolveClaudeScreenModeCycleVeto(state: ClaudeScreenState): string | null {
-  if (state.permissionPromptVisible) return null;
-  return resolveClaudeScreenInFlightSteerVeto(state);
 }

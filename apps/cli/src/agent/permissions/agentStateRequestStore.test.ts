@@ -1,5 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
-import { accountSettingsParse } from '@piggercode/protocol';
+import { describe, expect, it } from 'vitest';
 
 import {
     CLAUDE_LOCAL_PERMISSION_BRIDGE_REQUEST_SOURCE,
@@ -42,7 +41,7 @@ describe('AgentStateRequestStore', () => {
         });
         const store = new AgentStateRequestStore({ session, logPrefix: '[Test]' });
         const completion = store.completeRequest({
-            requestId: 'sameId', status: 'approved', observedCompletion: true,
+            requestId: 'sameId', status: 'canceled',
             fallback: { toolName: request.tool, toolInput: request.arguments, createdAt: request.createdAt },
         });
         if (change === 'claimed') {
@@ -58,7 +57,7 @@ describe('AgentStateRequestStore', () => {
         if (change === 'missing') {
             // A live provider waiter still supplies its exact fallback even if publication was lost.
             await completion;
-            expect(session.agentState.completedRequests?.sameId).toMatchObject({ createdAt: 10, status: 'approved' });
+            expect(session.agentState.completedRequests?.sameId).toMatchObject({ createdAt: 10, status: 'canceled' });
         } else {
             await expect(completion).rejects.toThrow('did not match');
             expect(session.agentState).toEqual(current);
@@ -92,33 +91,6 @@ describe('AgentStateRequestStore', () => {
         })).resolves.toBeUndefined();
         expect(session.agentState.requests?.ack).toBeUndefined();
         expect(session.agentState.completedRequests?.ack).toMatchObject({ status: 'approved' });
-    });
-
-    it('can persist private request input without forwarding it to push notification rendering', () => {
-        const session = new FakeSession();
-        const sendToAllDevicesAsync = vi.fn(async () => {});
-        const settings = accountSettingsParse({
-            notificationsSettingsV1: { v: 1, pushEnabled: true, ready: true, permissionRequest: true },
-        });
-        const store = new AgentStateRequestStore({
-            session,
-            logPrefix: '[Test]',
-            pushSender: { sendToAllDevicesAsync },
-            getAccountSettings: () => settings,
-        });
-
-        store.publishRequest({
-            requestId: 'private-1',
-            toolName: 'AskUserQuestion',
-            toolInput: { questions: [{ question: 'private terminal context' }] },
-            createdAt: 123,
-            notifyPush: false,
-        });
-
-        expect(session.agentState.requests!['private-1']).toMatchObject({
-            arguments: { questions: [{ question: 'private terminal context' }] },
-        });
-        expect(sendToAllDevicesAsync).not.toHaveBeenCalled();
     });
 
     it('publishes and completes a request', () => {
@@ -197,24 +169,6 @@ describe('AgentStateRequestStore', () => {
         expect(session.agentState.completedRequests!['req-2']).toEqual(
             expect.objectContaining({ status: 'canceled', reason: 'Session ended', decision: 'abort' }),
         );
-    });
-
-    it('cancels only the selected source through the shared terminal write', async () => {
-        const session = new FakeSession();
-        const store = new AgentStateRequestStore({ session, logPrefix: '[Test]' });
-        store.publishRequest({ requestId: 'local', toolName: 'Write', toolInput: {}, createdAt: 1, source: 'local' });
-        store.publishRequest({ requestId: 'remote', toolName: 'Bash', toolInput: {}, createdAt: 2, source: 'remote' });
-        const cancel: Parameters<typeof store.cancelAllRequests>[0] & {
-            shouldCancel: (request: NonNullable<AgentState['requests']>[string]) => boolean;
-        } = {
-            reason: 'Bridge stopped',
-            shouldCancel: (request) => (request as { source?: string }).source === 'local',
-        };
-        store.cancelAllRequests(cancel);
-        await Promise.resolve();
-        expect(Object.keys(session.agentState.requests ?? {})).toEqual(['remote']);
-        expect(session.agentState.completedRequests?.local).toMatchObject({ status: 'canceled', reason: 'Bridge stopped' });
-        expect(session.agentState.completedRequests?.remote).toBeUndefined();
     });
 
     it('preserves an opaque claim through republish and leaves it outstanding across terminal and cancellation paths', async () => {

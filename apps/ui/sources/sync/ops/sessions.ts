@@ -30,7 +30,6 @@ import type {
     SessionForkStrategy,
     SessionRollbackRpcResult,
     SessionRollbackTarget,
-    SessionInitialGoalRequestV1,
     SpawnSessionResult,
     SendableAskUserQuestionAnswerPayload,
 } from '@piggercode/protocol';
@@ -197,11 +196,6 @@ export interface ResumeSessionOptions {
     initialTranscriptAfterSeq?: number;
     executionAuthorization?: import('@piggercode/protocol').SpawnSessionExecutionAuthorization;
     /**
-     * Optional native goal to apply immediately after attaching/resuming the provider session,
-     * before any pending user-message queue is drained.
-     */
-    initialGoal?: SessionInitialGoalRequestV1;
-    /**
      * When true, use the requested machine/directory even if the current session metadata
      * still points at a previously reachable machine. This is required for session handoff
      * cutover where the source machine target remains visible until metadata is patched.
@@ -283,7 +277,6 @@ async function runResumeSession(
             accountSettingsVersionHint,
             initialTranscriptAfterSeq,
             executionAuthorization,
-            initialGoal,
             preferRequestedMachineTarget,
             preferScopedMachineRpc,
         } = preparedOptions;
@@ -352,7 +345,6 @@ async function runResumeSession(
             ...(typeof accountSettingsVersionHint === 'number' ? { accountSettingsVersionHint } : {}),
             ...(typeof initialTranscriptAfterSeq === 'number' ? { initialTranscriptAfterSeq } : {}),
             ...(executionAuthorization ? { executionAuthorization } : {}),
-            ...(initialGoal ? { initialGoal } : {}),
         });
 
         const result = await machineRpcWithConnectedServiceAuthAdmission<ResumeHappySessionRpcParams>({

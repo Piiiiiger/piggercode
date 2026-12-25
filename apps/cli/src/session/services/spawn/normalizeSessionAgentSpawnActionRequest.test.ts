@@ -41,6 +41,7 @@ function connectedServices(serviceId = 'openai-codex'): ConnectedServiceBindings
 }
 
 const noConnectedServiceDefaults: SessionAgentSpawnActionConnectedServicesDefaultResolver = vi.fn(async () => null);
+const accountDefaultOf = (mode: 'safe-yolo' | null) => vi.fn(async () => mode);
 
 describe('normalizeSessionAgentSpawnActionRequest', () => {
   it('builds createSpawnedSession params from current session fallback plus metadata inheritance', async () => {
@@ -501,7 +502,48 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
     });
   });
 
+  it('starts with the permission mode the account has for new sessions of the agent when nothing names one', async () => {
+    const resolveDefaultPermissionMode = accountDefaultOf('safe-yolo');
+    const result = await normalizeSessionAgentSpawnActionRequest({
+      credentials,
+      surface: 'cli',
+      input: { agentId: 'codex', path: '/repo' },
+      parentMetadata: null,
+      currentSession: {},
+      resolveConnectedServicesDefaults: noConnectedServiceDefaults,
+      resolveDefaultPermissionMode,
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      createParams: { permissionMode: 'safe-yolo', permissionModeUpdatedAt: expect.any(Number) },
+      sources: { permissionMode: { kind: 'default' } },
+    });
+    expect(resolveDefaultPermissionMode).toHaveBeenCalledWith({
+      credentials,
+      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+    });
+  });
+
+  it('gives an agent that starts a session nothing out of the account default', async () => {
+    const resolveDefaultPermissionMode = accountDefaultOf('safe-yolo');
+    const result = await normalizeSessionAgentSpawnActionRequest({
+      credentials,
+      surface: 'session_agent',
+      input: { agentId: 'codex' },
+      parentMetadata: null,
+      currentSession: { path: '/repo' },
+      spawnPolicy: policy(),
+      resolveConnectedServicesDefaults: noConnectedServiceDefaults,
+      resolveDefaultPermissionMode,
+    });
+
+    expect(result.ok && result.createParams).not.toHaveProperty('permissionMode');
+    expect(resolveDefaultPermissionMode).not.toHaveBeenCalled();
+  });
+
   it('inherits an ambient parent permission mode when direct CLI does not specify one', async () => {
+    const resolveDefaultPermissionMode = accountDefaultOf(null);
     const result = await normalizeSessionAgentSpawnActionRequest({
       credentials,
       surface: 'cli',
@@ -513,6 +555,7 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
         machineId: 'machine-1',
       },
       resolveConnectedServicesDefaults: noConnectedServiceDefaults,
+      resolveDefaultPermissionMode,
     });
 
     expect(result).toMatchObject({
@@ -523,5 +566,6 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
       },
       sources: { permissionMode: { kind: 'metadata', key: 'permissionMode' } },
     });
+    expect(resolveDefaultPermissionMode).not.toHaveBeenCalled();
   });
 });

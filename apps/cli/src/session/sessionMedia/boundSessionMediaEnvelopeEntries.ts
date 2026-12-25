@@ -1,5 +1,10 @@
 import type { SessionMediaItemV1, SessionMediaUnavailableV1 } from '@piggercode/protocol';
 
+export type SessionMediaPersistResult = Readonly<{
+    media: readonly SessionMediaItemV1[];
+    unavailable: readonly SessionMediaUnavailableV1[];
+}>;
+
 export type BoundedSessionMediaEnvelopeEntries = Readonly<{
     media: SessionMediaItemV1[];
     unavailable: SessionMediaUnavailableV1[];

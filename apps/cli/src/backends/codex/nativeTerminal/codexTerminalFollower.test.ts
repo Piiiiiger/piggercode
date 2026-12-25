@@ -525,9 +525,8 @@ describe('followCodexTerminal: what a reopened conversation goes on with', () =>
   });
 
   it('tries again while nothing of it reached the terminal, but not once some of it may have', async () => {
-    const progress = { bufferLoaded: false, pasteMayHaveReachedPane: false, submitMayHaveReachedPane: false, cleanupAttempted: false };
-    const nothing = { success: false, reason: 'load_failed', phase: 'before_write', duplicateRisk: 'none', progress } as const;
-    const unclear = { success: false, reason: 'timeout', phase: 'during_write', duplicateRisk: 'possible', progress } as const;
+    const nothing = { success: false, reason: 'load_failed', duplicateRisk: 'none' } as const;
+    const unclear = { success: false, reason: 'timeout', duplicateRisk: 'possible' } as const;
     const at = (...entered: Array<typeof nothing | typeof unclear>) => follow({
       initialThreadId: FIRST, promptToEnter, isPromptFromUser: true, screen: CODEX_START_SCREEN, title: titleOf(FIRST), entered,
     });
@@ -536,6 +535,33 @@ describe('followCodexTerminal: what a reopened conversation goes on with', () =>
     await aMoment();
     expect(later.typed).toHaveLength(3);
     expect(once.typed).toEqual([promptToEnter]);
+  });
+
+  it('says that what the user asked for was not entered, until Codex works again', async () => {
+    const unclear = { success: false, reason: 'timeout', duplicateRisk: 'possible' } as const;
+    const notEntered = { kind: 'idle', promptNotEntered: true } as const;
+    const at = (options: Parameters<typeof follow>[0]) => follow({
+      initialThreadId: FIRST, promptToEnter, isPromptFromUser: true, screen: CODEX_START_SCREEN, title: titleOf(FIRST), ...options,
+    });
+    const [halfEntered, elsewhere, ofTheSwitcher] = await Promise.all([
+      at({ entered: [unclear] }),
+      // The user is in another conversation by then, where a turn runs.
+      at({ screen: CODEX_ANSWERING_SCREEN, title: `⠙ ${titleOf(NEXT)}` }),
+      at({ entered: [unclear], isPromptFromUser: false }),
+    ]);
+
+    await vi.waitFor(() => expect(halfEntered.activities).toEqual([{ kind: 'idle' }, notEntered]));
+    await elsewhere.looked();
+    expect(elsewhere.activities).toEqual([{ kind: 'working' }]);
+    Object.assign(elsewhere.terminal, { screen: CODEX_START_SCREEN, title: titleOf(NEXT) });
+    await vi.waitFor(() => expect(elsewhere.activities).toEqual([{ kind: 'working' }, notEntered]));
+    await ofTheSwitcher.looked();
+    expect(ofTheSwitcher.activities).toEqual([{ kind: 'idle' }]);
+
+    Object.assign(halfEntered.terminal, { screen: CODEX_ANSWERING_SCREEN, title: `⠙ ${titleOf(FIRST)}` });
+    await vi.waitFor(() => expect(halfEntered.activities.at(-1)).toEqual({ kind: 'working' }));
+    Object.assign(halfEntered.terminal, { screen: CODEX_START_SCREEN, title: titleOf(FIRST) });
+    await vi.waitFor(() => expect(halfEntered.activities).toEqual([{ kind: 'idle' }, notEntered, { kind: 'working' }, { kind: 'idle' }]));
   });
 
   it('knows that what it entered was refused here, however fast', async () => {

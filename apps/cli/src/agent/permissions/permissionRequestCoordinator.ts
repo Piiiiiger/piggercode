@@ -63,7 +63,6 @@ export type PermissionRequestCoordinatorStore = Readonly<{
         extraCompletedFields?: Readonly<Record<string, unknown>> | null;
         fallback?: Readonly<{ toolName: string; toolInput: unknown; createdAt: number; kind?: string; source?: string }> | null;
         requireAck?: boolean;
-        observedCompletion?: true;
     }>): Promise<void>;
     hasOutstandingRequest(requestId: string): boolean;
     isOutstandingRequestClaimed(requestId: string): boolean;
@@ -256,34 +255,15 @@ export class PermissionRequestCoordinator<TResult> {
         return status !== 'canceled' && this.invalidatedDecisionRequestIds.has(requestId);
     }
 
-    handleResponse(params: Readonly<{
-        requestId: string;
-        buildCompletion: (context: PermissionRequestCoordinatorContext) => PermissionRequestCoordinatorCompletion<TResult>;
-        onAdmitted?: () => void;
-        observedCompletion?: true;
-    }>): boolean {
-        if (this.isRequestClaimed(params.requestId)) return false;
-        const context = this.getResponseContext(params.requestId);
-        if (!context) return false;
-
-        return this.completeResponse({
-            context,
-            completion: params.buildCompletion(context),
-            onAdmitted: params.onAdmitted,
-            observedCompletion: params.observedCompletion,
-        });
-    }
-
     completeResponse(params: Readonly<{
         context: PermissionRequestCoordinatorContext;
         completion: PermissionRequestCoordinatorCompletion<TResult>;
         onAdmitted?: () => void;
-        observedCompletion?: true;
     }>): boolean {
         if (this.isRequestClaimed(params.context.requestId)) return false;
         const entry = this.pendingRequests.get(params.context.requestId);
         if (entry && this.isInvalidatedDecision(params.context.requestId, params.completion.completedRequest.status)) return false;
-        if (entry?.completionInProgress && params.observedCompletion !== true) return false;
+        if (entry?.completionInProgress) return false;
         if (!entry && !this.store.hasOutstandingRequest(params.context.requestId)) return false;
         void this.completeResponseWithAdmission(params).catch(() => {
             logger.infoFile('[Permissions] Request settlement admission failed; response can be retried');
@@ -330,7 +310,6 @@ export class PermissionRequestCoordinator<TResult> {
         context: PermissionRequestCoordinatorContext;
         completion: PermissionRequestCoordinatorCompletion<TResult>;
         onAdmitted?: () => void;
-        observedCompletion?: true;
         requireAck?: boolean;
     }>): Promise<boolean> {
         const { context, completion } = params;
@@ -339,15 +318,13 @@ export class PermissionRequestCoordinator<TResult> {
         const isLifecycleCancellation = completion.completedRequest.status === 'canceled' && params.requireAck !== true;
         if (entry && isLifecycleCancellation) this.invalidatedDecisionRequestIds.add(context.requestId);
         if (entry && this.isInvalidatedDecision(context.requestId, params.completion.completedRequest.status)) return false;
-        if (entry?.completionInProgress && params.observedCompletion !== true && !isLifecycleCancellation) return false;
+        if (entry?.completionInProgress && !isLifecycleCancellation) return false;
         if (!entry && !this.store.hasOutstandingRequest(context.requestId)) return false;
         if (entry) entry.completionInProgress = true;
         try {
             await this.store.completeRequest(entry
-                ? { ...this.buildEntryCompletion(entry, completion), requireAck: params.requireAck,
-                    observedCompletion: params.observedCompletion }
+                ? { ...this.buildEntryCompletion(entry, completion), requireAck: params.requireAck }
                 : { requestId: context.requestId, ...completion.completedRequest, requireAck: params.requireAck,
-                    observedCompletion: params.observedCompletion,
                     fallback: { toolName: context.toolName, toolInput: context.toolInput,
                         createdAt: context.createdAt, kind: context.kind, source: context.source },
                 });

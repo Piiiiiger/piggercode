@@ -1,54 +1,43 @@
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  readCodexSharedControlEndpoint,
-  removeCodexSharedControlEndpoint,
-  writeCodexSharedControlEndpoint,
-} from './codexSharedControlEndpoint';
+import { withTempDir } from '@/testkit/fs/tempDir';
+
+import { readCodexSharedControlEndpoint } from './codexSharedControlEndpoint';
+
+/** The file a Codex chat of an older version (up to 0.3.83) published for `piggercode attach`. */
+async function writeOlderCodexChatEndpointFile(happyHomeDir: string, sessionId: string, content: unknown): Promise<void> {
+  const directory = join(happyHomeDir, 'codex', 'shared-control', 'sessions');
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, `${encodeURIComponent(sessionId)}.json`), JSON.stringify(content));
+}
 
 describe('codexSharedControlEndpoint', () => {
-  it('publishes the private endpoint for the matching PiggerCode session', async () => {
-    const happyHomeDir = await mkdtemp(join(tmpdir(), 'happier-codex-shared-endpoint-'));
+  it('reads the endpoint an older chat published for this session', async () => {
+    await withTempDir('happier-codex-shared-endpoint-', async (happyHomeDir) => {
+      const sessionId = 'session/with-special-characters';
+      const endpoint = {
+        version: 1,
+        sessionId,
+        endpoint: 'unix:///tmp/happier-codex/private/app-server.sock',
+        updatedAt: 1,
+      };
+      await writeOlderCodexChatEndpointFile(happyHomeDir, sessionId, endpoint);
 
-    await writeCodexSharedControlEndpoint({
-      happyHomeDir,
-      sessionId: 'session/with-special-characters',
-      endpoint: 'unix:///tmp/happier-codex/private/app-server.sock',
-    });
-
-    await expect(readCodexSharedControlEndpoint({
-      happyHomeDir,
-      sessionId: 'session/with-special-characters',
-    })).resolves.toMatchObject({
-      version: 1,
-      sessionId: 'session/with-special-characters',
-      endpoint: 'unix:///tmp/happier-codex/private/app-server.sock',
+      await expect(readCodexSharedControlEndpoint({ happyHomeDir, sessionId })).resolves.toEqual(endpoint);
     });
   });
 
-  it('does not let stale cleanup remove a replacement endpoint', async () => {
-    const happyHomeDir = await mkdtemp(join(tmpdir(), 'happier-codex-shared-endpoint-'));
-    const sessionId = 'session-1';
-    await writeCodexSharedControlEndpoint({ happyHomeDir, sessionId, endpoint: 'unix:///tmp/old.sock' });
-    await writeCodexSharedControlEndpoint({ happyHomeDir, sessionId, endpoint: 'unix:///tmp/new.sock' });
+  it('takes no endpoint from a missing file or from the file of another session', async () => {
+    await withTempDir('happier-codex-shared-endpoint-', async (happyHomeDir) => {
+      await writeOlderCodexChatEndpointFile(happyHomeDir, 'session-1', {
+        version: 1, sessionId: 'session-2', endpoint: 'unix:///tmp/other.sock', updatedAt: 1,
+      });
 
-    await expect(removeCodexSharedControlEndpoint({
-      happyHomeDir,
-      sessionId,
-      expectedEndpoint: 'unix:///tmp/old.sock',
-    })).resolves.toBe(false);
-    await expect(readCodexSharedControlEndpoint({ happyHomeDir, sessionId })).resolves.toMatchObject({
-      endpoint: 'unix:///tmp/new.sock',
+      await expect(readCodexSharedControlEndpoint({ happyHomeDir, sessionId: 'session-1' })).resolves.toBeNull();
+      await expect(readCodexSharedControlEndpoint({ happyHomeDir, sessionId: 'session-3' })).resolves.toBeNull();
     });
-    await expect(removeCodexSharedControlEndpoint({
-      happyHomeDir,
-      sessionId,
-      expectedEndpoint: 'unix:///tmp/new.sock',
-    })).resolves.toBe(true);
-    await expect(readCodexSharedControlEndpoint({ happyHomeDir, sessionId })).resolves.toBeNull();
   });
 });

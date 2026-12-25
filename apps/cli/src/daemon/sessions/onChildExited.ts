@@ -127,7 +127,6 @@ export function createOnChildExited(params: Readonly<{
         ...tracked,
         pid: runnerPid,
         sessionRunnerPid: undefined,
-        childProcess: undefined,
       };
       pidToTrackedSession.set(runnerPid, promoted);
       tracked.startupCustody?.promotePid?.(runnerPid);

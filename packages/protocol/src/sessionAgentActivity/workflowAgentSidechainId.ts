@@ -4,7 +4,7 @@ import { encodeAgentActivityIdComponent } from './agentActivityEntryId.js';
  * The one owner of the sidechain id a WORKFLOW agent's imported transcript is filed under.
  *
  * A plain `Task` subagent needs no builder: its sidechain id IS its tool-use id, because
- * `sdkToLogConverter` writes `sidechainId: toolUseId` and one `Task` call owns exactly one
+ * its rows are filed under `sidechainId: toolUseId` and one `Task` call owns exactly one
  * transcript. A workflow breaks that one-to-one relationship — a run has ONE `Workflow` tool call
  * and MANY `agent-<agentId>.jsonl` sidecars — so reusing the tool-use id would file every agent's
  * records under one sidechain and render them as a single interleaved transcript. Nothing would

@@ -5,26 +5,10 @@ import { resolveSessionRunnerEntrypointIdentityFromProcessCommand } from './reso
 
 const SNAPSHOT_COMPARABLE_ID_PREFIX = 'snapshot:';
 
-/**
- * The subset of a tracked session this resolver reads. Prefer the untruncated spawn argv the daemon
- * launched the runner with; fall back to the observed (possibly ps-truncated) process command.
- */
+/** The subset of a tracked session this resolver reads: the observed process command. */
 export type LiveRunnerSnapshotSource = Readonly<{
   processCommand?: string;
-  childProcess?: { spawnargs?: readonly (string | undefined)[] } | undefined;
 }>;
-
-function resolveTrackedSessionCommand(source: LiveRunnerSnapshotSource): string | null {
-  const spawnargs = source.childProcess?.spawnargs;
-  if (Array.isArray(spawnargs)) {
-    const joined = spawnargs
-      .filter((arg): arg is string => typeof arg === 'string' && arg.trim().length > 0)
-      .join(' ');
-    if (joined.trim().length > 0) return joined;
-  }
-  const command = typeof source.processCommand === 'string' ? source.processCommand.trim() : '';
-  return command.length > 0 ? command : null;
-}
 
 /**
  * Enumerate the pinned-snapshot fingerprints referenced by LIVE session runners so the daemon spawn
@@ -41,7 +25,7 @@ export function resolveLiveRunnerSnapshotFingerprints(
   try {
     const fingerprints = new Set<string>();
     for (const tracked of trackedSessions) {
-      const command = resolveTrackedSessionCommand(tracked);
+      const command = tracked.processCommand?.trim();
       // A tracked runner is authoritative liveness data. Without an entrypoint command we cannot
       // rule out a snapshot-backed adopted runner, so pruning must fail closed rather than silently
       // treat its snapshot as dead.

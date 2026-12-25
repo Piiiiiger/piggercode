@@ -69,7 +69,7 @@ describe('MiniMax profile Agent SDK HTTP transport', () => {
       if (!profile) throw new Error(`Missing built-in profile ${profileId}`);
       const overlay = await buildProfileEnvOverlay({ profile, agentId: 'claude', processEnv: baseEnv,
         accountSettings: {}, credentials: { token: 'fixture-account', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(7) } },
-        promptSecretFn: null, startedBy: 'terminal' });
+        promptSecretFn: null });
       const env = buildClaudeSubprocessEnv({ baseEnv, envOverlay: overlay.envOverlayExpanded });
       const controller = new AbortController();
       timeout = setTimeout(() => controller.abort(), 45_000);

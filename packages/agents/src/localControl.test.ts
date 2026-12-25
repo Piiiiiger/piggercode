@@ -36,4 +36,20 @@ describe('agent local control capability', () => {
     });
   });
 
+  it.each([
+    ['its backend mode', { codexBackendMode: 'appServer' }],
+    ['its runtime descriptor', {
+      codexRuntimeDescriptorV1: { v: 1, provider: 'codex', backendMode: 'appServer', vendorSessionId: 'thread-1' },
+    }],
+  ])('attaches to the terminal of a Codex session that was an app-server chat and still records %s', (_what, recorded) => {
+    expect(getAgentLocalControlCapabilityForSession({
+      agentId: 'codex',
+      metadata: { ...recorded, nativeTerminal: true },
+    })).toEqual({
+      supported: true,
+      topology: 'exclusive',
+      attachStrategy: 'tmux',
+    });
+  });
+
 });

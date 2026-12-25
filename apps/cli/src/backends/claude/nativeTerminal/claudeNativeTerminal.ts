@@ -7,7 +7,7 @@ import type { TerminalControlCapture } from '@piggercode/agents';
 import type { TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
 import { applyProviderSessionInfoUpdate } from '@/agent/acp/runtime/providerSessionInfoState';
-import { resolveClaudeReportedEffortLevels } from '@/backends/claude/models/claudeModelEffortLevelsTracker';
+import { resolveClaudeReportedEffortLevels } from '@/backends/claude/models/resolveClaudeReportedEffortLevels';
 import { resolveClaudeHelpProbeTimeoutMs } from '@/backends/claude/sessionControls/probeClaudeInstalledRuntimeCapabilities';
 import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { prepareClaudeSubprocessEnv } from '@/backends/claude/spawn/buildClaudeSubprocessEnv';
@@ -275,12 +275,11 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
 };
 
 /**
- * The effort tiers the Anthropic Models API reports for the model a terminal runs, looked up as chat
- * sessions do (`resolveClaudeReportedEffortLevels`) but with the environment `claude` itself gets, so
- * the lookup uses its account. A model PiggerCode does not list then starts at its chosen thinking
- * level, with Ultracode when chosen. Its tiers are empty, and it starts without either as before,
- * when the account turned model lookups off (no request is made) or the lookup cannot place it
- * (the catalog logs a failed fetch). Null for a listed model or no model.
+ * The effort tiers the Anthropic Models API reports for the model a terminal runs, looked up with the
+ * environment `claude` itself gets, so the lookup uses its account. A model PiggerCode does not list
+ * then starts at its chosen thinking level, with Ultracode when chosen. Its tiers are empty, and it
+ * starts without either, when the account turned model lookups off (no request is made) or the lookup
+ * cannot place it (the catalog logs a failed fetch). Null for a listed model or no model.
  */
 export async function resolveClaudeNativeTerminalReportedEffortLevels(params: Readonly<{
   modelId: string | null;
@@ -299,7 +298,7 @@ export async function resolveClaudeNativeTerminalReportedEffortLevels(params: Re
 }
 
 /**
- * Claude Code's environment in a terminal: the user's own, plus what chat sessions get for the folder
+ * Claude Code's environment in a terminal: the user's own, plus what the folder needs
  * (`resolveClaudeSessionEnvOverlay`): in a folder another computer shares here, no `git status` before
  * the first answer, which reads the whole repository over the connection and takes minutes.
  */

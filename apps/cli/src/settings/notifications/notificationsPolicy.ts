@@ -8,15 +8,6 @@ function resolveNotifications(settings: AccountSettings | null | undefined): Acc
   return settings?.notificationsSettingsV1 ?? DEFAULT_NOTIFICATIONS_SETTINGS_V1;
 }
 
-export function shouldSendReadyPushNotification(settings?: AccountSettings | null): boolean {
-  const channels = resolveNotificationChannelsV1FromAccountSettings(settings);
-  if (channels.length > 0) {
-    return channels.some((channel) => channel.enabled === true && channel.topics.ready === true);
-  }
-  const notifications = resolveNotifications(settings);
-  return notifications.pushEnabled !== false && notifications.ready !== false;
-}
-
 export function shouldSendPermissionRequestPushNotification(settings?: AccountSettings | null): boolean {
   const channels = resolveNotificationChannelsV1FromAccountSettings(settings);
   if (channels.length > 0) {

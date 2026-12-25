@@ -13,7 +13,6 @@ import {
   type NativeTerminalAuditLaunchWiring,
 } from '@/agent/auditDiscussion/createNativeTerminalAuditHost';
 import { createSessionMetadata, type BackendFlavor } from '@/agent/runtime/createSessionMetadata';
-import { createStartupMetadataOverrides } from '@/agent/runtime/createStartupMetadataOverrides';
 import { initializeBackendApiContext } from '@/agent/runtime/initializeBackendApiContext';
 import { initializeBackendRunSession } from '@/agent/runtime/initializeBackendRunSession';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
@@ -80,7 +79,6 @@ export type NativeTerminalProvider = Readonly<{
 export type RunNativeTerminalOptions = Readonly<{
   provider: NativeTerminalProvider;
   credentials: Credentials;
-  startedBy: 'daemon' | 'terminal';
   existingSessionId?: string;
   resumeId?: string;
   /** The session-control flags the daemon passed (`--permission-mode`, `--agent-mode`, `--model`). */
@@ -94,8 +92,7 @@ export type RunNativeTerminalOptions = Readonly<{
  * (so the app lists, shows and stops it) and follows the conversation's id and title.
  */
 export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise<void> {
-  // The daemon hands over the text typed in the new-session screen. A terminal types it into the
-  // CLI, so take it before the session bootstrap would queue it as a chat message nobody reads.
+  // The daemon hands over the text typed in the new-session screen; the CLI gets it as its first prompt.
   const firstPrompt = takeNativeTerminalFirstPrompt(process.env);
   const directory = process.cwd();
   const { api, machineId } = await initializeBackendApiContext({
@@ -106,7 +103,6 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
     flavor: opts.provider.flavor,
     machineId,
     directory,
-    startedBy: opts.startedBy,
     terminalRuntime: opts.terminalRuntime,
   });
   const accountSettings = accountSettingsReader(opts.credentials, opts.provider.logPrefix);
@@ -141,14 +137,13 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
         : {}),
       getAccountSettings: () => accountSettings.read()?.settings ?? null,
     });
-    const { session } = await initializeBackendRunSession({
+    const session = await initializeBackendRunSession({
       api,
       sessionTag: randomUUID(),
       metadata: { ...metadata, ...launch.metadata, nativeTerminal: true },
       state,
       ...(opts.existingSessionId ? { existingSessionId: opts.existingSessionId } : {}),
-      uiLogPrefix: opts.provider.logPrefix,
-      startupMetadataOverrides: createStartupMetadataOverrides({}),
+      logPrefix: opts.provider.logPrefix,
       // A chat session reopened as a terminal: its chat runtime record no longer describes it, and
       // it would name the conversation to resume ahead of the one the terminal writes.
       metadataKeysToUnsetOnAttach: ['agentRuntimeDescriptorV1'],

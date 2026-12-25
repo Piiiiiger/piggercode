@@ -213,59 +213,33 @@ describe('sessionRegistry', () => {
     expect((await listSessionMarkers())[0]?.activeTurnId).toBeUndefined();
   });
 
-  it('publishes terminal host death into the existing session marker state file', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-07-09T18:00:00.000Z'));
-    const {
-      clearSessionMarkerTerminalHostHealth,
-      listSessionMarkers,
-      publishSessionMarkerTerminalHostHealth,
-      writeSessionMarker,
-    } = await import('./sessionRegistry');
-
-    await writeSessionMarker({
-      pid: 67178,
-      happySessionId: 'sess-host-dead',
-      startedBy: 'daemon',
-      cwd: '/workspace',
-    });
-
-    await expect(publishSessionMarkerTerminalHostHealth({
-      pid: 67178,
-      health: {
-        status: 'host_dead',
-        sessionId: 'sess-host-dead',
-        runnerPid: 67178,
-        hostKind: 'zellij',
-        zellijSessionName: 'happier-claude-unified-67178-1783572630999',
-        observedAt: 1783616376567,
-        reason: 'pane_dead',
-      },
-    })).resolves.toBe(true);
-
-    expect(await listSessionMarkers()).toEqual([
-      expect.objectContaining({
-        pid: 67178,
-        happySessionId: 'sess-host-dead',
-        terminalHostHealth: {
-          status: 'host_dead',
-          sessionId: 'sess-host-dead',
-          runnerPid: 67178,
-          hostKind: 'zellij',
-          zellijSessionName: 'happier-claude-unified-67178-1783572630999',
-          observedAt: 1783616376567,
-          reason: 'pane_dead',
-        },
-      }),
-    ]);
-
-    await expect(clearSessionMarkerTerminalHostHealth({
-      pid: 67178,
+  it('keeps the host death an older chat runner reported in its marker', async () => {
+    const { configuration } = await import('@/configuration');
+    const { listSessionMarkers, writeSessionMarker } = await import('./sessionRegistry');
+    const marker = { pid: 67178, happySessionId: 'sess-host-dead', startedBy: 'daemon', cwd: '/workspace' } as const;
+    const terminalHostHealth = {
+      status: 'host_dead',
       sessionId: 'sess-host-dead',
-    })).resolves.toBe(true);
+      runnerPid: 67178,
+      hostKind: 'zellij',
+      zellijSessionName: 'happier-claude-unified-67178-1783572630999',
+      observedAt: 1783616376567,
+      reason: 'pane_dead',
+    };
+    const dir = join(configuration.happyHomeDir, 'tmp', 'daemon-sessions');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'pid-67178.json'), JSON.stringify({
+      ...marker, terminalHostHealth, happyHomeDir: configuration.happyHomeDir, createdAt: 1, updatedAt: 1,
+    }), 'utf-8');
+
+    await writeSessionMarker(marker);
     expect(await listSessionMarkers()).toEqual([
-      expect.not.objectContaining({ terminalHostHealth: expect.anything() }),
+      expect.objectContaining({ happySessionId: 'sess-host-dead', terminalHostHealth }),
     ]);
+
+    // The next session of that process id starts without it.
+    await writeSessionMarker({ ...marker, happySessionId: 'sess-next' });
+    expect((await listSessionMarkers())[0]?.terminalHostHealth).toBeUndefined();
   });
 
   it('should ignore markers with wrong happyHomeDir and tolerate invalid JSON', async () => {

@@ -341,7 +341,7 @@ export async function fetchMessagesSince(params: {
   });
 }
 
-export type SessionV2 = {
+type SessionV2 = {
   id: string;
   seq: number;
   metadata: string;

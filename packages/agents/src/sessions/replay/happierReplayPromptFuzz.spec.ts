@@ -50,10 +50,10 @@ import {
  *
  * **One shape is deliberately NOT generated**: a window in which the pointer's
  * own Session appears on BOTH sides of another Session's rows, with the later
- * own row carrying the SMALLER seq. No producer can build it. The only owner
- * that concatenates Sessions,
- * `apps/cli/src/session/replay/hydrateReplayDialogFromForkChain.ts`, tags every
- * row with its segment's Session and then sorts the whole chain by `createdAt`;
+ * own row carrying the SMALLER seq. No producer ever built it. The only owner
+ * that concatenated Sessions, the fork-chain reader of CLI versions up to
+ * 0.3.83, tagged every row with its segment's Session and then sorted the whole
+ * chain by `createdAt`;
  * a Session's own rows are appended as one contiguous block whose seqs ascend
  * with their timestamps, so no foreign row can sort between two of them and
  * leave the later one lower-numbered. Every other producer emits one Session and

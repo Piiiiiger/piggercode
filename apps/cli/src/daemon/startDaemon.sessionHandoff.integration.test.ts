@@ -43,7 +43,6 @@ const harness = vi.hoisted(() => {
         onAccountSettingsVersionHint: vi.fn(() => () => {}),
         onConnectedServicesProjectionChange: vi.fn(() => () => {}),
         onConnectionStateChange: vi.fn(() => () => {}),
-        onPendingSessionActivationHint: vi.fn(() => () => {}),
         connect: vi.fn((params?: { onConnect?: () => void | Promise<void> }) => {
             void params?.onConnect?.();
             setTimeout(() => requestShutdownRef?.('happier-cli'), 0);
@@ -154,7 +153,6 @@ vi.mock('@/utils/spawnHappyCLI', () => ({
     buildHappyCliSubprocessInvocation: vi.fn(),
     buildHappyCliSubprocessLaunchSpec: vi.fn<BuildHappyCliSubprocessLaunchSpec>(),
     pruneHappyCliRunnerSnapshots: vi.fn(),
-    spawnHappyCLI: vi.fn(),
 }));
 
 vi.mock('@/backends/catalog', async () => {
@@ -177,7 +175,6 @@ vi.mock('@/backends/catalog', async () => {
         providerId,
         serviceIds: [],
         spawnPreflightOauthRefresh: { mode: 'expiry_window' as const },
-        refreshedCredentialApplication: { mode: 'no_restart_required' as const },
         predictiveSoftSwitch: { mode: 'unsupported' as const, liveSessionRequirement: { kind: 'none' as const } },
         sameAccountFanoutStrategy: 'none' as const,
         generationApplicationScope: 'unsupported' as const,
@@ -241,10 +238,6 @@ vi.mock('./sessions/onChildExited', () => ({
     createOnChildExited: vi.fn(() => vi.fn()),
 }));
 
-vi.mock('./sessions/visibleConsoleSpawnWaiter', () => ({
-    waitForVisibleConsoleSessionWebhook: vi.fn(async () => null),
-}));
-
 vi.mock('./sessions/stopSession', () => ({
     createStopSession: vi.fn(() => vi.fn(async () => ({ status: 'stopped' as const }))),
 }));
@@ -268,10 +261,6 @@ vi.mock('@/integrations/tmux', () => ({
     isTmuxAvailable: vi.fn(() => false),
 }));
 
-vi.mock('@/terminal/runtime/terminalConfig', () => ({
-    resolveTerminalRequestFromSpawnOptions: vi.fn(() => null),
-}));
-
 vi.mock('@/terminal/runtime/envVarSanitization', () => ({
     validateEnvVarRecordStrict: vi.fn(() => ({ ok: true, env: {} })),
 }));
@@ -283,29 +272,6 @@ vi.mock('./machine/metadata', () => ({
 
 vi.mock('./lifecycle/shutdown', () => ({
     createDaemonShutdownController: harness.createDaemonShutdownController,
-}));
-
-vi.mock('./platform/tmux/spawnConfig', () => ({
-    buildTmuxSpawnConfig: vi.fn(),
-    buildTmuxWindowEnv: vi.fn(),
-}));
-
-vi.mock('./platform/windows/windowsSessionConsoleMode', () => ({
-    resolveWindowsRemoteSessionConsoleMode: vi.fn(),
-}));
-
-vi.mock('./platform/windows/spawnHappyCliVisibleConsole', () => ({
-    startHappySessionInVisibleWindowsConsole: vi.fn(),
-}));
-
-vi.mock('./platform/windows/spawnHappyCliWindowsTerminal', () => ({
-    startHappySessionInWindowsTerminal: vi.fn(),
-}));
-
-vi.mock('./platform/windows/windowsHostedSessionRuntime', () => ({
-    buildWindowsHostedTerminalArgs: vi.fn(),
-    buildWindowsHostedTerminalAttachment: vi.fn(),
-    buildWindowsTerminalWindowIdentity: vi.fn(),
 }));
 
 vi.mock('./sessionSpawnArgs', () => ({
@@ -356,10 +322,6 @@ vi.mock('./connectedServices/shouldResolveConnectedServiceAuthForSpawn', () => (
 
 vi.mock('./connectedServices/refresh/ConnectedServiceRefreshCoordinator', () => ({
     ConnectedServiceRefreshCoordinator: vi.fn(),
-}));
-
-vi.mock('./connectedServices/refresh/createConnectedServicesAuthUpdatedRestartHandler', () => ({
-    createConnectedServicesAuthUpdatedRestartHandler: vi.fn(),
 }));
 
 vi.mock('./connectedServices/quotas/ConnectedServiceQuotasCoordinator', () => ({

@@ -86,14 +86,8 @@ describe('buildCliBinaryArtifactPayload Windows rename fallback', () => {
         await writeRepoFile(join(abandonedSnapshotDir, 'index.mjs'), 'export const abandoned = true;\n', older);
         for (const sidecarPath of [
             ['apps', 'cli', 'scripts', 'childProcessOptions.cjs'],
-            ['apps', 'cli', 'scripts', 'claude_launcher_runtime.cjs'],
             ['apps', 'cli', 'scripts', 'native_process_exit.cjs'],
-            ['apps', 'cli', 'scripts', 'claude_local_launcher.cjs'],
-            ['apps', 'cli', 'scripts', 'claude_remote_launcher.cjs'],
-            ['apps', 'cli', 'scripts', 'session_hook_forwarder.cjs'],
-            ['apps', 'cli', 'scripts', 'permission_hook_forwarder.cjs'],
             ['apps', 'cli', 'scripts', 'ripgrep_launcher.cjs'],
-            ['apps', 'cli', 'scripts', 'statusline_forwarder.cjs'],
             ['apps', 'cli', 'scripts', 'terminal_launch_spec_runner.cjs'],
             ['apps', 'cli', 'scripts', 'process_tree.cjs'],
             ['apps', 'cli', 'scripts', 'node_pty_relay.cjs'],

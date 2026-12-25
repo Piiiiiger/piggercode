@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const { callMachineRpc } = vi.hoisted(() => ({ callMachineRpc: vi.fn() }));
 vi.mock('@/session/transport/rpc/machineRpc', () => ({ callMachineRpc }));
+// The service of this computer is the session's machine and runs this very version.
+vi.mock('@/daemon/controlClient', () => ({
+  isDaemonRunningCurrentlyInstalledHappyVersion: async () => true,
+  inspectDaemonRunningStateAndCleanupStaleState: async () => ({ status: 'not-running' }),
+}));
 
 import type { RawSessionRecord } from '@/session/transport/http/sessionsHttp';
 import { requestInactiveSessionResume } from './requestInactiveSessionResume';
@@ -61,9 +66,10 @@ describe('requestInactiveSessionResume', () => {
           provenance: 'user_request',
           requestId: 'local-1',
         },
+        nativeTerminal: true,
+        spawnNonce: 'inactive-session.resume:session-1:local-1',
       }),
     }));
-    expect(callMachineRpc.mock.calls[0]?.[0]?.request).not.toHaveProperty('spawnNonce');
   });
 
   it('uses the session-webhook lifecycle budget for the effectful spawn acknowledgement', async () => {
@@ -138,12 +144,12 @@ describe('requestInactiveSessionResume', () => {
     vi.stubEnv('PIGGERCODE_SPAWN_SESSION_ID_RESOLVE_POLL_INTERVAL_MS', '25');
     vi.stubEnv('PIGGERCODE_SPAWN_SESSION_ID_RESOLVE_NOT_FOUND_GRACE_MS', '5000');
     const startedAt = Date.now();
-    callMachineRpc.mockImplementation(async (params: Readonly<{ method: string }>) => {
+    callMachineRpc.mockImplementation(async (params: Readonly<{ method: string; request: { spawnNonce: string } }>) => {
       if (params.method === 'spawn-happy-session') {
         return {
           type: 'success',
           sessionId: 'session-1',
-          sessionIdStatus: 'available',
+          spawnNonce: params.request.spawnNonce,
         };
       }
       if (params.method === 'daemon.spawnSession.resolve') {
@@ -165,7 +171,6 @@ describe('requestInactiveSessionResume', () => {
         path: '/repo',
         claudeSessionId: 'provider-session-1',
       },
-      waitForReady: true,
     } as const;
 
     const result = requestInactiveSessionResume(input).then((value) => {
@@ -186,6 +191,29 @@ describe('requestInactiveSessionResume', () => {
         .filter(([params]) => params.method === 'daemon.spawnSession.resolve')
         .every(([params]) => params.request?.spawnNonce === submittedNonce),
     ).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>, unknown[]]>([
+    ['the start already under way that it joined', { spawnNonce: 'start-of-somebody-else' }, [{ spawnNonce: 'start-of-somebody-else' }]],
+    ['nothing when the session is running', {}, []],
+  ])('waits for %s', async (_what, answer, awaited) => {
+    callMachineRpc.mockImplementation(async (params: Readonly<{ method: string }>) => (
+      params.method === 'spawn-happy-session'
+        ? { type: 'success', sessionId: 'session-1', ...answer }
+        : { status: 'success', sessionId: 'session-1' }
+    ));
+
+    await expect(requestInactiveSessionResume({
+      credentials,
+      sessionId: 'session-1',
+      localId: 'local-1',
+      rawSession: rawSession(),
+      metadata: { agentId: 'claude', machineId: 'machine-session', path: '/repo', claudeSessionId: 'provider-session-1' },
+    })).resolves.toEqual({ ok: true });
+
+    expect(callMachineRpc.mock.calls
+      .filter(([params]) => params.method === 'daemon.spawnSession.resolve')
+      .map(([params]) => params.request)).toEqual(awaited);
   });
 
   it('fails closed on conflicting machine identity without falling back to another machine', async () => {

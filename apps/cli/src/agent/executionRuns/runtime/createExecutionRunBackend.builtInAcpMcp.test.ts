@@ -31,7 +31,7 @@ describe('createExecutionRunBackend built-in ACP MCP context', () => {
 
   it('provides the canonical PiggerCode MCP servers to a built-in backend with one resolution', async () => {
     const mcpServers = {
-      happier: { command: 'piggercode-mcp', args: ['bridge'] },
+      tools: { command: 'example-mcp-server', args: ['serve'] },
     } satisfies Record<string, McpServerConfig>;
     const captured: { first?: Readonly<Record<string, McpServerConfig>>; second?: Readonly<Record<string, McpServerConfig>> } = {};
 

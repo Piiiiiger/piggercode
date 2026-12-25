@@ -154,11 +154,6 @@ describe('AGENTS', () => {
     }
   });
 
-  it('forces remote starting mode for claude headless tmux sessions', async () => {
-    const transform = await requireCatalogEntry('claude').getHeadlessTmuxArgvTransform!();
-    expect(transform(['--foo'])).toEqual(['--foo', '--happy-starting-mode', 'remote']);
-  });
-
   it('exposes a preflight session-controls probe adapter for claude so model-scoped options can be surfaced without ACP', async () => {
     const entry = requireCatalogEntry('claude');
     expect(entry.needsAccountSettingsForProbes).toBe(true);
@@ -168,10 +163,6 @@ describe('AGENTS', () => {
       modelProbeCachePolicy: 'provider-owned',
       probeModelsRaw: expect.any(Function),
     });
-  });
-
-  it('does not define a headless tmux argv transform for codex', () => {
-    expect(requireCatalogEntry('codex').getHeadlessTmuxArgvTransform).toBeUndefined();
   });
 
   it('loads direct-session provider ops through backend catalog hooks', async () => {
@@ -221,17 +212,10 @@ describe('AGENTS', () => {
       generationApplicationScope: 'shared_group_auth_surface',
       sharedGenerationApplicationServiceIds: ['claude-subscription'],
       spawnPreflightOauthRefresh: { mode: 'expiry_window' },
-      refreshedCredentialApplication: {
-        mode: 'restart_required',
-        noRestartRequiredServiceIds: ['claude-subscription'],
-      },
     });
     await expect(resolveDescriptor('codex')).resolves.toMatchObject({
       providerId: 'codex',
       generationApplicationScope: 'per_session_runtime',
-      refreshedCredentialApplication: {
-        mode: 'hot_apply',
-      },
       runtimeAuthApply: {
         directLiveHotAuth: {
           supportsInTurnApply: true,

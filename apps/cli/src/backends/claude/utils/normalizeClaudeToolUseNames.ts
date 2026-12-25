@@ -1,5 +1,4 @@
 import type { RawJSONLines } from '@/backends/claude/types';
-import type { SDKMessage } from '@/backends/claude/sdk';
 
 export function normalizeClaudeToolNameToCanonicalToolNameV2(rawName: string): string {
   const name = String(rawName ?? '');
@@ -44,14 +43,4 @@ export function normalizeClaudeToolUseNamesInRawJsonLines(message: RawJSONLines)
   const normalized = normalizeToolUseNamesInContent(content);
   if (normalized === content) return message;
   return { ...msg, message: { ...msg.message, content: normalized } };
-}
-
-export function normalizeClaudeToolUseNamesInSdkMessage(message: SDKMessage): SDKMessage {
-  if (!message || typeof message !== 'object') return message;
-  const m: any = message as any;
-  if (m.type !== 'assistant' && m.type !== 'user') return message;
-  const content = m?.message?.content;
-  const normalized = normalizeToolUseNamesInContent(content);
-  if (normalized === content) return message;
-  return { ...m, message: { ...m.message, content: normalized } };
 }

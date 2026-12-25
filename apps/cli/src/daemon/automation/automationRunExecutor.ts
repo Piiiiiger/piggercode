@@ -1,13 +1,14 @@
-import type {
-  SpawnSessionErrorCode,
-  SpawnSessionOptions,
-  SpawnSessionResult,
+import { settleSpawnSessionNonce, type SpawnSessionNonceResolution } from '@piggercode/protocol';
+
+import {
+  SPAWN_SESSION_ERROR_CODES,
+  type SpawnSessionErrorCode,
+  type SpawnSessionOptions,
+  type SpawnSessionResult,
 } from '@/rpc/handlers/registerSessionHandlers';
 
 import { startAutomationLeaseHeartbeat } from './automationLeaseHeartbeat';
-import { enqueueAutomationPrompt } from './automationPendingQueueClient';
-import { runAutomationAgainstExistingSession } from './automationRunExistingSession';
-import { runAutomationAsNewSession } from './automationRunNewSession';
+import { runAutomationSpawn } from './automationRunSpawn';
 import { parseAutomationTemplateExecution, type AutomationTemplateEncryption } from './automationTemplateExecution';
 import { logAutomationWarn } from './automationTelemetry';
 import type { AutomationClaimRunResponse } from './automationTypes';
@@ -16,6 +17,8 @@ export type ClaimableRunPayload = Readonly<{
   run: NonNullable<AutomationClaimRunResponse['run']>;
   automation: NonNullable<AutomationClaimRunResponse['automation']>;
 }>;
+
+const START_OUTCOME_POLL_INTERVAL_MS = 250;
 
 const EXISTING_SESSION_MACHINE_UNAVAILABLE_ERROR_CODES = new Set<SpawnSessionErrorCode>([
   'CHILD_EXITED_BEFORE_WEBHOOK',
@@ -44,8 +47,40 @@ function normalizeRunFailure(params: {
   };
 }
 
+/**
+ * How the start behind an accepted answer ended. The daemon answers as soon as it has launched the
+ * terminal; the start can still fail after that, and its first message with it.
+ *
+ * It waits for the start named in the answer, which may be one somebody else asked for. An answer that
+ * names none says the session was already running.
+ */
+async function awaitStartOutcome(
+  accepted: SpawnSessionResult,
+  resolveSpawnSessionByNonce: (spawnNonce: string) => Promise<SpawnSessionNonceResolution>,
+): Promise<SpawnSessionResult> {
+  if (accepted.type !== 'success' || !accepted.spawnNonce) return accepted;
+  const outcome = await settleSpawnSessionNonce({
+    spawnNonce: accepted.spawnNonce,
+    resolve: resolveSpawnSessionByNonce,
+    // The daemon's own start limit ends every start. A shorter one here would report a slow start as
+    // failed while it goes on and delivers the prompt.
+    timeoutMs: null,
+    // Asked inside the daemon itself: a start it does not know is gone, not late.
+    notFoundGraceMs: 0,
+    pollIntervalMs: START_OUTCOME_POLL_INTERVAL_MS,
+  });
+  if (outcome.status === 'success') return { type: 'success', sessionId: outcome.sessionId };
+  if (outcome.status === 'error') {
+    return { type: 'error', errorCode: outcome.errorCode, errorMessage: outcome.errorMessage };
+  }
+  return {
+    type: 'error',
+    errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
+    errorMessage: 'The outcome of the session start is no longer known.',
+  };
+}
+
 export async function executeClaimedRun(params: {
-  token: string;
   machineId: string;
   claimClient: {
     startRun: (params: { runId: string; machineId: string }) => Promise<void>;
@@ -68,16 +103,17 @@ export async function executeClaimedRun(params: {
     }) => Promise<void>;
   };
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
+  resolveSpawnSessionByNonce: (spawnNonce: string) => Promise<SpawnSessionNonceResolution>;
   heartbeatMs: number;
   leaseDurationMs: number;
   encryption?: AutomationTemplateEncryption;
   claimed: ClaimableRunPayload;
 }): Promise<void> {
   const {
-    token,
     machineId,
     claimClient,
     spawnSession,
+    resolveSpawnSessionByNonce,
     heartbeatMs,
     leaseDurationMs,
     encryption,
@@ -129,59 +165,15 @@ export async function executeClaimedRun(params: {
     }
 
     const template = parsedTemplate.value;
-    const existingSessionTemplate = {
-      ...template,
-      existingSessionId: template.existingSessionId!,
-    };
-    const newSessionTemplate = { ...template };
-
-    const spawnResult = template.targetType === 'existing_session'
-      ? await runAutomationAgainstExistingSession({
-        spawnSession,
-        template: existingSessionTemplate,
-      })
-      : await runAutomationAsNewSession({
-        spawnSession,
-        runId: claimed.run.id,
-        ...(typeof template.prompt === 'string' ? { firstInputText: template.prompt } : {}),
-        template: newSessionTemplate,
-      });
+    const accepted = await runAutomationSpawn({
+      spawnSession,
+      runId: claimed.run.id,
+      ...(typeof template.prompt === 'string' ? { firstInputText: template.prompt } : {}),
+      template,
+    });
+    const spawnResult = await awaitStartOutcome(accepted, resolveSpawnSessionByNonce);
 
     if (spawnResult.type === 'success') {
-      if (template.targetType === 'existing_session' && typeof template.prompt === 'string' && template.prompt.trim().length > 0) {
-        const sessionEncryptionMode = template.sessionEncryptionMode === 'plain' ? 'plain' : 'e2ee';
-        const sessionEncryptionKeyBase64 = template.sessionEncryptionKeyBase64?.trim() ?? '';
-        if (sessionEncryptionMode !== 'plain' && !sessionEncryptionKeyBase64) {
-          await claimClient.failRun({
-            runId: claimed.run.id,
-            machineId,
-            errorCode: 'missing_session_encryption_key',
-            errorMessage: 'existing_session automation prompt delivery requires sessionEncryptionKeyBase64',
-          });
-          return;
-        }
-
-        try {
-          await enqueueAutomationPrompt({
-            token,
-            sessionId: template.existingSessionId!,
-            prompt: template.prompt,
-            ...(typeof template.displayText === 'string' ? { displayText: template.displayText } : {}),
-            sessionEncryptionMode,
-            localId: `automation:run:${claimed.run.id}`,
-            ...(sessionEncryptionMode === 'plain' ? {} : { sessionEncryptionKeyBase64 }),
-          });
-        } catch (error) {
-          await claimClient.failRun({
-            runId: claimed.run.id,
-            machineId,
-            errorCode: 'prompt_delivery_failed',
-            errorMessage: error instanceof Error ? error.message : String(error),
-          });
-          return;
-        }
-      }
-
       await claimClient.succeedRun({
         runId: claimed.run.id,
         machineId,

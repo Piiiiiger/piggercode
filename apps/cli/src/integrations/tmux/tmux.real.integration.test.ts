@@ -7,12 +7,17 @@
  * Enable with: `PIGGERCODE_CLI_TMUX_INTEGRATION=1`
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { TmuxUtilities } from './TmuxUtilities';
+
+import type { TerminalHostHandle } from '@/integrations/terminalHost/_types';
+
+import { createTmuxTerminalHostAdapter } from './adapter';
+import { createTmuxTerminalControlPort } from './control';
+import { TmuxUtilities, type TmuxSpawnResult } from './TmuxUtilities';
 
 function isTmuxInstalled(): boolean {
     const result = spawnSync('tmux', ['-V'], { encoding: 'utf8' });
@@ -184,63 +189,22 @@ function removeIsolatedTmuxTempDir(dir: string): void {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 }
 
-describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt-in)', { timeout: 20_000 }, () => {
-    it('delivers once when provider staging and consumption outlast the terminal write budget', async () => {
-        const dir = mkShortTempDir('hp-tmux-delivery-');
-        const socketPath = join(dir, 'tmux.sock');
-        const utils = new TmuxUtilities('happy', undefined, socketPath);
-        const { createTmuxTerminalHostAdapter } = await import('./adapter');
-        const { createClaudePromptSubmitVerificationPolicy } = await import('@/backends/claude/unifiedTerminal/claudePromptSubmitVerification');
-        const adapter = createTmuxTerminalHostAdapter({ tmux: utils, promptSubmitVerification: createClaudePromptSubmitVerificationPolicy() });
-        const fixture = join(dir, 'slow-provider.cjs');
-        const receipt = join(dir, 'receipt.json');
-        const ready = join(dir, 'ready');
-        // The external TUI boundary consumes real bracketed paste and Enter over an isolated
-        // tmux PTY. Its delayed redraw reproduces the observed 20s staging / 10s consumption.
-        writeFileSync(fixture, [
-            "const fs = require('node:fs');",
-            'process.stdin.setRawMode(true); process.stdin.resume();',
-            'process.stdout.write("\\x1b[?2004h");',
-            'let input = "", prompt = "", enters = 0;',
-            'const draw = text => process.stdout.write("\\x1b[2J\\x1b[HClaude Code\\r\\n──────────\\r\\n❯ " + text + "\\r\\n──────────\\r\\n  ⏵⏵ bypass permissions on");',
-            'draw(""); fs.writeFileSync(process.argv[3], "ready");',
-            'process.stdin.on("data", bytes => {',
-            '  input += bytes.toString();',
-            '  const end = input.indexOf("\\x1b[201~");',
-            '  if (end >= 0) {',
-            '    prompt = input.slice(input.indexOf("\\x1b[200~") + 6, end); input = input.slice(end + 6);',
-            '    setTimeout(() => draw(prompt), 20_000);',
-            '  }',
-            '  if (input.includes("\\r")) {',
-            '    enters += input.split("\\r").length - 1; input = "";',
-            '    setTimeout(() => { fs.writeFileSync(process.argv[2], JSON.stringify({prompt, enters})); draw(""); }, 10_000);',
-            '  }',
-            '});',
-        ].join('\n'));
-        const lifetime = new AbortController();
-        try {
-            const handle = await adapter.createOrAttachHost({
-                sessionName: 'slow-provider', workingDirectory: dir,
-                spawnArgv: [process.execPath, fixture, receipt, ready], spawnEnv: {}, isolatedEnv: true,
-            });
-            await waitForFile(ready, 5_000);
-            const input = { text: 'loaded prompt', multiline: false,
-                origin: { kind: 'ui_pending' as const, nonce: 'slow-delivery' },
-                scheduling: { timeoutMs: 15_000 }, signal: lifetime.signal };
-            const result = await adapter.injectUserPrompt(handle, input);
-            expect(result).toMatchObject({ status: 'injected' });
-            expect(JSON.parse(readFileSync(receipt, 'utf8'))).toEqual({ prompt: input.text, enters: 1 });
-        } finally {
-            lifetime.abort();
-            killIsolatedTmuxServer(socketPath);
-            removeIsolatedTmuxTempDir(dir);
-        }
-    }, 60_000);
+const IDLE = [process.execPath, '-e', 'setInterval(()=>{},1000)'];
 
+function hostOf(window: TmuxSpawnResult, topology: 'shared' | 'exclusive' = 'shared'): TerminalHostHandle {
+    if (!window.success || !window.sessionName || !window.windowId) throw new Error(`No tmux window: ${window.error}`);
+    return {
+        kind: 'tmux',
+        sessionName: window.sessionName,
+        paneId: window.windowId,
+        attachMetadata: { attachStrategy: 'terminal_host', topology },
+    };
+}
+
+describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt-in)', { timeout: 20_000 }, () => {
     it.each([
-        [true, 'latest', false], [false, 'latest', false],
-        [true, 'smallest', false], [false, 'smallest', true],
-    ] as const)('uses configured detached geometry without borrowing another session client (exclusive=%s, policy=%s, local=%s)', async (requireNewSession, policy, localLatest) => {
+        ['latest', false], ['smallest', true],
+    ] as const)('uses configured detached geometry without borrowing another session client (policy=%s, local=%s)', async (policy, localLatest) => {
         const dir = mkShortTempDir('hp-tmux-size-');
         const socketPath = join(dir, 'tmux.sock');
         const utils = new TmuxUtilities('happy', undefined, socketPath);
@@ -270,18 +234,14 @@ describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt
                 timeoutMs: 5_000, label: 'small isolated client geometry', debug: () => clientOutput,
             });
 
-            const result = await utils.spawnInTmux([process.execPath, '-e', 'setInterval(()=>{},1000)'], {
-                sessionName: 'detached-agent', requireNewSession,
-            });
+            const result = await utils.spawnInTmux(IDLE, { sessionName: 'detached-agent' });
             expect(result.success).toBe(true);
             expect(size(result.windowId ?? 'detached-agent')).toBe('110x32');
             expect(runTmux([...prefix, 'show-options', '-wAv', '-t', result.windowId ?? 'detached-agent', 'window-size']).stdout.trim()).toBe(localLatest ? 'latest' : policy);
             expect(size(smallSession)).toBe('52x10');
             expect(runTmux([...prefix, 'show-options', '-w', '-t', result.windowId ?? 'detached-agent', 'window-size']).stdout.trim()).toBe(localLatest ? 'window-size latest' : '');
             // Shared creation also creates the session's initial placeholder through ensureSessionExists.
-            if (!requireNewSession) {
-                expect(runTmux([...prefix, 'list-windows', '-t', 'detached-agent', '-F', '#{window_width}x#{window_height}']).stdout.trim().split('\n')).toEqual(['110x32', '110x32']);
-            }
+            expect(runTmux([...prefix, 'list-windows', '-t', 'detached-agent', '-F', '#{window_width}x#{window_height}']).stdout.trim().split('\n')).toEqual(['110x32', '110x32']);
             client.stdin?.write(`switch-client -t detached-agent\nselect-window -t ${result.windowId}\nrefresh-client -C 52,10\n`);
             await waitForCondition(() => size(result.windowId ?? 'detached-agent') === '52x10', {
                 timeoutMs: 5_000, label: 'attached client resizing after detached creation', debug: () => clientOutput,
@@ -299,42 +259,23 @@ describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt
         const dir = mkShortTempDir('hp-tmux-recycle-');
         const socketPath = join(dir, 'tmux.sock');
         const utils = new TmuxUtilities('happy', undefined, socketPath);
-        const { createTmuxTerminalHostAdapter } = await import('./adapter');
         const adapter = createTmuxTerminalHostAdapter({ tmux: utils });
-        const options = {
-            workingDirectory: dir,
-            spawnArgv: [process.execPath, '-e', 'setInterval(()=>{},1000)'],
-            spawnEnv: {},
-            isolatedEnv: true,
-        };
         try {
-            const stale = await adapter.createOrAttachHost({ ...options, sessionName: 'retired-owner' });
-            expect((await adapter.evaluateLiveness(stale)).paneAlive).toBe(true);
+            const stale = hostOf(await utils.spawnInTmux(IDLE, { sessionName: 'retired-owner', cwd: dir }));
+            expect(await adapter.evaluateLiveness(stale)).toBe('alive');
             killIsolatedTmuxServer(socketPath);
             await waitForCondition(() => runTmux(['-S', socketPath, 'has-session']).status !== 0, {
                 timeoutMs: 2_000, label: 'isolated tmux server exit',
             });
-            const foreign = await adapter.createOrAttachHost({ ...options, sessionName: 'other-owner' });
+            const foreign = hostOf(await utils.spawnInTmux(IDLE, { sessionName: 'other-owner', cwd: dir }));
             expect(foreign.paneId).toBe(stale.paneId);
 
-            expect(await adapter.evaluateLiveness(stale)).toMatchObject({ paneAlive: false, paneDead: true });
-            await expect(adapter.adoptExistingHost!(stale)).rejects.toThrow();
-            expect(await adapter.injectUserPrompt(stale, {
-                text: 'must-not-reach-other-owner',
-                multiline: false,
-                origin: { kind: 'ui_pending', nonce: 'recycled-window' },
-                scheduling: {},
-            })).toMatchObject({ status: 'failed', reason: 'pane_dead' });
-            await expect(adapter.interruptTurn(stale)).rejects.toThrow();
-            const control = adapter.createControlPort!(stale);
-            expect(control).not.toBeNull();
-            expect(await control!.sendLiteralText('must-not-reach-other-owner')).toMatchObject({ status: 'host_dead' });
-            expect(await control!.captureScreen()).toMatchObject({ status: 'host_dead' });
+            expect(await adapter.evaluateLiveness(stale)).toBe('dead');
             for (const topology of ['exclusive', 'shared'] as const) {
                 await expect(adapter.dispose({
                     ...stale, attachMetadata: { ...stale.attachMetadata, topology },
                 })).rejects.toThrow();
-                expect((await adapter.evaluateLiveness(foreign)).paneAlive).toBe(true);
+                expect(await adapter.evaluateLiveness(foreign)).toBe('alive');
             }
         } finally {
             killIsolatedTmuxServer(socketPath);
@@ -342,22 +283,15 @@ describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt
         }
     });
 
-    it('does not adopt an absent window using another live window in the same session', async () => {
+    it('does not take another live window of the same session for an absent one', async () => {
         const dir = mkShortTempDir('hp-tmux-missing-');
         const socketPath = join(dir, 'tmux.sock');
         const utils = new TmuxUtilities('happy', undefined, socketPath);
-        const { createTmuxTerminalHostAdapter } = await import('./adapter');
         const adapter = createTmuxTerminalHostAdapter({ tmux: utils });
         try {
-            const handle = await adapter.createOrAttachHost({
-                sessionName: 'live-owner', workingDirectory: dir,
-                spawnArgv: [process.execPath, '-e', 'setInterval(()=>{},1000)'],
-                spawnEnv: {}, isolatedEnv: true,
-            });
-            const absent = { ...handle, paneId: 'missing.0' };
-            expect(await adapter.evaluateLiveness(absent)).toMatchObject({ paneAlive: false, paneDead: true });
-            await expect(adapter.adoptExistingHost!(absent)).rejects.toThrow();
-            expect((await adapter.evaluateLiveness(handle)).paneAlive).toBe(true);
+            const host = hostOf(await utils.spawnInTmux(IDLE, { sessionName: 'live-owner', cwd: dir }));
+            expect(await adapter.evaluateLiveness({ ...host, paneId: 'missing.0' })).toBe('dead');
+            expect(await adapter.evaluateLiveness(host)).toBe('alive');
         } finally {
             killIsolatedTmuxServer(socketPath);
             removeIsolatedTmuxTempDir(dir);
@@ -387,34 +321,28 @@ describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt
         }
     });
 
-    it('owns only the optional client window in an existing selected tmux session', async () => {
-        const dir = mkShortTempDir('hp-tmux-presenter-');
+    it('closes only its own window of a shared session, and the whole of a session of its own', async () => {
+        const dir = mkShortTempDir('hp-tmux-dispose-');
         const socketPath = join(dir, 'tmux.sock');
         const utils = new TmuxUtilities('happy', undefined, socketPath);
-        const { createTmuxTerminalHostAdapter } = await import('./adapter');
         const adapter = createTmuxTerminalHostAdapter({ tmux: utils });
-        const sessionName = `presenter-${process.pid}`;
+        const windowsOf = (sessionName: string) => runTmux(['-S', socketPath, 'list-windows', '-t', sessionName, '-F', '#{window_id}']).stdout;
         try {
-            const original = await utils.spawnInTmux([process.execPath, '-e', 'setInterval(()=>{},1000)'], {
-                sessionName, windowName: 'original', cwd: dir,
-            }, {});
-            expect(original.success).toBe(true);
-            const before = await utils.executeTmuxCommand(['list-windows', '-t', sessionName, '-F', '#{window_id}']);
-            const options = { sessionName, label: 'optional-client', topology: 'shared' as const,
-                workingDirectory: dir, spawnArgv: [process.execPath, '-e', 'setInterval(()=>{},1000)'],
-                spawnEnv: {}, isolatedEnv: true };
-            const handle = await adapter.createOrAttachHost(options);
-            expect(handle.attachMetadata.topology).toBe('shared');
-            expect(handle.paneId).not.toBe(original.windowId);
-            await adapter.dispose(handle);
-            const windows = await utils.executeTmuxCommand(['list-windows', '-t', sessionName, '-F', '#{window_id}']);
-            if (!windows || !before) throw new Error('Isolated tmux window listing failed');
-            expect(windows.stdout.trim().split('\n')).toEqual(before.stdout.trim().split('\n'));
+            const other = hostOf(await utils.spawnInTmux(IDLE, { sessionName: 'other-owner', cwd: dir }));
+            const windows = windowsOf('other-owner');
+            const host = hostOf(await utils.spawnInTmux(IDLE, { sessionName: 'other-owner', cwd: dir }));
+            await adapter.dispose(host);
+            expect(windowsOf('other-owner')).toBe(windows);
+
+            await adapter.dispose(hostOf(await utils.spawnInTmux(IDLE, { sessionName: 'own-session', cwd: dir }), 'exclusive'));
+            expect(runTmux(['-S', socketPath, 'has-session', '-t', '=own-session']).status).not.toBe(0);
+            expect(await adapter.evaluateLiveness(other)).toBe('alive');
         } finally {
             killIsolatedTmuxServer(socketPath);
             removeIsolatedTmuxTempDir(dir);
         }
     });
+
     it('spawnInTmux can start many windows concurrently without index-conflict failures', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'happier-cli-tmux-it-'));
         const socketPath = join(dir, 'tmux.sock');
@@ -529,86 +457,27 @@ describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt
         }
     });
 
-    it('captureCursorPosition returns the live pane cursor for a window-id target (regression: display-message operand order)', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'happier-cli-tmux-cursor-it-'));
+    it('reads the screen and the cursor of the window it names, and presses Escape in it', async () => {
+        const dir = mkShortTempDir('hp-tmux-control-');
         const socketPath = join(dir, 'tmux.sock');
         const utils = new TmuxUtilities('happy', undefined, socketPath);
-
         try {
-            const scriptPath = writeDumpScript(dir);
-            const outFile = join(dir, 'out.json');
-            const sessionName = `happy-it-cursor-${process.pid}-${Date.now()}`;
-            const result = await utils.spawnInTmux(
-                [process.execPath, scriptPath, outFile, '5000', 'cursor'],
-                { sessionName, windowName: 'cursor', cwd: dir },
-                {},
-            );
-            expect(result.success).toBe(true);
-
-            const cursor = await utils.captureCursorPosition(result.windowId!);
-            expect(cursor).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+            const host = hostOf(await utils.spawnInTmux([
+                process.execPath, '-e',
+                "process.stdin.setRawMode(true); process.stdin.on('data', (key) => process.stdout.write(` got ${key[0]}`)); process.stdout.write('ready')",
+            ], { sessionName: 'control', cwd: dir }));
+            const port = createTmuxTerminalControlPort({
+                executor: (args) => utils.executeTmuxCommand([...args]), target: `=${host.sessionName}:${host.paneId}`,
+            });
+            const read = async () => {
+                const result = await port.captureScreen({ includeCursor: true });
+                return result.status === 'captured' ? result.capture : null;
+            };
+            await vi.waitFor(async () => expect(await read()).toMatchObject({ text: expect.stringContaining('ready'), cursor: { x: 5, y: 0 } }));
+            await expect(port.sendEscape()).resolves.toMatchObject({ status: 'sent' });
+            await vi.waitFor(async () => expect((await read())?.text).toContain('ready got 27'));
         } finally {
             killIsolatedTmuxServer(socketPath);
-            rmSync(dir, { recursive: true, force: true });
-        }
-    });
-
-    it('creates and disposes an owned terminal host as one exact tmux session', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'happier-cli-tmux-owned-it-'));
-        const socketPath = join(dir, 'tmux.sock');
-        const utils = new TmuxUtilities('happy', undefined, socketPath);
-        const { createTmuxTerminalHostAdapter } = await import('./adapter');
-        const adapter = createTmuxTerminalHostAdapter({ tmux: utils });
-
-        try {
-            const scriptPath = writeDumpScript(dir);
-            const outFile = join(dir, 'owned.json');
-            const sessionName = `happy-owned-it-${process.pid}-${Date.now()}`;
-            const handle = await adapter.createOrAttachHost({
-                sessionName,
-                workingDirectory: dir,
-                spawnArgv: [process.execPath, scriptPath, outFile, '5000', 'owned-host'],
-                spawnEnv: { FOO: 'owned-value' },
-                isolatedEnv: true,
-            });
-
-            await waitForFile(outFile, 2_000);
-            const payload = readDumpPayload(outFile);
-            expect(payload.argv).toEqual(['owned-host']);
-            expect(payload.env?.FOO).toBe('owned-value');
-
-            const windows = runTmux(['-S', socketPath, 'list-windows', '-t', sessionName, '-F', '#{window_name}']);
-            expect(windows.status).toBe(0);
-            expect(windows.stdout.trim().split('\n')).toEqual([sessionName]);
-            expect(handle.attachMetadata.topology).toBe('exclusive');
-
-            await expect(adapter.createOrAttachHost({
-                sessionName,
-                workingDirectory: dir,
-                spawnArgv: [process.execPath, scriptPath, join(dir, 'duplicate.json'), '5000', 'duplicate-host'],
-                spawnEnv: {},
-                isolatedEnv: true,
-            })).rejects.toThrow(/Failed to create tmux session/);
-            const afterDuplicateRefusal = runTmux([
-                '-S',
-                socketPath,
-                'list-windows',
-                '-t',
-                sessionName,
-                '-F',
-                '#{window_name}',
-            ]);
-            expect(afterDuplicateRefusal.status).toBe(0);
-            expect(afterDuplicateRefusal.stdout.trim().split('\n')).toEqual([sessionName]);
-
-            await adapter.dispose(handle);
-
-            const afterDispose = runTmux(['-S', socketPath, 'has-session', '-t', sessionName]);
-            expect(afterDispose.status).not.toBe(0);
-        } finally {
-            if (runTmux(['-S', socketPath, 'list-sessions']).status === 0) {
-                killIsolatedTmuxServer(socketPath);
-            }
             removeIsolatedTmuxTempDir(dir);
         }
     });

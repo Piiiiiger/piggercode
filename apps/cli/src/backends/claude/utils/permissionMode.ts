@@ -1,4 +1,4 @@
-import type { QueryOptions } from '@/backends/claude/sdk';
+import type { QueryOptions } from '@/backends/claude/sdk/types';
 import type { PermissionMode } from '@/api/types';
 
 /** Derived from SDK's QueryOptions - the modes Claude actually supports */

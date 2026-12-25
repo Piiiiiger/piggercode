@@ -1,6 +1,6 @@
-import { listBuiltInHappierTools, type BuiltInHappierToolsSurface } from '@/agent/tools/happierTools/listBuiltInHappierTools';
+import { listBuiltInHappierTools } from '@/agent/tools/happierTools/listBuiltInHappierTools';
 import { dispatchBuiltInHappierTool } from '@/agent/tools/happierTools/dispatchBuiltInHappierTool';
-import type { ActionsSettingsV1, ApprovalRequestOriginV1 } from '@piggercode/protocol';
+import type { ActionsSettingsV1 } from '@piggercode/protocol';
 import { getEquivalentActionIdForBuiltInTool } from '@/agent/tools/happierTools/actionToolCatalog';
 import { projectContextualActionToolInputSchema } from '@/agent/tools/happierTools/contextualActionToolInput';
 import { logger } from '@/ui/logger';
@@ -59,51 +59,22 @@ function startMcpToolProgressKeepalive(extra: unknown): () => void {
     return stop;
 }
 
-function normalizeString(value: unknown): string | null {
-    const normalized = typeof value === 'string' || typeof value === 'number'
-        ? String(value).trim()
-        : '';
-    return normalized || null;
-}
-
-function buildApprovalOrigin(params: Readonly<{
-    surface: BuiltInHappierToolsSurface;
-    sessionId: string;
-    toolName: string;
-    extra: unknown;
-}>): ApprovalRequestOriginV1 | null {
-    if (params.surface !== 'session_agent') return null;
-    const sessionId = params.sessionId.trim();
-    if (!sessionId) return null;
-
-    const extraRecord = params.extra && typeof params.extra === 'object' ? params.extra as Record<string, unknown> : {};
-    const mcpRequestId = normalizeString(extraRecord.requestId);
-    return {
-        kind: 'transcript_tool_call',
-        sessionId,
-        ...(mcpRequestId ? { toolCallId: mcpRequestId, mcpRequestId } : {}),
-        toolName: params.toolName,
-    };
-}
-
 export function registerHappierMcpBuiltInTools(
     server: ToolRegistrar,
     params: Readonly<{
         sessionId: string;
-        defaultSessionMachineId?: string | null;
-        surface: BuiltInHappierToolsSurface;
+        surface: 'mcp';
         actionsSettings?: ActionsSettingsV1 | null;
-        getActionsSettings?: (() => ActionsSettingsV1 | null) | null;
         deps: DispatchDeps;
         resolveSessionId?: (toolArgs: unknown) => string;
     }>,
 ): Readonly<{ toolNames: string[] }> {
     const isActionEnabled = params.deps.isActionEnabled ?? (() => true);
-    const readActionsSettings = () => params.getActionsSettings?.() ?? params.actionsSettings ?? null;
+    const actionsSettings = params.actionsSettings ?? null;
     const enabledTools = listBuiltInHappierTools({
         surface: params.surface,
         isActionEnabled,
-        actionsSettings: readActionsSettings(),
+        actionsSettings,
     });
 
     for (const tool of enabledTools) {
@@ -111,10 +82,7 @@ export function registerHappierMcpBuiltInTools(
         const inputSchema = projectContextualActionToolInputSchema({
             actionId,
             inputSchema: tool.inputSchema,
-            context: {
-                defaultSessionId: params.sessionId,
-                defaultSessionMachineId: params.defaultSessionMachineId ?? null,
-            },
+            context: { defaultSessionId: params.sessionId },
         });
         server.registerTool(
             tool.name,
@@ -128,20 +96,12 @@ export function registerHappierMcpBuiltInTools(
                 const stopProgressKeepalive = startMcpToolProgressKeepalive(extra);
                 try {
                     const sessionId = params.resolveSessionId ? params.resolveSessionId(args) : params.sessionId;
-                    const approvalOrigin = buildApprovalOrigin({
-                        surface: params.surface,
-                        sessionId,
-                        toolName: tool.name,
-                        extra,
-                    });
                     const result = await dispatchBuiltInHappierTool({
                         toolName: tool.name,
                         args,
                         sessionId,
                         surface: params.surface,
-                        actionsSettings: readActionsSettings(),
-                        getActionsSettings: readActionsSettings,
-                        ...(approvalOrigin ? { approvalOrigin } : {}),
+                        actionsSettings,
                         deps: params.deps,
                     });
 

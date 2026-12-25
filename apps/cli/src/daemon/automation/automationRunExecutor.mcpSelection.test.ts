@@ -55,10 +55,10 @@ describe('executeClaimedRun (mcpSelection)', () => {
     };
 
     await executeClaimedRun({
-      token: 'token',
       machineId: 'machine-1',
       claimClient,
       spawnSession,
+      resolveSpawnSessionByNonce: async () => ({ status: 'not_found' }),
       heartbeatMs: 60_000,
       leaseDurationMs: 120_000,
       encryption: { type: 'legacy', secret: new Uint8Array(32).fill(7) },
@@ -126,10 +126,10 @@ describe('executeClaimedRun (mcpSelection)', () => {
     };
 
     await executeClaimedRun({
-      token: 'token',
       machineId: 'machine-1',
       claimClient,
       spawnSession,
+      resolveSpawnSessionByNonce: async () => ({ status: 'not_found' }),
       heartbeatMs: 60_000,
       leaseDurationMs: 120_000,
       encryption: { type: 'legacy', secret: new Uint8Array(32).fill(7) },

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { readProcessInstanceFingerprintSync } from '@piggercode/cli-common/processInstance';
 
@@ -9,29 +9,11 @@ const PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_ENV_KEY =
     'PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_V1_JSON';
 
 describe('createSessionMetadata', () => {
-    it('captures only the non-secret native account directories for later resume', () => {
-        vi.stubEnv('CLAUDE_CONFIG_DIR', '/accounts/ambient');
-        try {
-            const nativeAgentEnvironment = { CLAUDE_CONFIG_DIR: '/accounts/claude-b',
-                ANTHROPIC_API_KEY: 'must-not-be-persisted' };
-            const { metadata } = createSessionMetadata({ flavor: 'claude', machineId: 'machine-1',
-                startedBy: 'terminal', nativeAgentEnvironment });
-            expect(metadata).toMatchObject({ nativeAgentEnvironmentV1: {
-                CLAUDE_CONFIG_DIR: '/accounts/claude-b',
-            } });
-            expect(Reflect.get(metadata, 'nativeAgentEnvironmentV1')).not.toHaveProperty('ANTHROPIC_API_KEY');
-            expect(createSessionMetadata({ flavor: 'codex', machineId: 'machine-1' }).metadata)
-                .not.toHaveProperty('nativeAgentEnvironmentV1');
-        } finally {
-            vi.unstubAllEnvs();
-        }
-    });
-
     it('publishes the creating process generation alongside its PID for safe startup association', () => {
         const fingerprint = readProcessInstanceFingerprintSync(process.pid);
         expect(fingerprint).not.toBeNull();
         const { metadata } = createSessionMetadata({
-            flavor: 'claude', machineId: 'machine-1', startedBy: 'daemon',
+            flavor: 'claude', machineId: 'machine-1',
         });
         expect(metadata).toMatchObject({
             hostPid: process.pid,
@@ -43,50 +25,9 @@ describe('createSessionMetadata', () => {
         const { metadata } = createSessionMetadata({
             flavor: 'claude',
             machineId: 'machine-1',
-            startedBy: 'terminal',
         });
 
         expect((metadata as any).messageQueueV1).toBeUndefined();
-    });
-
-    it('seeds acpSessionModeOverrideV1 when agentModeId is provided', () => {
-        const { metadata } = createSessionMetadata({
-            flavor: 'codex',
-            machineId: 'machine-1',
-            startedBy: 'terminal',
-            agentModeId: 'plan',
-            agentModeUpdatedAt: 123,
-        } as any);
-
-        expect((metadata as any).sessionModeOverrideV1).toEqual({ v: 1, updatedAt: 123, modeId: 'plan' });
-        expect((metadata as any).acpSessionModeOverrideV1).toEqual({ v: 1, updatedAt: 123, modeId: 'plan' });
-    });
-
-    it('seeds modelOverrideV1 when modelId is provided', () => {
-        const { metadata } = createSessionMetadata({
-            flavor: 'codex',
-            machineId: 'machine-1',
-            startedBy: 'terminal',
-            modelId: 'gpt-5-codex-high',
-            modelUpdatedAt: 123,
-        } as any);
-
-        expect((metadata as any).modelOverrideV1).toEqual({ v: 1, updatedAt: 123, modelId: 'gpt-5-codex-high' });
-    });
-
-    it('preserves exact nonblank opaque mode and model identifiers', () => {
-        const { metadata } = createSessionMetadata({
-            flavor: 'codex',
-            machineId: 'machine-1',
-            startedBy: 'daemon',
-            agentModeId: ' plan ',
-            agentModeUpdatedAt: 122,
-            modelId: ' model-a ',
-            modelUpdatedAt: 123,
-        } as any);
-
-        expect((metadata as any).sessionModeOverrideV1.modeId).toBe(' plan ');
-        expect((metadata as any).modelOverrideV1.modelId).toBe(' model-a ');
     });
 
     it('seeds sessionConfigOptionOverridesV1 from the daemon-provided environment override', () => {
@@ -103,7 +44,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'daemon',
             } as any);
 
             expect((metadata as any).sessionConfigOptionOverridesV1).toEqual({
@@ -145,7 +85,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'daemon',
             } as any);
 
             expect((metadata as any).sessionConfigOptionOverridesV1).toEqual({
@@ -175,7 +114,6 @@ describe('createSessionMetadata', () => {
         const { metadata } = createSessionMetadata({
             flavor: 'claude',
             machineId: 'machine-1',
-            startedBy: 'terminal',
         } as any);
 
         expect(typeof (metadata as any).sessionLogPath).toBe('string');
@@ -196,7 +134,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'daemon',
             } as any);
 
             expect((metadata as any).mcpSelectionV1).toEqual({
@@ -232,7 +169,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'daemon',
             });
 
             expect((metadata as Record<string, unknown>).connectedServices).toEqual({
@@ -272,7 +208,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'daemon',
             });
 
             expect((metadata as Record<string, unknown>).connectedServices).toBeUndefined();
@@ -298,7 +233,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'daemon',
             });
 
             expect((metadata as Record<string, unknown>).connectedServiceMaterializationIdentityV1).toEqual({
@@ -316,7 +250,7 @@ describe('createSessionMetadata', () => {
         }
     });
 
-    it('publishes the broker selection identity needed to authorize terminal-started connected sessions', () => {
+    it('publishes the broker selection identity needed to authorize connected sessions', () => {
         const envKey = 'PIGGERCODE_SESSION_CONNECTED_SERVICE_BROKER_SELECTION_IDENTITY';
         const previous = process.env[envKey];
         process.env[envKey] = 'codex|connected|broker:1|openai-codex:work:acct-1|group:team';
@@ -325,7 +259,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'terminal',
             });
 
             expect((metadata as Record<string, unknown>).connectedServiceBrokerSelectionIdentityV1).toBe(
@@ -341,25 +274,10 @@ describe('createSessionMetadata', () => {
         }
     });
 
-    it('seeds acpTransportV1 when acpProviderId is provided', () => {
-        const { metadata } = createSessionMetadata({
-            flavor: 'codex',
-            machineId: 'machine-1',
-            startedBy: 'terminal',
-            acpProviderId: 'codex',
-        } as any);
-
-        expect((metadata as any).acpTransportV1).toEqual({
-            v: 1,
-            provider: 'codex',
-        });
-    });
-
     it('uses the explicit directory for the session path when provided', () => {
         const { metadata } = createSessionMetadata({
             flavor: 'codex',
             machineId: 'machine-1',
-            startedBy: 'terminal',
             directory: '/tmp/happier-explicit-directory',
         } as any);
 
@@ -376,7 +294,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'daemon',
             } as any);
 
             expect(metadata.path).toBe('/tmp/happier-requested-directory');
@@ -406,7 +323,6 @@ describe('createSessionMetadata', () => {
             const { metadata } = createSessionMetadata({
                 flavor: 'codex',
                 machineId: 'machine-1',
-                startedBy: 'daemon',
             });
 
             expect(metadata.path).toBe('/home/coder/project');

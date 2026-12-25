@@ -7,7 +7,7 @@ import { spawnInlineNodeParentWithChild, waitForProcessExit } from '@/testkit/pr
 
 import { createOnHappySessionWebhook } from './onHappySessionWebhook';
 import { createOnChildExited } from './onChildExited';
-import { waitForVisibleConsoleSessionWebhook } from './visibleConsoleSpawnWaiter';
+import { waitForSessionWebhook } from '../spawn/waitForSessionWebhook';
 import type { SpawnSessionResult } from '@/rpc/handlers/registerSessionHandlers';
 
 function createMetadata(pid: number, startedBy: 'daemon' | 'terminal'): Metadata {
@@ -41,9 +41,9 @@ describe('createOnHappySessionWebhook (PPID correlation)', () => {
       getApiMachineForSessions: () => null, removeSessionMarkerFn: async () => {},
       onPidPromoted: ({ toPid }) => observePromotion(toPid),
     });
-    const completion = waitForVisibleConsoleSessionWebhook({
-      pid: wrapperPid, pollMs: 10, pidToAwaiter: awaiters, pidToSpawnResultResolver: resolvers,
-      pidToSpawnWebhookTimeout: timeouts, onChildExited: exit,
+    const completion = waitForSessionWebhook({
+      pid: wrapperPid, pidToAwaiter: awaiters, pidToSpawnResultResolver: resolvers,
+      pidToSpawnWebhookTimeout: timeouts, timeoutErrorMessage: 'Fixture report timeout',
     });
     tracked.startupCustody = {
       finalization: completion.then(() => undefined),
@@ -59,6 +59,8 @@ describe('createOnHappySessionWebhook (PPID correlation)', () => {
       expect(sessions.get(wrapperPid)?.sessionRunnerPid).toBe(childPid);
       wrapper.kill('SIGKILL');
       await waitForProcessExit(wrapperPid, { timeoutMs: 2_000 });
+      // The daemon's heartbeat finds the wrapper gone.
+      await exit(wrapperPid, { reason: 'process-missing', code: null, signal: null });
       expect(await promotedPid).toBe(childPid);
       expect(sessions.has(childPid)).toBe(true);
       expect(awaiters.has(childPid)).toBe(true);

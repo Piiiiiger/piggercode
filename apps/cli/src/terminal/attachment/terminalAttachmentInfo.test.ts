@@ -3,11 +3,15 @@ import * as tmp from 'tmp';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { writeOlderChatBorrowedTerminalFile } from '@/testkit/backends/olderChatFiles';
+
 import {
   readTerminalAttachmentInfo,
   readTerminalAttachmentState,
   removeTerminalAttachmentInfo,
+  terminalAttachmentMatchesTerminal,
   writeTerminalAttachmentInfo,
+  type BoundTerminalAttachmentInfo,
 } from './terminalAttachmentInfo';
 
 describe('terminalAttachmentInfo', () => {
@@ -208,7 +212,36 @@ describe('terminalAttachmentInfo', () => {
     }
   });
 
-  it('persists a borrowed host separately so older owners cannot destroy the user terminal', async () => {
+  it.each([
+    ['the name its window was opened with', 'happy:happy-1700000000000-claude', '/tmp/tmux-of-piggercode', true],
+    ['the id of its window', 'happy:@7', '/tmp/tmux-of-piggercode', true],
+    ['the id of another window', 'happy:@8', '/tmp/tmux-of-piggercode', false],
+    ['a window of another tmux session', 'work:happy-1700000000000-claude', '/tmp/tmux-of-piggercode', false],
+    ['a window on another tmux server', 'happy:happy-1700000000000-claude', '/tmp/another-server', false],
+    ['only a tmux session', 'happy', '/tmp/tmux-of-piggercode', false],
+  ])('knows the window a tmux runner reports by %s', (_reported, target, tmpDir, expected) => {
+    const attachmentId = 'attachment-of-the-window' as BoundTerminalAttachmentInfo['attachmentId'];
+    const bound: BoundTerminalAttachmentInfo = {
+      version: 2,
+      attachmentId,
+      sessionId: 'sess_in_tmux',
+      handle: {
+        attachmentId,
+        kind: 'tmux',
+        sessionName: 'happy',
+        paneId: '@7',
+        socketDir: '/tmp/tmux-of-piggercode',
+        attachMetadata: { attachStrategy: 'terminal_host', topology: 'shared', locality: 'same_machine', liveProbe: 'required' },
+      },
+      terminal: { mode: 'tmux', tmux: { target: 'happy:@7', tmpDir: '/tmp/tmux-of-piggercode' } },
+      updatedAt: 1,
+    };
+
+    expect(terminalAttachmentMatchesTerminal(bound, { mode: 'tmux', tmux: { target, tmpDir } })).toBe(expected);
+    expect(terminalAttachmentMatchesTerminal(bound, { mode: 'tmux', tmux: { target, tmpDir } }, 'another-attachment')).toBe(false);
+  });
+
+  it('reads the record of a terminal its user owns, and keeps it over a report of the runner', async () => {
     const dir = tmp.dirSync({ unsafeCleanup: true });
     try {
       const handle = {
@@ -234,13 +267,12 @@ describe('terminalAttachmentInfo', () => {
         },
       } as const;
 
-      await writeTerminalAttachmentInfo({
+      await writeOlderChatBorrowedTerminalFile({
         happyHomeDir: dir.name,
         sessionId: 'sess_borrowed',
         attachmentId: 'attachment-borrowed',
         handle,
         terminal,
-        lifecycle: 'borrowed',
       });
 
       await expect(readTerminalAttachmentInfo({

@@ -31,7 +31,7 @@ export {
 export { normalizeExitCode, prepareTmuxClientProcess, resolveTmuxCommandTimeoutMs } from './env';
 
 export { TmuxUtilities, type TmuxSpawnOptions } from './TmuxUtilities';
-export { typeTextViaSendKeys, type TmuxCommandExecutor, type TmuxTypeTextResult } from './typeText';
+export { type TmuxCommandExecutor } from './typeText';
 export { evaluateTmuxPaneLiveness, type TmuxPaneLivenessExecutor } from './paneLiveness';
 export { createTmuxTerminalHostAdapter } from './adapter';
 export { prepareTmuxSocketRoot, resolveMacOSTmuxSocketRoot, type TmuxSocketRuntime } from './socketRoot';

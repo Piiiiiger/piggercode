@@ -28,9 +28,8 @@ function toProbeRawModel(
 /**
  * New-session model probe for Claude.
  *
- * The catalog itself is owned by `resolveClaudeModelCatalog`, which the in-session
- * `sessionModelsV1` publisher also reads, so both surfaces describe the same models with the same
- * effort tiers.
+ * The catalog itself is owned by `resolveClaudeModelCatalog`, which the start of a terminal also
+ * asks for the thinking levels of its model, so the list and the terminal agree on them.
  */
 export const claudePreflightModelsProbeAdapter: PreflightSessionControlsProbeAdapter = {
   connectedServiceAuth: {

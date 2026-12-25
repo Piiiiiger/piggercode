@@ -387,16 +387,6 @@ export async function createCodexAppServerClient(params: CreateCodexAppServerCli
     ), params.initializeRequestOptions?.signal);
 }
 
-/** Warm managed disk-auth homes through the same native initialization owner. */
-export async function bootstrapCodexNativeHome(params: Omit<CreateCodexAppServerClientParams, 'transport'>): Promise<void> {
-    const timeoutMs = params.initializeRequestOptions?.timeoutMs
-        ?? readCodexAppServerRequestTimeoutMs('initialize', params.processEnv ?? process.env);
-    await withCodexNativeStartupLock(timeoutMs ?? Number.POSITIVE_INFINITY, async () => {
-        const client = await createUnlockedCodexAppServerClient(params);
-        await client.dispose();
-    }, params.initializeRequestOptions?.signal);
-}
-
 async function createUnlockedCodexAppServerClient(params: CreateCodexAppServerClientParams): Promise<DisposableCodexAppServerClient> {
     params.initializeRequestOptions?.signal?.throwIfAborted();
     const sourceProcessEnv = params.processEnv ?? process.env;

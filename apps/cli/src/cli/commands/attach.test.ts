@@ -15,9 +15,7 @@ import type { AgentState, Metadata } from '@/api/types';
 import { SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
 import { SOCKET_RPC_EVENTS } from '@piggercode/protocol/socketRpc';
 import { buildCodexAgentRuntimeDescriptor } from '@piggercode/agents';
-import { createCodexSharedLocalControl } from '@/backends/codex/localControl/createCodexSharedLocalControl';
 import { createCodexSharedAttachArgs } from '@/backends/codex/localControl/createCodexSharedAttachArgs';
-import { createAttachedTerminalSupervisor } from '@/agent/localControl/createAttachedTerminalSupervisor';
 import { terminalLauncherBoundary, expectTerminalNativeInvocation } from '@/testkit/process/terminalLauncher';
 import { createTerminalAttachmentId, readTerminalAttachmentInfo, writeTerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
 import { buildTerminalHostHandleFromAttachmentMetadata } from '@/agent/runtime/terminal/attachmentMetadata';
@@ -138,6 +136,7 @@ describe('piggercode attach', () => {
       readSettingsFn: async (): Promise<Settings> => ({ machineId: 'machine-local' } as Settings),
       fetchSessionByIdFn: async () => rawSession,
       readTerminalAttachmentInfoFn: async () => null,
+      isTmuxAvailableFn: async () => true,
       runProviderAttachFn: vi.fn(async () => false),
       runTmuxAttachFn: vi.fn(async () => 0),
     })).rejects.toThrow('process.exit(1)');

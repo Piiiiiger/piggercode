@@ -61,7 +61,6 @@ export type ConnectedServiceDaemonRestartDiagnosticRecord = Readonly<{
   generation: number | null;
   reason: string | null;
   pid: number | null;
-  processGroupPid: number | null;
   delayMs: number | null;
   atMs: number;
 }>;
@@ -201,7 +200,6 @@ export function buildConnectedServiceDaemonRestartDiagnosticRecord(input: Readon
   diagnostic: ConnectedServiceDaemonRestartDiagnosticInput;
   status: ConnectedServiceDaemonRestartDiagnosticStatus;
   pid?: number | null;
-  processGroupPid?: number | null;
   delayMs?: number | null;
   atMs: number;
 }>): ConnectedServiceDaemonRestartDiagnosticRecord {
@@ -217,7 +215,6 @@ export function buildConnectedServiceDaemonRestartDiagnosticRecord(input: Readon
     generation: normalizeNumber(input.diagnostic.generation),
     reason: normalizeString(input.diagnostic.reason),
     pid: normalizeNumber(input.pid),
-    processGroupPid: normalizeNumber(input.processGroupPid),
     delayMs: normalizeNumber(input.delayMs),
     atMs: Math.trunc(input.atMs),
   };
@@ -227,7 +224,6 @@ export function recordConnectedServiceDaemonRestartDiagnostic(input: Readonly<{
   diagnostic: ConnectedServiceDaemonRestartDiagnosticInput;
   status: ConnectedServiceDaemonRestartDiagnosticStatus;
   pid?: number | null;
-  processGroupPid?: number | null;
   delayMs?: number | null;
   nowMs: () => number;
   recordRestartDiagnostic?: ConnectedServiceDaemonRestartDiagnosticRecorder;
@@ -236,7 +232,6 @@ export function recordConnectedServiceDaemonRestartDiagnostic(input: Readonly<{
     diagnostic: input.diagnostic,
     status: input.status,
     pid: input.pid ?? null,
-    processGroupPid: input.processGroupPid ?? null,
     delayMs: input.delayMs ?? null,
     atMs: input.nowMs(),
   }));
@@ -251,7 +246,6 @@ export function isConnectedServiceRestartSignalStaleProcessError(error: unknown)
 
 export async function requestConnectedServiceSessionRestartSignal(params: Readonly<{
   pid: number;
-  processGroupPid?: number | null;
   delayMs: number;
   shouldSignal?: () => boolean | Promise<boolean>;
   onSignalFailure: (error: unknown) => void;
@@ -268,7 +262,6 @@ export async function requestConnectedServiceSessionRestartSignal(params: Readon
       diagnostic: params.restartDiagnostic,
       status,
       pid: params.pid,
-      processGroupPid: params.processGroupPid ?? null,
       delayMs: params.delayMs,
       nowMs,
       recordRestartDiagnostic: params.recordRestartDiagnostic,
@@ -292,18 +285,6 @@ export async function requestConnectedServiceSessionRestartSignal(params: Readon
       return { status: 'skipped_terminal_restart' };
     }
     recordDiagnostic('requested');
-    if (
-      typeof params.processGroupPid === 'number' &&
-      Number.isInteger(params.processGroupPid) &&
-      params.processGroupPid > 0
-    ) {
-      try {
-        process.kill(-params.processGroupPid, 'SIGTERM');
-        return { status: 'requested' };
-      } catch {
-        // Fall back to the tracked process below. Some platforms do not support process groups.
-      }
-    }
     try {
       process.kill(params.pid, 'SIGTERM');
       return { status: 'requested' };

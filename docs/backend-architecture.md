@@ -287,9 +287,8 @@ handle does not keep the roster's live count or running indicator active.
 In current development source, `ApiSessionClient` retains the execution-run
 manager's cleanup registration and starts it at Session close or runtime
 termination, without waiting for the primary agent or transport to finish.
-Terminal bounded runs release their backend independently of optional parent
-completion-input delivery; a parked long-lived run remains usable until stopped
-or its owning Session closes. Backend disposal joins the existing per-backend
+Bounded runs release their backend when they end; a parked long-lived run
+remains usable until stopped or its owning Session closes. Backend disposal joins the existing per-backend
 cleanup rather than repeating native teardown. Voice owns chat and commit
 backends as soon as they are acquired, including while native session opening is
 pending, and releases them before waiting for an active turn to settle.

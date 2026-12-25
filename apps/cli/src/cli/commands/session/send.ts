@@ -106,7 +106,7 @@ export async function cmdSessionSend(
       });
       return;
     }
-    throw new Error(actionRes.errorCode);
+    throw new Error(actionRes.error || actionRes.errorCode);
   }
 
   const result = (actionRes as any).result as any;

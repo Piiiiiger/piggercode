@@ -8,9 +8,9 @@ import { z } from 'zod';
  * session. A kind with no writer is a dormant horizontal spine: consumers branch on a value that
  * can never arrive, and the branch rots.
  *
- * v1 ships the two kinds carried by the one activity record that is published today —
- * `activity/workflow_run.v1`, written by `apps/cli/src/session/systemRecords/activity/**`, whose
- * snapshot holds both the run and its agents.
+ * v1 has the two kinds carried by the one activity record that was ever published —
+ * `activity/workflow_run.v1`, whose snapshot holds both the run and its agents. Its writer was the
+ * chat session of CLI versions up to 0.3.83; the kinds stay for the records those sessions left.
  *
  * Waiting on their producers:
  * - `subagent`, `execution_run` — added once their observation source is evidenced.

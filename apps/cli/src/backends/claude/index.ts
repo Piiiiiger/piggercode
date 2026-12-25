@@ -27,15 +27,6 @@ const claudeConnectedServiceCredentialLifecycleDescriptor: ConnectedServiceCrede
   // still refresh at spawn; home staleness is healed by materialization + the canonical
   // freshness net, so forcing a store rotation at spawn adds nothing.
   spawnPreflightOauthRefresh: { mode: 'expiry_window' },
-  refreshedCredentialApplication: {
-    mode: 'restart_required',
-    // Every Claude runner shape reads the stable CLAUDE_CONFIG_DIR home LIVE: the terminal
-    // `claude` binary re-reads .credentials.json between requests (live-proven 2026-07-08), and
-    // the agent-SDK runner additionally refreshes through the daemon getOAuthToken callback.
-    // Refreshed claude-subscription credentials therefore apply WITHOUT restarting sessions —
-    // restarts remain only for account SWITCHES (generation applies via the switch coordinator).
-    noRestartRequiredServiceIds: ['claude-subscription'],
-  },
   predictiveSoftSwitch: {
     mode: 'supported',
     liveSessionRequirement: {
@@ -84,6 +75,8 @@ export const agent = {
   getCliAuthSpec: async () => (await import('@/backends/claude/cli/auth/claudeCliAuthSpec')).claudeCliAuthSpec,
   getCloudConnectTarget: async () => (await import('@/backends/claude/cloud/connect')).claudeCloudConnect,
   getDaemonSpawnHooks: async () => claudeDaemonSpawnHooks,
+  getTerminalLaunchOptionCheck: async () =>
+    (await import('@/backends/claude/nativeTerminal/claudeTerminalLaunchOptions')).checkClaudeTerminalLaunchOptions,
   getConnectedServiceMaterializer: async () => createClaudeConnectedServicesMaterializer(),
   getConnectedServiceRuntimeAuthAdapter: async () => createClaudeConnectedServiceRuntimeAuthAdapter(),
   materializeConnectedServiceRuntimeAuthSelection: materializeClaudeConnectedServiceRuntimeAuthSelection,
@@ -135,5 +128,4 @@ export const agent = {
     return `claude:connected:${selectionId}`;
   },
   getPreflightSessionControlsProbeAdapter: async () => (await import('@/backends/claude/preflight/claudePreflightModelsProbeAdapter')).claudePreflightModelsProbeAdapter,
-  getHeadlessTmuxArgvTransform: async () => (await import('@/backends/claude/startup/headlessTmuxArgs')).ensureClaudeHeadlessTmuxStartingModeArgs,
 } satisfies AgentCatalogEntry;

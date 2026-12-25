@@ -24,7 +24,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: boundary.spawn,
 }));
 
-import { runHerdrAttach } from './herdrAttach';
+import { readHerdrPane, runHerdrAttach } from './herdrAttach';
 
 const envScope = createEnvKeyScope(['HERDR_PANE_ID', 'HERDR_SOCKET_PATH', 'XDG_CONFIG_HOME', 'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_HOST_ACTION_TIMEOUT_MS']);
 
@@ -40,6 +40,19 @@ beforeEach(() => {
 });
 
 afterEach(() => { envScope.restore(); reloadConfiguration(); });
+
+describe('readHerdrPane', () => {
+  it('says which terminal a pane holds now, on a server it supports', async () => {
+    await withHerdrApi(async (api) => {
+      await expect(readHerdrPane({ socketPath: api.socketPath, paneId: 'managed' }))
+        .resolves.toMatchObject({ paneId: 'managed', terminalId: 'terminal_1' });
+    });
+    await withHerdrApi(async (api) => {
+      await expect(readHerdrPane({ socketPath: api.socketPath, paneId: 'managed' }))
+        .rejects.toMatchObject({ code: 'unsupported_server_version' });
+    }, { serverVersion: '0.9.1' });
+  });
+});
 
 describe('runHerdrAttach server admission', () => {
   it.each([['work', false], ['default', false], ['work', true]] as const)('opens only the recorded restored pane using its new terminal identity after cold %s server startup (delayed=%s)', async (sessionName, delayed) => {

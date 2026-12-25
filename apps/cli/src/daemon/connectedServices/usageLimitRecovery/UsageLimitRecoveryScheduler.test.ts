@@ -709,7 +709,6 @@ describe('UsageLimitRecoveryScheduler', () => {
       generation: null,
       reason: 'limit',
       pid: null,
-      processGroupPid: null,
       delayMs: null,
       atMs: 2_000,
     }]);

@@ -28,7 +28,9 @@ export async function resolveSessionCreateEncryptionMode(params: Readonly<{
   });
   if (featuresSnapshot.status === 'error') {
     throw Object.assign(
-      new Error(`Unable to determine server session encryption policy: ${featuresSnapshot.reason}`),
+      new Error(featuresSnapshot.reason === 'response_status'
+        ? `The relay did not say how sessions are stored (${featuresSnapshot.httpStatus ?? featuresSnapshot.reason}).`
+        : `The relay cannot be reached: ${params.serverBaseUrl}`),
       { retryable: true },
     );
   }

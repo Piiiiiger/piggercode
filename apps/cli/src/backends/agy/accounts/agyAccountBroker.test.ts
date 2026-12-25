@@ -469,6 +469,17 @@ describe('every login equal: the real home joined the logins', () => {
     expect(await launch(machine([usage('a', out(null))]).broker)).toMatchObject({ ok: true, accountId: 'default' });
   });
 
+  it('knows before a session exists that none can start, and why', async () => {
+    const login = [usage('a', GEMINI_OK(NOW + H))];
+
+    expect(await machine([], { gone: ['default'] }).broker.launchRefusal()).toBe('no_usable_login');
+    expect(await machine(login, { gone: ['default'], namespace: { ok: false, reason: 'userns off' } }).broker.launchRefusal())
+      .toBe('namespace_unavailable');
+    expect(await machine(login, { gone: ['default'] }).broker.launchRefusal()).toBeNull();
+    // Before it joined, agy's own first screen signs the person in.
+    expect(await machine([]).broker.launchRefusal()).toBeNull();
+  });
+
   it('moves a session off a removed login at idle, whatever its quota, with nothing to continue', async () => {
     const { broker, probed } = machine([usage('b', GEMINI_OK(NOW + 3 * H)), usage('c', GEMINI_OK(NOW + 4 * H, NOW - 1))], { gone: ['a'] });
     const decision = await decide(broker, { accountId: 'a' });

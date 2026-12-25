@@ -1,6 +1,4 @@
-import type { AcpRuntimeSessionClient } from '@/agent/acp/sessionClient';
 import { RpcHandlerManager } from '@/api/rpc/RpcHandlerManager';
-import type { ACPMessageData } from '@/api/session/sessionMessageTypes';
 import type { ApiSessionClient } from '@/api/session/sessionClient';
 import type { Metadata, PermissionMode, Session } from '@/api/types';
 import type { V2SessionListResponse, V2SessionRecord } from '@piggercode/protocol';
@@ -59,53 +57,6 @@ export function createPlainSessionFixture(
         agentState: null,
         agentStateVersion: 0,
         ...rest,
-    };
-}
-
-export function createSessionClientWithMetadata(opts?: {
-    initialMetadata?: Metadata;
-    onSendAgentMessageCommitted?: (body: ACPMessageData) => void;
-}): {
-    session: AcpRuntimeSessionClient;
-    metadataUpdates: Metadata[];
-    committed: ACPMessageData[];
-    getMetadata: () => Metadata;
-} {
-    let metadata = opts?.initialMetadata ?? createTestMetadata();
-    const metadataUpdates: Metadata[] = [];
-    const committed: ACPMessageData[] = [];
-    const session: AcpRuntimeSessionClient = {
-        keepAlive: () => {},
-        sendAgentMessage: () => {},
-        sendAgentMessageCommitted: async (_provider, body, _opts) => {
-            committed.push(body);
-            opts?.onSendAgentMessageCommitted?.(body);
-        },
-        sendUserTextMessageCommitted: async (_text, _opts) => {},
-        fetchRecentTranscriptTextItemsForAcpImport: async () => [],
-        updateMetadata: (handler) => {
-            metadata = handler(metadata);
-            metadataUpdates.push(metadata);
-        },
-    };
-    return { session, metadataUpdates, committed, getMetadata: () => metadata };
-}
-
-export function createBasicSessionClient(): AcpRuntimeSessionClient {
-    return createBasicSessionClientWithOverrides();
-}
-
-export function createBasicSessionClientWithOverrides(
-    overrides: Partial<AcpRuntimeSessionClient> = {},
-): AcpRuntimeSessionClient {
-    return {
-        keepAlive: () => {},
-        sendAgentMessage: () => {},
-        sendAgentMessageCommitted: async (_provider, _body, _opts) => {},
-        sendUserTextMessageCommitted: async (_text, _opts) => {},
-        fetchRecentTranscriptTextItemsForAcpImport: async () => [],
-        updateMetadata: (_handler) => {},
-        ...overrides,
     };
 }
 

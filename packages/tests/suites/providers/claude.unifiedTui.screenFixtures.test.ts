@@ -11,84 +11,50 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  isSafeWindowForModeCycle,
-  isSafeWindowForSlashControl,
-  parseClaudeScreenState,
-  type ClaudeScreenState,
-} from '@/backends/claude/unifiedTerminal/tuiControls';
+import { parseClaudeScreenState, type ClaudeScreenState } from '@/backends/claude/unifiedTerminal/tuiControls/screenState';
 
 const FIXTURE_ROOT = join(__dirname, '../../src/testkit/providers/claude/screenFixtures');
 const HOST_KIND = 'tmux';
 
-type ScenarioExpectation = Readonly<{
-  expect: Partial<ClaudeScreenState>;
-  /** Whether `/model` & `/effort` may be typed and ShiftTab may cycle on this screen. */
-  safeForSlashControl: boolean;
-  safeForModeCycle: boolean;
-}>;
+type ScenarioExpectation = Readonly<{ expect: Partial<ClaudeScreenState> }>;
 
 // Each fixture file MUST have an entry here; the test fails if a fixture is undocumented.
 const SCENARIOS_2_1_170: Readonly<Record<string, ScenarioExpectation>> = {
   idle: {
     expect: { inputBoxInteractive: true, generating: false, modeMarker: 'default' },
-    safeForSlashControl: true,
-    safeForModeCycle: true,
   },
   acceptEdits: {
     expect: { inputBoxInteractive: true, modeMarker: 'acceptEdits' },
-    safeForSlashControl: true,
-    safeForModeCycle: true,
   },
   planMode: {
     expect: { inputBoxInteractive: true, modeMarker: 'plan' },
-    safeForSlashControl: true,
-    safeForModeCycle: true,
   },
   autoMode: {
     expect: { inputBoxInteractive: true, modeMarker: 'auto' },
-    safeForSlashControl: true,
-    safeForModeCycle: true,
   },
   switchModelDialog: {
     expect: { switchModelDialogVisible: true, inputBoxInteractive: false },
-    safeForSlashControl: false,
-    safeForModeCycle: false,
   },
   queuedDuringGeneration: {
     expect: { generating: true, queuedMessageBannerVisible: true, inputBoxInteractive: false },
-    safeForSlashControl: false,
-    safeForModeCycle: false,
   },
   permissionPrompt: {
     expect: { permissionPromptVisible: true, inputBoxInteractive: false },
-    safeForSlashControl: false,
-    safeForModeCycle: false,
   },
   permissionEditor: {
     expect: { permissionEditorOpen: true, inputBoxInteractive: false },
-    safeForSlashControl: false,
-    safeForModeCycle: false,
   },
   trustFolder: {
     expect: { trustFolderPromptVisible: true, inputBoxInteractive: false },
-    safeForSlashControl: false,
-    safeForModeCycle: false,
   },
   modelConfirmation: {
     expect: { visibleModel: 'Sonnet 4.6', inputBoxInteractive: true },
-    safeForSlashControl: true,
-    safeForModeCycle: true,
   },
   effortConfirmation: {
     expect: { visibleEffort: 'high', inputBoxInteractive: true },
-    safeForSlashControl: true,
-    safeForModeCycle: true,
   },
   heavyResumeNonInteractive: {
-    expect: { inputBoxInteractive: false, generating: false, modeMarker: 'default' },
-    safeForSlashControl: false,
-    safeForModeCycle: false,
+    expect: { inputBoxInteractive: false, generating: false, modeMarker: null },
   },
 };
 
@@ -103,8 +69,6 @@ const SCENARIOS_2_1_173: Readonly<Record<string, ScenarioExpectation>> = {
       inputBoxInteractive: false,
       generating: false,
     },
-    safeForSlashControl: false,
-    safeForModeCycle: false,
   },
   effortKeptAfterDecline: {
     expect: {
@@ -114,8 +78,6 @@ const SCENARIOS_2_1_173: Readonly<Record<string, ScenarioExpectation>> = {
       visibleEffort: 'low',
       inputBoxInteractive: true,
     },
-    safeForSlashControl: true,
-    safeForModeCycle: true,
   },
   effortSetAfterDialogConfirm: {
     expect: {
@@ -124,13 +86,9 @@ const SCENARIOS_2_1_173: Readonly<Record<string, ScenarioExpectation>> = {
       visibleEffort: 'high',
       inputBoxInteractive: true,
     },
-    safeForSlashControl: true,
-    safeForModeCycle: true,
   },
   switchModelDialog: {
     expect: { switchModelDialogVisible: true, inputBoxInteractive: false },
-    safeForSlashControl: false,
-    safeForModeCycle: false,
   },
 };
 
@@ -158,8 +116,6 @@ for (const [claudeVersion, scenarios] of Object.entries(MANIFESTS)) {
         const state = parseClaudeScreenState(raw);
 
         expect(state).toMatchObject(expectation.expect);
-        expect(isSafeWindowForSlashControl(state)).toBe(expectation.safeForSlashControl);
-        expect(isSafeWindowForModeCycle(state)).toBe(expectation.safeForModeCycle);
       });
     }
   });

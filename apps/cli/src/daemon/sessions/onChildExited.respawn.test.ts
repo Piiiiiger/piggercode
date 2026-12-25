@@ -3,18 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOnChildExited } from './onChildExited';
 import type { TrackedSession } from '../types';
 
-const hookSettingsMock = vi.hoisted(() => ({
-  cleanupHookPluginDir: vi.fn(),
-}));
-
-vi.mock('@/backends/claude/utils/generateHookSettings', () => ({
-  cleanupHookPluginDir: hookSettingsMock.cleanupHookPluginDir,
-}));
-
 describe('createOnChildExited', () => {
   beforeEach(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
-    hookSettingsMock.cleanupHookPluginDir.mockClear();
   });
 
   it('does not promote a live PID belonging to a different runner generation', async () => {
@@ -71,7 +62,6 @@ describe('createOnChildExited', () => {
       pid,
       startedBy: 'daemon',
       happySessionId: `PID-${pid}`,
-      hostedTerminal: { mode: 'herdr' },
     };
     const pidToTrackedSession = new Map<number, any>([[pid, tracked]]);
     const removeSessionMarkerFn = vi.fn(async () => undefined);
@@ -408,25 +398,6 @@ describe('createOnChildExited', () => {
       expect.objectContaining({ happySessionId: 'session-1', pid: 123 }),
       expect.objectContaining({ code: 1 }),
     );
-  });
-
-  it('does not force-clean retained Claude hook plugins while an unexpected exit is delegated for respawn', async () => {
-    const pid = 123;
-    const tracked = { pid, startedBy: 'daemon', happySessionId: 'session-1' };
-    const onUnexpectedExit = vi.fn();
-
-    const onChildExited = createOnChildExited({
-      pidToTrackedSession: new Map<number, any>([[pid, tracked]]),
-      spawnResourceCleanupByPid: new Map(),
-      sessionAttachCleanupByPid: new Map(),
-      getApiMachineForSessions: () => null,
-      onUnexpectedExit,
-    } as any);
-
-    await onChildExited(pid, { reason: 'process-exited', code: 1, signal: null });
-
-    expect(onUnexpectedExit).toHaveBeenCalledTimes(1);
-    expect(hookSettingsMock.cleanupHookPluginDir).not.toHaveBeenCalled();
   });
 
   it('invokes onUnexpectedExit hook for process-missing with a known session id', async () => {

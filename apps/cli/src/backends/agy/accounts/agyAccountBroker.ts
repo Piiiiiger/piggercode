@@ -93,6 +93,8 @@ export type AgyAccountBroker = Readonly<{
   recordUsage: (report: AgyAccountUsageReportV1) => Promise<void>;
   /** Login ids currently held by running sessions or in-flight launches, so a new login never reuses one still draining. */
   activeAccountIds: () => readonly string[];
+  /** Why no session can start here now, known before one exists; null while a login can run one or agy itself signs in. */
+  launchRefusal: () => Promise<'no_usable_login' | 'namespace_unavailable' | null>;
   /**
    * Whether a login a new session could start on offers the model (`planAgyModelRequest`). `not_offered` only when agy
    * listed the models of every one of them and none has it.
@@ -492,6 +494,10 @@ export function createAgyAccountBroker(params: Readonly<{
     return candidates.reduce<string | null>((best, id) => (best === null || priorityOf(id) > priorityOf(best) ? id : best), null);
   };
 
+  const refusalOf = (logins: readonly Login[]) => (
+    logins.some((login) => login.unavailable === 'namespace_unavailable') ? 'namespace_unavailable' : 'no_usable_login'
+  );
+
   const chooseLaunchAccount = async (request: AgyLaunchAccountRequestV1): Promise<AgyLaunchAccountResponseV1> => {
     const requiredModelId = request.requestedModelId ?? null;
     const ranking = await rank({
@@ -520,8 +526,7 @@ export function createAgyAccountBroker(params: Readonly<{
     if (accountId === null) {
       claims.delete(request.runnerKey);
       // Starting agy on the real home now would run a login the person may have removed.
-      const namespaceBroken = unavailable.some((login) => login.reason === 'namespace_unavailable');
-      return { ok: false, errorCode: namespaceBroken ? 'namespace_unavailable' : 'no_usable_login' };
+      return { ok: false, errorCode: refusalOf(ranking.logins) };
     }
     claims.set(request.runnerKey, { accountId, atMs: now() });
     const chosenLogin = ranking.logins.find((login) => login.accountId === accountId);
@@ -949,6 +954,12 @@ export function createAgyAccountBroker(params: Readonly<{
 
   return {
     chooseLaunchAccount,
+    launchRefusal: async () => {
+      const logins = await resolveLogins();
+      return logins.some((login) => login.unavailable === null) || !(await params.isLoginGone(AGY_DEFAULT_ACCOUNT_ID))
+        ? null
+        : refusalOf(logins);
+    },
     modelOffer: async (requiredModelId) => {
       const logins = await usableLogins();
       // A single login that was never asked is the only one there is: nothing waits for its answer.

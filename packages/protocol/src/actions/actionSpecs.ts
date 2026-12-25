@@ -576,7 +576,7 @@ const SessionHandoffInputSchema = z.object({
   }
 });
 
-const SessionSpawnTerminalInputSchema = z.object({
+export const SessionSpawnTerminalInputSchema = z.object({
   mode: z.enum(['plain', 'tmux', 'zellij', 'herdr', 'windows_terminal', 'windows_console']).optional(),
   tmux: z.object({
     sessionName: z.string().optional(),

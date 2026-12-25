@@ -3,11 +3,9 @@ import {
     normalizeCodexRolloutToolInput,
 } from './rolloutToolNameMapping';
 import { readCodexMessageContentText } from '../utils/readCodexMessageContentText';
-import type { LocalTurnLifecycleEvent } from '@/agent/localControl/turnLifecycle';
 
 export type CodexRolloutAction =
     | { type: 'codex-session-id'; id: string }
-    | { type: 'turn-lifecycle'; event: LocalTurnLifecycleEvent }
     | { type: 'context-compaction'; phase: 'completed'; lifecycleId: string; source: 'provider-event' | 'transcript-inference'; providerEventId?: string }
     | { type: 'user-text'; text: string }
     | { type: 'assistant-text'; text: string }
@@ -18,6 +16,14 @@ export type CodexRolloutAction =
     | { type: 'subagent-spawn'; threadId: string; prompt: string | null; nickname: string | null; role: string | null }
     | { type: 'subagent-complete'; threadId: string; status: 'completed' | 'interrupted'; summaryText: string | null }
     | { type: 'debug'; message: string; value?: unknown };
+
+/** Where a turn starts and ends; no part of what was said in it. */
+const TURN_BOUNDARY_EVENT_TYPES: ReadonlySet<string> = new Set([
+    'task_started',
+    'task_complete',
+    'turn_complete',
+    'turn_aborted',
+]);
 
 type RolloutEnvelope = { timestamp?: string; type?: string; payload?: any };
 
@@ -167,44 +173,7 @@ export function mapCodexRolloutEventToActions(event: unknown, opts: { debug: boo
         const payload = asRecord(env.payload) ?? {};
         const payloadType = typeof payload.type === 'string' ? String(payload.type) : '';
 
-        if (payloadType === 'task_started') {
-            return [{
-                type: 'turn-lifecycle',
-                event: {
-                    type: 'turn_started',
-                    providerTurnId: readProviderTurnId(payload),
-                    source: 'codex_rollout_task_started',
-                },
-            }];
-        }
-
-        if (payloadType === 'task_complete' || payloadType === 'turn_complete') {
-            return [{
-                type: 'turn-lifecycle',
-                event: {
-                    type: 'turn_terminal',
-                    providerTurnId: readProviderTurnId(payload),
-                    reason: 'completed',
-                    source: payloadType === 'task_complete'
-                        ? 'codex_rollout_task_complete'
-                        : 'codex_rollout_turn_complete',
-                },
-            }];
-        }
-
-        if (payloadType === 'turn_aborted') {
-            const detail = readStringField(payload, 'reason');
-            return [{
-                type: 'turn-lifecycle',
-                event: {
-                    type: 'turn_terminal',
-                    providerTurnId: readProviderTurnId(payload),
-                    reason: 'aborted',
-                    source: 'codex_rollout_turn_aborted',
-                    ...(detail ? { detail } : {}),
-                },
-            }];
-        }
+        if (TURN_BOUNDARY_EVENT_TYPES.has(payloadType)) return [];
 
         if (payloadType === 'context_compacted') {
             return [{

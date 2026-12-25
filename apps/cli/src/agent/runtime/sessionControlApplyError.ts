@@ -15,7 +15,3 @@ export class SessionControlApplyError extends Error {
     return new SessionControlApplyError('definitive', cause);
   }
 }
-
-export function isDefinitiveSessionControlApplyError(error: unknown): boolean {
-  return error instanceof SessionControlApplyError && error.kind === 'definitive';
-}

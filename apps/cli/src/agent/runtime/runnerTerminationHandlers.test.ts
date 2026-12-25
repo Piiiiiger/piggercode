@@ -30,31 +30,6 @@ describe('registerRunnerTerminationHandlers', () => {
     fatalSpy.mockClear();
   });
 
-  it('closes runtime input admission synchronously before asynchronous termination cleanup starts', async () => {
-    const fakeProcess = createFakeProcess();
-    const events: string[] = [];
-    const handlers = registerRunnerTerminationHandlers({
-      process: fakeProcess,
-      exit: () => undefined,
-      onTerminationRequested: () => {
-        events.push('admission-closed');
-      },
-      onTerminate: async () => {
-        events.push('cleanup-started');
-      },
-    });
-
-    try {
-      handlers.requestTermination({ kind: 'killSession' });
-
-      expect(events).toEqual(['admission-closed']);
-      await handlers.whenTerminated;
-      expect(events).toEqual(['admission-closed', 'cleanup-started']);
-    } finally {
-      handlers.dispose();
-    }
-  });
-
   it('forces process exit even if onTerminate hangs (bounded by env timeout)', async () => {
     vi.useFakeTimers();
     const previousTimeout = process.env.PIGGERCODE_RUNNER_TERMINATION_TIMEOUT_MS;
@@ -138,34 +113,6 @@ describe('registerRunnerTerminationHandlers', () => {
       expect(fatalSpy).toHaveBeenCalledTimes(1);
       expect(fatalSpy).toHaveBeenCalledWith(error);
       expect(exit).toHaveBeenCalledWith(1);
-    } finally {
-      handlers.dispose();
-    }
-  });
-
-  it('can ignore specific unhandledRejection reasons and keep running', async () => {
-    const fakeProcess = createFakeProcess();
-    const exit = vi.fn();
-    const onTerminate = vi.fn(async () => undefined);
-
-    const handlers = registerRunnerTerminationHandlers({
-      process: fakeProcess,
-      exit,
-      onTerminate,
-      shouldTerminateOnUnhandledRejection: () => false,
-    });
-
-    try {
-      fakeProcess.emit('unhandledRejection', new Error('ignored'), Promise.resolve());
-
-      await expect(Promise.race([handlers.whenTerminated, Promise.resolve('nope')])).resolves.toBe('nope');
-      expect(fatalSpy).not.toHaveBeenCalled();
-      expect(onTerminate).not.toHaveBeenCalled();
-      expect(exit).not.toHaveBeenCalled();
-
-      fakeProcess.emit('SIGTERM');
-      await handlers.whenTerminated;
-      expect(exit).toHaveBeenCalledWith(0);
     } finally {
       handlers.dispose();
     }

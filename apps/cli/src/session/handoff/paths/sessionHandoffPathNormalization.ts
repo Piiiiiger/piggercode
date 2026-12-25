@@ -53,19 +53,6 @@ export function resolveSessionHandoffLocalHomeDir(params: Readonly<{
     return fallbackHomeDir;
 }
 
-export function toHomeRelativePath(params: Readonly<{
-    absolutePath: string;
-    homeDir: string;
-}>): string {
-    const absolutePath = params.absolutePath.trim();
-    const remainder = getPathRemainderWithinBase(absolutePath, params.homeDir);
-
-    if (remainder !== null) {
-        return remainder.length > 0 ? `~/${normalizeRelativePath(remainder)}` : '~';
-    }
-    return absolutePath;
-}
-
 export function expandHomeRelativePath(params: Readonly<{
     path: string;
     homeDir: string;

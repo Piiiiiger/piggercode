@@ -169,7 +169,7 @@ export async function callExactMachineRpc(params: Readonly<{
  * or a canonical id equal to the one already tried. The caller's fallback is the
  * original error, so every failure here is inert.
  */
-async function resolveSuccessorMachineId(params: Readonly<{
+export async function resolveSuccessorMachineId(params: Readonly<{
   credentials: Credentials;
   machineId: string;
 }>): Promise<string | null> {

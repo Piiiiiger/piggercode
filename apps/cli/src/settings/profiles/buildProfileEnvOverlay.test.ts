@@ -8,6 +8,9 @@ import {
   encryptSecretStringV1,
   getBuiltInBackendProfile,
 } from '@piggercode/protocol';
+import { resolveSpawnChildEnvironment } from '@/daemon/spawn/resolveSpawnChildEnvironment';
+
+import { collectProfileStartVariables } from './buildProfileEnvOverlay';
 
 function makeCredentials(): Credentials {
   return {
@@ -63,7 +66,6 @@ describe('buildProfileEnvOverlay', () => {
       credentials,
       processEnv: { DEEPSEEK_AUTH_TOKEN: 'sk-from-env' },
       promptSecretFn: null,
-      startedBy: 'terminal',
     });
 
     expect(result.profileId).toBe('deepseek');
@@ -102,7 +104,6 @@ describe('buildProfileEnvOverlay', () => {
       credentials,
       processEnv: {},
       promptSecretFn,
-      startedBy: 'terminal',
     });
 
     expect(promptSecretFn).not.toHaveBeenCalled();
@@ -143,7 +144,6 @@ describe('buildProfileEnvOverlay', () => {
       credentials,
       processEnv: {},
       promptSecretFn: null,
-      startedBy: 'terminal',
     });
 
     expect(result.envOverlayExpanded.DEEPSEEK_AUTH_TOKEN).toBe('sk-from-canonical-saved');
@@ -163,8 +163,66 @@ describe('buildProfileEnvOverlay', () => {
       credentials,
       processEnv: {},
       promptSecretFn: null,
-      startedBy: 'terminal',
     })).rejects.toThrow(/DEEPSEEK_AUTH_TOKEN/);
+  });
+});
+
+describe('collectProfileStartVariables', () => {
+  const start = (processEnv: NodeJS.ProcessEnv) => ({
+    agentId: 'claude',
+    profile: makeDeepSeekProfile(),
+    accountSettings: {},
+    credentials: makeCredentials(),
+    processEnv,
+    promptSecretFn: null,
+  });
+
+  it('gives a session the variables unexpanded, which the service that starts it resolves to what the profile means', async () => {
+    const collected = await collectProfileStartVariables(start({
+      DEEPSEEK_AUTH_TOKEN: 'sk-from-env',
+      DEEPSEEK_BASE_URL: 'https://of-this-shell.example.test',
+    }));
+
+    expect(collected).toEqual({
+      profileId: 'deepseek',
+      permissionModeSeed: 'default',
+      environmentVariables: {
+        ANTHROPIC_BASE_URL: '${DEEPSEEK_BASE_URL:-https://api.deepseek.com/anthropic}',
+        ANTHROPIC_AUTH_TOKEN: '${DEEPSEEK_AUTH_TOKEN}',
+        API_TIMEOUT_MS: '${DEEPSEEK_API_TIMEOUT_MS:-600000}',
+        DEEPSEEK_AUTH_TOKEN: 'sk-from-env',
+      },
+    });
+
+    const child = await resolveSpawnChildEnvironment({
+      options: { directory: '/tmp/project', profileId: collected.profileId },
+      profileEnvironmentVariables: collected.environmentVariables,
+      daemonSpawnHooks: null,
+      processEnv: { DEEPSEEK_API_TIMEOUT_MS: '1000' },
+      logDebug: () => undefined,
+      logInfo: () => undefined,
+      logWarn: () => undefined,
+    });
+    expect(child).toMatchObject({
+      ok: true,
+      extraEnvForChild: {
+        ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
+        ANTHROPIC_AUTH_TOKEN: 'sk-from-env',
+        API_TIMEOUT_MS: '1000',
+        PIGGERCODE_SESSION_PROFILE_ID: 'deepseek',
+      },
+    });
+  });
+
+  it('refuses a value the start would take for a reference, without printing it', async () => {
+    const refused = collectProfileStartVariables(start({ DEEPSEEK_AUTH_TOKEN: 'sk-a${b}c' }));
+
+    await expect(refused).rejects.toThrow('DEEPSEEK_AUTH_TOKEN');
+    await expect(refused).rejects.not.toThrow('sk-a');
+  });
+
+  it('refuses a profile whose required value is missing', async () => {
+    await expect(collectProfileStartVariables(start({}))).rejects.toThrow('DEEPSEEK_AUTH_TOKEN');
   });
 });
 
@@ -197,7 +255,6 @@ describe('buildProfileEnvOverlay with the shipped MiniMax built-in profiles', ()
         credentials: makeCredentials(),
         processEnv: { [secretName]: 'mm-from-env' },
         promptSecretFn: null,
-        startedBy: 'terminal',
       });
 
       expect(result.envOverlayExpanded).toMatchObject({
@@ -228,7 +285,6 @@ describe('buildProfileEnvOverlay with the shipped MiniMax built-in profiles', ()
         credentials: makeCredentials(),
         processEnv: { [secretName]: 'mm-from-env' },
         promptSecretFn: null,
-        startedBy: 'terminal',
       });
 
       // Codex resolves its provider from ~/.codex/config.toml, never from these
@@ -251,7 +307,6 @@ describe('buildProfileEnvOverlay with the shipped MiniMax built-in profiles', ()
         credentials: makeCredentials(),
         processEnv: {},
         promptSecretFn: null,
-        startedBy: 'terminal',
       })).rejects.toThrow(new RegExp(secretName));
     },
   );

@@ -58,7 +58,6 @@ describe('claude sdk query signal cleanup', () => {
       options: {
         cwd: tmpRoot,
         executable: process.execPath,
-        executableArgs: [],
         pathToClaudeCodeExecutable: sleeper,
         abort: abortController.signal,
       },

@@ -1,9 +1,16 @@
-import { describe, expect, it, vi, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RPC_ERROR_CODES } from '@piggercode/protocol/rpc';
 import { RpcError } from '@piggercode/protocol/rpcErrors';
 
 const { callMachineRpc } = vi.hoisted(() => ({ callMachineRpc: vi.fn() }));
 vi.mock('@/session/transport/rpc/machineRpc', () => ({ callMachineRpc }));
+// The relay's HTTP API and the service running here are the boundaries of the look at the machine.
+const { machineRow, serviceIsThisVersion } = vi.hoisted(() => ({ machineRow: vi.fn(), serviceIsThisVersion: vi.fn() }));
+vi.mock('@/api/machine/fetchAccountMachine', () => ({ fetchAccountMachine: machineRow }));
+vi.mock('@/daemon/controlClient', () => ({
+  isDaemonRunningCurrentlyInstalledHappyVersion: serviceIsThisVersion,
+  inspectDaemonRunningStateAndCleanupStaleState: async () => ({ status: 'not-running' }),
+}));
 
 import type { RawSessionRecord } from '@/session/transport/http/sessionsHttp';
 import { requestInactiveSessionResume } from './requestInactiveSessionResume';
@@ -41,8 +48,22 @@ function resume() {
  * reported a machine-side `ENOTEMPTY` as an incapability.
  */
 describe('requestInactiveSessionResume failure classification', () => {
+  beforeEach(() => {
+    serviceIsThisVersion.mockResolvedValue(true);
+  });
+
   afterEach(() => {
     callMachineRpc.mockReset();
+  });
+
+  it('asks nothing of a machine whose PiggerCode is too old to open a terminal', async () => {
+    serviceIsThisVersion.mockResolvedValue(false);
+    machineRow.mockResolvedValue({ id: 'machine-1' });
+
+    await expect(resume()).resolves.toMatchObject({
+      ok: false, code: 'unsupported', message: expect.stringMatching(/on "machine-1".*Update it there/),
+    });
+    expect(callMachineRpc).not.toHaveBeenCalled();
   });
 
   it('reports a machine that failed the resume as a failure, not as an unsupported capability', async () => {

@@ -1,35 +1,12 @@
 import { validateCodexAcpSpawnAvailability } from '@/backends/codex/acp/spawnAvailability';
 import { resolveCodexAcpSpawn } from '@/backends/codex/acp/resolveCommand';
-import { resolveCodexBackendModeForRun } from '@/backends/codex/utils/resolveCodexBackendModeForRun';
-import {
-  resolveDaemonSpawnRuntimeCodexBackendMode,
-  type DaemonSpawnHooks,
-  type DaemonSpawnRuntimeSelection,
-} from '@/daemon/spawnHooks';
+import type { DaemonSpawnHooks } from '@/daemon/spawnHooks';
 import { validateProviderCliSpawn } from '@/runtime/managedTools/validateProviderCliSpawn';
 
-function resolveCodexDaemonBackendMode(params: DaemonSpawnRuntimeSelection): 'mcp' | 'acp' | 'appServer' | null {
-  return resolveDaemonSpawnRuntimeCodexBackendMode(params) ?? null;
-}
-
 export const codexDaemonSpawnHooks: DaemonSpawnHooks = {
-  nativeTerminalPresentation: { kind: 'runner', startingMode: 'local' },
-  resolveTerminalPresentation: ({ host, runtimeSelection, processEnv }) => {
-    const admitted = processEnv.PIGGERCODE_CODEX_BACKEND_MODE;
-    const mode = resolveCodexBackendModeForRun({
-      codexBackendMode: admitted === 'acp' || admitted === 'mcp' || admitted === 'appServer'
-        ? admitted
-        : resolveDaemonSpawnRuntimeCodexBackendMode(runtimeSelection),
-      experimentalCodexAcp: runtimeSelection.experimentalCodexAcp,
-      experimentalCodexAcpEnabledByDefault: false,
-    });
-    if (mode === 'acp') return { kind: 'none' };
-    if (mode === 'appServer') return { kind: 'provider_attach', startingMode: 'local' };
-    return host === 'tmux' ? { kind: 'runner', startingMode: 'remote' } : { kind: 'none' };
-  },
   validateSpawn: async (runtimeSelection) => {
     // The runner launches the Codex CLI itself; refuse before any session exists when it is missing.
-    if (resolveCodexDaemonBackendMode(runtimeSelection) !== 'acp') {
+    if (runtimeSelection.experimentalCodexAcp !== true) {
       return await validateProviderCliSpawn({ agentId: 'codex', processEnv: runtimeSelection.environmentVariables ?? process.env });
     }
 
@@ -64,8 +41,4 @@ export const codexDaemonSpawnHooks: DaemonSpawnHooks = {
       errorMessage: `Codex ACP is enabled, but ${availability.errorMessage.toLowerCase()}`,
     };
   },
-
-  buildExtraEnvForChild: (runtimeSelection) => ({
-    ...(resolveCodexDaemonBackendMode(runtimeSelection) === 'acp' ? { PIGGERCODE_EXPERIMENTAL_CODEX_ACP: '1' } : {}),
-  }),
 };

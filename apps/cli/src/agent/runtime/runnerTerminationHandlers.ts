@@ -65,21 +65,8 @@ function writeRunnerTerminationSessionExitReport(params: Readonly<{
 export function registerRunnerTerminationHandlers(params: Readonly<{
   process: ProcessLike;
   exit: (code: number) => void;
-  /**
-   * Synchronous lifecycle fence invoked before asynchronous provider cleanup starts.
-   * Use this to close new runtime-input admission while durable rows still belong to
-   * their canonical owner; it must not perform I/O.
-   */
-  onTerminationRequested?: (event: RunnerTerminationEvent) => void;
   onTerminate: (event: RunnerTerminationEvent, outcome: RunnerTerminationOutcome) => void | Promise<void>;
   sessionExitReport?: RunnerTerminationSessionExitReportOptions | null;
-  /**
-   * Optional policy hook to decide whether an unhandled rejection should
-   * terminate the runner process.
-   *
-   * Defaults to terminating on all unhandled rejections.
-   */
-  shouldTerminateOnUnhandledRejection?: (reason: unknown) => boolean;
 }>): RunnerTerminationHandlerRegistration {
   let terminated = false;
   let resolveWhenTerminated: (value: Readonly<{ event: RunnerTerminationEvent; outcome: RunnerTerminationOutcome }>) => void;
@@ -99,12 +86,6 @@ export function registerRunnerTerminationHandlers(params: Readonly<{
       } catch {
         // Fatal diagnostics must never replace runner cleanup and exit semantics.
       }
-    }
-
-    try {
-      params.onTerminationRequested?.(event);
-    } catch {
-      // A lifecycle fence is best-effort; cleanup and process exit must still proceed.
     }
 
     const outcome = computeRunnerTerminationOutcome(event);
@@ -131,19 +112,7 @@ export function registerRunnerTerminationHandlers(params: Readonly<{
   const signalHandlers = runnerTerminationSignals().map((signal) => ({
     signal, onSignal: () => terminate({ kind: 'signal', signal }),
   }));
-  const onUnhandledRejection = (reason: unknown) => {
-    const shouldTerminate = params.shouldTerminateOnUnhandledRejection;
-    if (typeof shouldTerminate === 'function') {
-      try {
-        if (!shouldTerminate(reason)) {
-          return;
-        }
-      } catch {
-        // Defensive: if policy throws, treat as fatal.
-      }
-    }
-    terminate({ kind: 'unhandledRejection', reason });
-  };
+  const onUnhandledRejection = (reason: unknown) => terminate({ kind: 'unhandledRejection', reason });
   const onUncaughtException = (error: unknown) => terminate({ kind: 'uncaughtException', error });
 
   for (const { signal, onSignal } of signalHandlers) params.process.on(signal, onSignal);

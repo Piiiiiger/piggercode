@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TerminalHostAdapter, TerminalHostHandle } from './_types';
-import {
-  evaluateTerminalHostLivenessForRecovery,
-  isTerminalHostConfirmedDeadForRelaunch,
-} from './livenessPolicy';
+import { evaluateTerminalHostLivenessForRecovery } from './livenessPolicy';
 import { ZellijActionTimeoutError } from '../zellij/actions';
 
 const handle: TerminalHostHandle = {
@@ -22,45 +19,28 @@ const handle: TerminalHostHandle = {
 function buildAdapter(evaluateLiveness: TerminalHostAdapter['evaluateLiveness']): TerminalHostAdapter {
   return {
     kind: 'zellij',
-    createOrAttachHost: vi.fn(),
-    injectUserPrompt: vi.fn(),
-    interruptTurn: vi.fn(),
     evaluateLiveness,
     dispose: vi.fn(),
   };
 }
 
-describe('terminal host recovery liveness policy', () => {
-  it('represents repeated probe timeouts as inconclusive, never confirmed dead', async () => {
+describe('evaluateTerminalHostLivenessForRecovery', () => {
+  it('looks a second time, and leaves it open when the host does not answer then either', async () => {
     const adapter = buildAdapter(vi.fn(async () => {
       throw new ZellijActionTimeoutError('list-panes');
     }));
 
-    const result = await evaluateTerminalHostLivenessForRecovery(adapter, handle);
-
-    expect(result).toMatchObject({
-      status: 'inconclusive',
-      probeCount: 2,
-      liveness: {
-        paneAlive: false,
-        probeInconclusive: true,
-      },
-    });
-    expect(isTerminalHostConfirmedDeadForRelaunch(result)).toBe(false);
+    await expect(evaluateTerminalHostLivenessForRecovery(adapter, handle)).resolves.toBe('inconclusive');
     expect(adapter.evaluateLiveness).toHaveBeenCalledTimes(2);
+
+    const slow = buildAdapter(vi.fn<TerminalHostAdapter['evaluateLiveness']>().mockResolvedValueOnce('inconclusive').mockResolvedValue('alive'));
+    await expect(evaluateTerminalHostLivenessForRecovery(slow, handle)).resolves.toBe('alive');
   });
 
-  it('represents positive exited-pane evidence as confirmed dead', async () => {
-    const adapter = buildAdapter(vi.fn(async () => ({
-      paneAlive: false,
-      paneDead: true,
-      paneExitStatus: 1,
-      observedAt: 1,
-    })));
+  it('takes the first clear answer', async () => {
+    const adapter = buildAdapter(vi.fn(async () => 'dead' as const));
 
-    const result = await evaluateTerminalHostLivenessForRecovery(adapter, handle);
-
-    expect(result).toMatchObject({ status: 'dead', probeCount: 1 });
-    expect(isTerminalHostConfirmedDeadForRelaunch(result)).toBe(true);
+    await expect(evaluateTerminalHostLivenessForRecovery(adapter, handle)).resolves.toBe('dead');
+    expect(adapter.evaluateLiveness).toHaveBeenCalledTimes(1);
   });
 });

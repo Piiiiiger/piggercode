@@ -70,8 +70,8 @@ describe('piggercode session create (action executor)', () => {
       expect(execute).toHaveBeenCalledWith(
         'session.spawn_new',
         {
+          agentId: 'claude',
           path: '/tmp',
-          backendTargetKey: 'agent:claude',
           title: 'My title',
           tag: 'tag-1',
           initialMessage: 'Hello',
@@ -155,7 +155,7 @@ describe('piggercode session create (action executor)', () => {
     }
   });
 
-  it('accepts --backend as an agent id alias and forwards a normalized backendTargetKey', async () => {
+  it('accepts --backend as the agent to start', async () => {
     execute.mockClear();
     execute.mockResolvedValueOnce({
       ok: true,
@@ -186,7 +186,7 @@ describe('piggercode session create (action executor)', () => {
         'session.spawn_new',
         expect.objectContaining({
           path: '/tmp',
-          backendTargetKey: 'agent:claude',
+          agentId: 'claude',
         }),
         { surface: 'cli', defaultSessionId: null, actionRequestId: expect.any(String) },
       );
@@ -195,7 +195,7 @@ describe('piggercode session create (action executor)', () => {
     }
   });
 
-  it('accepts --agent as a single-target alias and forwards a normalized backendTargetKey', async () => {
+  it('accepts --agent as the agent to start', async () => {
     execute.mockClear();
     execute.mockResolvedValueOnce({
       ok: true,
@@ -226,7 +226,7 @@ describe('piggercode session create (action executor)', () => {
         'session.spawn_new',
         expect.objectContaining({
           path: '/tmp',
-          backendTargetKey: 'agent:codex',
+          agentId: 'codex',
         }),
         { surface: 'cli', defaultSessionId: null, actionRequestId: expect.any(String) },
       );
@@ -294,6 +294,46 @@ describe('piggercode session create (action executor)', () => {
     } finally {
       output.restore();
     }
+  });
+
+  it.each([
+    [['--backend', 'codex', '--agent-mode', 'plan'], 'Codex has no agent mode'],
+    [['--backend', 'agy', '--launch-profile', 'deepseek'], 'takes no launch profile'],
+    [['--backend', 'agy', '--auth', 'cs:work'], 'An account cannot be named for agy'],
+    [['--backend', 'claude', '--reasoning-effort', 'high'], 'needs a model'],
+    [['--launch-profile', 'deepseek', '--machine-id', 'another-machine'], 'takes its values from this computer'],
+  ])('refuses %j before it asks who is signed in: the terminal would not get the choice', async (options, reason) => {
+    const { handleSessionCommand } = await import('./handleSessionCommand');
+    const output = captureConsoleJsonOutput();
+    const readCredentialsFn = vi.fn(async () => null);
+    try {
+      await handleSessionCommand(['create', '--path', '/tmp', ...options, '--json'], { readCredentialsFn });
+
+      expect(output.json()).toMatchObject({
+        ok: false,
+        kind: 'session_create',
+        error: { code: 'invalid_arguments', message: expect.stringContaining(reason) },
+      });
+      expect(readCredentialsFn).not.toHaveBeenCalled();
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      output.restore();
+    }
+  });
+
+  it('says why a session did not start, not only the code', async () => {
+    execute.mockResolvedValueOnce({
+      ok: true,
+      result: { type: 'error', errorCode: 'SPAWN_FAILED', errorMessage: 'tmux is not installed on this computer' },
+    });
+    const { handleSessionCommand } = await import('./handleSessionCommand');
+
+    await expect(handleSessionCommand(['create', '--path', '/tmp'], {
+      readCredentialsFn: async () => ({
+        token: 'token_test',
+        encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) },
+      }),
+    })).rejects.toThrow('tmux is not installed on this computer');
   });
 
   it('prints approval_request_created as the JSON envelope data', async () => {

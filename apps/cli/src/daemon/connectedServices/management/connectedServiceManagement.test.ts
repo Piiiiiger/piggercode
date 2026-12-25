@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ConnectedServiceManagementAuthority } from './connectedServiceManagement';
+import type { ManagementMachines } from './readManagementMachines';
 
 function settingsManagedBy(managingMachineId: string | null, poolsPaused = false) {
   return { connectedServicesManagementV1: { v: 1, managingMachineId, poolsPaused } };
@@ -50,7 +51,7 @@ describe('ConnectedServiceManagementAuthority', () => {
 
   it('confirms from a relay read on connect and retries a failed read after the backoff', async () => {
     let nowMs = 0;
-    const reads: Array<{ resolve: (value: { outdatedMachines: string[] }) => void; reject: (error: Error) => void }> = [];
+    const reads: Array<{ resolve: (value: ManagementMachines) => void; reject: (error: Error) => void }> = [];
     const authority = new ConnectedServiceManagementAuthority({
       machineId: () => 'vm',
       readSettings: () => settingsManagedBy('vm'),
@@ -58,7 +59,7 @@ describe('ConnectedServiceManagementAuthority', () => {
       retryDelayMs: () => 30_000,
       now: () => nowMs,
     });
-    const settle = async (outcome: { outdatedMachines: string[] } | Error) => {
+    const settle = async (outcome: ManagementMachines | Error) => {
       const read = reads.shift();
       if (outcome instanceof Error) read?.reject(outcome);
       else read?.resolve(outcome);
@@ -77,13 +78,107 @@ describe('ConnectedServiceManagementAuthority', () => {
     expect(authority.decide('openai-codex', 'usage').allowed).toBe(false);
     expect(reads).toHaveLength(1);
 
-    await settle({ outdatedMachines: [] });
+    await settle({ outdatedMachines: [], thisMachineInUse: true });
     expect(authority.decide('openai-codex', 'usage')).toEqual({ allowed: true });
+  });
+
+  it('decides a launch on settings read for it before the first relay connection: a command may have just started the daemon', async () => {
+    let relayReachable = true;
+    const authority = new ConnectedServiceManagementAuthority({
+      machineId: () => 'vm',
+      readSettings: () => settingsManagedBy('vm'),
+      readSettingsFromRelay: async () => {
+        if (!relayReachable) throw new Error('relay unreachable');
+        return { outdatedMachines: [], thisMachineInUse: true };
+      },
+    });
+
+    await expect(authority.decideLaunch('openai-codex')).resolves.toEqual({ allowed: true });
+
+    relayReachable = false;
+    await expect(authority.decideLaunch('openai-codex'))
+      .resolves.toEqual({ allowed: false, reason: 'settings_unconfirmed', managingMachineId: null });
+  });
+
+  it('uses no login before the first relay connection on a machine that the relay does not list as in use', async () => {
+    let managedBy: string | null = 'vm';
+    let thisMachineInUse = true;
+    const authority = new ConnectedServiceManagementAuthority({
+      machineId: () => 'vm',
+      readSettings: () => settingsManagedBy(managedBy),
+      readSettingsFromRelay: async () => ({ outdatedMachines: [], thisMachineInUse }),
+    });
+    await expect(authority.decideLaunch('openai-codex')).resolves.toEqual({ allowed: true });
+    expect(authority.decide('openai-codex', 'refresh')).toEqual({ allowed: true });
+
+    // Removed from the account: the settings still name it, and its registration gives it another id.
+    thisMachineInUse = false;
+    await expect(authority.decideLaunch('openai-codex'))
+      .resolves.toEqual({ allowed: false, reason: 'settings_unconfirmed', managingMachineId: null });
+    expect(authority.decide('openai-codex', 'refresh')).toMatchObject({ allowed: false, reason: 'settings_unconfirmed' });
+    expect(authority.decide('openai-codex', 'usage')).toMatchObject({ allowed: false, reason: 'settings_unconfirmed' });
+
+    // A new machine that has not registered yet is told what is really missing.
+    managedBy = null;
+    await expect(authority.decideLaunch('openai-codex'))
+      .resolves.toEqual({ allowed: false, reason: 'no_managing_machine', managingMachineId: null });
+    managedBy = 'mac';
+    await expect(authority.decideLaunch('openai-codex'))
+      .resolves.toEqual({ allowed: false, reason: 'not_managing_machine', managingMachineId: 'mac' });
+  });
+
+  it('reads again for a launch whose machine list is older than the one that no longer has this machine in use', async () => {
+    const reads: Array<(thisMachineInUse: boolean) => void> = [];
+    const authority = new ConnectedServiceManagementAuthority({
+      machineId: () => 'vm',
+      readSettings: () => settingsManagedBy('vm'),
+      readSettingsFromRelay: () => new Promise((resolve) => {
+        reads.push((thisMachineInUse) => resolve({ outdatedMachines: [], thisMachineInUse }));
+      }),
+    });
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    // Two launches before the first relay connection; the machine is removed between their reads.
+    const first = authority.decideLaunch('openai-codex');
+    const second = authority.decideLaunch('openai-codex');
+    reads.pop()?.(false);
+    await expect(second).resolves.toMatchObject({ allowed: false, reason: 'settings_unconfirmed' });
+    reads.pop()?.(true);
+    await settle();
+    expect(authority.decide('openai-codex', 'refresh')).toMatchObject({ allowed: false, reason: 'settings_unconfirmed' });
+
+    reads.pop()?.(false);
+    await expect(first).resolves.toMatchObject({ allowed: false, reason: 'settings_unconfirmed' });
+  });
+
+  it('reads the settings of a launch again when a relay connection begins meanwhile', async () => {
+    let managedBy = 'mac';
+    const reads: Array<() => void> = [];
+    const authority = new ConnectedServiceManagementAuthority({
+      machineId: () => 'vm',
+      readSettings: () => settingsManagedBy(managedBy),
+      readSettingsFromRelay: () => new Promise((resolve) => {
+        reads.push(() => resolve({ outdatedMachines: [], thisMachineInUse: true }));
+      }),
+    });
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    const launch = authority.decideLaunch('openai-codex');
+    authority.beginConnection();
+    const [readOfTheLaunch, readOfTheConnection] = reads.splice(0);
+    readOfTheLaunch!();
+    await settle();
+    expect(reads).toHaveLength(1);
+
+    managedBy = 'vm';
+    readOfTheConnection!();
+    reads.shift()!();
+    await expect(launch).resolves.toEqual({ allowed: true });
   });
 
   it('refuses launches, but not refresh or usage, while a known machine runs an older CLI', async () => {
     let nowMs = 0;
-    const reads: Array<(value: { outdatedMachines: string[] }) => void> = [];
+    const reads: Array<(value: ManagementMachines) => void> = [];
     const authority = new ConnectedServiceManagementAuthority({
       machineId: () => 'vm',
       readSettings: () => settingsManagedBy('vm'),
@@ -92,7 +187,7 @@ describe('ConnectedServiceManagementAuthority', () => {
       now: () => nowMs,
     });
     authority.beginConnection();
-    reads.shift()?.({ outdatedMachines: ['old-laptop'] });
+    reads.shift()?.({ outdatedMachines: ['old-laptop'], thisMachineInUse: true });
     await new Promise((resolve) => setImmediate(resolve));
 
     expect(authority.decide('openai-codex', 'refresh')).toEqual({ allowed: true });
@@ -105,7 +200,7 @@ describe('ConnectedServiceManagementAuthority', () => {
     nowMs = 30_000;
     authority.decide('openai-codex', 'launch');
     expect(reads).toHaveLength(1);
-    reads.shift()?.({ outdatedMachines: [] });
+    reads.shift()?.({ outdatedMachines: [], thisMachineInUse: true });
     await new Promise((resolve) => setImmediate(resolve));
     expect(authority.decide('openai-codex', 'launch')).toEqual({ allowed: true });
   });
@@ -129,5 +224,20 @@ describe('ConnectedServiceManagementAuthority', () => {
     refreshOwnerRunning = true;
     await expect(authority.decideLaunch('openai-codex')).resolves.toEqual({ allowed: true });
     expect(authority.decide('claude-subscription', 'usage')).toEqual({ allowed: true });
+  });
+
+  it.each<[string, () => Promise<ManagementMachines>]>([
+    ['cannot be read', async () => { throw new Error('relay unreachable'); }],
+    ['does not have this machine in use', async () => ({ outdatedMachines: [], thisMachineInUse: false })],
+  ])('names the missing refresh owner also while the relay %s', async (_case, readSettingsFromRelay) => {
+    const authority = new ConnectedServiceManagementAuthority({
+      machineId: () => 'vm',
+      readSettings: () => settingsManagedBy('vm'),
+      readSettingsFromRelay,
+      refreshOwnerRunning: () => false,
+    });
+
+    await expect(authority.decideLaunch('openai-codex'))
+      .resolves.toMatchObject({ allowed: false, reason: 'refresh_owner_unavailable' });
   });
 });

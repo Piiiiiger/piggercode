@@ -732,23 +732,6 @@ export async function listPendingQueueV2LocalIdsFromServer(params: {
     return pending.map((entry) => entry.localId);
 }
 
-export type PendingQueueV2ActivationEligibility = 'eligible' | 'missing' | 'ineligible';
-
-export async function readPendingQueueV2ActivationEligibilityFromServer(params: {
-    token: string;
-    sessionId: string;
-    requestId: string;
-}): Promise<PendingQueueV2ActivationEligibility> {
-    const pending = await fetchPendingQueueV2Projection(params);
-    const exact = pending.find((entry) => entry.localId === params.requestId);
-    if (!exact) return 'missing';
-    return exact.messageRole === 'user'
-        && exact.requestedAction !== null
-        && exact.deliveryStatus.status === 'queued'
-        ? 'eligible'
-        : 'ineligible';
-}
-
 export type PendingQueueV2DeliveryStatusEntry = Readonly<{
     localId: string;
     status: PendingDeliveryStatusV1['status'];

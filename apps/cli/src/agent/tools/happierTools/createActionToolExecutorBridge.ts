@@ -100,7 +100,6 @@ export function createActionToolExecutorBridge(params: Readonly<{
   isActionEnabled?: (id: ActionId) => boolean;
   surface?: 'mcp' | 'cli' | 'session_agent';
   actionsSettings?: ActionsSettingsV1 | null;
-  getActionsSettings?: (() => ActionsSettingsV1 | null) | null;
   resolveCallerPermissionMode?: (() => string | null | undefined) | null;
   defaultSessionMachineId?: string | null;
 }>): Readonly<{
@@ -118,7 +117,7 @@ export function createActionToolExecutorBridge(params: Readonly<{
 }> {
   const isActionEnabled = params.isActionEnabled ?? (() => true);
   const surface = params.surface ?? 'session_agent';
-  const readActionsSettings = () => params.getActionsSettings?.() ?? params.actionsSettings ?? null;
+  const actionsSettings = params.actionsSettings ?? null;
   const readCallerPermissionMode = () => params.resolveCallerPermissionMode?.() ?? null;
 
   return {
@@ -132,7 +131,7 @@ export function createActionToolExecutorBridge(params: Readonly<{
         ...(options?.approvalOrigin ? { approvalOrigin: options.approvalOrigin } : {}),
         ...(callerPermissionMode ? { callerPermissionMode } : {}),
         ...(actionRequestId ? { actionRequestId } : {}),
-        actionsSettings: readActionsSettings(),
+        actionsSettings,
       } as const;
       if (toolName === 'action_execute') {
         const actionId = typeof (toolArgs as any)?.actionId === 'string' ? String((toolArgs as any).actionId).trim() : '';
@@ -156,7 +155,7 @@ export function createActionToolExecutorBridge(params: Readonly<{
       const actionToolNameToId = createActionToolNameToIdMap({
         surface,
         isActionEnabled,
-        actionsSettings: readActionsSettings(),
+        actionsSettings,
       });
       const actionId = actionToolNameToId.get(toolName);
       if (!actionId) {
@@ -187,7 +186,7 @@ export function createActionToolExecutorBridge(params: Readonly<{
           defaultSessionId,
           surface,
           ...(callerPermissionMode ? { callerPermissionMode } : {}),
-          actionsSettings: readActionsSettings(),
+          actionsSettings,
         },
       );
       if (!result.ok) {

@@ -1,3 +1,5 @@
+import type { SpawnSessionNonceResolution } from '@piggercode/protocol';
+
 import type {
   SpawnSessionOptions,
   SpawnSessionResult,
@@ -80,6 +82,8 @@ export function startAutomationWorker(params: {
   machineId: string;
   encryption?: AutomationTemplateEncryption;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
+  /** How an accepted start ended, asked in the daemon itself. */
+  resolveSpawnSessionByNonce: (spawnNonce: string) => Promise<SpawnSessionNonceResolution>;
   budgetRegistry?: ExecutionBudgetRegistry;
   env?: NodeJS.ProcessEnv;
 }): AutomationWorkerHandle {
@@ -297,10 +301,10 @@ export function startAutomationWorker(params: {
       }
 
       await executeClaimedRun({
-        token: params.token,
         machineId: params.machineId,
         claimClient,
         spawnSession: params.spawnSession,
+        resolveSpawnSessionByNonce: params.resolveSpawnSessionByNonce,
         heartbeatMs: scheduler.heartbeatMs,
         leaseDurationMs: scheduler.leaseDurationMs,
         encryption: params.encryption,

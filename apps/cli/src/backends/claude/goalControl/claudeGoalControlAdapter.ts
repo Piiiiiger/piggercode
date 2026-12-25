@@ -9,28 +9,21 @@ import {
 import type { SessionGoalControlAdapter } from '@/session/goalControls/sessionGoalControlTypes';
 import { mergeSessionWorkStateMetadataV1 } from '@/session/workState/sessionWorkStateMetadata';
 
-import {
-  CLAUDE_GOAL_WORK_STATE_ITEM_ID,
-  CLAUDE_GOAL_WORK_STATE_OWNED_SOURCE_FAMILIES,
-} from '../workState/claudeGoalStatus';
+/** Stable id for the single Claude goal work-state item. */
+export const CLAUDE_GOAL_WORK_STATE_ITEM_ID = 'goal:claude';
+/** Source family a Claude goal has in the work-state merge. */
+export const CLAUDE_GOAL_WORK_STATE_SOURCE_FAMILY = 'goal:derived:claude.goal';
+const CLAUDE_GOAL_WORK_STATE_OWNED_SOURCE_FAMILIES = [CLAUDE_GOAL_WORK_STATE_SOURCE_FAMILY] as const;
 
 /** Snapshot carrying the goal source's owned families, mirroring the F3 source publish shape. */
 type OwnedSessionWorkStateV1 = SessionWorkStateV1 & Readonly<{ ownedSourceFamilies: readonly string[] }>;
 
 /**
- * Claude `SessionGoalControlAdapter` — the INACTIVE-session goal effector.
+ * Claude `SessionGoalControlAdapter` for a session that is not running: it seeds or updates the goal
+ * item in `metadata.sessionWorkStateV1`. A running session is asked first and answers itself.
  *
- * For an active Claude session the router prefers the live RPC, which injects a
- * literal `/goal` user turn (see `runtimeGoalControl` wired in
- * `runClaudeUnifiedTerminalSession`). The `goal_status` attachment that Claude
- * then emits is the single SOURCE OF TRUTH (parsed by `claudeGoalStatus`).
- *
- * This adapter only runs when the session is INACTIVE: it seeds/updates the
- * goal item in `metadata.sessionWorkStateV1` using the SAME stable id
- * (`goal:claude`) and source family (`goal:derived:claude.goal`) as the source,
- * so that on resume — once a real `goal_status` arrives — it replaces the seed
- * cleanly with no divergence. Resume injects `/goal` so Claude actually pursues
- * it (see the initial-goal injection in the unified terminal launcher).
+ * The item keeps the id and the source family under which a Claude session has always published its
+ * goal, so that one item stands for it.
  */
 
 const CLAUDE_BACKEND_ID = 'claude';

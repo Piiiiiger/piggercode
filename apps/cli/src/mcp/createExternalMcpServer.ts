@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { getActionSpec, isActionSpecSurfacedOn, type ActionId } from '@piggercode/protocol';
 
+import { NO_CALLING_SESSION_ID } from '@/agent/runtime/session/currentSessionIdEnv';
 import type { Credentials } from '@/persistence';
 import { registerHappierMcpResources } from '@/mcp/resources/registerHappierMcpResources';
 import { createActionToolExecutorBridge } from '@/agent/tools/happierTools/createActionToolExecutorBridge';
@@ -35,7 +36,7 @@ export function createExternalMcpServer(params: Readonly<{
     {
       token: params.credentials.token,
       credentials: params.credentials,
-      sessionId: 'cli-global',
+      sessionId: NO_CALLING_SESSION_ID,
       ctx,
     },
     {
@@ -75,10 +76,10 @@ export function createExternalMcpServer(params: Readonly<{
   });
 
   const { toolNames } = registerHappierMcpBuiltInTools(mcp as any, {
-    sessionId: 'cli-global',
+    sessionId: NO_CALLING_SESSION_ID,
     surface: toolSurface,
     actionsSettings,
-    resolveSessionId: (toolArgs) => readSessionIdFromToolArgs(toolArgs) ?? defaultSessionId ?? 'cli-global',
+    resolveSessionId: (toolArgs) => readSessionIdFromToolArgs(toolArgs) ?? defaultSessionId ?? NO_CALLING_SESSION_ID,
     deps: {
       changeTitle: createChangeTitleToolHandler({
         executor,
@@ -89,7 +90,7 @@ export function createExternalMcpServer(params: Readonly<{
       resolveActionOptions: async (resolverArgs) =>
         await actionToolBridge.resolveActionOptions(
           resolverArgs,
-          readSessionIdFromToolArgs(resolverArgs) ?? defaultSessionId ?? 'cli-global',
+          readSessionIdFromToolArgs(resolverArgs) ?? defaultSessionId ?? NO_CALLING_SESSION_ID,
         ),
       isActionEnabled: actionToolBridge.isActionEnabled,
     },

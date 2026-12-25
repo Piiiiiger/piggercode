@@ -9,7 +9,7 @@ type AuthUpdatedHandler = NonNullable<
 >;
 type AuthUpdatedEvent = Parameters<AuthUpdatedHandler>[0];
 
-export type DeferredRefreshRestart = Readonly<{
+export type RefreshNotTakenInPlace = Readonly<{
   target: AuthUpdatedEvent['affectedTargets'][number];
   reason: 'adapter_restart_required' | 'lifecycle_policy';
 }>;
@@ -34,19 +34,19 @@ export type ApplyRefreshedConnectedServiceAuth = (input: Readonly<{
 /**
  * Applies a refreshed credential to every live session that uses the refreshed profile, by hot
  * apply, and reports which runtimes accepted it. Failures that mean "this session needs something
- * other than a hot apply" are not errors here: the restart handler that runs after this decides,
- * per provider policy, whether the session restarts or already reads the credential live.
+ * other than a hot apply" are not errors here: a terminal is never restarted for a refresh, it reads
+ * the refreshed login itself (Claude's config folder, the account broker). The caller logs them.
  */
 export async function applyRefreshedConnectedServiceAuthToTargets(params: Readonly<{
   event: Pick<AuthUpdatedEvent, 'binding' | 'affectedTargets' | 'credentialRevision' | 'trigger'>;
   applyAuth: ApplyRefreshedConnectedServiceAuth;
 }>): Promise<Readonly<{
   appliedRuntimeIdentityKeys: Set<string>;
-  restartTargets: readonly DeferredRefreshRestart[];
+  notTakenInPlace: readonly RefreshNotTakenInPlace[];
 }>> {
   const { event } = params;
   const attemptedSessionIds = new Set<string>();
-  const restartTargets: DeferredRefreshRestart[] = [];
+  const notTakenInPlace: RefreshNotTakenInPlace[] = [];
   const appliedRuntimeIdentityKeys = new Set<string>();
   for (const target of event.affectedTargets) {
     const sessionId = String(target.sessionId ?? '').trim();
@@ -82,20 +82,20 @@ export async function applyRefreshedConnectedServiceAuthToTargets(params: Readon
         && serviceResult?.status === 'failed'
         && serviceResult.errorCode === 'hot_apply_restart_required'
       ) {
-        restartTargets.push({ target, reason: 'adapter_restart_required' });
+        notTakenInPlace.push({ target, reason: 'adapter_restart_required' });
         continue;
       }
       if (
         result.errorCode === 'restart_disallowed_by_execution_policy'
         || result.errorCode === 'hot_apply_restart_required'
       ) {
-        restartTargets.push({ target, reason: 'lifecycle_policy' });
+        notTakenInPlace.push({ target, reason: 'lifecycle_policy' });
         continue;
       }
       throw new Error(`connected_service_refreshed_auth_application_failed:${result.errorCode ?? 'unknown'}`);
     }
     if (result.action === 'metadata_updated') {
-      restartTargets.push({ target, reason: 'lifecycle_policy' });
+      notTakenInPlace.push({ target, reason: 'lifecycle_policy' });
       continue;
     }
     if (result.action !== 'hot_applied') continue;
@@ -108,5 +108,5 @@ export async function applyRefreshedConnectedServiceAuthToTargets(params: Readon
       }
     }
   }
-  return { appliedRuntimeIdentityKeys, restartTargets };
+  return { appliedRuntimeIdentityKeys, notTakenInPlace };
 }

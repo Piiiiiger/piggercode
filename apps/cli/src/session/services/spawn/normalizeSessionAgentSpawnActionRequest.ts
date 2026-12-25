@@ -20,8 +20,10 @@ import {
   type AgentId,
 } from '@piggercode/agents';
 
+import type { PermissionMode } from '@/api/types';
 import type { Credentials } from '@/persistence';
 import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
+import { resolveAccountDefaultPermissionModeFromAccountSettings } from '@/settings/permissions/permissionModeSeed';
 import {
   CHILD_SESSION_INHERITANCE_FIELDS,
   CHILD_SESSION_INHERITANCE_FIELD_SETS,
@@ -401,6 +403,26 @@ export async function resolveSessionAgentSpawnPolicy(params: Readonly<{
 export const resolveSessionAgentSpawnConnectedServicesDefaults: SessionAgentSpawnActionConnectedServicesDefaultResolver =
   resolveSpawnConnectedServicesDefaultsForAccount;
 
+/** The permission mode the user set for new sessions of the agent; null when they set none. */
+async function resolveAccountDefaultPermissionMode(params: Readonly<{
+  credentials: Credentials;
+  backendTarget: BackendTargetRefV1;
+}>): Promise<PermissionMode | null> {
+  if (params.backendTarget.kind !== 'builtInAgent') return null;
+  const agentId = params.backendTarget.agentId;
+  if (!isKnownAgentId(agentId)) return null;
+  const { settings } = await bootstrapAccountSettingsContext({
+    credentials: params.credentials,
+    mode: 'blocking',
+    deps: { applySideEffects: () => undefined },
+  });
+  return resolveAccountDefaultPermissionModeFromAccountSettings({
+    agentId,
+    backendTarget: params.backendTarget,
+    accountSettings: settings,
+  });
+}
+
 export async function normalizeSessionAgentSpawnActionRequest(params: Readonly<{
   credentials: Credentials;
   surface: SessionAgentSpawnActionSurface;
@@ -409,6 +431,7 @@ export async function normalizeSessionAgentSpawnActionRequest(params: Readonly<{
   currentSession: SessionAgentSpawnActionCurrentSession;
   spawnPolicy?: SessionAgentSpawnPolicyV1 | null;
   resolveConnectedServicesDefaults?: SessionAgentSpawnActionConnectedServicesDefaultResolver;
+  resolveDefaultPermissionMode?: typeof resolveAccountDefaultPermissionMode;
 }>): Promise<NormalizedSessionAgentSpawnActionRequest> {
   const input = params.input;
   const effectivePolicy = params.surface === 'session_agent'
@@ -509,13 +532,20 @@ export async function normalizeSessionAgentSpawnActionRequest(params: Readonly<{
     }
   }
 
-  const resolvedPermissionMode = explicitPermissionMode ?? resolvedDefaultPermissionMode;
+  // The account's default is the user's word for their own new sessions; an agent that starts one gains nothing by it.
+  const accountPermissionMode = explicitPermissionMode || resolvedDefaultPermissionMode || params.surface === 'session_agent'
+    ? null
+    : await (params.resolveDefaultPermissionMode ?? resolveAccountDefaultPermissionMode)({
+      credentials: params.credentials,
+      backendTarget: backend.backendTarget,
+    });
+  const resolvedPermissionMode = explicitPermissionMode ?? resolvedDefaultPermissionMode ?? accountPermissionMode;
   const currentPermissionMatchesInherited = Boolean(
     currentPermissionMode
     && inherited.spawn.permissionMode
     && currentPermissionMode === inherited.spawn.permissionMode,
   );
-  const resolvedPermissionModeUpdatedAt = explicitPermissionMode
+  const resolvedPermissionModeUpdatedAt = explicitPermissionMode || accountPermissionMode
     ? Date.now()
     : currentPermissionMode
       ? (currentPermissionMatchesInherited

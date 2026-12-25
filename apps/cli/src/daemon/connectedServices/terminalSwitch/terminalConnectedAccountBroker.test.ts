@@ -6,7 +6,6 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  agentWhoseLaunchAccountBrokerChooses,
   createTerminalConnectedAccountBroker,
   type TerminalConnectedProfileSummary,
 } from './terminalConnectedAccountBroker';
@@ -41,38 +40,6 @@ function quota(
     ] as unknown as ConnectedServiceQuotaSnapshotV1['meters']),
   } as unknown as ConnectedServiceQuotaSnapshotV1;
 }
-
-describe('agentWhoseLaunchAccountBrokerChooses', () => {
-  const profile = (serviceId: string, profileId: string) => ({
-    v: 1 as const,
-    bindingsByServiceId: { [serviceId]: { source: 'connected' as const, selection: 'profile' as const, profileId } },
-  });
-
-  it('chooses for every Codex or Claude launch except one that names an account of the agent, terminal sessions always', () => {
-    const decide = (agentId: string, nativeTerminal: boolean, explicitBindings: Parameters<typeof agentWhoseLaunchAccountBrokerChooses>[0]['explicitBindings']) =>
-      agentWhoseLaunchAccountBrokerChooses({ agentId, nativeTerminal, explicitBindings });
-
-    // A launch naming one of the agent's accounts (subscription or API key) keeps it.
-    expect(decide('codex', false, profile('openai-codex', 'work'))).toBeNull();
-    expect(decide('codex', false, profile('openai', 'key-1'))).toBeNull();
-    expect(decide('claude', false, {
-      v: 1,
-      bindingsByServiceId: { 'claude-subscription': { source: 'connected', selection: 'group', groupId: 'team' } },
-    })).toBeNull();
-
-    // Naming no account, the machine login, or only another provider's account: the broker chooses one.
-    expect(decide('codex', false, null)).toBe('codex');
-    expect(decide('codex', false, { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'native' } } })).toBe('codex');
-    expect(decide('claude', false, profile('openai-codex', 'work'))).toBe('claude');
-
-    // A terminal session goes through the broker even when it names an account: the broker goes on watching it.
-    expect(decide('codex', true, profile('openai-codex', 'work'))).toBe('codex');
-
-    // Agents without PiggerCode accounts launch as they are.
-    expect(decide('agy', false, null)).toBeNull();
-    expect(decide('agy', true, null)).toBeNull();
-  });
-});
 
 describe('createTerminalConnectedAccountBroker', () => {
   it('chooses launch selection across auto, assigned profile, <5% fallback, and never the machine login', async () => {

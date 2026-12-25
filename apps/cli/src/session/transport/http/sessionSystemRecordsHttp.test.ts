@@ -223,7 +223,8 @@ describe('sessionControl.sessionSystemRecordsHttp', () => {
     process.env.PIGGERCODE_SERVER_URL = 'http://server.example.test';
     vi.resetModules();
     const { upsertSessionSystemRecord } = await import('./sessionSystemRecordsHttp');
-    const { isPermanentRequestError } = await import('@/api/client/httpStatusError');
+    const { isPermanentRequestStatus, readHttpStatus } = await import('@/api/client/httpStatusError');
+    const isPermanent = (error: unknown) => isPermanentRequestStatus(readHttpStatus(error));
 
     const request = {
       token: 'token-1',
@@ -237,17 +238,17 @@ describe('sessionControl.sessionSystemRecordsHttp', () => {
     vi.spyOn(axios, 'put').mockResolvedValueOnce({ status: 400, data: { error: 'Invalid parameters' } } as never);
     const unknownKind = await upsertSessionSystemRecord(request as never).catch((error: unknown) => error);
     expect(unknownKind).toMatchObject({ response: { status: 400 } });
-    expect(isPermanentRequestError(unknownKind)).toBe(true);
+    expect(isPermanent(unknownKind)).toBe(true);
 
     vi.spyOn(axios, 'put').mockResolvedValueOnce({ status: 404, data: { error: 'Session not found' } } as never);
     const missingSession = await upsertSessionSystemRecord(request as never).catch((error: unknown) => error);
     // The stable code stays: callers that branch on it are unaffected by the added status.
     expect(missingSession).toMatchObject({ code: 'session_not_found', response: { status: 404 } });
-    expect(isPermanentRequestError(missingSession)).toBe(true);
+    expect(isPermanent(missingSession)).toBe(true);
 
     vi.spyOn(axios, 'put').mockResolvedValueOnce({ status: 503, data: {} } as never);
     const busy = await upsertSessionSystemRecord(request as never).catch((error: unknown) => error);
-    expect(isPermanentRequestError(busy)).toBe(false);
+    expect(isPermanent(busy)).toBe(false);
 
     // A well-formed 426 is answered by the compatibility check BEFORE any status branch, so it
     // never becomes an `HttpStatusError`; it carries its status at the top level instead. It is the
@@ -262,14 +263,11 @@ describe('sessionControl.sessionSystemRecordsHttp', () => {
     } as never);
     const upgradeRequired = await upsertSessionSystemRecord(request as never).catch((error: unknown) => error);
     expect(upgradeRequired).toMatchObject({ name: 'CliClientUpgradeRequiredError', statusCode: 426 });
-    expect(isPermanentRequestError(upgradeRequired)).toBe(true);
+    expect(isPermanent(upgradeRequired)).toBe(true);
 
-    // A 200 whose body this build cannot parse is deterministic for the same reason: the bytes
-    // arrived and were refused here. Statusless, so only an explicit marker separates it from a
-    // dropped socket.
+    // A 200 whose body this build cannot parse carries a code instead of a status.
     vi.spyOn(axios, 'put').mockResolvedValueOnce({ status: 200, data: { record: { nope: true } } } as never);
-    const malformed = await upsertSessionSystemRecord(request as never).catch((error: unknown) => error);
-    expect(isPermanentRequestError(malformed)).toBe(true);
+    await expect(upsertSessionSystemRecord(request as never)).rejects.toMatchObject({ code: 'invalid_response_shape' });
   });
 
   it('surfaces required compatibility rejection as a typed terminal error', async () => {

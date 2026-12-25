@@ -5,7 +5,6 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import type { SessionUsageLimitRecoveryControlAdapterParams } from '@/session/usageLimitRecoveryControls/sessionUsageLimitRecoveryControlTypes';
-import { buildNativeProviderAccountUsageSourceProfileId } from '@/daemon/connectedServices/accountUsage/nativeSourceIdentity';
 import { createClaudeUsageLimitRecoveryControlAdapter } from './claudeUsageLimitRecoveryControlAdapter';
 
 function createParams(
@@ -98,7 +97,7 @@ describe('claudeUsageLimitRecoveryControlAdapter', () => {
 
   it.each(['unpersisted', 'waiting native', 'waiting connected', 'paused native', 'daemon-owned'] as const)(
     'qualifies native-looking quota evidence under %s authority without replacing its identity', async (scenario) => {
-      const sourceId = buildNativeProviderAccountUsageSourceProfileId({ kind: 'localCredential', providerId: 'claude', material: '/native/config' });
+      const sourceId = `native:${'a'.repeat(48)}`;
       const intent = scenario === 'unpersisted' ? null : createNativeSourceRecovery(sourceId,
         scenario === 'paused native' ? { status: 'paused', nextCheckAtMs: null, attemptCount: 1 }
           : scenario === 'daemon-owned' ? { runtimeAuthRecoveryAttemptId: 'owned-attempt' } : {});

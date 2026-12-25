@@ -30,7 +30,7 @@ describe('applyRefreshedConnectedServiceAuthToTargets', () => {
     const result = await applyRefreshedConnectedServiceAuthToTargets({ event: event([target('s1', 1)]), applyAuth });
 
     expect([...result.appliedRuntimeIdentityKeys]).toEqual(['runtime-s1']);
-    expect(result.restartTargets).toEqual([]);
+    expect(result.notTakenInPlace).toEqual([]);
   });
 
   it('does not treat a session that needs a restart as a failure, and still handles the others', async () => {
@@ -45,11 +45,11 @@ describe('applyRefreshedConnectedServiceAuthToTargets', () => {
     });
 
     expect(applyAuth).toHaveBeenCalledTimes(2);
-    expect(result.restartTargets).toEqual([{ target: restartTarget, reason: 'lifecycle_policy' }]);
+    expect(result.notTakenInPlace).toEqual([{ target: restartTarget, reason: 'lifecycle_policy' }]);
     expect([...result.appliedRuntimeIdentityKeys]).toEqual(['runtime-hot-applies']);
   });
 
-  it('routes nested serviceResultsByServiceId hot_apply_restart_required without partialState to restartTargets while settling siblings', async () => {
+  it('routes nested serviceResultsByServiceId hot_apply_restart_required without partialState to notTakenInPlace while settling siblings', async () => {
     const restartTarget = target('needs-restart', 1);
     const applyAuth = vi.fn()
       .mockResolvedValueOnce({
@@ -68,7 +68,7 @@ describe('applyRefreshedConnectedServiceAuthToTargets', () => {
       applyAuth,
     });
 
-    expect(result.restartTargets).toEqual([{ target: restartTarget, reason: 'adapter_restart_required' }]);
+    expect(result.notTakenInPlace).toEqual([{ target: restartTarget, reason: 'adapter_restart_required' }]);
     expect([...result.appliedRuntimeIdentityKeys]).toEqual(['runtime-hot-applies']);
   });
 
@@ -95,7 +95,7 @@ describe('applyRefreshedConnectedServiceAuthToTargets', () => {
     })).rejects.toThrow('connected_service_refreshed_auth_application_failed:hot_apply_failed');
   });
 
-  it('hands metadata-only application and execution-policy-disallowed restarts to the restart policy while skipping unchanged targets', async () => {
+  it('hands metadata-only application and execution-policy-disallowed restarts back to the caller while skipping unchanged targets', async () => {
     const metadataOnly = target('metadata-only', 1);
     const disallowed = target('disallowed', 2);
     const applyAuth = vi.fn()
@@ -108,7 +108,7 @@ describe('applyRefreshedConnectedServiceAuthToTargets', () => {
       applyAuth,
     })).resolves.toEqual({
       appliedRuntimeIdentityKeys: new Set(),
-      restartTargets: [
+      notTakenInPlace: [
         { target: metadataOnly, reason: 'lifecycle_policy' },
         { target: disallowed, reason: 'lifecycle_policy' },
       ],

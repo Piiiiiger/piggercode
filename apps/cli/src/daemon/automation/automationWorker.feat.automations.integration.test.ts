@@ -16,6 +16,9 @@ const TEST_ENCRYPTION = {
   secret: new Uint8Array(32).fill(7),
 };
 
+/** The daemon's own record of accepted starts; the starts here answer without one to wait for. */
+const resolveSpawnSessionByNonce = async () => ({ status: 'not_found' as const });
+
 function buildEncryptedTemplateCiphertext(template: Record<string, unknown>): string {
   return JSON.stringify({
     kind: 'happier_automation_template_encrypted_v1',
@@ -57,8 +60,6 @@ type RecordedState = {
   heartbeats: unknown[];
   succeeded: unknown[];
   failed: unknown[];
-  pendingEnqueue: unknown[];
-  pendingMaterialize: unknown[];
 };
 
 function buildDefaultAssignments(params: {
@@ -108,8 +109,6 @@ async function startAutomationServer(params: {
     heartbeats: [],
     succeeded: [],
     failed: [],
-    pendingEnqueue: [],
-    pendingMaterialize: [],
   };
 
   let claimConsumed = false;
@@ -158,18 +157,6 @@ async function startAutomationServer(params: {
     if (request.method === 'POST' && /\/v2\/automations\/runs\/.+\/fail$/.test(url.pathname)) {
       state.failed.push(await readJsonBody(request));
       writeJson(response, 200, { ok: true });
-      return;
-    }
-
-    if (request.method === 'POST' && /\/v2\/sessions\/.+\/pending$/.test(url.pathname)) {
-      state.pendingEnqueue.push(await readJsonBody(request));
-      writeJson(response, 200, { didWrite: true });
-      return;
-    }
-
-    if (request.method === 'POST' && /\/v2\/sessions\/.+\/pending\/materialize-next$/.test(url.pathname)) {
-      state.pendingMaterialize.push(await readJsonBody(request));
-      writeJson(response, 200, { ok: true, didMaterialize: true, didWriteMessage: true });
       return;
     }
 
@@ -260,6 +247,7 @@ describe('automationWorker integration', () => {
     const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'session-1' }));
 
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-1',
       machineId: 'machine-1',
       encryption: TEST_ENCRYPTION,
@@ -313,6 +301,7 @@ describe('automationWorker integration', () => {
 
     const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'session-1' }));
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-1',
       machineId: 'machine-1',
       encryption: TEST_ENCRYPTION,
@@ -381,6 +370,7 @@ describe('automationWorker integration', () => {
     const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'session-2' }));
 
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-2',
       machineId: 'machine-2',
       encryption: TEST_ENCRYPTION,
@@ -457,6 +447,7 @@ describe('automationWorker integration', () => {
     const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'session-3' }));
 
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-3',
       machineId: 'machine-3',
       encryption: TEST_ENCRYPTION,
@@ -534,6 +525,7 @@ describe('automationWorker integration', () => {
     const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'session-4' }));
 
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-4',
       machineId: 'machine-4',
       encryption: TEST_ENCRYPTION,
@@ -563,7 +555,7 @@ describe('automationWorker integration', () => {
     }
   });
 
-  it('enqueues an existing_session automation prompt without daemon-side materialization', async () => {
+  it('reopens an existing session with the prompt as its first message and queues nothing on the relay', async () => {
     const now = Date.now();
     const template = buildEncryptedTemplateCiphertext({
       directory: '/tmp/happier-automation',
@@ -615,6 +607,7 @@ describe('automationWorker integration', () => {
     const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'session-existing' }));
 
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-6',
       machineId: 'machine-6',
       encryption: TEST_ENCRYPTION,
@@ -633,180 +626,15 @@ describe('automationWorker integration', () => {
       expect(spawnSession).toHaveBeenCalledWith(
         expect.objectContaining({
           existingSessionId: 'session-existing',
+          spawnNonce: 'automation:run-6',
+          pendingFirstInput: expect.objectContaining({ text: 'Run the scheduled maintenance checks.' }),
         }),
       );
-      expect(server.state.pendingEnqueue).toHaveLength(1);
-      expect(server.state.pendingMaterialize).toHaveLength(0);
+      expect(server.state.requests.filter((request) => request.includes('/v2/sessions/'))).toEqual([]);
       expect(server.state.failed).toHaveLength(0);
     } finally {
       worker.stop();
       await server.close();
-      await rm(homeDir, { recursive: true, force: true });
-    }
-  });
-
-  it('enqueues plaintext pending content for plaintext existing_session automation prompts', async () => {
-    const now = Date.now();
-    const template = buildEncryptedTemplateCiphertext({
-      directory: '/tmp/happier-automation',
-      existingSessionId: 'session-existing',
-      sessionEncryptionMode: 'plain',
-      prompt: 'Run the plaintext scheduled maintenance checks.',
-    });
-
-    const server = await startAutomationServer({
-      claimRunOnce: {
-        run: {
-          id: 'run-6-plain',
-          automationId: 'automation-6-plain',
-          state: 'queued',
-          scheduledAt: now,
-          dueAt: now,
-          claimedAt: null,
-          startedAt: null,
-          finishedAt: null,
-          claimedByMachineId: null,
-          leaseExpiresAt: null,
-          attempt: 1,
-          summaryCiphertext: null,
-          errorCode: null,
-          errorMessage: null,
-          producedSessionId: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        automation: {
-          id: 'automation-6-plain',
-          name: 'Existing plaintext target with prompt',
-          enabled: true,
-          targetType: 'existing_session',
-          templateCiphertext: template,
-        },
-      },
-    });
-
-    const homeDir = await mkdtemp(join(tmpdir(), 'happier-automation-worker-existing-plain-prompt-'));
-    process.env.PIGGERCODE_HOME_DIR = homeDir;
-    process.env.PIGGERCODE_SERVER_URL = server.baseUrl;
-    process.env.PIGGERCODE_WEBAPP_URL = server.baseUrl;
-
-    vi.resetModules();
-    const { startAutomationWorker } = await import('./automationWorker');
-
-    const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'session-existing' }));
-
-    const worker = startAutomationWorker({
-      token: 'token-6-plain',
-      machineId: 'machine-6-plain',
-      encryption: TEST_ENCRYPTION,
-      spawnSession,
-      env: {
-        PIGGERCODE_FEATURE_AUTOMATIONS__ENABLED: '1',
-        PIGGERCODE_AUTOMATION_CLAIM_POLL_MS: '20',
-        PIGGERCODE_AUTOMATION_ASSIGNMENT_REFRESH_MS: '20',
-        PIGGERCODE_AUTOMATION_LEASE_MS: '200',
-        PIGGERCODE_AUTOMATION_HEARTBEAT_MS: '50',
-      } as NodeJS.ProcessEnv,
-    });
-
-    try {
-      await waitForCondition(() => server.state.succeeded.length === 1);
-      expect(server.state.pendingEnqueue).toHaveLength(1);
-      expect(server.state.pendingEnqueue[0]).toEqual(expect.objectContaining({
-        localId: 'automation:run:run-6-plain',
-        content: {
-          t: 'plain',
-          v: expect.objectContaining({
-            role: 'user',
-            content: {
-              type: 'text',
-              text: 'Run the plaintext scheduled maintenance checks.',
-            },
-          }),
-        },
-      }));
-      expect(server.state.pendingMaterialize).toHaveLength(0);
-      expect(server.state.failed).toHaveLength(0);
-    } finally {
-      worker.stop();
-      await server.close();
-      await rm(homeDir, { recursive: true, force: true });
-    }
-  });
-
-  it('does not add a later daemon materialization attempt for an enqueued automation prompt', async () => {
-    const now = Date.now();
-    const template = buildEncryptedTemplateCiphertext({
-      directory: '/tmp/happier-automation',
-      existingSessionId: 'session-existing',
-      sessionEncryptionKeyBase64: 'sV5GvMBrN+41qh6QleA1zoao46PdM6f95wo4keJ2H2Y=',
-      sessionEncryptionVariant: 'dataKey',
-      prompt: 'Run the scheduled maintenance checks.',
-    });
-
-    const server = await startAutomationServer({
-      claimRunOnce: {
-        run: {
-          id: 'run-6b',
-          automationId: 'automation-6b',
-          state: 'queued',
-          scheduledAt: now,
-          dueAt: now,
-          claimedAt: null,
-          startedAt: null,
-          finishedAt: null,
-          claimedByMachineId: null,
-          leaseExpiresAt: null,
-          attempt: 1,
-          summaryCiphertext: null,
-          errorCode: null,
-          errorMessage: null,
-          producedSessionId: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        automation: {
-          id: 'automation-6b',
-          name: 'Existing target with prompt next heartbeat',
-          enabled: true,
-          targetType: 'existing_session',
-          templateCiphertext: template,
-        },
-      },
-    });
-
-    const homeDir = await mkdtemp(join(tmpdir(), 'happier-automation-worker-existing-prompt-'));
-    process.env.PIGGERCODE_HOME_DIR = homeDir;
-    process.env.PIGGERCODE_SERVER_URL = server.baseUrl;
-    process.env.PIGGERCODE_WEBAPP_URL = server.baseUrl;
-
-    vi.resetModules();
-    const { startAutomationWorker } = await import('./automationWorker');
-
-    const spawnSession = vi.fn(async () => ({ type: 'success' as const, sessionId: 'session-existing' }));
-
-    const worker = startAutomationWorker({
-      token: 'token-6b',
-      machineId: 'machine-6b',
-      encryption: TEST_ENCRYPTION,
-      spawnSession,
-      env: {
-        PIGGERCODE_FEATURE_AUTOMATIONS__ENABLED: '1',
-        PIGGERCODE_AUTOMATION_CLAIM_POLL_MS: '20',
-        PIGGERCODE_AUTOMATION_ASSIGNMENT_REFRESH_MS: '20',
-        PIGGERCODE_AUTOMATION_LEASE_MS: '200',
-        PIGGERCODE_AUTOMATION_HEARTBEAT_MS: '50',
-      } as NodeJS.ProcessEnv,
-    });
-
-	    try {
-	      await waitForCondition(() => server.state.succeeded.length === 1);
-	      expect(server.state.pendingEnqueue).toHaveLength(1);
-	      expect(server.state.pendingMaterialize).toHaveLength(0);
-	      expect(server.state.failed).toHaveLength(0);
-	    } finally {
-	      worker.stop();
-	      await server.close();
       await rm(homeDir, { recursive: true, force: true });
     }
   });
@@ -867,6 +695,7 @@ describe('automationWorker integration', () => {
     }));
 
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-7-unavailable',
       machineId: 'machine-7-unavailable',
       encryption: TEST_ENCRYPTION,
@@ -895,7 +724,7 @@ describe('automationWorker integration', () => {
     }
   });
 
-  it('spawns first and promotes a new_session automation prompt through Pending', async () => {
+  it('hands a new session its prompt as the first message', async () => {
     const now = Date.now();
     const template = buildEncryptedTemplateCiphertext({
       directory: '/tmp/happier-automation',
@@ -947,6 +776,7 @@ describe('automationWorker integration', () => {
     }));
 
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-7',
       machineId: 'machine-7',
       encryption: TEST_ENCRYPTION,
@@ -973,8 +803,7 @@ describe('automationWorker integration', () => {
         }),
       );
       expect(spawnSession.mock.calls[0]?.[0]).not.toHaveProperty('initialPrompt');
-      expect(server.state.pendingEnqueue).toHaveLength(0);
-      expect(server.state.pendingMaterialize).toHaveLength(0);
+      expect(server.state.requests.filter((request) => request.includes('/v2/sessions/'))).toEqual([]);
       expect(server.state.failed).toHaveLength(0);
     } finally {
       worker.stop();
@@ -1036,6 +865,7 @@ describe('automationWorker integration', () => {
     expect(budgetRegistry.tryAcquireEphemeralTask('busy', 'ephemeral_task')).toBe(true);
 
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-budget-1',
       machineId: 'machine-budget-1',
       encryption: TEST_ENCRYPTION,

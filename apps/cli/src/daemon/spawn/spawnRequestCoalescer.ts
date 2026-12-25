@@ -139,7 +139,6 @@ function buildSpawnSemanticFingerprint(options: SpawnSessionOptions): Json {
     resume,
     pendingFirstInputHash: pendingFirstInput ? sha256Hex(stableJsonStringify(pendingFirstInput)) : null,
     initialTranscriptAfterSeq,
-    initialGoal: options.initialGoal === undefined ? null : toStableJson(options.initialGoal, new WeakSet()),
     attachMetadataIdentityPolicy: normalizeNonEmptyString(options.attachMetadataIdentityPolicy),
     existingSessionAttachPayloadHash: options.existingSessionAttachPayload === undefined
       ? null
@@ -156,8 +155,6 @@ function buildSpawnSemanticFingerprint(options: SpawnSessionOptions): Json {
       options.sessionConfigOptionOverrides,
     ),
     ...(transcriptStorage ? { transcriptStorage } : {}),
-    // A 「终端」 session and a chat session are different sessions, never one in-flight result.
-    ...(options.nativeTerminal === true ? { nativeTerminal: true } : {}),
   };
 }
 
@@ -170,12 +167,14 @@ export function computeDaemonSpawnRequestKey(options: SpawnSessionOptions): Daem
   if (existingSessionId) {
     const serializationKey = `existing:${existingSessionId}`;
     const executionAuthorization = options.executionAuthorization;
+    const firstInputId = normalizeNonEmptyString(options.pendingFirstInput?.localId);
     const requestKey = executionAuthorization
       ? `:request:${sha256Hex(stableJsonStringify({
         executionAuthorization,
         spawnSemantics: buildSpawnSemanticFingerprint(options),
       }))}`
-      : '';
+      // A first message belongs to one start: answered with somebody else's result, it would be lost.
+      : firstInputId ? `:input:${sha256Hex(firstInputId)}` : '';
     return {
       kind: 'existing',
       key: `${serializationKey}${requestKey}`,

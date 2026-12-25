@@ -325,14 +325,3 @@ export function attachCodexRuntimeAuthFailureIssue(error: unknown, issue: Sessio
     },
   });
 }
-
-export function createCodexRuntimeAuthFailureTurnHook(
-  reportFailure: (classification: ConnectedServiceRuntimeFailureClassification, error: unknown) => Promise<void>,
-): (failure: Readonly<{ error: unknown; issue?: SessionRuntimeIssueV1 | null }>) => Promise<void> {
-  return async ({ error, issue }) => {
-    if (!issue) return;
-    attachCodexRuntimeAuthFailureIssue(error, issue);
-    const classification = readCodexRuntimeAuthClassification(error);
-    if (classification?.runtimeIssueFingerprint) await reportFailure(classification, error);
-  };
-}

@@ -4,7 +4,7 @@ import { statSync } from 'node:fs';
 import { resolveWindowsCommandInvocation } from '@piggercode/cli-common/process';
 import { AsyncTtlCache } from '@piggercode/protocol';
 
-import { isClaudeCliJavaScriptFile } from '@/backends/claude/utils/resolveClaudeCliPath';
+import { isClaudeCliJavaScriptFile } from '@/backends/claude/utils/isClaudeCliJavaScriptFile';
 import { requireJavaScriptRuntimeExecutable } from '@/runtime/js/requireJavaScriptRuntimeExecutable';
 import {
   requireProviderCliLaunchSpec,
@@ -36,34 +36,6 @@ export function isClaudeModelOptionSupportedByInstalledRuntime(
   if (optionId === 'reasoning_effort') return capabilities.supportsEffort;
   if (optionId === 'ultracode') return capabilities.supportsUltracode;
   return true;
-}
-
-export function resolveClaudeInstalledRuntimeSessionOptions(
-  requested: Readonly<{ reasoningEffort?: string; ultracode?: boolean }>,
-  capabilities: ClaudeInstalledRuntimeCapabilities,
-): Readonly<{ reasoningEffort?: string; ultracode?: boolean }> {
-  return {
-    ...(capabilities.supportsEffort
-      ? { reasoningEffort: requested.reasoningEffort }
-      : {}),
-    ...(capabilities.supportsEffort && capabilities.supportsUltracode
-      ? { ultracode: requested.ultracode }
-      : {}),
-  };
-}
-
-/** Apply installed-runtime admission at the final launch-mode assembly boundary. */
-export function resolveClaudeInstalledRuntimeSessionMode<
-  T extends Readonly<{ reasoningEffort?: string; ultracode?: boolean }>,
->(
-  requested: T,
-  capabilities: ClaudeInstalledRuntimeCapabilities,
-): Omit<T, 'reasoningEffort' | 'ultracode'> & Readonly<{ reasoningEffort?: string; ultracode?: boolean }> {
-  const { reasoningEffort, ultracode, ...mode } = requested;
-  return {
-    ...mode,
-    ...resolveClaudeInstalledRuntimeSessionOptions({ reasoningEffort, ultracode }, capabilities),
-  };
 }
 
 type ProbeClaudeCli = (params: Readonly<{
@@ -297,10 +269,7 @@ export function resolveClaudeHelpProbeTimeoutMs(env: NodeJS.ProcessEnv = process
  * spawns are far more expensive than the answer is volatile. The concurrent callers this actually
  * coalesces are the daemon's new-session preflight probes — `claudePreflightModelsProbeAdapter`
  * declares `modelProbeCachePolicy: 'provider-owned'`, so `agentModelsProbe` deliberately skips its
- * own cache and de-dupe and leaves both to this owner. A spawned session process is a separate
- * process with its own empty module state, so nothing here can be shared with it: `runClaude`
- * resolves this once per session process and hands the value to the `sessionModelsV1` publisher, so
- * neither the cache nor the de-dupe has a second reader there.
+ * own cache and de-dupe and leaves both to this owner.
  */
 export async function probeClaudeInstalledRuntimeCapabilities(
   params: Readonly<{ cwd: string; timeoutMs: number; processEnv?: NodeJS.ProcessEnv }>,

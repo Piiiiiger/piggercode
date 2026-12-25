@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import {
   createTerminalAttachmentId,
   readTerminalAttachmentInfo,
-  writeTerminalAttachmentInfo,
   type BoundTerminalAttachmentInfo,
   type BorrowedTerminalAttachmentInfo,
 } from '@/terminal/attachment/terminalAttachmentInfo';
+
+import { writeOlderChatBorrowedTerminalFile } from '@/testkit/backends/olderChatFiles';
 
 import type { TrackedSession } from '../types';
 import { publishReportedTerminalControlServiceability } from './publishReportedTerminalControlServiceability';
@@ -34,10 +35,10 @@ describe('publishReportedTerminalControlServiceability', () => {
       },
     };
     try {
-      await writeTerminalAttachmentInfo({
-        happyHomeDir, sessionId, attachmentId, lifecycle: 'borrowed', terminal,
+      await writeOlderChatBorrowedTerminalFile({
+        happyHomeDir, sessionId, attachmentId, terminal,
         handle: {
-          attachmentId, kind: 'herdr', sessionName: 'default',
+          kind: 'herdr', sessionName: 'default',
           socketPath: '/tmp/herdr.sock', terminalId: 'terminal_1',
           attachMetadata: { attachStrategy: 'terminal_host', topology: 'shared', locality: 'same_machine', liveProbe: 'required' },
         },

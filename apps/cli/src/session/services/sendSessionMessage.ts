@@ -37,21 +37,13 @@ import {
 } from '@/session/shared/sessionTurnLifecycle';
 
 import { resolveSessionTransportContext } from './resolveSessionTransportContext';
-import { requestInactiveSessionResume } from './requestInactiveSessionResume';
 import { resolveSessionMessagePermissionIntent } from './resolveSessionMessagePermissionIntent';
-import { resolveSessionUserMessageRequestedAction } from './resolveSessionUserMessageRequestedAction';
 
 export type SendSessionMessageResult =
   | Readonly<{ ok: true; sessionId: string; localId: string; waited: boolean; suppressed?: true }>
   | Readonly<{
       ok: false;
-      /**
-       * `resume_failed` comes from the inactive-session resume seam and means the
-       * machine took the request and did not start the Session. It is distinct
-       * from `unsupported`, which claims this Session or daemon cannot do it at
-       * all — see `InactiveSessionResumeResult`.
-       */
-      code: 'session_not_found' | 'session_id_ambiguous' | 'session_lookup_timeout' | 'session_archived' | 'permission_escalation_denied' | 'unsupported' | 'resume_failed' | 'timeout' | 'wait_failed';
+      code: 'session_not_found' | 'session_id_ambiguous' | 'session_lookup_timeout' | 'session_archived' | 'permission_escalation_denied' | 'unsupported' | 'timeout' | 'wait_failed';
       candidates?: string[];
       message?: string;
     }>;
@@ -393,6 +385,25 @@ async function waitForAssistantOutcomeAfterCurrentUserTurn(params: Readonly<{
   return { kind: 'missing' };
 }
 
+/**
+ * A message waits in the session's queue for its runner, and only a chat that an earlier version of PiggerCode opened
+ * and that still runs reads that queue. For any other session it would wait there unread, so it is refused while
+ * whoever sends it can still be told.
+ */
+function readNoReaderReason(params: Readonly<{
+  sessionId: string;
+  rawSession: RawSessionRecord;
+  metadata: Readonly<Record<string, unknown>> | null;
+}>): string | null {
+  if (params.rawSession.active !== true) {
+    return `This session is not running, and a message does not open it. Reopen it with: piggercode resume ${params.sessionId}`;
+  }
+  if (!params.metadata) return 'This sign-in cannot read the session, so it cannot tell whether it takes messages.';
+  return params.metadata.nativeTerminal === true
+    ? `This session is the terminal of its agent: messages are typed in it. Open it with: piggercode attach ${params.sessionId}`
+    : null;
+}
+
 export async function sendSessionMessage(params: Readonly<{
   credentials: Credentials;
   idOrPrefix: string;
@@ -400,7 +411,6 @@ export async function sendSessionMessage(params: Readonly<{
   wait: boolean;
   timeoutMs: number;
   localId?: string;
-  resumeInactiveSession?: boolean;
   permissionModeOverride?: string;
   permissionModeCeiling?: string;
   modelOverride?: string | null;
@@ -437,6 +447,13 @@ export async function sendSessionMessage(params: Readonly<{
     credentials: params.credentials,
     rawSession: sessionTarget.rawSession,
   });
+  if (params.canAdmit && !(await params.canAdmit({ rawSession: sessionTarget.rawSession, metadata: decryptedMetadata }))) {
+    return { ok: true, sessionId, localId, waited: false, suppressed: true };
+  }
+  const noReaderReason = readNoReaderReason({ sessionId, rawSession: sessionTarget.rawSession, metadata: decryptedMetadata });
+  if (noReaderReason) {
+    return { ok: false, code: 'unsupported', message: noReaderReason };
+  }
   const permissionResolution = resolveSessionMessagePermissionIntent({
     permissionModeOverride: params.permissionModeOverride,
     permissionModeCeiling: params.permissionModeCeiling,
@@ -451,11 +468,6 @@ export async function sendSessionMessage(params: Readonly<{
     decryptedMetadata,
   });
 
-  const shouldUseRuntimeRpc = sessionTarget.rawSession.active === true;
-  const shouldResumeInactiveSession = !shouldUseRuntimeRpc && params.resumeInactiveSession !== false;
-  if (params.canAdmit && !(await params.canAdmit({ rawSession: sessionTarget.rawSession, metadata: asRecord(decryptedMetadata) }))) {
-    return { ok: true, sessionId, localId, waited: false, suppressed: true };
-  }
   const admission = await admitSessionUserMessageToPendingQueue({
     credentials: params.credentials,
     sessionId,
@@ -465,10 +477,7 @@ export async function sendSessionMessage(params: Readonly<{
     text: params.message,
     permissionIntent,
     modelId,
-    requestedAction: resolveSessionUserMessageRequestedAction({
-      deliveryIntent: shouldResumeInactiveSession ? 'runtime_bootstrap' : 'ordinary',
-      ...(params.requestedAction ? { requestedAction: params.requestedAction } : {}),
-    }),
+    ...(params.requestedAction ? { requestedAction: params.requestedAction } : {}),
     ...(params.pendingAdmissionMode ? { pendingAdmissionMode: params.pendingAdmissionMode } : {}),
   });
 
@@ -484,54 +493,22 @@ export async function sendSessionMessage(params: Readonly<{
     return { ok: true, sessionId, localId, waited: false, suppressed: true };
   }
 
-  // The server found this exact localId in the terminal transcript. Starting
-  // an inactive runtime now would create work without pending custody.
+  // The server found this exact localId in the terminal transcript: there is nothing left to deliver.
   if (admission.status === 'already_terminal') {
     return { ok: true, sessionId, localId, waited: false };
   }
 
-  if (shouldResumeInactiveSession) {
-    const resumeResult = await requestInactiveSessionResume({
-      credentials: params.credentials,
-      sessionId,
-      localId,
-      rawSession: sessionTarget.rawSession,
-      metadata: asRecord(decryptedMetadata) ?? {},
-      timeoutMs: params.timeoutMs,
-    });
-    if (resumeResult.ok) {
-      if (!params.wait) {
-        return {
-          ok: true,
-          sessionId,
-          localId,
-          waited: false,
-        };
-      }
-      // The common wait path below observes exact materialization and terminal
-      // evidence; resume acknowledgement alone is never provider acceptance.
-    } else {
-      return {
-        ok: false,
-        code: resumeResult.code,
-        message: resumeResult.message,
-      };
-    }
-  }
-
-  if (shouldUseRuntimeRpc) {
-    // The enqueue event is the durable wake. This direct nudge only reduces latency when the
-    // runner is already connected; failure cannot revoke or bypass the canonical Pending row.
-    await callSessionRpc({
-      token: params.credentials.token,
-      sessionId,
-      mode: sessionTarget.mode,
-      ctx: sessionTarget.ctx,
-      method: `${sessionId}:${SESSION_RPC_METHODS.SESSION_PENDING_QUEUE_WAKE_V1}`,
-      request: { protocolVersion: 1 },
-      timeoutMs: Math.min(5_000, params.timeoutMs),
-    }).catch(() => undefined);
-  }
+  // The enqueue event is the durable wake. This direct nudge only reduces latency when the
+  // runner is already connected; failure cannot revoke or bypass the canonical Pending row.
+  await callSessionRpc({
+    token: params.credentials.token,
+    sessionId,
+    mode: sessionTarget.mode,
+    ctx: sessionTarget.ctx,
+    method: `${sessionId}:${SESSION_RPC_METHODS.SESSION_PENDING_QUEUE_WAKE_V1}`,
+    request: { protocolVersion: 1 },
+    timeoutMs: Math.min(5_000, params.timeoutMs),
+  }).catch(() => undefined);
 
   if (!params.wait) {
     return {

@@ -59,6 +59,9 @@ function spawnTmux(params: {
   });
 }
 
+/** How someone leaves a joined terminal without ending its session, as the command line says it. */
+export const LEAVE_TERMINAL_KEYS = 'Ctrl-B, then D (Ctrl-B twice if your own tmux uses it too)';
+
 type SpawnTmuxFn = (params: {
   args: string[];
   env: NodeJS.ProcessEnv;

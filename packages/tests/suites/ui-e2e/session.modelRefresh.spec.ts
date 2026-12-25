@@ -6,7 +6,7 @@ import { createRunDirs } from '../../src/testkit/runDir';
 import { readCliAccessKey } from '../../src/testkit/cliAccessKey';
 import { fetchJson } from '../../src/testkit/http';
 import { fetchSessionV2 } from '../../src/testkit/sessions';
-import { writeFakeCodexAppServerScript, readFakeCodexAppServerRequestLog } from '../../src/testkit/codexAppServerRemoteHarness';
+import { writeFakeCodexAppServerScript, readFakeCodexAppServerRequestLog } from '../../src/testkit/fakeCodexAppServer';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { resolveUiWebBeforeAllTimeoutMs, startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
 import type { StartedDaemon } from '../../src/testkit/daemon/daemon';

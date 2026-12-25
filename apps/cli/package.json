@@ -32,16 +32,6 @@
         "default": "./dist/lib.mjs"
       }
     },
-    "./backends/codex/happyMcpStdioBridge": {
-      "require": {
-        "types": "./dist/backends/codex/happyMcpStdioBridge.d.cts",
-        "default": "./dist/backends/codex/happyMcpStdioBridge.cjs"
-      },
-      "import": {
-        "types": "./dist/backends/codex/happyMcpStdioBridge.d.mts",
-        "default": "./dist/backends/codex/happyMcpStdioBridge.mjs"
-      }
-    },
     "./mcp/bridges/remoteMcpStdioBridge": {
       "require": {
         "types": "./dist/mcp/bridges/remoteMcpStdioBridge.d.cts",
@@ -75,8 +65,7 @@
   },
   "bin": {
     "piggercode": "./bin/piggercode.mjs",
-    "piggercode-dev": "./bin/piggercode-dev.mjs",
-    "piggercode-mcp": "./bin/piggercode-mcp.mjs"
+    "piggercode-dev": "./bin/piggercode-dev.mjs"
   },
   "files": [
     "dist",

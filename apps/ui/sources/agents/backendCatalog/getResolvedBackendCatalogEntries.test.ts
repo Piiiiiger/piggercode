@@ -35,7 +35,7 @@ describe('getResolvedBackendCatalogEntries', () => {
         ]);
     });
 
-    it('leaves Antigravity out of the backends an LLM task can run on: its sessions are only its terminal', () => {
+    it('leaves Antigravity out of the backends an LLM task can run on: its runs may only read', () => {
         const entries = getLlmTaskBackendCatalogEntries({ enabledAgentIds: ['claude', 'codex', 'agy'] });
 
         expect(entries.map((entry) => entry.providerAgentId)).toEqual(['claude', 'codex']);

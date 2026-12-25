@@ -63,6 +63,9 @@ function buildQueuedRun(params: { id: string; automationId: string; at: number }
   };
 }
 
+/** The daemon's own record of accepted starts; the starts here answer without one to wait for. */
+const resolveSpawnSessionByNonce = async () => ({ status: 'not_found' as const });
+
 describe('automationWorker', () => {
   const previousServer = process.env.PIGGERCODE_SERVER_URL;
   const previousWebapp = process.env.PIGGERCODE_WEBAPP_URL;
@@ -125,6 +128,7 @@ describe('automationWorker', () => {
 
     const { startAutomationWorker } = await import('./automationWorker');
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-1',
       machineId: 'machine-1',
       encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) },
@@ -198,6 +202,7 @@ describe('automationWorker', () => {
 
     const { startAutomationWorker } = await import('./automationWorker');
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-1',
       machineId: 'machine-1',
       encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) },
@@ -238,6 +243,7 @@ describe('automationWorker', () => {
 
     const { startAutomationWorker } = await import('./automationWorker');
     const worker = startAutomationWorker({
+      resolveSpawnSessionByNonce,
       token: 'token-1',
       machineId: 'machine-1',
       encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) },
@@ -329,6 +335,7 @@ describe('automationWorker', () => {
 
       const { startAutomationWorker } = await import('./automationWorker');
       const worker = startAutomationWorker({
+        resolveSpawnSessionByNonce,
         token: 'token-1',
         machineId: 'machine-1',
         encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) },
@@ -378,6 +385,7 @@ describe('automationWorker', () => {
 
       const { startAutomationWorker } = await import('./automationWorker');
       const worker = startAutomationWorker({
+        resolveSpawnSessionByNonce,
         token: 'token-1',
         machineId: 'machine-1',
         encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) },
@@ -458,6 +466,7 @@ describe('automationWorker', () => {
 
       const { startAutomationWorker } = await import('./automationWorker');
       const worker = startAutomationWorker({
+        resolveSpawnSessionByNonce,
         token: 'token-1',
         machineId: 'machine-1',
         encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) },
@@ -600,6 +609,7 @@ describe('automationWorker', () => {
 
       const { startAutomationWorker } = await import('./automationWorker');
       const worker = startAutomationWorker({
+        resolveSpawnSessionByNonce,
         token: 'token-1',
         machineId: 'machine-1',
         encryption: { type: 'legacy', secret },

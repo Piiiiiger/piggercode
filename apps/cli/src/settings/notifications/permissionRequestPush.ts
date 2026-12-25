@@ -1,6 +1,5 @@
 import { summarizeToolInputForNotification } from '@piggercode/protocol';
 import type { AccountSettings } from '@piggercode/protocol';
-import type { PermissionMode } from '@/api/types';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
 import type { AgentRequestKind } from '@/agent/permissions/requestKind';
 import { dispatchActivityNotificationAsync } from '@/activity/notifications/dispatchActivityNotification';
@@ -8,7 +7,6 @@ import {
   buildAgentRequestNotificationContent,
 } from '@/activity/notifications/buildAgentRequestNotificationContent';
 import { logger } from '@/ui/logger';
-import { getActiveAccountSettingsSnapshot } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
 
 import { shouldSendPermissionRequestPushNotification, shouldSendUserActionRequestPushNotification } from './notificationsPolicy';
 
@@ -90,84 +88,4 @@ export async function sendAgentRequestPushNotificationAsync(params: Readonly<{
     );
     return false;
   }
-}
-
-export async function sendPermissionRequestPushNotificationAsync(params: Readonly<{
-  pushSender: PermissionRequestPushSender;
-  sessionId: string;
-  sessionTitle?: string | null;
-  agentDisplayName?: string | null;
-  permissionId: string;
-  toolName: string;
-  settings: AccountSettings | null;
-  settingsSecretsReadKeys?: ReadonlyArray<Uint8Array | null | undefined>;
-  toolInput?: unknown;
-  toolDetails?: string | null;
-}>): Promise<boolean> {
-  return sendAgentRequestPushNotificationAsync({
-    pushSender: params.pushSender,
-    sessionId: params.sessionId,
-    sessionTitle: params.sessionTitle,
-    agentDisplayName: params.agentDisplayName,
-    requestId: params.permissionId,
-    toolName: params.toolName,
-    kind: 'permission',
-    settings: params.settings,
-    settingsSecretsReadKeys: params.settingsSecretsReadKeys,
-    toolInput: params.toolInput,
-    toolDetails: params.toolDetails,
-  });
-}
-
-export function sendPermissionRequestPushNotification(params: Readonly<{
-  pushSender: PermissionRequestPushSender;
-  sessionId: string;
-  sessionTitle?: string | null;
-  agentDisplayName?: string | null;
-  permissionId: string;
-  toolName: string;
-  settings?: AccountSettings | null;
-  settingsSecretsReadKeys?: ReadonlyArray<Uint8Array | null | undefined>;
-  toolInput?: unknown;
-  toolDetails?: string | null;
-}>): void {
-  void sendPermissionRequestPushNotificationAsync({
-    ...params,
-    settings: params.settings ?? null,
-  }).catch(() => {});
-}
-
-export function sendPermissionRequestPushNotificationBestEffort(params: Readonly<{
-  pushSender: PermissionRequestPushSender;
-  sessionId: string;
-  sessionTitle?: string | null;
-  agentDisplayName?: string | null;
-  permissionId: string;
-  toolName: string;
-  settings: AccountSettings | null;
-  settingsSecretsReadKeys?: ReadonlyArray<Uint8Array | null | undefined>;
-  toolInput?: unknown;
-  toolDetails?: string | null;
-}>): void {
-  void sendPermissionRequestPushNotificationAsync(params).catch(() => {});
-}
-
-export function sendPermissionRequestPushNotificationForActiveAccount(params: Readonly<{
-  pushSender: PermissionRequestPushSender;
-  sessionId: string;
-  sessionTitle?: string | null;
-  agentDisplayName?: string | null;
-  permissionId: string;
-  toolName: string;
-  permissionMode?: PermissionMode | null;
-  toolInput?: unknown;
-  toolDetails?: string | null;
-}>): void {
-  const settings = getActiveAccountSettingsSnapshot()?.settings ?? null;
-  const settingsSecretsReadKeys = getActiveAccountSettingsSnapshot()?.settingsSecretsReadKeys ?? [];
-  sendPermissionRequestPushNotificationBestEffort({
-    ...params,
-    settings,
-    settingsSecretsReadKeys,
-  });
 }

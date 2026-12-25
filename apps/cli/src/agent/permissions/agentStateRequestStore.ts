@@ -140,9 +140,6 @@ export class AgentStateRequestStore {
         source?: string;
         permissionSuggestions?: unknown[] | null;
         replaceCompletedRequest?: boolean;
-        /** Persist the request but suppress push rendering when its input contains private context. */
-        notifyPush?: boolean;
-        updateState?: (state: AgentState) => AgentState;
     }>): void {
         const normalizedToolInput = normalizeAskUserQuestionInputForPublication(params.toolName, params.toolInput);
         const wasClaimedBeforePublication = this.isOutstandingRequestClaimed(params.requestId);
@@ -175,22 +172,21 @@ export class AgentStateRequestStore {
                     completedRequests,
                     options: PENDING_REQUEST_COVERAGE_OPTIONS,
                 })) {
-                    return typeof params.updateState === 'function' ? params.updateState(currentState) : currentState;
+                    return currentState;
                 }
                 requests[params.requestId] = entry;
 
-                const nextState: AgentState = {
+                return {
                     ...currentState,
                     requests,
                     completedRequests,
                 };
-                return typeof params.updateState === 'function' ? params.updateState(nextState) : nextState;
             },
             this.logPrefix,
             'publish_request',
         );
 
-        if (params.notifyPush !== false && !wasClaimedBeforePublication) {
+        if (!wasClaimedBeforePublication) {
             this.notifyPermissionRequestPushBestEffort({
                 permissionId: params.requestId,
                 toolName: params.toolName,
@@ -211,11 +207,8 @@ export class AgentStateRequestStore {
         extraCompletedFields?: Readonly<Record<string, unknown>> | null;
         fallback?: Readonly<{ toolName: string; toolInput: unknown; createdAt: number; kind?: string; source?: string }> | null;
         requireAck?: boolean;
-        /** An actual provider effect was observed, such as Claude PostToolUse. */
-        observedCompletion?: true;
     }>): Promise<void> {
-        const requireAck = params.requireAck === true
-            || (params.status !== 'canceled' && params.observedCompletion !== true);
+        const requireAck = params.requireAck === true || params.status !== 'canceled';
         let completedRequest = false;
         let expectedCompletion: AgentStateCompletedEntry | null = null;
         const completedAt = Date.now();
@@ -391,11 +384,9 @@ export class AgentStateRequestStore {
 
     cancelAllRequests(params: Readonly<{
         reason: string; decision?: string; requestIds?: readonly string[];
-        shouldCancel?: (request: AgentStateRequestEntry) => boolean;
     }>): Promise<void> {
         const selected = new Map(Object.entries(this.session.getAgentStateSnapshot?.()?.requests ?? {})
-            .filter(([id, request]) => (!params.requestIds || params.requestIds.includes(id))
-                && (!params.shouldCancel || params.shouldCancel(request))));
+            .filter(([id]) => !params.requestIds || params.requestIds.includes(id)));
         return this.settleRequests(
             (currentState) => {
                 const pendingRequests = cloneStringKeyedRecordToNullProto(currentState.requests);

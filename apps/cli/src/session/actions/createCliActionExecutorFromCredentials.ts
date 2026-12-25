@@ -2,7 +2,7 @@ import type { Credentials } from '@/persistence';
 import type { DirectSpawnedSessionTransport } from '@/session/services/createSpawnedSession';
 import type { ActionExecutorDeps } from '@piggercode/protocol';
 import { resolveSessionEncryptionContextFromCredentials } from '@/session/transport/encryption/sessionEncryptionContext';
-import { readCurrentHappierSessionIdFromEnv } from '@/agent/runtime/session/currentSessionIdEnv';
+import { NO_CALLING_SESSION_ID, readCurrentHappierSessionIdFromEnv } from '@/agent/runtime/session/currentSessionIdEnv';
 
 import { createCliActionExecutor } from './createCliActionExecutor';
 
@@ -18,7 +18,7 @@ export function createCliActionExecutorFromCredentials(params: Readonly<{
   return createCliActionExecutor({
     token: params.credentials.token,
     credentials: params.credentials,
-    sessionId: callerSessionId ?? 'cli-global',
+    sessionId: callerSessionId ?? NO_CALLING_SESSION_ID,
     currentSessionPermissionAuthority: 'ambient_context',
     ctx,
     ...(params.directSpawnTransport ? { directSpawnTransport: params.directSpawnTransport } : {}),

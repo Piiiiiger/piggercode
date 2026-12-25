@@ -147,10 +147,6 @@ const DURABLE_CONNECTED_SERVICE_RESTART_INTENT_DEFINITION_BASENAMES: ReadonlySet
 const EFFECTFUL_RUNTIME_AUTH_RECOVERY_REPLAY_PATTERN =
   /\bruntimeAuthRecoveryScheduler\.hydrate\s*\(\s*\)/;
 
-const EFFECTFUL_RUNTIME_AUTH_RECOVERY_REPLAY_DEFINITION_BASENAMES: ReadonlySet<string> = new Set([
-  'runtimeAuthFailureReportOutboxDrain.ts',
-]);
-
 const PLANNED_CONNECTED_SERVICE_RESTART_PATTERN =
   /\brequestPlannedRunnerRestart\s*\(\s*\{[\s\S]*?\breason:\s*['"]connected_service_switch['"][\s\S]*?\}\s*\)/g;
 
@@ -318,7 +314,6 @@ async function collectEffectfulRuntimeAuthRecoveryReplaySites(): Promise<string[
   ]);
   const findings: string[] = [];
   for (const file of [...daemonFiles, ...backendFiles, ...sessionFiles, ...agentFiles, ...rpcFiles]) {
-    if (EFFECTFUL_RUNTIME_AUTH_RECOVERY_REPLAY_DEFINITION_BASENAMES.has(basename(file))) continue;
     const source = await readFile(file, 'utf8');
     const lines = source.split('\n');
     for (let index = 0; index < lines.length; index += 1) {

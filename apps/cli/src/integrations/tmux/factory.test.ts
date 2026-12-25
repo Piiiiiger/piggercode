@@ -21,4 +21,14 @@ describe('isTmuxAvailable', () => {
 
     expect(available).toBe(false);
   });
+
+  it('leaves no timer behind once tmux has answered: a command that asked would stay until it runs out', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(TmuxUtilities.prototype, 'executeTmuxCommand').mockResolvedValue({
+      returncode: 0, stdout: '', stderr: '', command: ['tmux', 'list-sessions'],
+    });
+
+    expect(await isTmuxAvailable()).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

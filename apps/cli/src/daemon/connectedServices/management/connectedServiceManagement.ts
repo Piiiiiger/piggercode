@@ -6,6 +6,7 @@ import {
   type ConnectedServicesManagementV1,
 } from '@piggercode/protocol';
 
+import type { ManagementMachines } from './readManagementMachines';
 
 /** What a daemon may do with a subscription login (see `isConnectedServiceSubscriptionLogin`). */
 export type ConnectedServiceManagementOperation =
@@ -132,7 +133,7 @@ export function resetProcessConnectedServiceManagementForTests(): void {
 }
 
 const DENIAL_MESSAGES: Readonly<Record<ConnectedServiceManagementDenialReason, string>> = {
-  settings_unconfirmed: 'Account settings are still loading on this machine; try again in a moment.',
+  settings_unconfirmed: 'This computer has not read the account settings from the relay yet. Check its connection, or try again in a moment.',
   no_managing_machine: 'Choose the machine that manages subscription accounts in Settings > Connected services first.',
   not_managing_machine: 'Subscription accounts are managed by another machine; start this session there.',
   pools_paused: 'Account pools are paused in Settings > Connected services.',
@@ -184,7 +185,9 @@ export function connectedServiceManagementDeniedError(
  * the relay made during that same connection, so a stale cached snapshot never authorizes work.
  */
 export class ConnectedServiceManagementAuthority implements ConnectedServiceManagement {
+  /** A read counts only for the number it began under: a new number ends what was confirmed or is still being read. */
   private connection = 0;
+  private hasConnected = false;
   private confirmedConnection: number | null = null;
   private outdatedMachines: ReadonlyArray<string> = [];
   private confirming: Promise<void> | null = null;
@@ -196,10 +199,10 @@ export class ConnectedServiceManagementAuthority implements ConnectedServiceMana
     /** The daemon's current account settings (updated by relay hints). */
     readSettings: () => unknown;
     /**
-     * Reads account settings from the relay (rejects when it cannot) and the known machines whose CLI
-     * predates single-machine management. Absent in tests that confirm explicitly.
+     * Reads account settings from the relay (rejects when it cannot) and what the machine list says.
+     * Absent in tests that confirm explicitly.
      */
-    readSettingsFromRelay?: () => Promise<Readonly<{ outdatedMachines: ReadonlyArray<string> }>>;
+    readSettingsFromRelay?: () => Promise<ManagementMachines>;
     /** Delay before retrying after `failedReads` unconfirmed reads (the settings owner's backoff policy). */
     retryDelayMs?: (failedReads: number) => number;
     now?: () => number;
@@ -213,6 +216,7 @@ export class ConnectedServiceManagementAuthority implements ConnectedServiceMana
 
   /** A relay connection started: refuse until settings are read on it. */
   beginConnection(): number {
+    this.hasConnected = true;
     this.connection += 1;
     this.failedReads = 0;
     this.nextReadAtMs = 0;
@@ -234,11 +238,8 @@ export class ConnectedServiceManagementAuthority implements ConnectedServiceMana
   }
 
   decide(serviceId: ConnectedServiceId, operation: ConnectedServiceManagementOperation): ConnectedServiceManagementDecision {
-    // Without the refresh owner this daemon cannot hold, read back or refresh a subscription login, and a
-    // client already running on one (reattached after a restart) would leave its relay copy behind.
-    if (isConnectedServiceSubscriptionLogin(serviceId) && this.deps.refreshOwnerRunning?.() === false) {
-      return { allowed: false, reason: 'refresh_owner_unavailable', managingMachineId: null };
-    }
+    const refusal = this.refuseWithoutRefreshOwner(serviceId);
+    if (refusal) return refusal;
     const confirmed = this.confirmedConnection === this.connection;
     const decision = decideConnectedServiceManagement({
       serviceId,
@@ -255,24 +256,61 @@ export class ConnectedServiceManagementAuthority implements ConnectedServiceMana
 
   async decideLaunch(serviceId: ConnectedServiceId): Promise<ConnectedServiceManagementDecision> {
     const read = this.deps.readSettingsFromRelay;
-    if (read && this.connection !== 0 && isConnectedServiceSubscriptionLogin(serviceId)) {
-      const connection = this.connection;
+    if (read && isConnectedServiceSubscriptionLogin(serviceId)) {
       try {
-        const { outdatedMachines } = await read();
-        this.confirmSettingsRead(connection, outdatedMachines);
+        let confirmed = false;
+        while (!confirmed) {
+          const connection = this.connection;
+          const { outdatedMachines, thisMachineInUse } = await read();
+          // Before the first connection too, since a command that found no daemon starts one and asks it at once.
+          // This machine may not have registered yet then, so only the machine list tells that its id still counts.
+          if (!this.hasConnected && !thisMachineInUse) return this.refuseUnregisteredLaunch(serviceId, outdatedMachines);
+          // Overtaken by a new connection, or by a launch that found this machine not in use: the launch reads again.
+          confirmed = this.confirmSettingsRead(connection, outdatedMachines);
+        }
       } catch (error) {
         // Without this read the launch cannot know the current machines; the connection's earlier
         // confirmation still serves refreshes and usage.
         this.deps.onConfirmationFailed?.(error);
-        return { allowed: false, reason: 'settings_unconfirmed', managingMachineId: null };
+        return this.refuseWithoutRefreshOwner(serviceId)
+          ?? { allowed: false, reason: 'settings_unconfirmed', managingMachineId: null };
       }
     }
     return this.decide(serviceId, 'launch');
   }
 
+  /**
+   * Without the refresh owner this daemon cannot hold, read back or refresh a subscription login, and a
+   * client already running on one (reattached after a restart) would leave its relay copy behind.
+   */
+  private refuseWithoutRefreshOwner(serviceId: ConnectedServiceId): ConnectedServiceManagementDecision | null {
+    return isConnectedServiceSubscriptionLogin(serviceId) && this.deps.refreshOwnerRunning?.() === false
+      ? { allowed: false, reason: 'refresh_owner_unavailable', managingMachineId: null }
+      : null;
+  }
+
+  /**
+   * An id that is not in use counts for nothing: what another launch confirmed or is still reading ends too.
+   * The refusal names what would refuse the launch anyway.
+   */
+  private refuseUnregisteredLaunch(
+    serviceId: ConnectedServiceId,
+    outdatedMachines: ReadonlyArray<string>,
+  ): ConnectedServiceManagementDecision {
+    this.connection += 1;
+    const decision = this.refuseWithoutRefreshOwner(serviceId) ?? decideConnectedServiceManagement({
+      serviceId,
+      operation: 'launch',
+      machineId: this.deps.machineId(),
+      confirmedSettings: this.deps.readSettings(),
+      outdatedMachines,
+    });
+    return decision.allowed ? { allowed: false, reason: 'settings_unconfirmed', managingMachineId: null } : decision;
+  }
+
   private ensureConfirmation(): void {
     const read = this.deps.readSettingsFromRelay;
-    if (!read || this.confirming || this.connection === 0) return;
+    if (!read || this.confirming || !this.hasConnected) return;
     if (this.now() < this.nextReadAtMs) return;
     const connection = this.connection;
     const retryLater = (): void => {

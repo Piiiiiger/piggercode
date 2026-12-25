@@ -1,6 +1,5 @@
 import { AGENTS_CORE } from '@piggercode/agents';
 import { resolveCodexSessionBackendMode } from '@piggercode/agents';
-import { INSTALLABLE_KEYS } from '@piggercode/protocol';
 
 import { checklists } from './cli/checklists';
 import { supportsCodexVendorResume } from './resume/vendorResumeSupport';
@@ -26,9 +25,6 @@ const codexConnectedServiceCredentialLifecycleDescriptor: ConnectedServiceCreden
   providerId: 'codex',
   serviceIds: AGENTS_CORE.codex.connectedServices.supportedServiceIds,
   spawnPreflightOauthRefresh: { mode: 'expiry_window' },
-  refreshedCredentialApplication: {
-    mode: 'hot_apply',
-  },
   predictiveSoftSwitch: { mode: 'supported' },
   sameAccountFanoutStrategy: 'provider_account_id',
   generationApplicationScope: 'per_session_runtime',
@@ -70,6 +66,8 @@ export const agent = {
   getCliAuthSpec: async () => (await import('@/backends/codex/cli/auth/codexCliAuthSpec')).codexCliAuthSpec,
   getCloudConnectTarget: async () => (await import('@/backends/codex/cloud/connect')).codexCloudConnect,
   getDaemonSpawnHooks: async () => codexDaemonSpawnHooks,
+  getTerminalLaunchOptionCheck: async () =>
+    (await import('@/backends/codex/nativeTerminal/codexTerminalLaunchOptions')).checkCodexTerminalLaunchOptions,
   getConnectedServiceMaterializer: async () => createCodexConnectedServicesMaterializer(),
   getConnectedServiceStateSharingDescriptor: async () => codexConnectedServiceStateSharingDescriptor,
   connectedServiceQuotaFetcherDescriptor: openAiCodexQuotaFetcherDescriptor,
@@ -81,11 +79,6 @@ export const agent = {
     await (await import('@/backends/codex/connectedServices/verifyResumeReachableCodex')).verifyResumeReachableCodex(input),
   resolveConnectedServiceCandidatePersistedSessionFile: ({ metadata }) =>
     resolveCodexConnectedServiceCandidatePersistedSessionFile({ metadata }),
-  // Codex persists no transcript path, so the handoff brief can only name its log
-  // by deriving it from the vendor resume id the caller already resolved.
-  resolveAgentNativeSessionLogPath: async ({ vendorResumeId }) =>
-    await (await import('@/backends/codex/utils/resolveCodexNativeSessionLogPath'))
-      .resolveCodexNativeSessionLogPath({ vendorResumeId }),
   getDirectSessionProviderOps: async () => (await import('@/backends/codex/directSessions/providerOps')).codexDirectSessionProviderOps,
   getProviderAttachOps: async () => (await import('@/backends/codex/attach/providerAttachOps')).codexProviderAttachOps,
   getSessionGoalControlAdapter: async () => codexAppServerGoalControlAdapter,
@@ -114,5 +107,4 @@ export const agent = {
   getPreflightSessionControlsProbeAdapter: async () =>
     (await import('@/backends/codex/preflight/codexPreflightSessionControlsProbeAdapter')).codexPreflightSessionControlsProbeAdapter,
   checklists,
-  runtimeInstallableKeys: [INSTALLABLE_KEYS.CODEX_ACP],
 } satisfies AgentCatalogEntry;

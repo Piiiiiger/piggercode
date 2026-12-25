@@ -1,132 +1,53 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { partitionProviderSessionArgs } from '@/cli/providerSessionArgPartition';
+import { parseAgentCommandArgs } from '@/cli/agentCommandArgs';
 import { buildHappySessionControlArgs } from './sessionSpawnArgs';
 
 describe('buildHappySessionControlArgs', () => {
-  it('preserves exact nonblank opaque mode and model identifiers', () => {
-    expect(buildHappySessionControlArgs({
-      agentModeId: ' plan ',
-      agentModeUpdatedAt: 123,
-      modelId: ' model-a ',
-      modelUpdatedAt: 456,
-    })).toEqual([
-      '--agent-mode', ' plan ', '--agent-mode-updated-at', '123',
-      '--model', ' model-a ', '--model-updated-at', '456',
-    ]);
-  });
-
-  it('includes permission mode flags when provided', () => {
-    expect(buildHappySessionControlArgs({
+  it('says everything the runner is to take over, and the runner reads it back as it was', () => {
+    const args = buildHappySessionControlArgs({
+      resume: '  conversation-id  ',
+      existingSessionId: ' session-id ',
       permissionMode: 'safe-yolo',
-      permissionModeUpdatedAt: 123,
-    })).toEqual(['--permission-mode', 'safe-yolo', '--permission-mode-updated-at', '123']);
+      // Opaque names of the agent: passed on to the letter.
+      agentModeId: ' plan ',
+      modelId: ' model-a ',
+    });
+
+    expect(args).toEqual([
+      '--resume', 'conversation-id',
+      '--existing-session', 'session-id',
+      '--native-terminal',
+      '--permission-mode', 'safe-yolo',
+      '--agent-mode', ' plan ',
+      '--model', ' model-a ',
+    ]);
+    expect(parseAgentCommandArgs(['--started-by', 'daemon', ...args])).toMatchObject({
+      startedByService: true,
+      resume: 'conversation-id',
+      existingSessionId: 'session-id',
+      permissionMode: 'safe-yolo',
+      agentModeId: ' plan ',
+      modelId: ' model-a ',
+      unknown: [],
+    });
   });
 
-  it('includes model flags when provided', () => {
-    expect(buildHappySessionControlArgs({
-      modelId: 'o3',
-      modelUpdatedAt: 456,
-    })).toEqual(['--model', 'o3', '--model-updated-at', '456']);
-  });
-
-  it('includes agent mode flags when provided', () => {
-    expect(buildHappySessionControlArgs({
-      agentModeId: 'plan',
-    })).toEqual(['--agent-mode', 'plan']);
-  });
-
-  it('omits model flags when modelUpdatedAt is missing', () => {
-    expect(buildHappySessionControlArgs({
-      modelId: 'o3',
-      modelUpdatedAt: undefined,
-    })).toEqual([]);
-  });
-
-  it('omits model flags when modelId is empty', () => {
-    expect(buildHappySessionControlArgs({
-      modelId: '   ',
-      modelUpdatedAt: 456,
-    })).toEqual([]);
-  });
-
-  it('passes a native terminal session to the runner as --native-terminal', () => {
-    expect(buildHappySessionControlArgs({ nativeTerminal: true, existingSessionId: 's1' }))
-      .toEqual(['--existing-session', 's1', '--native-terminal']);
-    expect(buildHappySessionControlArgs({ nativeTerminal: false })).toEqual([]);
-  });
-
-  it('includes resume and existing-session flags when values are present', () => {
-    expect(buildHappySessionControlArgs({
-      resume: '  resume-id  ',
-      existingSessionId: ' existing-session-id ',
-    })).toEqual(['--resume', 'resume-id', '--existing-session', 'existing-session-id']);
-  });
-
-  it('includes permission mode without timestamp when updatedAt is absent', () => {
-    expect(buildHappySessionControlArgs({
-      permissionMode: 'safe',
-    })).toEqual(['--permission-mode', 'safe']);
+  it('leaves out what is not set or blank', () => {
+    expect(buildHappySessionControlArgs({ modelId: '   ', permissionMode: ' ', resume: '' })).toEqual(['--native-terminal']);
   });
 
   it('normalizes yolo to a Claude-compatible permission token for built-in Claude sessions', () => {
     expect(buildHappySessionControlArgs({
       backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
       permissionMode: 'yolo',
-      permissionModeUpdatedAt: 123,
-    })).toEqual(['--permission-mode', 'bypassPermissions', '--permission-mode-updated-at', '123']);
+    })).toEqual(['--native-terminal', '--permission-mode', 'bypassPermissions']);
   });
 
   it('keeps safe-yolo as the PiggerCode intent for built-in Claude child sessions', () => {
     expect(buildHappySessionControlArgs({
       backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
       permissionMode: 'safe-yolo',
-    })).toEqual(['--permission-mode', 'safe-yolo']);
+    })).toEqual(['--native-terminal', '--permission-mode', 'safe-yolo']);
   });
-
-  it.each([
-    { permissionMode: 'default', permissionModeUpdatedAt: 0 },
-    { agentModeId: 'plan', agentModeUpdatedAt: 0 },
-    { modelId: 'o3', modelUpdatedAt: 0 },
-  ] as const)('round-trips persisted session controls with a zero timestamp (%j)', (controls) => {
-    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
-      throw new Error('Runner rejected generated session arguments');
-    });
-    try {
-      const args = buildHappySessionControlArgs({ existingSessionId: 'session-to-resume', ...controls });
-      expect(partitionProviderSessionArgs({ args })).toMatchObject({
-        existingSessionId: 'session-to-resume',
-        ...controls,
-        providerArgs: [],
-      });
-    } finally {
-      exit.mockRestore();
-    }
-  });
-
-  it.each([
-    '--permission-mode-updated-at',
-    '--agent-mode-updated-at',
-    '--model-updated-at',
-  ])('still rejects blank or negative timestamps for %s', (flag) => {
-    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
-      throw new Error('rejected');
-    });
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      expect(() => partitionProviderSessionArgs({ args: [flag, '   '] })).toThrow('rejected');
-      expect(() => partitionProviderSessionArgs({ args: [flag, '-1'] })).toThrow('rejected');
-    } finally {
-      error.mockRestore();
-      exit.mockRestore();
-    }
-  });
-
-  it('does not pass account settings version hints to child sessions', () => {
-    const obsoleteOptions: Parameters<typeof buildHappySessionControlArgs>[0] & { accountSettingsVersionHint: number } = {
-      accountSettingsVersionHint: 14,
-    };
-    expect(buildHappySessionControlArgs(obsoleteOptions)).toEqual([]);
-  });
-
 });

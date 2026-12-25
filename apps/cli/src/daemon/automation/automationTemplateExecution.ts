@@ -48,11 +48,12 @@ const TemplateSchema = z.object({
   codexBackendMode: z.enum(['mcp', 'acp', 'appServer']).optional(),
   agentModeId: z.string().optional(),
   existingSessionId: z.string().trim().min(1).optional(),
+  // The app writes these for a session a run used to be queued into. Nothing reads them any more.
   sessionEncryptionMode: z.enum(['e2ee', 'plain']).optional(),
   sessionEncryptionKeyBase64: z.string().optional(),
   sessionEncryptionVariant: z.literal('dataKey').optional(),
-  prompt: z.string().optional(),
   displayText: z.string().optional(),
+  prompt: z.string().optional(),
 }).strict();
 
 const TemplateEnvelopeSchema = z.object({
@@ -117,11 +118,7 @@ export type ParsedAutomationExecution = Readonly<{
   codexBackendMode?: CodexBackendMode;
   agentModeId?: string;
   existingSessionId?: string;
-  sessionEncryptionMode?: 'e2ee' | 'plain';
-  sessionEncryptionKeyBase64?: string;
-  sessionEncryptionVariant?: 'dataKey';
   prompt?: string;
-  displayText?: string;
 }>;
 
 export function parseAutomationTemplateExecution(
@@ -268,13 +265,7 @@ export function parseAutomationTemplateExecution(
       ...(template.codexBackendMode !== undefined ? { codexBackendMode: template.codexBackendMode } : {}),
       ...(template.agentModeId ? { agentModeId: template.agentModeId } : {}),
       ...(template.existingSessionId ? { existingSessionId: template.existingSessionId } : {}),
-      ...(template.sessionEncryptionMode ? { sessionEncryptionMode: template.sessionEncryptionMode } : {}),
-      ...(template.sessionEncryptionKeyBase64 ? { sessionEncryptionKeyBase64: template.sessionEncryptionKeyBase64 } : {}),
-      ...(template.sessionEncryptionVariant ? { sessionEncryptionVariant: template.sessionEncryptionVariant } : {}),
       ...(typeof template.prompt === 'string' && template.prompt.trim().length > 0 ? { prompt: template.prompt } : {}),
-      ...(typeof template.displayText === 'string' && template.displayText.trim().length > 0
-        ? { displayText: template.displayText }
-        : {}),
     },
   };
 }

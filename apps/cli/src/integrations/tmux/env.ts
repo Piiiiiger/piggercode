@@ -26,10 +26,6 @@ export function resolveTmuxPromptSubmitDelayMs(): number {
   return readNonNegativeIntegerEnv('PIGGERCODE_CLI_TMUX_PASTE_SUBMIT_DELAY_MS', 50);
 }
 
-export function resolveTmuxSendKeysChunkSize(): number {
-  return readPositiveIntegerEnv('PIGGERCODE_CLI_TMUX_SEND_KEYS_CHUNK_SIZE', 512);
-}
-
 export function isTmuxWindowIndexConflict(stderr: string | undefined): boolean {
   return /index\s+\d+\s+in\s+use/i.test(stderr ?? '');
 }

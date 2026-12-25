@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ConnectedServiceRuntimeAuthFailureDaemonReport } from './reportConnectedServiceRuntimeAuthFailureToDaemon';
-import { isCommittedRuntimeAuthRecoveryDisposition } from './resolveRuntimeAuthRecoveryCommitDisposition';
+import {
+  isCommittedRuntimeAuthRecoveryDisposition,
+  type ConnectedServiceRuntimeAuthFailureDaemonReport,
+} from './resolveRuntimeAuthRecoveryCommitDisposition';
 
 function outcome(input: Partial<ConnectedServiceRuntimeAuthFailureDaemonReport>): ConnectedServiceRuntimeAuthFailureDaemonReport {
   return {

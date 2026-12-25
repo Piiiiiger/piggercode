@@ -1025,7 +1025,7 @@ describe('resolveConnectedServiceAuthForSpawn', () => {
     const management = new ConnectedServiceManagementAuthority({
       machineId: () => 'vm',
       readSettings: () => ({ connectedServicesManagementV1: { v: 1, managingMachineId: 'vm', poolsPaused: false } }),
-      readSettingsFromRelay: async () => ({ outdatedMachines: outdatedMachinesByRead.shift() ?? [] }),
+      readSettingsFromRelay: async () => ({ outdatedMachines: outdatedMachinesByRead.shift() ?? [], thisMachineInUse: true }),
     });
     management.beginConnection();
     await vi.waitFor(() => expect(management.decide('openai-codex', 'launch')).toEqual({ allowed: true }));

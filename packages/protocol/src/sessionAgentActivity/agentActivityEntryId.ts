@@ -17,9 +17,9 @@ import type { AgentActivityKindV1 } from './agentActivityKindV1.js';
  *   recorded two-run workflow fixture labels an agent `workflow-agent:1` in BOTH of its runs.
  * - **The agent handle** is the provider-side tool-use id underneath. It is the ONLY identifier the
  *   two sides can independently produce for the same work: the CLI sees the SDK's `tool_use` id
- *   (`claudeWorkflowCorrelation.parseSubagentToolUse` → the agent's snapshot id), and the UI sees the
- *   transcript tool call whose id doubles as the sidechain id (`resolveToolTranscriptSidechainId`
- *   returns `tool.id`; `sdkToLogConverter` writes `sidechainId: toolUseId`). The UI cannot know which
+ *   (the agent's snapshot id), and the UI sees the transcript tool call whose id doubles as the
+ *   sidechain id (`resolveToolTranscriptSidechainId` returns `tool.id`; the agent's rows are filed
+ *   under that same id). The UI cannot know which
  *   run the CLI attached an agent to — a plain subagent is attached to a synthesized implicit run
  *   only once a second one appears — so the merge joins on the handle and adopts the headline's id.
  */

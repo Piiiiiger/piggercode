@@ -92,11 +92,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         });
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/runtime/current/cli/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/runtime/current/cli/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/runtime/current/cli/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/runtime/current/cli/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -108,11 +108,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         process.argv = ['/usr/local/bin/node', '/runtime/current/cli/package-dist/index.mjs'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/runtime/current/cli/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/runtime/current/cli/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/runtime/current/cli/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/runtime/current/cli/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -127,11 +127,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         ];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -147,14 +147,14 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
             return (
-                path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/backends/codex/happyMcpStdioBridge.mjs'
+                path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs'
                 || path === '/Users/test/.piggercode/cli-dev/current/package-dist/index.mjs'
-                || path === '/Users/test/.piggercode/cli-dev/current/package-dist/backends/codex/happyMcpStdioBridge.mjs'
+                || path === '/Users/test/.piggercode/cli-dev/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs'
             );
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -169,11 +169,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         ];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/repo/apps/cli/dist/.runner-snapshots/abc123def4567890/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/repo/apps/cli/dist/.runner-snapshots/abc123def4567890/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/repo/apps/cli/dist/.runner-snapshots/abc123def4567890/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/repo/apps/cli/dist/.runner-snapshots/abc123def4567890/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -194,12 +194,12 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         ];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike).replaceAll('\\', '/');
-            return path === 'C:/Users/test/happier-v0.2.10-windows-x64/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === 'C:/Users/test/happier-v0.2.10-windows-x64/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
         expect(
-            resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs').replaceAll('\\', '/'),
-        ).toBe('C:/Users/test/happier-v0.2.10-windows-x64/package-dist/backends/codex/happyMcpStdioBridge.mjs');
+            resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs').replaceAll('\\', '/'),
+        ).toBe('C:/Users/test/happier-v0.2.10-windows-x64/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs');
     });
 
     it('prefers the current argv[1] runtime snapshot over managed-installed payloads when both exist', () => {
@@ -240,14 +240,14 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
             return (
-                path === '/runtime/current/cli/package-dist/backends/codex/happyMcpStdioBridge.mjs'
+                path === '/runtime/current/cli/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs'
                 || path === '/Users/test/.piggercode/cli/versions/0.2.6/package-dist/index.mjs'
-                || path === '/Users/test/.piggercode/cli/versions/0.2.6/package-dist/backends/codex/happyMcpStdioBridge.mjs'
+                || path === '/Users/test/.piggercode/cli/versions/0.2.6/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs'
             );
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/runtime/current/cli/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/runtime/current/cli/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -261,13 +261,13 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
             const path = String(pathLike);
             return (
                 path === '/Users/test/.piggercode/cli-dev/current/package-dist/index.mjs'
-                || path === '/Users/test/.piggercode/cli-dev/current/package-dist/backends/codex/happyMcpStdioBridge.mjs'
-                || path === '/repo/package-dist/backends/codex/happyMcpStdioBridge.mjs'
+                || path === '/Users/test/.piggercode/cli-dev/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs'
+                || path === '/repo/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs'
             );
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/Users/test/.piggercode/cli-dev/current/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/Users/test/.piggercode/cli-dev/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -279,11 +279,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         process.argv = ['/Users/test/.piggercode/bin/piggercode.exe'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/Users/test/.piggercode/cli/current/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/Users/test/.piggercode/cli/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/Users/test/.piggercode/cli/current/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/Users/test/.piggercode/cli/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -295,11 +295,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         process.argv = ['/Users/test/.piggercode/bin/hprev'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/Users/test/.piggercode/cli-preview/current/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/Users/test/.piggercode/cli-preview/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/Users/test/.piggercode/cli-preview/current/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/Users/test/.piggercode/cli-preview/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -311,11 +311,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         process.argv = ['/Users/test/.piggercode/bin/happier-preview.exe'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/Users/test/.piggercode/cli-preview/current/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/Users/test/.piggercode/cli-preview/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/Users/test/.piggercode/cli-preview/current/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/Users/test/.piggercode/cli-preview/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -327,11 +327,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         process.argv = ['/Users/test/.piggercode/bin/hdev.exe'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/Users/test/.piggercode/cli-dev/current/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/Users/test/.piggercode/cli-dev/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/Users/test/.piggercode/cli-dev/current/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/Users/test/.piggercode/cli-dev/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
     });
 
@@ -372,13 +372,13 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         process.argv = ['C:\\Users\\test\\.piggercode\\bin\\hdev.exe'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike).replaceAll('\\', '/');
-            return path === 'C:/Users/test/.piggercode/cli-dev/versions/0.2.5-dev.102.1/package-dist/backends/codex/happyMcpStdioBridge.mjs'
+            return path === 'C:/Users/test/.piggercode/cli-dev/versions/0.2.5-dev.102.1/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs'
                 || path === 'C:/Users/test/.piggercode/cli-dev/versions/0.2.5-dev.102.1/package-dist/index.mjs';
         });
 
         expect(
-            resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs').replaceAll('\\', '/'),
-        ).toBe('C:/Users/test/.piggercode/cli-dev/versions/0.2.5-dev.102.1/package-dist/backends/codex/happyMcpStdioBridge.mjs');
+            resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs').replaceAll('\\', '/'),
+        ).toBe('C:/Users/test/.piggercode/cli-dev/versions/0.2.5-dev.102.1/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs');
     });
 
     it('handles Windows-style stable shim and package-dist paths', () => {
@@ -392,12 +392,12 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         ];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike).replaceAll('\\', '/');
-            return path === 'C:/Users/test/.piggercode/cli/current/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === 'C:/Users/test/.piggercode/cli/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
         expect(
-            resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs').replaceAll('\\', '/'),
-        ).toBe('C:/Users/test/.piggercode/cli/current/package-dist/backends/codex/happyMcpStdioBridge.mjs');
+            resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs').replaceAll('\\', '/'),
+        ).toBe('C:/Users/test/.piggercode/cli/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs');
     });
 
     it('ignores embedded bun bundle paths and falls back to the real argv binary path', async () => {
@@ -414,11 +414,11 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         process.argv = ['/runtime/current/cli/happier'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
-            return path === '/runtime/current/cli/package-dist/backends/codex/happyMcpStdioBridge.mjs';
+            return path === '/runtime/current/cli/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
         });
 
-        expect(resolveFromEmbeddedBundle('backends/codex/happyMcpStdioBridge.mjs')).toBe(
-            '/runtime/current/cli/package-dist/backends/codex/happyMcpStdioBridge.mjs',
+        expect(resolveFromEmbeddedBundle('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
+            '/runtime/current/cli/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
         );
 
         vi.doUnmock('@/projectPath');
@@ -476,12 +476,12 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         process.argv = ['bun', 'B:/~BUN/root/happier.exe', 'daemon', 'start'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike).replaceAll('\\', '/');
-            return path === 'C:/Users/test/.piggercode/cli-preview/versions/0.2.6-preview.9/package-dist/backends/codex/happyMcpStdioBridge.mjs'
+            return path === 'C:/Users/test/.piggercode/cli-preview/versions/0.2.6-preview.9/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs'
                 || path === 'C:/Users/test/.piggercode/cli-preview/versions/0.2.6-preview.9/package-dist/index.mjs';
         });
 
         expect(
-            resolvePackagedRuntimeEntrypoint('backends/codex/happyMcpStdioBridge.mjs').replaceAll('\\', '/'),
-        ).toBe('C:/Users/test/.piggercode/cli-preview/versions/0.2.6-preview.9/package-dist/backends/codex/happyMcpStdioBridge.mjs');
+            resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs').replaceAll('\\', '/'),
+        ).toBe('C:/Users/test/.piggercode/cli-preview/versions/0.2.6-preview.9/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs');
     });
 });

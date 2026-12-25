@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import type { SessionRuntimeIssueV1 } from '@piggercode/protocol';
-import { buildNativeProviderAccountUsageSourceProfileId } from '@/daemon/connectedServices/accountUsage/nativeSourceIdentity';
 
 import { resolveUsageLimitRecoverySelectedAuthFromIssue } from './usageLimitRecoverySelectedAuth';
 
@@ -13,13 +12,13 @@ function failure(profileId: string, groupId: string | null = null): SessionRunti
 
 describe('resolveUsageLimitRecoverySelectedAuthFromIssue', () => {
   it('keeps generated native quota-source identities outside connected profile selection', () => {
-    const sourceId = buildNativeProviderAccountUsageSourceProfileId({ kind: 'localCredential', providerId: 'claude', material: '/native/config' });
+    const sourceId = `native:${'a'.repeat(48)}`;
     expect(resolveUsageLimitRecoverySelectedAuthFromIssue({ issue: failure(sourceId), connectedServices: null }))
       .toEqual({ kind: 'native', serviceId: 'claude-subscription' });
   });
 
   it('keeps an explicitly bound connected profile with the same identifier and preserves inference without binding context', () => {
-    const sourceId = buildNativeProviderAccountUsageSourceProfileId({ kind: 'localCredential', providerId: 'claude', material: '/native/config' });
+    const sourceId = `native:${'a'.repeat(48)}`;
     const expected = { kind: 'profile', serviceId: 'claude-subscription', profileId: sourceId };
     expect(resolveUsageLimitRecoverySelectedAuthFromIssue({ issue: failure(sourceId) })).toEqual(expected);
     expect(resolveUsageLimitRecoverySelectedAuthFromIssue({ issue: failure(sourceId), connectedServices: {
@@ -33,7 +32,7 @@ describe('resolveUsageLimitRecoverySelectedAuthFromIssue', () => {
   });
 
   it('preserves explicit group authority and service filtering', () => {
-    const sourceId = buildNativeProviderAccountUsageSourceProfileId({ kind: 'localCredential', providerId: 'claude', material: '/native/config' });
+    const sourceId = `native:${'a'.repeat(48)}`;
     expect(resolveUsageLimitRecoverySelectedAuthFromIssue({ issue: failure(sourceId, 'group-1') }))
       .toEqual({ kind: 'group', serviceId: 'claude-subscription', profileId: sourceId, groupId: 'group-1' });
     expect(resolveUsageLimitRecoverySelectedAuthFromIssue({ issue: failure(sourceId), requiredConnectedServiceId: 'anthropic' })).toBeNull();

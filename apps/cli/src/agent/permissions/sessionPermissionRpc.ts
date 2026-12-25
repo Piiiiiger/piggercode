@@ -15,5 +15,4 @@ export type SessionPermissionRpcPayload = {
   };
   answers?: Record<string, string>;
   structuredAnswersV1?: StructuredQuestionAnswersV1;
-  receivedAt?: number;
 };

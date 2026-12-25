@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createClaudeConnectedServiceRuntimeAuthAdapter } from './createClaudeConnectedServiceRuntimeAuthAdapter';
 import { classifyClaudeConnectedServiceRuntimeAuthFailure } from './classifyClaudeConnectedServiceRuntimeAuthFailure';
-import {
-  mapClaudeRateLimitEventToUsageDetails,
-  mapClaudeStopFailureHookToUsageDetails,
-} from './mapClaudeRateLimitEventToUsageDetails';
+import { mapClaudeRateLimitEventToUsageDetails } from './mapClaudeRateLimitEventToUsageDetails';
 
 const selection = {
   serviceId: 'claude-subscription',
@@ -220,22 +217,18 @@ describe('classifyClaudeConnectedServiceRuntimeAuthFailure', () => {
     });
   });
 
-  it('classifies Claude temporary provider throttling StopFailure hooks as temporary throttles, not account usage exhaustion', () => {
-    const hook = {
-      hook_event_name: 'StopFailure',
-      error: 'rate_limit',
-      last_assistant_message: 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited',
-    };
-    const details = mapClaudeStopFailureHookToUsageDetails(hook);
-
-    expect(details).toMatchObject({
-      providerLimitId: 'transient',
-      recoverability: 'wait',
-    });
+  it('classifies a temporary throttle of the provider as one, not as account usage exhaustion', () => {
     expect(
       classifyClaudeConnectedServiceRuntimeAuthFailure({
-        details,
-        error: hook,
+        details: {
+          v: 1, limitCategory: 'rate_limit', providerLimitId: 'transient', recoverability: 'wait', quotaScope: 'provider',
+          resetAtMs: null, retryAfterMs: null, planType: null, utilization: null, overage: null, action: null, connectedService: null,
+        },
+        error: {
+          hook_event_name: 'StopFailure',
+          error: 'rate_limit',
+          last_assistant_message: 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited',
+        },
         selection,
       }),
     ).toMatchObject({

@@ -186,48 +186,6 @@ export async function findTranscriptEncryptedMessageByLocalIdV2(params: {
     }
 }
 
-function reportAndThrowTranscriptLookupOutcome(
-    outcome: Extract<TranscriptLookupOutcome, { type: 'auth_failed' | 'unhealthy' | 'protocol_error' }>,
-    onError: ((error: unknown) => void) | undefined,
-): never {
-    if (outcome.type !== 'auth_failed') {
-        onError?.(outcome.error);
-    }
-    throw outcome.error;
-}
-
-export async function findTranscriptEncryptedMessageByLocalId(params: {
-    token: string;
-    sessionId: string;
-    localId: string;
-    onError?: (error: unknown) => void;
-    timeoutMs?: number;
-}): Promise<TranscriptMessageLookupResult | null> {
-    const serverUrl = resolveServerHttpBaseUrl();
-    const outcome = await findTranscriptEncryptedMessageByLocalIdV2({
-        token: params.token,
-        serverUrl,
-        sessionId: params.sessionId,
-        localId: params.localId,
-        timeoutMs: params.timeoutMs,
-    });
-    switch (outcome.type) {
-        case 'found':
-            return outcome.message;
-        case 'not_found':
-            return null;
-        case 'protocol_error':
-            if (isLegacyV2RouteMissingError(outcome.error)) {
-                params.onError?.(outcome.error);
-                return null;
-            }
-            return reportAndThrowTranscriptLookupOutcome(outcome, params.onError);
-        case 'auth_failed':
-        case 'unhealthy':
-            return reportAndThrowTranscriptLookupOutcome(outcome, params.onError);
-    }
-}
-
 export async function waitForTranscriptEncryptedMessageByLocalId(params: {
     token: string;
     sessionId: string;

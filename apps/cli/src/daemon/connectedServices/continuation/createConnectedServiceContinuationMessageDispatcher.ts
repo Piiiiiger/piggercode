@@ -57,7 +57,6 @@ export function createConnectedServiceContinuationMessageDispatcher(
         requestedAction: { v: 1, kind: 'send_now' },
         pendingAdmissionMode: 'continuation_if_no_queued_user_input',
         ...(input.isCurrent ? { canAdmit: input.isCurrent } : {}),
-        resumeInactiveSession: false,
         wait: false,
         timeoutMs: 1,
       });

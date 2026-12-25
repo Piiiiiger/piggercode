@@ -57,12 +57,8 @@ describe('daemon tmux spawn config', () => {
 
     const cfg = await buildTmuxSpawnConfig({
       agent: 'claude',
-      directory: '/tmp',
       extraEnv: {
         FOO: 'bar',
-      },
-      tmuxCommandEnv: {
-        TMUX_TMPDIR: '/custom/tmux',
       },
       extraArgs: ['--happy-terminal-mode', 'tmux'],
     });
@@ -70,7 +66,6 @@ describe('daemon tmux spawn config', () => {
     expect(cfg.commandTokens).toContain('bun');
     expect(cfg.tmuxEnv.PATH).toBe('/bin');
     expect(cfg.tmuxEnv.FOO).toBe('bar');
-    expect(cfg.tmuxCommandEnv.TMUX_TMPDIR).toBe('/custom/tmux');
     expect(cfg.commandTokens).toEqual(expect.arrayContaining(['--happy-terminal-mode', 'tmux']));
   });
 
@@ -78,7 +73,6 @@ describe('daemon tmux spawn config', () => {
     const immutableEntrypoint = '/runtime/.runner-snapshots/0123456789abcdef/index.mjs';
     const cfg = await buildTmuxSpawnConfig({
       agent: 'claude',
-      directory: '/tmp',
       extraEnv: {},
       extraArgs: ['--happy-terminal-mode', 'tmux'],
       launchOptions: {

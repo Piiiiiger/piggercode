@@ -56,9 +56,6 @@ vi.mock('@/integrations/terminalHost/defaultRegistry', () => ({
   createDefaultTerminalHostRegistry: vi.fn(async () => ({
     zellij: {
       kind: 'zellij',
-      createOrAttachHost: vi.fn(),
-      injectUserPrompt: vi.fn(),
-      interruptTurn: vi.fn(),
       evaluateLiveness: vi.fn(),
       dispose: mocks.disposeTerminalHost,
     },

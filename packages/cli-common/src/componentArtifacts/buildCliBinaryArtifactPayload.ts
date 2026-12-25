@@ -27,14 +27,8 @@ import { shouldReuseCliDistSnapshot } from './shouldReuseCliDistSnapshot.js';
 
 const CLI_RUNTIME_SIDECAR_ENTRIES = [
   ['childProcessOptions.cjs'],
-  ['claude_launcher_runtime.cjs'],
   ['native_process_exit.cjs'],
-  ['claude_local_launcher.cjs'],
-  ['claude_remote_launcher.cjs'],
-  ['session_hook_forwarder.cjs'],
-  ['permission_hook_forwarder.cjs'],
   ['ripgrep_launcher.cjs'],
-  ['statusline_forwarder.cjs'],
   ['terminal_launch_spec_runner.cjs'],
   ['process_tree.cjs'],
   ['node_pty_relay.cjs'],

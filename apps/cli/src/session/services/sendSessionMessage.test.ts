@@ -85,9 +85,6 @@ describe('sendSessionMessage', () => {
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
             callSessionRpc,
         }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted: vi.fn(async () => undefined),
-        }));
         vi.doMock('@/session/transport/socket/sessionSocketAgentState', () => ({
             waitForIdleViaSocket,
         }));
@@ -100,6 +97,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',
@@ -290,9 +288,6 @@ describe('sendSessionMessage', () => {
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
             callSessionRpc,
         }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted: vi.fn(async () => undefined),
-        }));
         vi.doMock('@/session/transport/socket/sessionSocketAgentState', () => ({
             waitForIdleViaSocket,
         }));
@@ -305,6 +300,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'in_progress',
@@ -379,9 +375,6 @@ describe('sendSessionMessage', () => {
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
             callSessionRpc,
         }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted: vi.fn(async () => undefined),
-        }));
         vi.doMock('@/session/transport/socket/sessionSocketAgentState', () => ({
             waitForIdleViaSocket,
         }));
@@ -394,6 +387,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',
@@ -465,9 +459,6 @@ describe('sendSessionMessage', () => {
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
             callSessionRpc,
         }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted: vi.fn(async () => undefined),
-        }));
         vi.doMock('@/session/transport/socket/sessionSocketAgentState', () => ({
             waitForIdleViaSocket,
         }));
@@ -480,6 +471,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',
@@ -548,9 +540,6 @@ describe('sendSessionMessage', () => {
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
             callSessionRpc: vi.fn(async (params: { request: { selector: { localId: string } } }) => ({ ok: true, result: 'dispatch_issued', localId: params.request.selector.localId })),
         }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted: vi.fn(async () => undefined),
-        }));
         vi.doMock('@/session/transport/socket/sessionSocketAgentState', () => ({
             waitForIdleViaSocket: vi.fn(async () => ({ idle: true as const, observedAt: 456 })),
         }));
@@ -563,6 +552,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',
@@ -638,9 +628,6 @@ describe('sendSessionMessage', () => {
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
             callSessionRpc,
         }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted: vi.fn(async () => undefined),
-        }));
         vi.doMock('@/session/transport/socket/sessionSocketAgentState', () => ({
             waitForIdleViaSocket,
         }));
@@ -653,6 +640,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',
@@ -902,9 +890,6 @@ describe('sendSessionMessage', () => {
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
             callSessionRpc,
         }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted: vi.fn(async () => undefined),
-        }));
         vi.doMock('@/session/transport/socket/sessionSocketAgentState', () => ({
             waitForIdleViaSocket,
         }));
@@ -917,6 +902,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',
@@ -963,9 +949,6 @@ describe('sendSessionMessage', () => {
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
             callSessionRpc,
         }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted,
-        }));
         vi.doMock('@/api/session/pendingQueueV2Transport', () => ({
             enqueuePendingQueueV2MessageViaHttp,
         }));
@@ -978,6 +961,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',
@@ -1040,6 +1024,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',
@@ -1093,15 +1078,11 @@ describe('sendSessionMessage', () => {
         expect(callSessionRpc).not.toHaveBeenCalled();
     });
 
-    it('rejects an archived session before creating Pending custody or requesting resume', async () => {
+    it('rejects an archived session before creating Pending custody', async () => {
         const enqueuePendingQueueV2MessageViaHttp = vi.fn(async () => undefined);
-        const requestInactiveSessionResume = vi.fn(async () => ({ ok: true as const }));
 
         vi.doMock('@/api/session/pendingQueueV2Transport', () => ({
             enqueuePendingQueueV2MessageViaHttp,
-        }));
-        vi.doMock('./requestInactiveSessionResume', () => ({
-            requestInactiveSessionResume,
         }));
         vi.doMock('./resolveSessionTransportContext', () => ({
             resolveSessionTransportContext: vi.fn(async () => ({
@@ -1141,212 +1122,72 @@ describe('sendSessionMessage', () => {
         });
 
         expect(enqueuePendingQueueV2MessageViaHttp).not.toHaveBeenCalled();
-        expect(requestInactiveSessionResume).not.toHaveBeenCalled();
     });
 
-    it('durably enqueues an inactive prompt before one user-authorized resume on its recorded machine', async () => {
-        const sendSessionMessageViaSocketCommitted = vi.fn(async () => undefined);
+    it.each([
+        ['the terminal of its agent', { active: true, metadata: JSON.stringify({ path: '/repo', nativeTerminal: true }) }, 'piggercode attach sess-1'],
+        ['a session that is not running', { active: false, metadata: JSON.stringify({ path: '/repo' }) }, 'piggercode resume sess-1'],
+        ['a session that this sign-in cannot read', { active: true, metadata: 'nothing readable' }, 'cannot read'],
+    ])('queues nothing for %s, where nobody would read it, and says so', async (_what, session, reason) => {
+        const callSessionRpc = vi.fn(async () => ({ ok: true }));
         const enqueuePendingQueueV2MessageViaHttp = vi.fn(async () => undefined);
-        const requestInactiveSessionResume = vi.fn(async () => ({ ok: true as const }));
-
-        vi.doMock('@/session/transport/rpc/sessionRpc', () => ({
-            callSessionRpc: vi.fn(async () => ({ ok: true })),
-        }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted,
-        }));
-        vi.doMock('@/api/session/pendingQueueV2Transport', () => ({
-            enqueuePendingQueueV2MessageViaHttp,
-        }));
-        vi.doMock('./requestInactiveSessionResume', () => ({
-            requestInactiveSessionResume,
-        }));
-        vi.doMock('./resolveSessionTransportContext', () => ({
-            resolveSessionTransportContext: vi.fn(async () => ({
-                ok: true,
-                sessionId: 'sess-1',
-                mode: 'plain',
-                ctx: { encryptionKey: new Uint8Array(32).fill(1), encryptionVariant: 'dataKey' },
-                rawSession: {
-                    id: 'sess-1',
-                    active: false,
-                    encryptionMode: 'plain',
-                    path: '/repo',
-                    machineId: 'machine-session',
-                    seq: 41,
-                    metadata: JSON.stringify({
-                        agentId: 'claude',
-                        path: '/repo',
-                        machineId: 'machine-session',
-                        claudeSessionId: 'provider-session-1',
-                    }),
-                    agentState: null,
-                    latestTurnStatus: 'completed',
-                    pendingPermissionRequestCount: 0,
-                    pendingUserActionRequestCount: 0,
-                },
-            })),
-        }));
-
-        const { sendSessionMessage } = await import('./sendSessionMessage');
-        const machineKey = new Uint8Array(32).fill(1);
-
-        await expect(sendSessionMessage({
-            credentials: { token: 'token', encryption: { type: 'dataKey', publicKey: machineKey, machineKey } },
-            idOrPrefix: 'sess-1',
-            message: 'continue',
-            localId: 'connected-service-continuation:test',
-            requestedAction: { v: 1, kind: 'enqueue' },
-            wait: false,
-            timeoutMs: 1,
-        })).resolves.toEqual({
-            ok: true,
-            sessionId: 'sess-1',
-            localId: 'connected-service-continuation:test',
-            waited: false,
-        });
-
-        expect(enqueuePendingQueueV2MessageViaHttp).toHaveBeenCalledWith(expect.objectContaining({
-            token: 'token',
-            sessionId: 'sess-1',
-            body: expect.objectContaining({
-                localId: 'connected-service-continuation:test',
-                requestedAction: { v: 1, kind: 'send_now' },
-            }),
-        }));
-        expect(enqueuePendingQueueV2MessageViaHttp.mock.invocationCallOrder[0]).toBeLessThan(
-            requestInactiveSessionResume.mock.invocationCallOrder[0],
-        );
-        expect(requestInactiveSessionResume).toHaveBeenCalledWith(expect.objectContaining({
-            sessionId: 'sess-1',
-            localId: 'connected-service-continuation:test',
-            rawSession: expect.objectContaining({
-                machineId: 'machine-session',
-                path: '/repo',
-            }),
-            metadata: expect.objectContaining({
-                machineId: 'machine-session',
-                path: '/repo',
-            }),
-        }));
-        await expect(sendSessionMessage({
-            credentials: { token: 'token', encryption: { type: 'dataKey', publicKey: machineKey, machineKey } },
-            idOrPrefix: 'sess-1',
-            message: 'continue later',
-            localId: 'connected-service-continuation:pending-only',
-            requestedAction: { v: 1, kind: 'enqueue' },
-            resumeInactiveSession: false,
-            wait: false,
-            timeoutMs: 1,
-        })).resolves.toEqual({
-            ok: true,
-            sessionId: 'sess-1',
-            localId: 'connected-service-continuation:pending-only',
-            waited: false,
-        });
-        expect(enqueuePendingQueueV2MessageViaHttp).toHaveBeenLastCalledWith(expect.objectContaining({
-            body: expect.objectContaining({
-                localId: 'connected-service-continuation:pending-only',
-                requestedAction: { v: 1, kind: 'enqueue' },
-            }),
-        }));
-        expect(requestInactiveSessionResume).toHaveBeenCalledTimes(1);
-        expect(sendSessionMessageViaSocketCommitted).not.toHaveBeenCalled();
-    });
-
-    it('does not resume an inactive session when the durable enqueue reports a terminal replay', async () => {
-        const enqueuePendingQueueV2MessageViaHttp = vi.fn(async () => ({
-            didWrite: false,
-            terminal: true as const,
-        }));
-        const requestInactiveSessionResume = vi.fn(async () => ({ ok: true as const }));
-
-        vi.doMock('@/api/session/pendingQueueV2Transport', () => ({ enqueuePendingQueueV2MessageViaHttp }));
-        vi.doMock('./requestInactiveSessionResume', () => ({ requestInactiveSessionResume }));
-        vi.doMock('./resolveSessionTransportContext', () => ({
-            resolveSessionTransportContext: vi.fn(async () => ({
-                ok: true,
-                sessionId: 'sess-1',
-                mode: 'plain',
-                ctx: { encryptionKey: new Uint8Array(32).fill(1), encryptionVariant: 'dataKey' },
-                rawSession: {
-                    id: 'sess-1',
-                    active: false,
-                    encryptionMode: 'plain',
-                    path: '/repo',
-                    machineId: 'machine-session',
-                    metadata: JSON.stringify({ agentId: 'claude', path: '/repo', machineId: 'machine-session' }),
-                },
-            })),
-        }));
-
-        const { sendSessionMessage } = await import('./sendSessionMessage');
-        const machineKey = new Uint8Array(32).fill(1);
-        await expect(sendSessionMessage({
-            credentials: { token: 'token', encryption: { type: 'dataKey', publicKey: machineKey, machineKey } },
-            idOrPrefix: 'sess-1',
-            message: 'continue',
-            localId: 'already-accepted-local-id',
-            wait: false,
-            timeoutMs: 1,
-        })).resolves.toEqual({
-            ok: true,
-            sessionId: 'sess-1',
-            localId: 'already-accepted-local-id',
-            waited: false,
-        });
-
-        expect(enqueuePendingQueueV2MessageViaHttp).toHaveBeenCalledTimes(1);
-        expect(requestInactiveSessionResume).not.toHaveBeenCalled();
-    });
-
-    it('retains inactive custody and reports resume failure without an alternate wake or transcript commit', async () => {
-        const enqueuePendingQueueV2MessageViaHttp = vi.fn(async () => undefined);
-        const callSessionRpc = vi.fn(async (params: { request: { selector: { localId: string } } }) => ({ ok: true, result: 'dispatch_issued', localId: params.request.selector.localId }));
-        const requestInactiveSessionResume = vi.fn(async () => ({
-            ok: false as const,
-            code: 'timeout' as const,
-            message: 'Machine resume acknowledgement timed out',
-        }));
-
-        vi.doMock('@/api/session/pendingQueueV2Transport', () => ({ enqueuePendingQueueV2MessageViaHttp }));
         vi.doMock('@/session/transport/rpc/sessionRpc', () => ({ callSessionRpc }));
-        vi.doMock('./requestInactiveSessionResume', () => ({ requestInactiveSessionResume }));
+        vi.doMock('@/api/session/pendingQueueV2Transport', () => ({ enqueuePendingQueueV2MessageViaHttp }));
         vi.doMock('./resolveSessionTransportContext', () => ({
             resolveSessionTransportContext: vi.fn(async () => ({
                 ok: true,
                 sessionId: 'sess-1',
                 mode: 'plain',
                 ctx: { encryptionKey: new Uint8Array(32).fill(1), encryptionVariant: 'dataKey' },
-                rawSession: {
-                    id: 'sess-1',
-                    active: false,
-                    encryptionMode: 'plain',
-                    path: '/repo',
-                    machineId: 'machine-session',
-                    metadata: JSON.stringify({ agentId: 'claude', path: '/repo', machineId: 'machine-session' }),
-                },
+                rawSession: { id: 'sess-1', encryptionMode: 'plain', latestTurnStatus: 'completed', ...session },
             })),
         }));
-
         const { sendSessionMessage } = await import('./sendSessionMessage');
         const machineKey = new Uint8Array(32).fill(1);
+        const message = {
+            credentials: { token: 'token', encryption: { type: 'dataKey' as const, publicKey: machineKey, machineKey } },
+            idOrPrefix: 'sess-1',
+            message: 'are you there?',
+            timeoutMs: 1,
+        };
+
+        // Also when it would wait for the answer, and for a caller that may not raise the session's permissions.
+        for (const caller of [{ wait: false }, { wait: true, permissionModeCeiling: 'read-only' }]) {
+            await expect(sendSessionMessage({ ...message, ...caller })).resolves.toEqual({
+                ok: false,
+                code: 'unsupported',
+                message: expect.stringContaining(reason),
+            });
+        }
+        expect(enqueuePendingQueueV2MessageViaHttp).not.toHaveBeenCalled();
+        expect(callSessionRpc).not.toHaveBeenCalled();
+    });
+
+    it('leaves out a message whose reason has passed, whatever became of the session', async () => {
+        const enqueuePendingQueueV2MessageViaHttp = vi.fn(async () => undefined);
+        vi.doMock('@/api/session/pendingQueueV2Transport', () => ({ enqueuePendingQueueV2MessageViaHttp }));
+        vi.doMock('./resolveSessionTransportContext', () => ({
+            resolveSessionTransportContext: vi.fn(async () => ({
+                ok: true,
+                sessionId: 'sess-1',
+                mode: 'plain',
+                ctx: { encryptionKey: new Uint8Array(32).fill(1), encryptionVariant: 'dataKey' },
+                rawSession: { id: 'sess-1', encryptionMode: 'plain', active: false, metadata: '{}' },
+            })),
+        }));
+        const { sendSessionMessage } = await import('./sendSessionMessage');
+        const machineKey = new Uint8Array(32).fill(1);
+
         await expect(sendSessionMessage({
             credentials: { token: 'token', encryption: { type: 'dataKey', publicKey: machineKey, machineKey } },
             idOrPrefix: 'sess-1',
             message: 'continue',
-            localId: 'local-timeout',
+            localId: 'connected-service-continuation:test',
+            canAdmit: () => false,
             wait: false,
             timeoutMs: 1,
-        })).resolves.toEqual({
-            ok: false,
-            code: 'timeout',
-            message: 'Machine resume acknowledgement timed out',
-        });
-
-        expect(enqueuePendingQueueV2MessageViaHttp).toHaveBeenCalledTimes(1);
-        expect(requestInactiveSessionResume).toHaveBeenCalledTimes(1);
-        expect(callSessionRpc).not.toHaveBeenCalled();
+        })).resolves.toMatchObject({ ok: true, suppressed: true });
+        expect(enqueuePendingQueueV2MessageViaHttp).not.toHaveBeenCalled();
     });
 
     it('retains pending custody without transcript fallback when the canonical wake is unavailable', async () => {
@@ -1357,9 +1198,6 @@ describe('sendSessionMessage', () => {
             callSessionRpc: vi.fn(async () => {
                 throw new Error('Socket connect timeout');
             }),
-        }));
-        vi.doMock('@/session/transport/socket/sessionSocketSendMessage', () => ({
-            sendSessionMessageViaSocketCommitted,
         }));
         vi.doMock('@/api/session/pendingQueueV2Transport', () => ({
             enqueuePendingQueueV2MessageViaHttp,
@@ -1373,6 +1211,7 @@ describe('sendSessionMessage', () => {
                 rawSession: {
                     id: 'sess-1',
                     active: true,
+                    encryptionMode: 'plain',
                     metadata: '{}',
                     agentState: null,
                     latestTurnStatus: 'completed',

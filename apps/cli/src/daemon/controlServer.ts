@@ -9,7 +9,6 @@ import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { logger } from '@/ui/logger';
 import { Metadata } from '@/api/types';
-import { resolveCatalogAgentIdForCliSubcommand } from '@/backends/catalog';
 import {
   CODEX_CHATGPT_AUTH_TOKENS_REFRESH_PATH,
   CodexChatGptAuthTokensRefreshResponseSchema,
@@ -63,8 +62,6 @@ import {
   normalizeSpawnSessionDirectory,
   SpawnDaemonSessionRequestSchema,
 } from '@/rpc/handlers/spawnSessionOptionsContract';
-import { continueSessionWithReplay } from '@/session/replay/continueWithReplay';
-import { readAuthenticationStatus } from '@/api/client/httpStatusError';
 import {
   ConnectedServiceIdSchema,
   ConnectedServiceQuotaRecoveryCreditConsumeRequestV1Schema,
@@ -358,6 +355,7 @@ export function createDaemonControlApp({
   requestShutdown,
   beforeShutdown,
   onHappySessionWebhook,
+  onSessionStartFailed,
   controlToken,
   handleConnectedServiceRuntimeAuthFailure,
   authorizeConnectedServiceRuntimeAuthFailure,
@@ -393,6 +391,7 @@ export function createDaemonControlApp({
   requestShutdown: () => void;
   beforeShutdown?: () => Promise<void>;
   onHappySessionWebhook: (sessionId: string, metadata: Metadata) => Promise<void> | void;
+  onSessionStartFailed?: (failure: Readonly<{ pid: number; errorMessage: string }>) => void;
   controlToken: string;
   // Run-materialization bridge: given a run-scoped selection, the daemon (sole CS owner) resolves +
   // materializes + registers the run PID and returns the env map (paths only, no secrets).
@@ -796,6 +795,26 @@ export function createDaemonControlApp({
       };
     }
 
+    return { status: 'ok' as const };
+  });
+
+  // The process of a session that cannot come up says why: nobody has its terminal open yet.
+  typed.post('/session-start-failed', {
+    schema: {
+      body: z.object({
+        pid: z.number().int().positive(),
+        errorMessage: z.string().trim().min(1),
+      }),
+      response: {
+        200: z.object({
+          status: z.literal('ok'),
+        }),
+        401: authSchema401,
+      }
+    },
+    preHandler: requireAuth,
+  }, async (request) => {
+    onSessionStartFailed?.(request.body);
     return { status: 'ok' as const };
   });
 
@@ -1966,123 +1985,6 @@ export function createDaemonControlApp({
     };
   });
 
-  typed.post('/continue-with-replay', {
-    schema: {
-      body: z.object({
-        directory: z.string(),
-        agent: z.string(),
-        approvedNewDirectoryCreation: z.boolean().optional(),
-        permissionMode: z.string().optional(),
-        permissionModeUpdatedAt: z.number().optional(),
-        modelId: z.string().optional(),
-        modelUpdatedAt: z.number().optional(),
-        replay: z.object({
-          previousSessionId: z.string(),
-          strategy: z.string().optional(),
-          recentMessagesCount: z.number().optional(),
-          maxSeedChars: z.number().optional(),
-          seedMode: z.string().optional(),
-        }),
-      }),
-      response: {
-        200: z.object({
-          success: z.boolean(),
-          sessionId: z.string().optional(),
-          approvedNewDirectoryCreation: z.boolean().optional(),
-        }),
-        400: z.object({
-          success: z.boolean(),
-          error: z.string(),
-          errorCode: z.string().optional(),
-        }),
-        401: authSchema401,
-        403: authSchema401,
-        409: z.object({
-          success: z.boolean(),
-          requiresUserApproval: z.boolean().optional(),
-          actionRequired: z.string().optional(),
-          directory: z.string().optional(),
-        }),
-        500: z.object({
-          success: z.boolean(),
-          error: z.string().optional(),
-          errorCode: z.string().optional(),
-          errorDetail: z.unknown().optional(),
-        }),
-      },
-    },
-    preHandler: requireAuth,
-  }, async (request, reply) => {
-    const normalizedDirectory = normalizeSpawnSessionDirectory(request.body.directory, process.env);
-    const agentId = resolveCatalogAgentIdForCliSubcommand(request.body.agent);
-    if (!agentId) {
-      reply.code(400);
-      return {
-        success: false,
-        error: 'Unknown agent id',
-        errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
-      };
-    }
-
-    let result: SpawnSessionResult;
-    try {
-      result = await continueSessionWithReplay(
-        {
-          directory: normalizedDirectory,
-          agentId,
-          approvedNewDirectoryCreation: request.body.approvedNewDirectoryCreation,
-          permissionMode: request.body.permissionMode,
-          permissionModeUpdatedAt: request.body.permissionModeUpdatedAt,
-          modelId: request.body.modelId,
-          modelUpdatedAt: request.body.modelUpdatedAt,
-          replay: request.body.replay,
-        },
-        { spawnSession },
-      );
-    } catch (error) {
-      const authStatus = readAuthenticationStatus(error);
-      if (authStatus) {
-        reply.code(authStatus);
-        return {
-          success: false,
-          error: 'not_authenticated',
-        };
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      reply.code(500);
-      return {
-        success: false,
-        error: `Failed to spawn session: ${message}`,
-        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
-      };
-    }
-
-    switch (result.type) {
-      case 'success':
-        if (!result.sessionId) {
-          reply.code(500);
-          return { success: false, error: 'Failed to spawn session: no session ID returned' };
-        }
-        return { success: true, sessionId: result.sessionId, approvedNewDirectoryCreation: true };
-      case 'requestToApproveDirectoryCreation':
-        reply.code(409);
-        return {
-          success: false,
-          requiresUserApproval: true,
-          actionRequired: 'CREATE_DIRECTORY',
-          directory: result.directory,
-        };
-      case 'error':
-        reply.code(result.errorCode === SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST ? 400 : 500);
-        return {
-          success: false,
-          error: result.errorMessage,
-          errorCode: result.errorCode,
-          ...(result.errorDetail ? { errorDetail: result.errorDetail } : {}),
-        };
-    }
-  });
-
   // Stop daemon
   typed.post('/restart', {
     schema: {
@@ -2242,6 +2144,7 @@ export function startDaemonControlServer({
   requestShutdown,
   beforeShutdown,
   onHappySessionWebhook,
+  onSessionStartFailed,
   controlToken,
   handleConnectedServiceRuntimeAuthFailure,
   authorizeConnectedServiceRuntimeAuthFailure,
@@ -2277,6 +2180,7 @@ export function startDaemonControlServer({
   requestShutdown: () => void;
   beforeShutdown?: () => Promise<void>;
   onHappySessionWebhook: (sessionId: string, metadata: Metadata) => Promise<void> | void;
+  onSessionStartFailed?: (failure: Readonly<{ pid: number; errorMessage: string }>) => void;
   controlToken: string;
   handleExecutionRunConnectedServiceMaterialize?: (input: Readonly<{
     runId: string;
@@ -2376,6 +2280,7 @@ export function startDaemonControlServer({
       requestShutdown,
       beforeShutdown,
       onHappySessionWebhook,
+      onSessionStartFailed,
       controlToken,
       handleConnectedServiceRuntimeAuthFailure,
       authorizeConnectedServiceRuntimeAuthFailure,

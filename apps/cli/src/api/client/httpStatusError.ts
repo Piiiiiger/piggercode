@@ -54,22 +54,6 @@ export function createInvalidResponseShapeError(message: string): Error & { code
   return error;
 }
 
-/**
- * The same rule read off a thrown error.
- *
- * An error that carries NO status — transport, DNS, abort, an unexpected throw — is deliberately
- * NOT permanent: an unclassifiable failure is retried so liveness is never traded for a guess.
- *
- * The ONE statusless exception is a failure a caller has attested is deterministic (above): there
- * the answer is already known to be a pure function of bytes that were already delivered, so
- * retrying it is a write loop rather than resilience. Nothing infers this from a message or a
- * shape — the failure has to be minted as deterministic at the point that knows it is.
- */
-export function isPermanentRequestError(error: unknown): boolean {
-  if (asRecord(error)?.code === INVALID_RESPONSE_SHAPE_CODE) return true;
-  return isPermanentRequestStatus(readHttpStatus(error));
-}
-
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
@@ -138,23 +122,16 @@ export function createAuthenticationHttpStatusError(
 
 /**
  * The server refused to load a session by its tag because that session is in the trash (回收站): 409
- * `session-trashed`. It stays that way until the user restores it in the app, so retrying changes nothing; a
- * typed code (not a message) lets every retry loop recognise it.
+ * `session-trashed`. It stays that way until the user restores it in the app, so retrying changes nothing.
  */
-export const SESSION_TRASHED_CODE = 'session_trashed';
-
 export class SessionTrashedError extends Error {
-  readonly code = SESSION_TRASHED_CODE;
+  readonly code = 'session_trashed';
   readonly response: Readonly<{ status: number }> = { status: 409 };
 
   constructor() {
     super('This session is in the trash. Restore it in the app to continue.');
     this.name = 'SessionTrashedError';
   }
-}
-
-export function isSessionTrashedError(error: unknown): boolean {
-  return asRecord(error)?.code === SESSION_TRASHED_CODE;
 }
 
 /** Whether a `POST /v1/sessions` response body is the server's "this tag belongs to a trashed session" answer. */

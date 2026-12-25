@@ -23,7 +23,6 @@ export function createChangeTitleToolHandler(params: Readonly<{
   executor: ActionExecutorLike;
   surface: 'mcp' | 'cli' | 'session_agent';
   resolveCallerPermissionMode?: (() => string | null | undefined) | null;
-  afterCommit?: (args: Readonly<{ sessionId: string; title: string }>) => Promise<void> | void;
 }>): (sessionId: string, title: string, options?: Readonly<{ approvalOrigin?: ApprovalRequestOriginV1 | null }>) => Promise<unknown> {
   return async (sessionId, title, options) => {
     const normalizedSessionId = String(sessionId ?? '').trim();
@@ -68,10 +67,6 @@ export function createChangeTitleToolHandler(params: Readonly<{
       }
     }
 
-    try {
-      await Promise.resolve(params.afterCommit?.({ sessionId: normalizedSessionId, title }));
-    } catch {
-    }
     return { success: true, title };
   };
 }

@@ -4,6 +4,15 @@ import {
   type ConnectedServiceBindingsV1,
 } from '@piggercode/protocol';
 
+/** The accounts given as bindings in JSON, by the option that carries them. */
+export function parseConnectedServicesBindingsJson(raw: string, flag: string): ConnectedServiceBindingsV1 {
+  try {
+    return ConnectedServiceBindingsV1Schema.parse(JSON.parse(raw));
+  } catch {
+    throw new Error(`Invalid ${flag}.`);
+  }
+}
+
 export type ConnectedServicesLaunchAuthIntent =
   | Readonly<{ kind: 'default' }>
   | Readonly<{
@@ -151,7 +160,7 @@ export function resolveConnectedServicesLaunchAuth(params: Readonly<{
 }>): ConnectedServiceBindingsV1 | null {
   if (params.intent.kind === 'default') return null;
   if (params.supportedServiceIds.length === 0) {
-    throw new Error('connected_service_auth_unsupported');
+    throw new Error('This agent takes no PiggerCode account by name.');
   }
   const connectedIntent = params.intent;
   const supported = new Set(params.supportedServiceIds);
@@ -162,13 +171,13 @@ export function resolveConnectedServicesLaunchAuth(params: Readonly<{
     && (connectedIntent.selection === null || candidate.selection === connectedIntent.selection)
   ));
   if (matches.length === 0) {
-    throw new Error(`connected_service_auth_not_found:${formatConnectedIntent(connectedIntent)}`);
+    throw new Error(`No usable account "${formatConnectedIntent(connectedIntent)}" for this agent.`);
   }
   if (matches.length > 1) {
     const qualified = matches.map((candidate) => (
       `cs:${candidate.serviceId}:${candidate.selection}:${candidate.id}`
-    )).join(',');
-    throw new Error(`connected_service_auth_ambiguous:${qualified}`);
+    )).join(', ');
+    throw new Error(`More than one account goes by "${formatConnectedIntent(connectedIntent)}": choose ${qualified}.`);
   }
 
   const match = matches[0];
@@ -196,47 +205,5 @@ export async function resolveConnectedServicesLaunchAuthWithInventory(params: Re
     intent: params.intent,
     supportedServiceIds: params.supportedServiceIds,
     inventory,
-  });
-}
-
-type ConnectedServicesLaunchDefaultDisposition =
-  | Readonly<{ kind: 'connected'; bindings: ConnectedServiceBindingsV1 }>
-  | Readonly<{ kind: 'native' }>
-  | Readonly<{ kind: 'unavailable'; reason: string }>;
-
-export async function resolveCliConnectedServicesLaunchBindings(params: Readonly<{
-  authRaw: string | undefined;
-  authJsonRaw: string | undefined;
-  supportedServiceIds: readonly string[];
-  defaultDisposition: ConnectedServicesLaunchDefaultDisposition;
-  listInventory: () => Promise<unknown>;
-}>): Promise<ConnectedServiceBindingsV1 | null> {
-  if (params.authRaw !== undefined && params.authJsonRaw !== undefined) {
-    throw new Error('connected_service_auth_conflict');
-  }
-  if (params.authJsonRaw !== undefined) {
-    if (params.supportedServiceIds.length === 0) {
-      throw new Error('connected_service_auth_unsupported');
-    }
-    try {
-      return ConnectedServiceBindingsV1Schema.parse(JSON.parse(params.authJsonRaw));
-    } catch {
-      throw new Error('connected_service_auth_json_invalid');
-    }
-  }
-
-  const intent = parseConnectedServicesLaunchAuth(params.authRaw ?? 'default');
-  if (intent.kind === 'default') {
-    if (params.defaultDisposition.kind === 'unavailable') {
-      throw new Error('connected_services_default_unavailable');
-    }
-    return params.defaultDisposition.kind === 'connected'
-      ? params.defaultDisposition.bindings
-      : null;
-  }
-  return await resolveConnectedServicesLaunchAuthWithInventory({
-    intent,
-    supportedServiceIds: params.supportedServiceIds,
-    listInventory: params.listInventory,
   });
 }

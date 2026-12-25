@@ -24,14 +24,6 @@ export function createDisconnectedEphemeralSendOutcome(epoch: number): Ephemeral
   };
 }
 
-export function createUnavailableEphemeralSendOutcome(epoch: number): EphemeralSendOutcome {
-  return {
-    accepted: false,
-    epoch,
-    reason: { code: 'transport_unavailable' },
-  };
-}
-
 function isSerializedOutboundError(value: unknown): value is SerializedOutboundError {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;

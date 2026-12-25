@@ -38,12 +38,9 @@ export function sendReadyWithPushNotification(opts: {
   waitingForCommandLabel: string
   logPrefix: string
   sessionTitle?: string | null
-  assistantPreviewText?: string | null
-  includeAssistantPreviewText?: boolean
   accountSettings?: AccountSettings | null
   settingsSecretsReadKeys?: ReadonlyArray<Uint8Array | null | undefined>
   loggerDebug?: (message: string, error: unknown) => void
-  shouldSendPush?: () => boolean
 }): void {
   opts.session.sendSessionEvent({ type: 'ready' })
 
@@ -75,23 +72,18 @@ export function sendReadyWithPushNotification(opts: {
           sessionId: opts.session.sessionId,
           sessionTitle: opts.sessionTitle,
           waitingForCommandLabel: opts.waitingForCommandLabel,
-          assistantPreviewText: opts.assistantPreviewText,
         },
       }).catch((pushError) => {
         loggerDebug(`${opts.logPrefix} Failed to send ready push`, serializeAxiosErrorForLog(pushError))
       })
       return
     }
-    const shouldSend = opts.shouldSendPush ?? (() => true)
-    if (shouldSend() !== true) return
     if (!opts.pushSender?.sendToAllDevices) return
     const content = buildReadyNotificationContent({
       sessionTitle: opts.sessionTitle,
       defaultTitle: opts.waitingForCommandLabel,
       waitingForCommandLabel: opts.waitingForCommandLabel,
       fallbackBody: `${opts.waitingForCommandLabel} is waiting for your command`,
-      includeMessageText: opts.includeAssistantPreviewText,
-      messageText: opts.assistantPreviewText,
     })
     opts.pushSender.sendToAllDevices(
       content.title,

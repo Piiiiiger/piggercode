@@ -1,8 +1,4 @@
-import {
-    buildHappyCliSubprocessLaunchSpec,
-    type HappyCliSubprocessLaunchOptions,
-    type HappyCliSubprocessLaunchSpec,
-} from '@/utils/spawnHappyCLI';
+import type { HappyCliSubprocessLaunchSpec } from '@/utils/spawnHappyCLI';
 
 import {
     buildSystemdUserScopedLaunchSpec,
@@ -12,12 +8,10 @@ import {
 } from './systemdUserResourceGovernor';
 
 export async function resolveSystemdUserSessionLaunchSpec(params: Readonly<{
+    launchSpec: HappyCliSubprocessLaunchSpec;
     environment: NodeJS.ProcessEnv;
     systemdUserResourceGovernorExecFile?: SystemdUserResourceGovernorExecFile;
-} & (
-    | { args: string[]; launchOptions?: HappyCliSubprocessLaunchOptions; launchSpec?: never }
-    | { launchSpec: HappyCliSubprocessLaunchSpec; args?: never; launchOptions?: never }
-)>): Promise<SystemdUserScopedLaunchSpec | null> {
+}>): Promise<SystemdUserScopedLaunchSpec | null> {
     if (!await isSystemdUserResourceGovernorReady({
         environment: params.environment,
         execFile: params.systemdUserResourceGovernorExecFile,
@@ -25,6 +19,5 @@ export async function resolveSystemdUserSessionLaunchSpec(params: Readonly<{
         return null;
     }
 
-    const launchSpec = params.launchSpec ?? buildHappyCliSubprocessLaunchSpec(params.args, params.launchOptions);
-    return buildSystemdUserScopedLaunchSpec({ launchSpec });
+    return buildSystemdUserScopedLaunchSpec({ launchSpec: params.launchSpec });
 }

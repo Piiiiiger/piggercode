@@ -6,11 +6,10 @@ import {
 } from './agentActivityKindV1.js';
 
 describe('AgentActivityKindV1 membership', () => {
-  it('ships only the kinds with a proven live writer today', () => {
+  it('has only the kinds that were ever published', () => {
     // PLAN §5.1 item 11 / §3.2: membership is decided by producers, not by design intent.
-    // `activity/workflow_run.v1` is published today by
-    // apps/cli/src/session/systemRecords/activity/**, and its snapshot carries both the run and
-    // its agents — so both kinds have a writer. Nothing else does yet.
+    // Chat sessions of CLI versions up to 0.3.83 published `activity/workflow_run.v1`, whose
+    // snapshot carries both the run and its agents. Nothing else was ever written.
     expect(AGENT_ACTIVITY_KINDS_V1).toEqual(['workflow_run', 'workflow_agent']);
     expect(AgentActivityKindV1Schema.options).toEqual([...AGENT_ACTIVITY_KINDS_V1]);
   });

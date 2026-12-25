@@ -332,7 +332,6 @@ yarn release       # Interactive version bump, changelog, publish
 ```
 
 This runs tests, builds, and publishes to npm. The published package includes:
-- `happy` - Main CLI command
-- `happy-mcp` - MCP bridge command
+- `piggercode` - Main CLI command
 
 **Note:** `piggercode-dev` is intentionally excluded from the npm package - it's for local development only.

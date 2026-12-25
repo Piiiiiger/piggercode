@@ -2,7 +2,8 @@ import { AGENT_MODEL_CONFIG, providers as agentProviders } from '@piggercode/age
 
 export type ClaudeEffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
-const CLAUDE_EFFORT_LEVEL_PRIORITY: readonly ClaudeEffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** Every thinking level Claude Code has, lowest first. */
+export const CLAUDE_EFFORT_LEVELS: readonly ClaudeEffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** Normalize a Claude model id for the "is this a curated model?" check (strip `[1m]` + dated suffix). */
 function normalizeClaudeModelIdForKnownCheck(raw: unknown): string {
@@ -34,7 +35,7 @@ function normalizeReportedClaudeEffortLevels(raw: unknown): readonly ClaudeEffor
     const levels = raw
         .map((value) => normalizeClaudeEffortLevel(value))
         .filter((level): level is ClaudeEffortLevel => level !== null);
-    return CLAUDE_EFFORT_LEVEL_PRIORITY.filter((level) => levels.includes(level));
+    return CLAUDE_EFFORT_LEVELS.filter((level) => levels.includes(level));
 }
 
 /**
@@ -140,29 +141,14 @@ function resolveBestSupportedClaudeEffort(
     effort: ClaudeEffortLevel,
     supportedLevels: readonly ClaudeEffortLevel[],
 ): ClaudeEffortLevel | null {
-    const requestedIndex = CLAUDE_EFFORT_LEVEL_PRIORITY.indexOf(effort);
+    const requestedIndex = CLAUDE_EFFORT_LEVELS.indexOf(effort);
     if (requestedIndex < 0) return null;
 
     for (let i = requestedIndex; i >= 0; i -= 1) {
-        const candidate = CLAUDE_EFFORT_LEVEL_PRIORITY[i];
+        const candidate = CLAUDE_EFFORT_LEVELS[i];
         if (supportedLevels.includes(candidate)) return candidate;
     }
     return null;
-}
-
-/**
- * Tiers carried on the session mode, but only when they belong to `modelId`.
- *
- * A launch can override the model (`--model` in `claudeArgs`), and one model's reported tiers must
- * never gate another model's effort or ultracode.
- */
-export function resolveModeEffortLevelsForModel(
-    mode: Readonly<{ modelEffortLevels?: readonly string[]; modelEffortLevelsModelId?: string | null }>,
-    modelId: unknown,
-): readonly string[] | undefined {
-    const normalized = typeof modelId === 'string' ? modelId.trim() : '';
-    if (!normalized) return undefined;
-    return mode.modelEffortLevelsModelId === normalized ? mode.modelEffortLevels : undefined;
 }
 
 /**
@@ -237,9 +223,4 @@ export function resolveClaudeUltracodeLaunchSetting(params: Readonly<{
     if (!normalizedModelId || normalizedModelId === 'default') return null;
 
     return resolveClaudeEffortLevelsForModel(params.modelId, params.supportedLevels).includes('xhigh') ? choice : null;
-}
-
-/** The `--settings` JSON overlay value that turns Ultracode on or off for a spawned Claude CLI. */
-export function buildClaudeUltracodeSettingsJson(ultracode: boolean): string {
-    return JSON.stringify({ ultracode });
 }

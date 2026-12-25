@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHANGE_TITLE_INSTRUCTION } from '@/agent/runtime/changeTitleInstruction';
 import { createExecutionRunPermissionHandler } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
 
 function createFakeClaudeEntrypointSource(): string {
@@ -481,7 +480,6 @@ describe('ClaudeSdkAgentBackend', () => {
         const third = JSON.parse(lines[2] ?? 'null') as any;
         expect(second).toMatchObject({ kind: 'user', turn: 1 });
         expect(String(second?.content ?? '')).toBe('hello');
-        expect(String(second?.content ?? '')).not.toContain(CHANGE_TITLE_INSTRUCTION);
         expect(third).toMatchObject({ kind: 'user', turn: 2 });
         expect(String(third?.content ?? '')).toBe('again');
       },

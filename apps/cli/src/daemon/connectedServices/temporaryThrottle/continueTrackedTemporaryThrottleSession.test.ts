@@ -55,7 +55,6 @@ describe('continueTrackedTemporaryThrottleSession', () => {
       idOrPrefix: 'sess-1',
       message: GENERIC_CONTINUATION_RESUME_PROMPT,
       pendingAdmissionMode: 'continuation_if_no_queued_user_input',
-      resumeInactiveSession: false,
       requestedAction: { v: 1, kind: 'send_now' },
     }));
   });

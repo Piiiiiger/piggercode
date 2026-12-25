@@ -5,31 +5,19 @@ import { resolveWindowsCommandInvocation } from '@piggercode/cli-common/process'
 
 import { requireProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
 
-const HELP_FLAGS = new Set(['-h', '--help']);
-const VERSION_FLAGS = new Set(['-v', '-V', '--version']);
-
-export function detectProviderCliInfoRequest(args: readonly string[]): string | null {
-  const helpFlag = args.find((arg) => HELP_FLAGS.has(arg));
-  if (helpFlag) return helpFlag;
-  const versionFlag = args.find((arg) => VERSION_FLAGS.has(arg));
-  if (versionFlag) return versionFlag;
-  return null;
-}
-
 export function passthroughProviderCliArgs(params: Readonly<{
   agentId: AgentId;
   providerArgs: readonly string[];
-  processEnv?: NodeJS.ProcessEnv;
-}>): boolean {
-  const launch = requireProviderCliLaunchSpec(params.agentId, { processEnv: params.processEnv });
+}>): void {
+  const launch = requireProviderCliLaunchSpec(params.agentId);
   const invocation = resolveWindowsCommandInvocation({
     command: launch.command,
     args: [...launch.args, ...params.providerArgs],
-    env: params.processEnv ?? process.env,
+    env: process.env,
     resolveCommandOnPath: false,
   });
   const result = spawnSync(invocation.command, invocation.args, {
-    env: params.processEnv ?? process.env,
+    env: process.env,
     stdio: 'inherit',
     windowsHide: true,
     ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
@@ -44,20 +32,4 @@ export function passthroughProviderCliArgs(params: Readonly<{
   if (result.signal) {
     process.exit(1);
   }
-  return true;
-}
-
-export function maybePassthroughProviderCliInfoRequest(params: Readonly<{
-  agentId: AgentId;
-  args: readonly string[];
-  processEnv?: NodeJS.ProcessEnv;
-}>): boolean {
-  const flag = detectProviderCliInfoRequest(params.args);
-  if (!flag) return false;
-
-  return passthroughProviderCliArgs({
-    agentId: params.agentId,
-    providerArgs: [flag],
-    processEnv: params.processEnv,
-  });
 }

@@ -1,11 +1,27 @@
 import { configuration } from '@/configuration';
-import { createHerdrClient, HerdrApiError } from '@/integrations/herdr/client';
+import { createHerdrClient, HerdrApiError, type HerdrPane } from '@/integrations/herdr/client';
 import { resolveHerdrRuntimeBinary } from '@/integrations/herdr/runtimeBinary';
 import { runHerdrForeground } from '@/integrations/herdr/foreground';
 import { resolveDefaultTerminalHostStartupTimeoutMs } from '@/integrations/terminalHost/defaultRegistry';
 import type { Metadata } from '@/api/types';
 
 import { createTerminalAttachPlan } from './terminalAttachPlan';
+
+/** What a pane of a running Herdr server holds now. */
+export async function readHerdrPane(params: Readonly<{ socketPath: string; paneId: string }>): Promise<HerdrPane> {
+  const actionTimeoutMs = configuration.claudeUnifiedTerminalHostActionTimeoutMs;
+  const binary = await resolveHerdrRuntimeBinary({ actionTimeoutMs });
+  if (!binary) throw new Error('A supported Herdr installation is required for this terminal session');
+  const client = createHerdrClient({
+    binary,
+    sessionName: 'default',
+    socketPath: params.socketPath,
+    actionTimeoutMs,
+    startupTimeoutMs: actionTimeoutMs,
+  });
+  await client.assertServerVersion();
+  return await client.getPane(params.paneId);
+}
 
 export async function runHerdrAttach(params: Readonly<{
   terminal: NonNullable<Metadata['terminal']>;

@@ -114,9 +114,8 @@ export function parseMentionRefV1(ref: string): Readonly<{ scheme: string; opaqu
  *
  * A reference is IDENTITY plus the token that names it — never a position. Offsets were the
  * original contract and were removed once it was clear that no consumer read one: the
- * provider projection (`sessionReferenceBlock`) and the transcript row
- * (`messageStructuredReferences`) both work from `{kind, ref}` and both deduplicate position
- * away. What positions did instead was delete correct references, because the submitted text
+ * transcript row (`messageStructuredReferences`) works from `{kind, ref}` and deduplicates
+ * position away. What positions did instead was delete correct references, because the submitted text
  * is a TRANSFORM of the composed text — `messageToSend.trim()`, an attachments block, a
  * review-comments wrapper — and every such transform moved the token out from under its range.
  *

@@ -463,12 +463,12 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       )
     ) {
       const terminalTaskId = interruptTarget.taskId;
-      const activeBlockers = this.providerActivityLedger
-        .getActiveProviderTaskBlockers()
-        .filter((blocker) => blocker.taskId !== terminalTaskId);
-      const fallbackBlocker = activeBlockers.at(-1) ?? null;
-      this.activeTaskId = fallbackBlocker?.taskId ?? null;
-      this.activeTaskSessionId = fallbackBlocker?.sessionId ?? null;
+      const nextTarget = this.providerActivityLedger
+        .getActiveProviderTasks()
+        .filter((task) => task.taskId !== terminalTaskId)
+        .at(-1) ?? null;
+      this.activeTaskId = nextTarget?.taskId ?? null;
+      this.activeTaskSessionId = nextTarget?.sessionId ?? null;
     }
 
     if (type === 'system') {

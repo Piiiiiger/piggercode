@@ -55,7 +55,7 @@ export function createOwnTerminalPane(params: Readonly<{
       bufferName: createTmuxPromptBufferName(),
       submitDelayMs: resolveTmuxPromptSubmitDelayMs(),
     }),
-    pressEscape: async () => (await port.sendSpecialKey('Escape')).status === 'sent',
+    pressEscape: async () => (await port.sendEscape()).status === 'sent',
     clear: async () => {
       const screen = await executor(['send-keys', '-R', '-t', target]);
       const title = await executor(['select-pane', '-t', target, '-T', '']);

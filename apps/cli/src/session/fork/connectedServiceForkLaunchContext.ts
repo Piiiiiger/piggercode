@@ -8,25 +8,23 @@ import { createConnectedServiceMaterializationIdentity } from '@/daemon/connecte
 import { shouldResolveConnectedServiceAuthForSpawn } from '@/daemon/connectedServices/shouldResolveConnectedServiceAuthForSpawn';
 import { isTerminalSwitchAgentId } from '@/daemon/connectedServices/terminalSwitch/terminalConnectedAccountBroker';
 
-export type ConnectedServiceChildLaunchPatch = Readonly<{
+export type ConnectedServiceForkLaunchPatch = Readonly<{
   connectedServices?: ConnectedServiceBindingsV1;
   connectedServicesUpdatedAt?: number;
   connectedServiceMaterializationIdentityV1?: ConnectedServiceMaterializationIdentityV1;
 }>;
 
 export type ConnectedServiceForkInheritedOverrides = Readonly<{
-  spawn: ConnectedServiceChildLaunchPatch;
-  metadata: ConnectedServiceChildLaunchPatch;
+  spawn: ConnectedServiceForkLaunchPatch;
+  metadata: ConnectedServiceForkLaunchPatch;
 }>;
 
-export type ConnectedServiceChildLaunchContext = Readonly<{
+export type ConnectedServiceForkLaunchContext = Readonly<{
   hasConnectedServices: boolean;
   materializationIdentity: ConnectedServiceMaterializationIdentityV1 | null;
-  spawn: ConnectedServiceChildLaunchPatch;
-  metadata: ConnectedServiceChildLaunchPatch;
+  spawn: ConnectedServiceForkLaunchPatch;
+  metadata: ConnectedServiceForkLaunchPatch;
 }>;
-
-export type ConnectedServiceForkLaunchContext = ConnectedServiceChildLaunchContext;
 
 function readNonEmptyConnectedServices(value: unknown): ConnectedServiceBindingsV1 | null {
   const parsed = ConnectedServiceBindingsV1Schema.safeParse(value);
@@ -35,26 +33,22 @@ function readNonEmptyConnectedServices(value: unknown): ConnectedServiceBindings
 }
 
 /**
- * The one child-creation projection for connected-service materialization.
- *
- * A child row and the spawn attaching its runner have to carry the same fresh
- * identity. Forks and replay-seeded source-context creation are distinct
- * ingress paths, but neither owns that identity decision.
+ * What a forked session needs of its accounts: the row and the spawn attaching its runner have to carry the same fresh
+ * identity.
  *
  * A Codex or Claude child always runs on a PiggerCode account: when it
  * inherits none, the daemon's terminal account broker binds one as it starts,
  * so it gets a fresh identity either way.
  */
-export function createConnectedServiceChildLaunchContext<TSpawn extends object, TMetadata extends object>(params: Readonly<{
+export function createConnectedServiceForkLaunchContext(params: Readonly<{
   agentId: string;
-  spawn: TSpawn;
-  metadata: TMetadata;
+  inherited: ConnectedServiceForkInheritedOverrides;
   nowMs?: () => number;
   randomBytes?: (length: number) => Uint8Array;
-}>): ConnectedServiceChildLaunchContext {
+}>): ConnectedServiceForkLaunchContext {
   const inheritedConnectedServices =
-    readNonEmptyConnectedServices((params.spawn as Readonly<{ connectedServices?: unknown }>).connectedServices)
-    ?? readNonEmptyConnectedServices((params.metadata as Readonly<{ connectedServices?: unknown }>).connectedServices);
+    readNonEmptyConnectedServices(params.inherited.spawn.connectedServices)
+    ?? readNonEmptyConnectedServices(params.inherited.metadata.connectedServices);
   if (!isTerminalSwitchAgentId(params.agentId)) {
     if (!inheritedConnectedServices) {
       return {
@@ -89,19 +83,4 @@ export function createConnectedServiceChildLaunchContext<TSpawn extends object, 
       connectedServiceMaterializationIdentityV1: materializationIdentity,
     },
   };
-}
-
-export function createConnectedServiceForkLaunchContext(params: Readonly<{
-  agentId: string;
-  inherited: ConnectedServiceForkInheritedOverrides;
-  nowMs?: () => number;
-  randomBytes?: (length: number) => Uint8Array;
-}>): ConnectedServiceForkLaunchContext {
-  return createConnectedServiceChildLaunchContext({
-    agentId: params.agentId,
-    spawn: params.inherited.spawn,
-    metadata: params.inherited.metadata,
-    ...(params.nowMs ? { nowMs: params.nowMs } : {}),
-    ...(params.randomBytes ? { randomBytes: params.randomBytes } : {}),
-  });
 }

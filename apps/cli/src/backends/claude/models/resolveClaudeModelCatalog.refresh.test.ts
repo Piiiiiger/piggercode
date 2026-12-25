@@ -30,16 +30,3 @@ it('forces discovery through a warm cache, shares refresh work, and retains the 
   expect(await resolveClaudeModelCatalogResolution(params)).toEqual(failed);
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
-
-it('publishes the cached catalog observation time rather than session publication time', async () => {
-  const { resolveClaudeSessionModelsState } = await import('../sessionControls/resolveClaudeSessionModelsState');
-  vi.stubEnv('ANTHROPIC_API_KEY', 'test-observation-key');
-  vi.stubEnv('PIGGERCODE_CLAUDE_DYNAMIC_MODEL_PROBE_ENABLED', '1');
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ data: [{ id: 'observed' }] }))));
-  await resolveClaudeModelCatalogResolution({ timeoutMs: 1_000, nowMs: () => 1_000 });
-  const state = await resolveClaudeSessionModelsState({
-    cwd: process.cwd(), timeoutMs: 1_000, currentModelId: 'observed', nowMs: () => 2_000,
-    probeInstalledRuntimeCapabilities: async () => ({ supportsEffort: true, supportsUltracode: true }),
-  });
-  expect(state?.updatedAt).toBe(1_000);
-});

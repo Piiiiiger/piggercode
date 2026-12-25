@@ -834,7 +834,6 @@ describe('Action Spec Registry', () => {
       'existingSessionId',
       'existingSessionAttachPayload',
       'initialTranscriptAfterSeq',
-      'initialGoal',
       'executionAuthorization',
       'attachMetadataIdentityPolicy',
       'connectedServiceMaterializationIdentityV1',

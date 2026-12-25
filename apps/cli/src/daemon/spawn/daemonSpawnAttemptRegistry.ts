@@ -10,7 +10,8 @@ type TerminalSpawnResult =
 type SpawnAttemptRecord = Readonly<{
   result: AcceptedSpawnResult | TerminalSpawnResult;
   terminal: boolean;
-  expiresAtMs: number;
+  /** Null while this daemon is still finishing the start: only its own outcome starts the clock. */
+  expiresAtMs: number | null;
 }>;
 
 export function normalizeSpawnNonce(value: unknown): string {
@@ -31,6 +32,11 @@ export type DaemonSpawnAttemptRegistry = Readonly<{
   rememberAccepted: (params: Readonly<{
     spawnNonce?: string;
     result: AcceptedSpawnResult;
+    /**
+     * This daemon launched the runner and always settles the start, however slow it is. A runner it only
+     * found again (after a daemon restart) has nobody here to settle it, so that record expires.
+     */
+    settledByThisDaemon?: boolean;
   }>) => void;
   settle: (spawnNonce: string, result: SpawnSessionResult) => void;
   replay: (spawnNonce: string) => SpawnSessionResult | null;
@@ -54,7 +60,7 @@ export function createDaemonSpawnAttemptRegistry(params: Readonly<{
 
   const prune = (nowMs: number): void => {
     for (const [spawnNonce, record] of records) {
-      if (record.expiresAtMs <= nowMs) records.delete(spawnNonce);
+      if (record.expiresAtMs !== null && record.expiresAtMs <= nowMs) records.delete(spawnNonce);
     }
   };
 
@@ -67,7 +73,7 @@ export function createDaemonSpawnAttemptRegistry(params: Readonly<{
   };
 
   return {
-    rememberAccepted: ({ spawnNonce, result }) => {
+    rememberAccepted: ({ spawnNonce, result, settledByThisDaemon }) => {
       const normalizedSpawnNonce = normalizeSpawnNonce(spawnNonce);
       if (!normalizedSpawnNonce) return;
       const nowMs = now();
@@ -77,7 +83,7 @@ export function createDaemonSpawnAttemptRegistry(params: Readonly<{
       records.set(normalizedSpawnNonce, {
         result,
         terminal: false,
-        expiresAtMs: current?.expiresAtMs ?? nowMs + ttlMs,
+        expiresAtMs: settledByThisDaemon || current?.expiresAtMs === null ? null : current?.expiresAtMs ?? nowMs + ttlMs,
       });
     },
     settle: (spawnNonce, result) => {

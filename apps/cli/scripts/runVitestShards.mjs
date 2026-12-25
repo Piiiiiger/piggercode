@@ -47,8 +47,6 @@ export function resolveVitestIsolationPlan(configPath, { part = 1, parts = 1 } =
   }
   const daemonServiceFile = 'src/daemon/service/cli.test.ts';
   const sessionHandoffFile = 'src/api/machine/rpcHandlers.sessionHandoff.test.ts';
-  const unifiedTranscriptBridgeFile = 'src/backends/claude/unifiedTerminal/createClaudeUnifiedTranscriptBridge.test.ts';
-  const sessionScannerFile = 'src/backends/claude/utils/sessionScanner.test.ts';
   const codexAppServerRuntimeFile = 'src/backends/codex/appServer/runtime.test.ts';
   const sessionClientEphemeralSendOutcomeFile = 'src/api/session/sessionClient.ephemeralSendOutcome.test.ts';
   const processTreeFile = 'src/agent/runtime/process/killProcessTree.test.ts';
@@ -57,16 +55,13 @@ export function resolveVitestIsolationPlan(configPath, { part = 1, parts = 1 } =
   const claudeSignalCleanupFile = 'src/backends/claude/sdk/query.signalCleanup.test.ts';
   const codexAppServerClientFile = 'src/backends/codex/appServer/client/createCodexAppServerClient.test.ts';
   const processRunStateFile = 'src/daemon/processRunState.test.ts';
-  const daemonStartSyncOwnershipFile = 'src/daemon/startSyncOwnership.test.ts';
-  const nonInteractiveAuthFile = 'src/commands/auth.nonInteractiveBoth.test.ts';
+  const daemonStartSyncOwnershipFile = 'src/cli/commands/daemon.startSyncOwnership.test.ts';
   const durableMutationOutboxFile = 'src/api/session/sessionClient.durableMutationOutbox.test.ts';
-  const ephemeralExecutionRunPromptFile = 'src/agent/executionRuns/runEphemeralExecutionRunTextPrompt.test.ts';
+  const ephemeralExecutionRunPromptFile = 'src/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt.test.ts';
   return {
     shardExcludes: [
       daemonServiceFile,
       sessionHandoffFile,
-      unifiedTranscriptBridgeFile,
-      sessionScannerFile,
       codexAppServerRuntimeFile,
       sessionClientEphemeralSendOutcomeFile,
       processTreeFile,
@@ -76,7 +71,6 @@ export function resolveVitestIsolationPlan(configPath, { part = 1, parts = 1 } =
       codexAppServerClientFile,
       processRunStateFile,
       daemonStartSyncOwnershipFile,
-      nonInteractiveAuthFile,
       durableMutationOutboxFile,
       ephemeralExecutionRunPromptFile,
     ],
@@ -88,8 +82,6 @@ export function resolveVitestIsolationPlan(configPath, { part = 1, parts = 1 } =
       { file: sessionHandoffFile, testNamePattern: '^rpcHandlers \\(session handoff\\) (?:fails|keeps)\\b' },
       { file: sessionHandoffFile, testNamePattern: '^rpcHandlers \\(session handoff\\) (?:maps|normalizes|omits|passes|persists|prefers|propagates|publishes|recovers|registers|rejects|retries)\\b' },
       { file: sessionHandoffFile, testNamePattern: '^rpcHandlers \\(session handoff\\) (?:returns|reuses|serves|starts|stops|surfaces|tracks|uses|waits)\\b' },
-      { file: unifiedTranscriptBridgeFile, testNamePattern: '.*' },
-      { file: sessionScannerFile, testNamePattern: '.*' },
       { file: codexAppServerRuntimeFile, testNamePattern: '.*' },
       { file: sessionClientEphemeralSendOutcomeFile, testNamePattern: '.*' },
       { file: processTreeFile, testNamePattern: '.*' },
@@ -99,7 +91,6 @@ export function resolveVitestIsolationPlan(configPath, { part = 1, parts = 1 } =
       { file: codexAppServerClientFile, testNamePattern: '.*' },
       { file: processRunStateFile, testNamePattern: '.*' },
       { file: daemonStartSyncOwnershipFile, testNamePattern: '.*' },
-      { file: nonInteractiveAuthFile, testNamePattern: '.*' },
       { file: durableMutationOutboxFile, testNamePattern: '.*' },
       { file: ephemeralExecutionRunPromptFile, testNamePattern: '.*' },
     ].filter((_, index) => index % parts === part - 1),

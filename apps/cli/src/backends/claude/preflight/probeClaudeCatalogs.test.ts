@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 import { withTempDir } from '@/testkit/fs/tempDir';
-import { claudeRemoteAgentSdk } from '../remote/claudeRemoteAgentSdk';
 import { claudePreflightModelsProbeAdapter } from './claudePreflightModelsProbeAdapter';
 import { claudeCatalogProcessFixture, waitForClosed } from './claudeCatalogProcessFixture.testkit';
 
@@ -101,57 +100,4 @@ describe('Claude pre-session native catalogs', () => {
       expect((await waitForClosed(logPath)).some((event) => event.type === 'closed')).toBe(true);
     });
   });
-
-  it.each([
-    { label: 'nonempty', commands: [{ name: 'review', description: 'Review changes', argumentHint: '' }],
-      names: ['review'], details: [{ command: 'review', description: 'Review changes' }], input: '/review changed-file.ts' },
-    { label: 'empty', commands: [], names: [], details: [], input: 'hello' },
-  ])('publishes $label native catalogs in-session and preserves the first input', async ({ commands, names, details, input }) => {
-    await withTempDir('happier-claude-catalog-session-', async (cwd) => {
-      const executable = join(cwd, 'claude.js');
-      const logPath = join(cwd, 'transport.jsonl');
-      await writeFile(executable, claudeCatalogProcessFixture);
-      const fixtureEnv = createEnvKeyScope(['PIGGERCODE_E2E_FAKE_CLAUDE_LOG', 'PIGGERCODE_E2E_CATALOG_COMMANDS']);
-      fixtureEnv.patch({ PIGGERCODE_E2E_FAKE_CLAUDE_LOG: logPath,
-        PIGGERCODE_E2E_CATALOG_COMMANDS: JSON.stringify(commands),
-      });
-      try {
-        let firstInput = true;
-        const onCapabilities = vi.fn();
-        let finishSession!: () => void;
-        const sessionFinished = new Promise<void>((resolve) => { finishSession = resolve; });
-        await claudeRemoteAgentSdk({
-          sessionId: null,
-          transcriptPath: null,
-          path: cwd,
-          claudeExecutablePath: executable,
-          canCallTool: async () => ({ behavior: 'deny', message: 'No tools in the catalog fixture' }),
-          isAborted: () => false,
-          nextMessage: async () => {
-            if (!firstInput) {
-              await sessionFinished;
-              return null;
-            }
-            firstInput = false;
-            return { message: input, mode: { permissionMode: 'default' } };
-          },
-          onReady: () => {},
-          onSessionFound: () => {},
-          onMessage: (message) => { if (message.type === 'result') finishSession(); },
-          onCapabilities,
-        });
-        expect(onCapabilities).toHaveBeenCalledWith(expect.objectContaining({
-          slashCommands: names,
-          slashCommandDetails: details,
-        }));
-        const events = await waitForClosed(logPath);
-        expect(events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'user', message: {
-          role: 'user', content: [{ type: 'text', text: input }],
-        } })]));
-      } finally {
-        fixtureEnv.restore();
-      }
-    });
-  });
-
 });

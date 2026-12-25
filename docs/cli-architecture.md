@@ -43,7 +43,7 @@ graph TB
 - **API client:** `src/api` handles HTTP + Socket.IO, encryption, and RPC.
 - **Daemon:** `src/daemon` runs in the background, spawns sessions, and maintains machine state.
 - **Persistence/config:** `src/persistence.ts` + `src/configuration.ts` manage local state in `~/.happy`.
-- **Agents:** `src/backends/claude` and `src/backends/codex` provide provider-specific runners.
+- **Agents:** `src/backends/{claude,codex,agy}` hold what each agent needs for its terminal sessions and its background runs.
 
 ## Direct-session JSONL read progress (development)
 
@@ -79,51 +79,41 @@ segments and releases only drained writers. Codex tool boundaries wait for admis
 into the existing session commit queue, while acknowledgement settles in the writer;
 turn-end flushes await settlement and return the durable delivery summaries.
 
-In development source, ACP output observations enter the existing session mutation
-journal with explicit external provenance. Assistant and thinking snapshots,
-provider-observed input, media-only rows, and lifecycle mutations share that
-owner's durable custody and replay order. Calls without observation provenance
-keep their existing remote-acknowledgement contract.
-
-The backend's conclusive response completion seals the captured host turn before
-a provider-started successor can begin; transient idle signals do not seal it.
-The existing flush result carries that captured turn's assistant text into ready
-notifications, including an explicitly empty answer, so later output cannot
-replace the host's notification. Replay suppression belongs to the backend's
-existing replay-capture owner. The shared runtime preserves fresh input and
-output emitted during native resume and imports captured history only when
-requested.
-
 ## CLI entry flow
 
 ```mermaid
 flowchart TD
     Start([piggercode ...]) --> Parse[Parse subcommand]
 
-    Parse --> Doctor{doctor?}
-    Parse --> Auth{auth?}
-    Parse --> Connect{connect?}
-    Parse --> Agent{codex?}
-    Parse --> Default{default}
+    Parse --> Other{doctor, auth, daemon, session, ...}
+    Parse --> Agent{claude, codex, agy or no subcommand}
 
-    Doctor --> RunDoctor[Run diagnostics]
-    Auth --> RunAuth[Auth flow]
-    Connect --> RunConnect[Connect machine]
+    Other --> RunOther[Run that command]
 
-    Agent --> Setup[authAndSetupMachineIfNeeded]
-    Default --> Setup
-
-    Setup --> Context{Background?}
-    Context --> |Yes| StartDaemon[Start daemon]
-    Context --> |No| RunAgent[Run agent directly]
-
-    StartDaemon --> SpawnSession[Spawn session]
+    Agent --> Who{"--started-by daemon?"}
+    Who --> |"No: typed by the user"| Ask[Ask the daemon for the session]
+    Ask --> Window[The daemon opens a tmux window with the runner in it]
+    Window --> Attach[This terminal joins the window]
+    Who --> |"Yes: in that window"| Runner["Run the agent's own CLI as the session"]
 ```
 
-`src/index.ts` is the CLI router. It:
-- Parses subcommands (`doctor`, `auth`, `connect`, `codex`, and default run flows).
-- Ensures auth and machine setup when needed (`authAndSetupMachineIfNeeded`).
-- Starts the daemon or runs an agent directly based on subcommand/context.
+`src/index.ts` is the CLI router; `cli/dispatch.ts` hands the subcommand over. Every way to start or reopen a session ends in
+the daemon, which opens the agent's own CLI in a tmux window (see "Terminal sessions"):
+
+- `piggercode claude`, `codex` and `agy`, and `piggercode` alone (Claude), go through
+  `cli/sessionStart/startTypedSession.ts`: it reads the options (`cli/agentCommandArgs.ts`), refuses what a
+  terminal session does not take before anything is created, starts the daemon when it is not running, asks it for the session
+  and joins the window. The session lives in that window: closing the terminal it was typed in, or leaving it with tmux's
+  keys (`LEAVE_TERMINAL_KEYS`), leaves it running, and `piggercode attach` or the app comes back to it. Outside an
+  interactive terminal the command refuses and names `piggercode session create`, which starts a session without joining it.
+- `piggercode resume` joins a session that is running, and reopens one that has stopped before it joins it.
+- The runner in the window is the same agent command with `--started-by daemon`, which only the daemon passes. It passes over
+  an option it does not know (logged), since another version of the daemon may have added it.
+
+An agent says through its catalog entry which of a start's choices its CLI would drop (`getTerminalLaunchOptionCheck`,
+`docs/agents-catalog.md`). The typed start and `piggercode session create` share one start (`cli/sessionStart/startCliSession.ts`)
+that asks it first: a choice reaches the agent or is refused by name, never dropped. The start stays on this computer unless
+it names another one, and takes nothing over from a session whose shell the command runs in.
 
 ## Automated session targets and permissions (development)
 
@@ -1139,6 +1129,10 @@ bounded stderr diagnostics without including stdout.
 Configuration lives in `src/configuration.ts`:
 - `PIGGERCODE_SERVER_URL` and `PIGGERCODE_WEBAPP_URL` override defaults.
 - `PIGGERCODE_VARIANT`, `PIGGERCODE_EXPERIMENTAL`, `PIGGERCODE_DISABLE_CAFFEINATE` control behavior.
+- `PIGGERCODE_REPLAY_MAX_SEED_CHARS` (default 120000) and
+  `PIGGERCODE_REPLAY_SEED_CANDIDATE_LIMIT` (default 500 messages) bound how much of an earlier
+  voice session a voice run that goes on from it is given
+  (`session/replay/resolveReplaySeedDraft.ts`).
 
 ### Connected Agent storage (0.2 development)
 
@@ -1212,11 +1206,14 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   other than the daemon refuse subscription logins. Each launch, and each switch to another login,
   reads the settings and the machine inventory again (`decideLaunch`) and needs pools not paused and
   every known machine on CLI ≥ `CONNECTED_SERVICES_MANAGEMENT_MIN_CLI_VERSION` (an unreadable or
-  unorderable version counts as outdated); renewing the login a session already runs on through the
-  same binding (same profile, or same pool and active member) is refresh work and continues while
-  pools are paused. A daemon running without its refresh owner (connected-service refresh turned off)
-  does no subscription-login work at all (`refresh_owner_unavailable`): nothing would hold a login,
-  read a client's rotations back or refresh it, including for a terminal reattached after a restart.
+  unorderable version counts as outdated). That read decides also before the daemon's first relay
+  connection, when the inventory has this machine as one in use: a typed start that found no daemon asks
+  the one it started within a second, which may be before that daemon has registered the machine again.
+  Renewing the login a session already runs on through the same binding (same profile, or same pool and
+  active member) is refresh work and continues while pools are paused. A daemon running without its
+  refresh owner (connected-service refresh turned off) does no subscription-login work at all
+  (`refresh_owner_unavailable`): nothing would hold a login, read a client's rotations back or refresh it,
+  including for a terminal reattached after a restart.
   The app changes the managing machine and the pause switch with one foreground read of the settings
   and one write of that key alone against the settings version read (`sync.updateAccountSettingOnce`,
   the settings engine's `exclusiveUpdate`; every other stored key goes back as stored, queued edits of
@@ -1319,7 +1316,8 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   chosen but not reported yet counts against its login (the floor's worth each), so launches that start
   together do not pile onto one login. If nothing can run the model, the login that recovers first is
   chosen. A daemon that does not answer means the default login, as before, until the real home has
-  joined the logins. After that nothing falls back to the real home: with no login to choose the daemon
+  joined the logins. After that nothing falls back to the real home: while no login can run a session, a start or a
+  reopening is refused in words before it has a process (`validateSpawn`). To one that got that far the daemon
   answers `ok: false` (`no_usable_login`, or `namespace_unavailable` when the namespace stopped
   working), and the session does not start, saying why (also when the daemon does not answer).
 - **Running agy on another login.** The default login is agy as before. Another login runs in a private
@@ -1419,12 +1417,11 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
 - **No machine CLI login for Codex and Claude** (owner's decision, 2026-12-14; `isTerminalSwitchAgentId`). Every
   Codex and Claude launch runs on one of the account's PiggerCode logins (a subscription profile or pool, or an
   API-key profile), never on the CLI's own login in `~/.claude` / `~/.codex`, or it does not start and says why.
-  The daemon's spawn path asks the broker for every terminal session and for every other launch whose bindings
-  name no connected account of the agent's own services (`agentWhoseLaunchAccountBrokerChooses`); a launch naming
-  one keeps exactly that account. An existing session that ran on the machine login before and has no materialization
+  The daemon's spawn path asks the broker for every session of the two, whoever starts it (app, command line, action,
+  automation, reopening): the account a start names is taken while it is usable, and watched like any other. An existing session that ran on the machine login before and has no materialization
   identity gets a fresh one, recorded on it with the broker's account, at that launch; a session that has an identity
   but names no account gets the broker's account recorded by its runner as it attaches (the daemon hands it over in the
-  child's environment; `mergeSessionMetadataForStartup`). A launch uses only its agent's own services
+  child's environment; `mergeSessionMetadataForAttach`). A launch uses only its agent's own services
   (`agentConnectedServiceIds`): the broker, `resolveConnectedServiceAuthForSpawn` (before reading credentials or
   recording bindings) and an execution run's selection (explicit or per-service default,
   `prepareExecutionRunConnectedServices`) ignore a binding for another provider's service. `chooseLaunchSelection`
@@ -1434,13 +1431,9 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   through `POST /terminal-account/launch` (`ensureConnectedLaunchBindings`) and fail closed when it refuses; an
   auditor that gets no account is reported unavailable. A resumed run goes through the same owner
   (`resolveExecutionRunResumeBackendOptions`): it gets the account it recorded or, if it recorded none (it started on
-  the machine login before), the broker's choice, or it does not resume. A session typed in a terminal (a process other than the
-  daemon, which may not use subscription logins) needs an API-key account named with `--auth` and otherwise
-  refuses with where to start it (`requireDirectLaunchAccount`; `--auth native` is refused), unless it runs inside
-  a PiggerCode session whose inherited bindings name an account of the same agent (`inheritsDirectLaunchAccount`):
-  `piggercode codex` typed in a Claude session's terminal inherits a Claude account Codex cannot use, and refuses.
-  `piggercode resume` of a session that names no account refuses the same way before dispatching. A
-  child session (fork, replay-seeded source context) of Codex or Claude always gets a fresh materialization
+  the machine login before), the broker's choice, or it does not resume. A session typed in a terminal is started by the daemon
+  like any other, so subscription logins work there too; `--auth` names an account (`--auth native` is refused). A
+  child session (fork) of Codex or Claude always gets a fresh materialization
   identity, since the broker binds an account as it starts. `TerminalAccountAssignmentV1` reads the
   `mode: 'native'` older apps wrote as `auto`. The broker never switches, fails over or rolls back to the
   machine login; a session still running on it from before keeps running and is shown as such until it stops.
@@ -1485,8 +1478,7 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   machine cannot confirm. A launch starting between that answer and the delete is not prevented (it
   keeps running on its own home's tokens).
 
-Not yet: direct CLI launches (`piggercode codex|claude --auth …`, `resume`) with a subscription login
-are refused instead of materializing through the daemon. Pools of logins whose client rotates its
+Not yet: pools of logins whose client rotates its
 own token (Codex) are refused at launch and at a switch (`shared_pool_home`): their members would share one group
 home, where switching could overwrite a member's unsaved rotation, a reattached session could not
 tell which member it holds, and a read-back would look like a switch. Pools open again once pool
@@ -1580,317 +1572,111 @@ The CLI encrypts client content before it leaves the machine using `src/api/encr
 
 ## Terminal hosting (development)
 
-Terminal hosting selects where an existing interactive session runs; it does not
-create another Happier session registry. Happier continues to own session identity,
-provider configuration, transcript ingestion, permissions, and recovery. The host
-owns the terminal process and screen. `terminal/attachment` persists their association
-and dispatches attach, stop, and host disposition.
+Every session is its agent's own CLI in a tmux window that the daemon opens, whoever asks for it: the app, the command line,
+an agent's action, an automation, a reopening. PiggerCode owns the session's identity, the choices its agent starts with, its
+account and its recovery; tmux owns the terminal process and the screen. `terminal/attachment` records which window belongs to
+which session, and attach, stop and supervision go by that record.
 
-Zellij command panes inherit the native server's environment. The Zellij adapter
-therefore passes the same launch environment when creating the server and submitting
-the command, including foreground creation where supported. Launch-only passthrough
-values remain in the process environment rather than the one-shot launch-spec file.
-Claude's existing spawn owner disables prompt suggestions through that environment;
-the readiness parser continues to protect genuine user drafts.
+`resolveTmuxPlacement` (`terminal/runtime/terminalConfig.ts`) says where the window opens: on PiggerCode's own tmux server,
+unless the start names another tmux session or socket root. A start that asks for another kind of host (older clients could)
+gets the default place. Without tmux on the machine, or with a socket root in a shared folder whose computer is away, the
+start fails and says so.
+The daemon creates a missing socket root before contacting tmux; passing the root only into the window's environment would
+create the window on the ambient server while recording a different attachment endpoint. On macOS, PiggerCode's own server has
+a private socket root under `/tmp`, scoped to the PiggerCode installation and its executable path
+(`piggercode-tmux-<uid>-<scope>`) and verified as owner-only (`0700`) before contacting tmux. An update can change the path
+macOS uses for protected-folder grants while the previous tmux server is still running: new windows use the current
+executable's socket, and existing attachments continue to use their recorded sockets.
+Every tmux target the CLI builds for a window (liveness probes, input capture, kill-window, attach plans, the daemon's
+unbound-host disposal) carries the exact `=session:` prefix, because window ids (`@N`) are reused after a tmux server restart.
+Liveness first resolves the target with `has-session`; a successful `display-message` for a missing window is not ownership
+proof.
+Detached tmux creation uses the configured session `default-size` when no client is attached to that session. The shared tmux
+command owner reconciles the exact created window instead of inheriting dimensions from clients of unrelated sessions under
+tmux's `latest` sizing policy. It preserves inherited or explicit window sizing policy so attaching a client still controls
+its geometry. An unsuccessful geometry reconciliation is logged and does not retry a successful creation.
 
-Terminal-host setup failures keep the released `SPAWN_FAILED` result and attach optional,
-protocol-owned `terminal_host_unavailable` detail. Missing supported Herdr/Zellij
-installations and an unsupported running Herdr server are setup failures, not provider
-errors or automatic retry instructions. The creation UI explains installation/update or
-host selection and retains the draft. Other startup failures keep their existing classification.
+That a window was asked for and that the session is ready are separate facts. When tmux does not confirm whether the window
+opened, the start fails with the advice to look at tmux before trying again, and keeps its private launch inputs, because a
+runner may still read them. They are removed when the window provably did not open or the runner has exited; missing files are
+idempotent, while other cleanup failures are recorded in the default file log.
+The webhook waiter is armed before asynchronous accepted-marker persistence; host binding completes only after that
+persistence succeeds, and a window that cannot be bound to its session is closed again. An accepted runner can already have a
+known session ID without being ready: nonce readiness remains pending until the common finalization owner settles success or
+failure. Recovered requests with no active startup finalizer recheck the accepted runner marker, any required exact terminal
+attachment, and session RPC serviceability through their existing owners. Those checks revalidate current custody after
+asynchronous reads; a known session ID alone cannot admit a recovered launch. A pending lookup can reprove readiness
+immediately after publication without extending its original retention deadline. Completed success or failure remains
+authoritative.
+All exit sources use the canonical child-exit owner: it preserves live-runner promotion, reports an actual early exit to the
+existing waiter immediately, and waits for the existing startup finalization promise before retiring its artifacts. The
+report-marker producer also joins pending writes to the correlated tracked session. Actual exit closes and drains that work
+before marker retirement; wrapper promotion keeps the live runner's custody and transfers the existing waiter's PID key. These
+associations are transient tracking state, not a persisted lifecycle or another registry. They prevent delayed writes from
+recreating artifacts after exit cleanup. Nonce HTTP resolution consumes the same readiness owner; a seeded session ID alone is
+never readiness evidence.
 
-The daemon resolves presentation through provider-owned launch hooks before choosing
-a terminal host. Runtimes with a real terminal surface can open in tmux, zellij, or
-Herdr; headless ACP runtimes do not acquire a synthetic TUI. Codex App Server opens
-its native TUI against the existing provider session rather than starting another
-provider conversation. Hosted and ordinary runners share
-daemon registration and webhook completion. The common owner binds the reported
-session before waking its existing pending queue and clears stale Stop state when
-an explicit resume is accepted. Automatic recovery is a new launch attempt, so it
-does not reuse the original caller's already accepted request nonce.
-The shared tmux spawn owner creates a missing socket root before contacting tmux;
-passing the root only into the pane's environment would create the host on the
-ambient server while recording a different attachment endpoint. On macOS, a new
-PiggerCode-owned tmux host defaults to a private socket root under `/tmp` scoped
-to the PiggerCode installation and its executable path (`piggercode-tmux-<uid>-<scope>`),
-verified as owner-only (`0700`) before contacting tmux. An update can change the
-path macOS uses for protected-folder grants while the previous tmux server is
-still running: new hosts use the current executable's socket, existing attachments
-continue to use their recorded sockets, and explicit socket roots and shared tmux
-sessions retain their selected server.
-For these shared provider-attach runtimes, the hosted native TUI is optional:
-`spawnHooks.resolveDaemonTerminalPresentation` keeps the controller headless,
-and `createSharedProviderLocalControl.onTerminalExit` releases the local-control
-projection. Closing the presenter leaves that controller remotely usable and
-does not automatically recreate a pane. Terminal supervision retires the exact
-optional attachment without treating its loss as controller death. An explicit
-switch or attach can request a local client again; this is not a claim that every
-cold host-restoration path has completed live validation.
-Every tmux target the CLI builds for a window (liveness probes, input capture, kill-window,
-attach plans, the daemon's unbound-host disposal) carries the exact `=session:` prefix, because
-window ids (`@N`) are reused after a tmux server restart. Liveness first resolves the target with
-`has-session`; a successful `display-message` for a missing window is not ownership proof.
+Daemon startup reattachment uses the same terminal serviceability publication owner as live session reports. This retains the
+exact attachment identity and lifecycle before runner exit; exit retirement cannot clear a replacement attachment's
+serviceability. When a runner exits, the disconnected-host supervisor looks at its window: a positively dead one retires its
+exact attachment, and one that still lives, or that cannot be told, is left alone and keeps the session's exit marker. A
+reopened Claude session first lets go of the window it ran in before (`releasePreviousClaudeTerminalHost`): a start is refused
+while something may still run there, since two windows would write to one conversation.
 
-Detached tmux creation uses the configured session `default-size` when no client
-is attached to that session. The shared tmux command owner reconciles the exact
-created window instead of inheriting dimensions from clients of unrelated sessions
-under tmux's `latest` sizing policy. It preserves inherited or explicit window
-sizing policy so attaching a client still controls its geometry. An unsuccessful
-geometry reconciliation is logged and does not retry a successful creation.
-Terminal creation submission is distinct from confirmed readiness. A tmux creation
-reply that cannot identify the accepted window does not authorize an ordinary-runner
-fallback: only proven non-creation with complete cleanup permits that fallback.
-Unconfirmed terminal creation retains its private launch inputs for the potentially
-live runner. Positive non-creation or confirmed stop permits exact artifact cleanup;
-missing files are idempotent, while other cleanup failures are recorded in the
-default file log and remain distinguishable from successful cleanup.
-The standalone launch asset emits a fixed stderr diagnostic if its file-log
-destination is unavailable. Its reader may leave the exact native-startup receipt
-for the controller; that verified companion is not a directory-cleanup failure.
-Artifact cleanup failure does not change a completed native exit or replace the
-original startup failure.
-The webhook waiter is armed before asynchronous accepted-marker persistence;
-host binding completes only after that persistence succeeds. An accepted runner
-can already have a known session ID without being ready: nonce readiness remains
-pending until the common finalization owner settles success or failure. Recovered
-requests with no active startup finalizer recheck the accepted runner marker,
-any required exact terminal attachment, and session RPC serviceability through
-their existing owners. Those checks revalidate current custody after asynchronous reads; a known
-session ID alone cannot admit a recovered launch. A pending lookup can reprove
-readiness immediately after publication without extending its original retention
-deadline. Completed success or failure remains authoritative.
-All exit sources use the canonical child-exit owner: it preserves live-runner
-promotion, reports an actual early exit to the existing waiter immediately, and
-waits for the existing startup finalization promise before retiring its artifacts.
-The report-marker producer also joins pending writes to the correlated tracked
-session. Actual exit closes and drains that work before marker retirement;
-wrapper promotion keeps the live runner's custody and transfers the existing
-waiter's PID key. These associations are transient tracking state, not a persisted
-lifecycle or another registry. They prevent delayed writes from recreating
-artifacts after exit cleanup. Nonce HTTP resolution consumes the same
-readiness owner; a seeded session ID alone is never readiness evidence.
+Explicit Stop and normal exit share the same exact attachment-disposition owner. CLI Stop delegates acknowledgement expiry to
+the relay's existing finite forwarding deadline instead of imposing a shorter generic machine-RPC timer. Local Stop requests
+follow the daemon operation by default; explicit caller deadlines and cancellation remain available. A guarded refusal to
+signal never authorizes an unsafe kill: Stop rechecks positive runner exit before deciding that termination is incomplete.
+Transport timeout or disconnect still does not prove physical termination.
+After proving runner exit, Stop supplies its captured attachment to that owner: if normal exit already removed the descriptor,
+the same owned-host disposal and metadata-retirement pipeline still completes. The canonical descriptor reader distinguishes
+absence from unreadable evidence; a replacement or unreadable descriptor never counts as successful completion.
+After the old host is positively dead or its captured runner has exited, a newer remote serviceability projection does not
+block retirement of the old local evidence. That projection remains untouched. Remote-only recovery without captured local
+custody still refuses a changed target; transport failures remain retryable.
 
-Machine CLI authentication probes describe ambient credentials, not a session's
-selected connected-service credentials. The shared UI local-control eligibility
-owner treats ambient logout as inconclusive when the session has a valid connected
-binding for its catalog provider. It does not infer that those credentials are
-valid; the existing switch RPC and provider remain responsible for authentication.
-Native-auth sessions retain the ambient logout restriction.
+On Linux, new runners use a systemd user scope when the provisioned `happier-jobs.slice` policy is available
+(`buildTmuxSpawnConfig`). Otherwise the runner launches directly and inherits the tmux server's cgroup. The scope sets
+`OOMPolicy=continue`: when the kernel OOM-kills one process inside it, such as a tool command, only that process fails and the
+runner and its agent keep running. With systemd's default `stop`, one such kill stopped the whole Session. The installed
+daemon service uses `KillMode=process` so direct children can survive a daemon restart. Reattachment tracks existing sessions
+in their current cgroups. The daemon strips the retired self-migration flag from child environments and masks it in tmux
+windows so an older runner snapshot cannot reactivate cgroup writes.
 
-The UI projects live local control through `sessionLocalControl.ts`: persisted
-agent state is not evidence of a current attachment after the runner becomes
-inactive or terminal serviceability reports retirement/unavailability. Footer
-state and control-switch eligibility consume that same projection, including
-the legacy `controlledByUser` shape. Preserved-host Stop and recovery continue
-to use the terminal-serviceability policy; they are not removed when live
-control is unavailable.
+Machine CLI authentication probes describe ambient credentials, not a session's selected connected-service credentials. The
+shared UI local-control eligibility owner treats ambient logout as inconclusive when the session has a valid connected binding
+for its catalog provider. It does not infer that those credentials are valid.
 
-Standalone attachment asks the running session to prepare through the encrypted
-session RPC; failed preparation does not launch the native terminal, and ACP
-runtimes do not register native-attachment preparation. The runner alone publishes
-managed `localControl` attachment and detach custody: an independent `piggercode attach`
-client neither claims `canDetach` nor clears a runner-owned terminal when it exits.
-Shared native clients and Happier remain simultaneously writable; this projection is
-not an inventory of every external native client.
+### Sessions an older version started
 
-Cold Herdr restoration is a development-source exception to independent attachment.
-When the shared controller survives a server restart, attach from the restored
-recorded pane can submit its current terminal and native launcher identity to the
-same strict preparation owner. The controller validates its own prior placement,
-positive old-host absence, current pane, exact native conversation and endpoint,
-and OS process custody before binding a borrowed attachment and publishing managed
-status. A retired local descriptor is not required to survive: the absent path
-uses the controller's authenticated retired placement snapshot. Detach retires the
-exact native launcher tree and attachment, leaving the restored shell, pane, and
-shared controller alive. Unsupported or refused admission cleans up the transient
-native client without changing managed association. This does not make a recorded
-public pane ID an identity authority or promote the restored shell to owned custody.
+Up to CLI 0.3.83 the command line and older apps started a chat: PiggerCode ran the conversation itself, in the user's own
+terminal, in a tmux, Zellij or Herdr window, in a Windows console, or without any. The daemon starts none any more, and the
+code that ran them is gone, but a chat that was running when the CLI was updated keeps running on its own version. What stays
+is what such a session needs until it ends:
 
-For a shared native session with a recorded terminal host, the public attach
-command asks the existing session switch owner to restore its managed TUI before
-opening or focusing that host. The switch is idempotent when already attached;
-a rejected, malformed, or failed response does not count as successful attachment.
-This orchestration is shared by all host dispatches, rather than implemented in
-Herdr or the native launcher. Exclusive sessions and independent native attach
-clients retain their separate existing paths.
+- **Adopt, watch and stop.** Reattachment, the serviceability projection and Stop read the attachment records those versions
+  wrote. A record of version 3 is `borrowed`: the agent ran in a terminal the user had opened, so stopping ends the runner,
+  and the native client it recorded, without closing the user's pane. For Zellij and Herdr a host adapter
+  (`integrations/{zellij,herdr}/adapter.ts`) can tell whether the pane lives and close it, nothing else.
+- **Attach.** `piggercode attach` still joins every such host. A Codex chat that shares its app server with a native client
+  (`provider_attach`) gets the client from the attach command itself (`backends/codex/attach`): the running session is asked
+  over the encrypted session RPC first, and a refusal starts nothing. For a managed window the command asks the session's
+  switch owner to restore it before joining; a rejected, malformed or failed answer does not count as attached.
+  The client's launcher holds a private lifetime channel to the attach command: when that exits or dies, the launcher ends the
+  client's process tree, and never the surrounding pane or an independent provider server.
+- **Herdr after a restart.** The recorded public pane ID is only a restoration hint, since a restarted server gives its
+  terminals new ids. Attach can start the recorded server (`restoreRecordedServer`, only in the exact namespace it recorded)
+  and open that pane to run its saved resume command, which carries PiggerCode's context in a `--runtime-context` prefix
+  (home, relay profile and endpoints, daemon scope; no credentials, and URLs with embedded user information are rejected).
+  Opening the pane neither authenticates nor rebinds the session.
+- **Reopen.** A chat that has stopped, or that the app moves with 「切换到终端」, opens as its agent's terminal on the same
+  conversation. The window it ran in is let go of first (above).
+- **What the app shows of it.** The app projects live local control through `sessionLocalControl.ts`: persisted agent state is
+  not evidence of a current attachment after the runner becomes inactive or terminal serviceability reports
+  retirement/unavailability.
 
-The shared input consumer carries the prompt loop's metadata callback through each
-idle wait, including when the runner supplies an existing consumer. This lets the
-existing override synchronizers apply idle model, mode, and reasoning changes
-without another prompt or a separate metadata watcher. An omitted callback preserves
-the consumer's construction callback; an explicit null disables it for that wait.
-Metadata notifications reconcile controls without granting Pending eligibility or
-starting another message-materialization pass.
-
-In the development CLI, the standard provider runner owns the pending Stop
-operation and signal replacement. Its prompt loop joins that operation before
-waiting for another input, so an interrupted turn can unwind while provider
-cancellation finishes without repeatedly reading an aborted signal. It uses no
-retry interval to infer cancellation completion.
-
-Herdr-specific transport lives in `integrations/herdr`. The adapter uses direct argv
-launch, styled screen capture, input, process inspection, and terminal attachment.
-Runtime detection requires a stable Herdr release at or after `0.9.2`, and attach
-and startup also verify the running server's version before using it.
-In the development source, standalone Claude unified uses the default Herdr server,
-matching `piggercode herdr`; recovery of a retained attachment keeps its recorded server namespace. Daemon
-requests retain their explicitly selected namespace. Generated agent names label
-the panes rather than creating separate Herdr servers.
-Claude unified reuses the existing composer parser and prompt-submission verifier;
-successful terminal writes are not provider acceptance acknowledgements.
-In development source, normal and shell prompts share one active-input selection and
-wrapped-text reader. Shell input is verification-only: it cannot make the terminal
-ready for an ordinary message, and only a request starting with `!` can authorize
-its submission. Blocking dialogs exclude shell verification.
-Native bash-input records retain exact shell-request identity for Pending settlement.
-A linked native local-command caveat and bash output complete the existing local-command
-lifecycle; output without that caveat retains the provider's inference lifecycle.
-Shell input and output remain visible in the transcript.
-In development source, Claude prompt staging and consumption wait under the existing
-session cancellation signal, rather than the terminal transport's write deadline.
-An overloaded TUI can display a successful paste late. The shared terminal verifier
-waits for that exact prompt before sending Enter once, and re-observes its consumption
-without resubmitting. Individual transport commands retain their own timeouts.
-The arbiter's existing accepted/retired delivery state also ends verification, so a
-manual submission or cancelled Pending row cannot leave the injection waiting forever.
-The Herdr client stages large text in sequential Unicode-safe requests within
-Herdr's 1 MiB serialized JSON-line limit, including escape expansion and envelope
-bytes. Submission still belongs to the existing verifier: it sends Enter only
-after staging completes, and a partial failed write retains the existing
-ambiguous-write result rather than replaying the prompt.
-
-The development permission-mode controller verifies the current composer footer
-before cycling modes. A clipped footer is unknown, rather than evidence of default
-mode; historical mode text above the composer is not authoritative. Legacy mode
-labels and compact HUD labels share that parser. If the footer is hidden by a short
-terminal, control waits without cycling blindly; enlarging the terminal restores
-verification through the existing retry path. Pending prompts still wait for their
-required runtime configuration to be verified.
-
-The development parser distinguishes Claude's automatic usage-limit wait footer
-from the interactive usage-limit chooser. An empty composer still accepts a new
-prompt, as Claude permits during the wait. Clearing an owned leftover draft with
-Escape waits for the provider wait to end; it must not cancel automatic continuation.
-The Rewind message selector owns keyboard input even when its only focused row is
-`(current)`, so that row is never treated as a prompt draft. These keyboard semantics
-follow [Claude's interactive-mode contract](https://code.claude.com/docs/en/interactive-mode).
-
-`terminal/runtime/inheritedHerdrRuntime.ts` verifies a foreground wrapper's current
-Herdr endpoint and pane, then supplies the existing attachment identity. Shared
-startup persistence records user-owned shell panes as borrowed: stopping Happier
-must stop the runner without closing the user's pane. Daemon-created panes remain
-owned. The attachment's stable terminal identity is resolved to the current pane
-when needed, so pane movement needs no separate persistent index.
-
-After a Herdr restart, the recorded public pane ID is only a restoration hint:
-the new terminal runtime ID is discovered in that exact local server namespace.
-Explicit attach can start an unreachable recorded server and open that candidate
-to activate its saved resume command, but opening it does not authenticate or
-rebind the Happier Session. Generic resume keeps live or unproven runner admission;
-positive local runner absence permits cold restoration even when relay activity
-is stale. A restored foreground launch retains borrowed-shell disposition unless
-the existing attachment owner independently proves owned custody.
-The saved release-channel executable must be available in the restored shell.
-
-In the development source, daemon startup reattachment uses the same terminal
-serviceability publication owner as live session reports. This retains the exact
-attachment identity and borrowed lifecycle before runner exit, even if the runner
-releases its local descriptor first; exit retirement cannot clear a replacement
-attachment's serviceability.
-Owned runner exit also invokes the existing disconnected-host supervisor: a
-positively dead pane retires its exact attachment, while an alive independent
-provider host remains recoverable rather than being closed on controller loss.
-For optional native clients, normal runner exit consults current attachment custody
-before retaining its recovery marker. A retired presentation's historical webhook
-does not retain the marker; unreadable custody retains evidence and emits a diagnostic.
-Borrowed shells keep their existing release policy, and intentional restart custody
-keeps its existing marker policy.
-Explicit Claude continuation looks up its exact owned attachment's retained
-endpoint descriptor only after Session runner-lock admission. The existing
-endpoint validator and hook/MCP binding owners establish controller readiness
-before terminal adoption; a public pane ID alone cannot lift the recovery fence.
-Permission startup uses one shared seed-admission owner for the prompt loop and
-runtime override synchronization. A saved mode is applied before eager native
-startup even when its timestamp was already captured while building the queue.
-Subsequent metadata changes still require a strictly newer timestamp; explicit
-launch permission intent keeps its existing precedence.
-Explicit Stop and normal exit share the same exact attachment-disposition owner.
-CLI Stop delegates acknowledgement expiry to the relay's existing finite
-forwarding deadline instead of imposing a shorter generic machine-RPC timer.
-Local Stop requests follow the daemon operation by default; explicit caller
-deadlines and cancellation remain available. A guarded refusal to signal never
-authorizes an unsafe kill: Stop rechecks positive runner exit before deciding
-that termination is incomplete. Transport timeout or disconnect still does not
-prove physical termination.
-After proving runner exit, Stop supplies its captured attachment to that owner:
-if normal exit already removed the descriptor, the same owned-host disposal and
-metadata-retirement pipeline still completes. Borrowed attachments release control
-without closing the user's pane. The canonical descriptor reader distinguishes
-absence from unreadable evidence; a replacement or unreadable descriptor never
-counts as successful completion. No separate supervisor-deferral mechanism is
-needed for this overlap.
-After the old host is positively dead or its captured runner has exited, a newer
-remote serviceability projection does not block retirement of the old local
-evidence. That projection remains untouched. Remote-only recovery without captured
-local custody still refuses a changed target; transport failures remain retryable.
-
-On Linux, new daemon-spawned runners use a systemd user scope when the provisioned
-`happier-jobs.slice` policy is available. Otherwise the runner launches directly
-and inherits the launching process's cgroup. The scope sets `OOMPolicy=continue`:
-when the kernel OOM-kills one process inside it, such as a tool command, only that
-process fails and the runner and its agent keep running. With systemd's default
-`stop`, one such kill stopped the whole Session. The installed daemon service uses
-`KillMode=process` so direct children can survive a daemon restart. Reattachment
-tracks existing sessions in their current cgroups.
-
-The daemon strips the retired self-migration flag from child environments and masks
-it in tmux windows so an older runner snapshot cannot reactivate cgroup writes.
-
-For child-owned same-pane launches, the shared terminal runtime owns the native
-process. Claude unified, runner-managed Codex TUIs, and standalone native
-attach commands use this owner rather than spawning an unguarded child. Native
-startup is acknowledged only after the actual executable spawns. Native TUIs keep
-all three inherited terminal streams; Claude retains its existing stderr diagnostic
-capture. The terminal launcher holds a private controller-lifetime IPC channel: controller
-exit or death closes that channel, and the surviving launcher invokes the same
-owned-process-tree cleanup used by forced native Detach. Detach keeps its existing
-three-second graceful interrupt window before forced cleanup. This does not kill
-the borrowed shell pane or an independent provider server. Borrowed attachment
-release waits for positive owned-child termination; failed cleanup retains the
-exact descriptor and is observable rather than reported as success.
-OS process-discovery or signalling failures can leave descendants
-running: the shared cleanup owner attempts known-process termination, then rejects
-with an incomplete-cleanup code when those failures prevent verification. The CLI
-owner records that outcome in its default file log before rethrowing; the surviving
-launcher reports a fixed, sanitized stderr diagnostic. It cannot clean up if the
-launcher is also killed or cannot execute.
-Independent recoverable terminal hosts have no lifetime channel and retain their
-existing process topology.
-
-Herdr lifecycle reporting is a projection of Happier state. The existing session
-activity summary supplies pending permission and user-action requests; they take
-precedence over working/idle, including when an SDK runtime has no visible native
-approval dialog. Reporting uses the existing local-presence events, not another
-polling loop. Managed provider children suppress Herdr's native agent hooks, and the reported resume command uses
-the current Happier release-channel executable. The generic `--runtime-context`
-command prefix carries the existing resolved CLI context (home, relay profile and
-endpoints, and daemon lifecycle scope), because Herdr does not restore the original
-pane environment when restarting a saved command. Configuration applies this
-prefix before resolving credentials, only at initial startup; later explicit
-profile selection is not overwritten. The prefix accepts only the canonical
-runtime-context keys rather than a general subprocess environment, does not copy
-credential files, and rejects URLs with embedded user information. Encoding is
-transport, not redaction.
-Generic `resume` delegates to the
-normal attach operation for a running attachable session; stopped sessions retain
-strict provider resume. Recorded cold restoration verifies Herdr's released
-standard socket and named-state layout against its native Session inventory,
-then starts that exact namespace through the existing startup deadline owner.
-It does not substitute an ambient same-name server. Native foreground attachment
-uses the exact socket override without an explicit `--session` argument that
-would supersede it. An unreachable custom socket whose saved-state root cannot
-be verified requires reopening the original server; live custom sockets remain
-attachable. There is no parallel Herdr session synchronization service.
+These paths can go once no computer has such a chat running; the readers of what such chats stored stay as long as their
+transcripts do.
 
 ## Daemon architecture
 
@@ -1952,8 +1738,7 @@ flowchart TD
 
 In current development source, primary CLI runners own Session locks through a lexical scope in
 `sessionRunnerLock.ts`. Fresh startup claims the resolved Session id before
-constructing its realtime client or committing pending first input; existing
-startup claims before attaching. Daemon presence and resume preflight already
+constructing its realtime client; existing startup claims before attaching. Daemon presence and resume preflight already
 read that same lock, so a runner waiting to publish its first webhook prevents
 another activation from allocating a terminal host. Startup failure and normal
 runner exit release the scope's locks; process-exit cleanup uses the same owner.
@@ -1962,7 +1747,7 @@ Before the child receives the created Session id, its server row can already tri
 Pending activation. Development source closes that remaining pre-lock window in
 `resolveAcceptedExistingSessionStartup`: it reads the existing attach metadata only
 when fresh daemon children await a webhook, and uses the webhook owner's shared
-PID, wrapper and Windows-tab correlation. `createSessionMetadata` publishes the
+PID and wrapper correlation. `createSessionMetadata` publishes the
 optional `hostProcessInstanceFingerprint` beside `hostPid`; the daemon verifies
 that runner generation, machine and home before learning the tracked Session id.
 It then rejoins accepted startup rather than launching another child. Learning
@@ -1971,21 +1756,17 @@ Process uncertainty and Stop still use the normal presence/resume fencing owner.
 A correlated pending child with legacy or unreadable generation evidence is
 explicitly fenced until startup completes; a positively different generation is
 not associated. This adds no new lock, timer or cross-process registry.
-Verified runner identity also owns presence when a Windows Terminal dispatcher
-has already exited. Until that identity arrives, pending Windows startup has
-unknown runner presence; launcher disappearance cannot retire it. Heartbeat and
-visible-console polling delegate inferred process absence to `createOnChildExited`;
-the poller no longer independently fails the startup waiter. Explicit runner exit,
+The heartbeat delegates inferred process absence to `createOnChildExited`: a start that is
+still under way stays tracked until its runner is proven gone. Explicit runner exit,
 cancellation and the existing startup timeout retain their finalization ownership.
-Wrapper promotion with a recorded generation uses that same presence classifier,
+Wrapper promotion with a recorded generation uses the same presence classifier,
 so a reused runner PID cannot be promoted into session custody.
 
 In current development, `createOnChildExited` releases session-marker evidence only
 through the tracked exit lifecycle. An exit notification for an untracked PID does
 not authorize marker deletion. Failed terminal-exit staging retains tracking and
-marker evidence. Visible-console startup reports the early exit immediately;
-the tracked exit owner completes retirement separately and logs cleanup failure
-without discarding the remaining custody evidence.
+marker evidence. An exit during startup is told to the waiting start at once; the
+tracked exit owner completes retirement after that start's finalization.
 
 In current development, routine `writeSessionMarker` refreshes preserve the existing
 marker's `activeTurnId` for the same Session under the marker mutation lock.
@@ -2056,11 +1837,6 @@ feature response cannot park reconnect probing indefinitely.
 Diagnostic artifact collection likewise retains its existing request deadline until
 the server response body has been consumed.
 
-The Claude session-hook forwarder reports failed HTTP delivery, transport error codes,
-and unreadable secret-file error codes on stderr. It keeps secrets, paths, hook
-payloads, and server response bodies out of those diagnostics. A listening hook port
-alone does not prove that a hook was authenticated or processed successfully.
-
 ### Control server (local IPC)
 
 ```mermaid
@@ -2077,9 +1853,11 @@ sequenceDiagram
     Control-->>CLI: [sessions...]
 
     CLI->>Control: POST /spawn-session
-    Control->>Daemon: Spawn child process
-    Daemon-->>Control: Session started
-    Control-->>CLI: OK
+    Control->>Daemon: Open the session's window
+    Daemon-->>Control: Runner accepted
+    Control-->>CLI: Accepted (spawnNonce)
+    CLI->>Control: POST /spawn-session/resolve
+    Control-->>CLI: Session started, or why not
 
     CLI->>Control: POST /stop
     Control->>Daemon: Shutdown
@@ -2088,9 +1866,9 @@ sequenceDiagram
 `startDaemonControlServer()` (`src/daemon/controlServer.ts`) runs an HTTP server on `127.0.0.1` and exposes:
 - `/list` (list active sessions)
 - `/stop-session`
-- `/spawn-session`
+- `/spawn-session`, which answers as soon as the runner is accepted, and `/spawn-session/resolve`, which says how that start ended
 - `/stop` (shutdown daemon)
-- `/session-started` (session self-report)
+- `/session-started` (session self-report) and `/session-start-failed`: a session's process that cannot come up says why, and the start ends with those words instead of waiting for the exit to be noticed
 
 The CLI talks to this server via `controlClient.ts`, using a port stored in `daemon.state.json`.
 
@@ -2098,48 +1876,41 @@ The CLI talks to this server via `controlClient.ts`, using a port stored in `dae
 
 ```mermaid
 flowchart LR
-    subgraph "Session Sources"
-        CLI[CLI<br/><i>foreground</i>]
-        Daemon[Daemon<br/><i>background</i>]
-        Remote[Mobile/Web<br/><i>via RPC</i>]
+    subgraph "Who asks"
+        CLI[Command line]
+        App["App<br/><i>machine RPC</i>"]
+        Action[Agent action or automation]
     end
 
-    subgraph "Session Process"
-        Session[Agent Session]
-        Handlers[RPC Handlers]
+    Daemon["Daemon<br/><i>spawnSession</i>"]
+
+    subgraph "tmux window"
+        Runner[Runner] --> AgentCli["The agent's own CLI"]
     end
 
-    CLI --> Session
-    Daemon --> Session
-    Remote --> |spawn-session| Daemon --> Session
-
-    Session --> Handlers
-
-    subgraph "RPC Surface"
-        Handlers --> Bash[bash]
-        Handlers --> Files[file read/write]
-        Handlers --> Search[ripgrep]
-        Handlers --> Diff[difftastic]
-    end
+    CLI --> |/spawn-session| Daemon
+    App --> |spawn-session| Daemon
+    Action --> Daemon
+    Daemon --> Runner
 ```
 
-Sessions can be started by:
-- The CLI directly (foreground).
-- The daemon (background).
-- Remote requests over RPC (from mobile/web via machine connection).
+Every start and reopening goes through the daemon's `spawnSession`: from the command line over the control server, from the app
+and from other machines over the machine RPC, from an agent's action or an automation inside the daemon. It answers as soon as
+the runner in the window is accepted; how the start ended is asked with the start's `spawnNonce` (`/spawn-session/resolve`,
+`daemon.spawnSession.resolve`), and `settleSpawnSessionNonce` (`packages/protocol/src/spawnSessionNonce.ts`) is the one loop
+every client waits with.
 
-Daemon session spawning uses `registerCommonHandlers` to expose a controlled RPC surface (shell commands, file operations, search/diff helpers).
+The runner registers the session's own RPC handlers (`registerSessionHandlers`: shell commands, file operations, search and
+diff helpers).
 
-**Terminal sessions (「终端」).** Claude and Codex sessions run as the agent's own terminal app, not a chat: plain
-`claude` or `codex` in a tmux window. A spawn with `nativeTerminal` (also on the machine RPC, which passes it
-through `buildBaseSpawnOptions`) starts one; the provider's spawn hooks own it (`nativeTerminalPresentation`;
-an agent without one refuses the request), the daemon always hosts it in tmux and fails rather than start it
-without a terminal, and the runner gets `--native-terminal` (`buildHappySessionControlArgs`). The runner
-(`terminal/nativeTerminal/runNativeTerminal.ts`, with each provider's launch in
-`backends/<provider>/nativeTerminal/`) adds no system prompt, MCP server or hooks, and only Claude's renderer as a setting (below). It takes the text
-typed in the new-session screen out of `PIGGERCODE_DAEMON_PENDING_FIRST_INPUT` before the session bootstrap
-would queue it, and passes it as the CLI's first prompt after `--` (a reopened Codex conversation gets it another way, below);
-with nothing typed the CLI opens without one. `claude` gets
+**Terminal sessions (「终端」).** A session runs as its agent's own terminal app, not a chat: plain `claude`, `codex` or `agy`
+in a tmux window. (Up to CLI 0.3.83 the daemon started a chat unless the request said `nativeTerminal`, so clients still say
+it, on the machine RPC and to the runner as `--native-terminal`; it is accepted and ignored.) The runner
+(`terminal/nativeTerminal/runNativeTerminal.ts`, with each provider's launch in `backends/<provider>/nativeTerminal/`) adds no
+system prompt, MCP server or hooks, and only Claude's renderer as a setting (below). It takes the text
+typed in the new-session screen (or given by `session create --prompt`, an agent's action or an automation) out of
+`PIGGERCODE_DAEMON_PENDING_FIRST_INPUT` and passes it as the CLI's first prompt after `--` (a reopened Codex conversation gets it
+another way, below); with nothing typed the CLI opens without one. `claude` gets
 `--session-id <id>`, or `--resume <id>` once the conversation has a transcript; `codex` gets nothing, or `resume <thread id>`.
 Since CLI 0.3.30 `codex` also always gets `--no-alt-screen` (new and reopened): the conversation is written into the
 terminal instead of codex 0.167's own alternate screen, so it is the tmux pane's history, scrolled and selected like
@@ -2205,20 +1976,14 @@ next look tries again; when some of it may be in the terminal, it is left there 
 into its CLI (`OwnTerminalPane.typeLine`) is a paste followed by Enter: Codex takes an Enter right after quickly typed text
 for a line break in it and sends nothing.
 The runner stops the CLI when the app stops the
-session and ends the session when the CLI exits, keeping a failed exit on screen until Enter. Respawns keep a
-terminal a terminal (`resolveSessionRuntimeSnapshot`), and a chat session becomes one when a request asks for
-it; its chat runtime record (`agentRuntimeDescriptorV1`) is dropped on attach so the conversation the terminal
-writes is the one reopened. Spawn coalescing never joins a terminal and a chat request. Since app 0.3.29 the app
-has no chat view: every session is its CLI's terminal. Its spawn and resume payload builders
-(`sync/domains/session/{spawn/spawnSessionPayload,resume/resumeSessionPayload}.ts`) always send `nativeTerminal`,
-and `machineSpawnNewSession` / `resumeSession` refuse a machine whose daemon does not publish
-`daemonNativeTerminalSessionsSupported` ("Update the PiggerCode CLI on this machine…") instead of starting a chat.
-**Antigravity terminals.** Google's Antigravity CLI (`agy`, agent id `agy`) has terminal sessions only, which one shared
-fact says (`terminalOnly` on its `AgentCore`, `isAgentTerminalOnly`): the daemon starts every spawn of it as a terminal,
-asked for or not (`resolveNativeTerminalSpawn`, so `piggercode session create --backend agy` gets one too); its CLI command
-has no chat runtime and runs a terminal with or without `--native-terminal` (`runBackendSessionCliCommand` without
-`loadRun`), refusing agy's own options on its command line rather than dropping them (`--permission-mode`, `--model` and
-`--resume` are taken). Only read-only execution runs (auditors) use agy without a terminal (`docs/agents-catalog.md`). The
+session and ends the session when the CLI exits, keeping a failed exit on screen until Enter. A chat of an older version
+becomes a terminal when it is reopened: its chat runtime record (`agentRuntimeDescriptorV1`) is dropped on attach so the
+conversation the terminal writes is the one reopened. Since app 0.3.29 the app has no chat view. Its spawn and resume payload
+builders (`sync/domains/session/{spawn/spawnSessionPayload,resume/resumeSessionPayload}.ts`) always send `nativeTerminal`, and
+the app (`machineSpawnNewSession` / `resumeSession`) and the command line refuse a machine whose daemon does not publish
+`daemonNativeTerminalSessionsSupported` ("Update the PiggerCode CLI on this machine…"), since that daemon would start a chat.
+**Antigravity terminals.** Google's Antigravity CLI (`agy`, agent id `agy`) has terminal sessions, and only read-only execution
+runs (auditors) use it without a terminal (`docs/agents-catalog.md`): it takes no other delegated work. The
 runner (`backends/agy/nativeTerminal/agyNativeTerminal.ts`) starts `agy` with
 `--model=<id>` when one was chosen, the permission choice as agy's execution mode (「默认」 passes none, so the user's own
 `agentMode` decides; read-only `--mode=plan`; safe-yolo `--mode=auto`, which agy turns into its default mode where `auto`
@@ -2327,7 +2092,8 @@ rows run past their last column, which was then cut off. All views of a session 
 follows the device in use (above). With Claude Code's default renderer a width change made tmux rewrap the old screen
 and Claude Code (2.1.325) print its banner and input again below it without clearing the old copy (Ctrl+L redrew only
 its input area); the fullscreen renderer (CLI 0.3.35) draws the whole screen at the new size instead.
-PiggerCode's queue, stuck-turn watchdog and subagent limit belong to the chat runtime and do not apply.
+A terminal takes no messages from PiggerCode: nothing reads the pending queue of such a session, so `piggercode session send` and the
+agents' own send action refuse it and say how to open it.
 
 **Terminal notifications (since CLI 0.3.27, app 0.3.32).** The runner reports what the CLI shows (working, waiting
 at a prompt, idle) through one owner, `terminal/nativeTerminal/nativeTerminalActivityReporter.ts`; each provider's
@@ -2423,7 +2189,7 @@ session, once per ready event whichever of the cursor and the transcript comes f
 session whose transcript the app applies live is left to the transcript, which carries the reply's text.
 `ActivityLocalNotificationRuntime` skips a notification for the session on screen in a focused window.
 
-In development builds, Claude's metadata producer supplies its explicit non-secret native account-directory override to `createSessionMetadata`, which publishes it in `nativeAgentEnvironmentV1`. `resolveSessionRuntimeSnapshot` restores it before spawn environment validation, with explicit incoming overrides taking precedence. `sessionNativeEnvironment` owns the allowlist also consumed by durable respawn descriptors; arbitrary shell variables and credentials are not copied into metadata. The shared factory does not infer native directories from another Agent's ambient environment. Older session metadata without this optional field retains its existing behavior.
+A chat of an older version may have recorded its agent's own account directory in `nativeAgentEnvironmentV1` (non-secret). `resolveSessionRuntimeSnapshot` restores it before spawn environment validation when the session is reopened, with explicit incoming overrides taking precedence. `sessionNativeEnvironment` owns the allowlist also consumed by durable respawn descriptors; arbitrary shell variables and credentials are never copied into metadata.
 
 Before resuming a provider conversation under another Happier session id, daemon spawn admission checks matching tracked provider targets and resume ids through the existing process-presence classifier. A live or unverified sibling runner blocks the new launch; a positively absent runner does not. This prevents an old entry from starting another runner after a terminal restart creates a replacement entry.
 
@@ -2804,50 +2570,41 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   too old for `shell` is asked again only when the shares change. (Before 0.3.29 a drop during that first answer
   was taken for an old server, leaving remote commands off until the computer's daemon restarted.)
 
-In the current development CLI, UI permission responses settle through
-`PermissionRequestCoordinator.completeRpcResponse`, including detached late responses
+An agent's own terminal asks for approval on its screen. What asks through PiggerCode is a
+background run that a session hosts. In the current development CLI, UI permission responses
+to it settle through `PermissionRequestCoordinator.completeRpcResponse`, including detached late responses
 and requests present only in Agent state. Provider waiters, cached late decisions,
 and response side effects advance only after the existing Agent-state write
 acknowledges request completion. A failed write reaches the RPC caller while the
 request remains retryable and independent pending requests remain intact. Requests
 present only in Agent state keep their existing behavior without caching a provider
 decision. Pre-effect provider decisions use this same acknowledged writer. A failed
-response is not queued for later permission execution. Already observed native
-PostToolUse completions and lifecycle cancellation retirements instead durably admit
-the exact completion. Automatic decisions without an outstanding request publish
+response is not queued for later permission execution. Lifecycle cancellation
+retirements instead durably admit the exact completion. Automatic decisions without an outstanding request publish
 history without blocking provider progress.
 
 Metadata and Agent-state retries use the current managed socket on every attempt.
 Reconnection can therefore finish the same operation within its existing retry
 budget.
 
-Foreground reset also retires saved requests without a local coordinator record through
-the same exact-occurrence settlement store. Execution-run request IDs retain the existing
-run/controller namespace: foreground handlers exclude those persisted requests, while the
-Session's execution-run handler excludes foreground requests. Claude's persisted-request
-adoption follows the same separation. Opaque response claims remain owned by their claimant.
+A reset also retires saved requests without a local coordinator record through the same
+exact-occurrence settlement store. Execution-run request IDs keep the run/controller
+namespace, and the Session's execution-run handler leaves every other persisted request
+alone. Opaque response claims remain owned by their claimant.
 
-An observed Claude PostToolUse completion and lifecycle cancellation use the Session's
-existing durable mutation journal. Runtime-captured settlements retain their order through
-credential reads, sealing and journal admission, so a later Stop cannot overtake an
-already observed tool completion. Observed-completion and cancellation capture releases
-the Agent-state lock before disk admission, leaving ordinary acknowledged writes usable.
+Lifecycle cancellation uses the Session's existing durable mutation journal.
+Runtime-captured settlements retain their order through credential reads, sealing and
+journal admission. Capturing a cancellation releases the Agent-state lock before disk
+admission, leaving ordinary acknowledged writes usable.
 Failed automatic-history writes also reserve retention under that lock and await its
 admission after releasing it; close still drains the complete retention attempt.
-PostToolUse is the explicit evidence that a native tool already ran; the journal never replays an unapplied UI or provider approval.
+The journal never replays an unapplied UI or provider approval.
 Cancellation rejects local waiters even if admission fails, retaining the detached
-occurrence for a retirement retry and reporting the failure. Local bridge disposal
-waits for cancellation admission rather than a server round trip. Single-request
+occurrence for a retirement retry and reporting the failure. Single-request
 lifecycle cancellation invalidates in-flight UI decisions while retirement is
-pending. Shared provider Stop orchestration reports cancellation admission failures
-on the default file log and continues aborting the provider and its controller;
-the coordinator keeps the detached occurrence available for a later retirement
+pending. The coordinator keeps the detached occurrence available for a later retirement
 attempt. Asynchronous reset cleanup retires only the routing entries it captured,
-and does not clear a subsequent turn's requests or cached decisions. Local hook
-expiry uses the same admission boundary before returning its
-default response. A disposed local bridge stops admitting hooks, including a
-missing-id hook whose transcript read was already in flight; captured cancellation
-retirements retain their existing retry behavior. Automatic history
+and does not clear a subsequent turn's requests or cached decisions. Automatic history
 first uses the normal
 acknowledged Agent-state write; if that fails, the same journal retains its exact
 completion delta. Existing `{ t: 'encrypted', c }` entries retain the canonical
@@ -2880,9 +2637,7 @@ Released CLI v0.2.15 does not recognize this private mutation kind; its existing
 unknown-kind quarantine preserves the complete encrypted row. Returning to the
 current runtime re-admits either recognized envelope through the existing recovery
 owner. This adds no server wire field or background recovery process.
-Claude abort/reset/disposal also retires source-owned persisted requests that have
-no local provider waiter; local bridge and unified dialog requests retain their
-separate ownership scopes. Coordinator-owned requests settle through their existing
+Coordinator-owned requests settle through their existing
 waiter lifecycle, while state-only requests use the same durable request store.
 Automatic history can replay only while its request remains absent, including on
 the first write after a version conflict.
@@ -2915,7 +2670,7 @@ and does not imply a replay guarantee.
 `apps/cli/src/terminal/statusline` owns the built-in terminal status panel for Claude Code, Codex, and Antigravity CLI (`agy`).
 
 - `cliStatuslineEntrypoint.ts` is packaged as a standalone runtime entrypoint (`dist/terminal/statusline/cliStatuslineEntrypoint.mjs`). For managed CLI installs, `resolveCliStatuslineProcessSpec` points at a version-independent, junction-free ESM launcher (`<installRoot>/statusline.mjs`, owned by `@piggercode/cli-common/firstPartyRuntime`) invoked directly by the managed Node binary (`tools/js-runtime/current/runtime/bin/node` or `current\runtime\node.exe`), reading `<installRoot>/current.version` per invocation so long-lived terminal sessions and user configurations survive CLI upgrades and version pruning (with `resolveActiveCliPayloadVersionIds` also protecting versions still referenced by live local processes or unmigrated configs during `pruneRetainedVersions`). Development checkouts fall back to `resolveNodeBackedMcpServerCommand` without spawning system `node` or package managers.
-- Claude Code and Antigravity CLI terminal launches inject `statusLine` through their session `--settings` flag (`claudeNativeTerminalLaunch.ts` and `agyNativeTerminal.ts`), and unified-terminal Claude launches materialize `statusline_forwarder.cjs` into content-addressed `runtime-assets/` (`generateHookSettings.ts`) alongside hook forwarders. For Antigravity CLI (`agy`) sessions on shared/network mounts (`isSharedOrNetworkMount`), `agyLaunchEnv` and `wrapAgyLaunchInLoginNamespace` clear `PWD`/`OLDPWD` (leaving `PATH` untouched) so `/bin/sh` does not `stat` a stalled FUSE mount before executing `statusLine` or `title` commands, while `AGY_STATE_TITLE_SETTING` runs from `/` with `PATH=/usr/bin:/bin` and PID-scoped `.$$.tmp` atomic writes. (Claude Code 2.1.x performs an internal `realpath`/`stat` on its workspace `cwd` inside its own hook runner before spawning `statusLine`.) On POSIX, statusline process entrypoints (`<installRoot>/statusline.mjs`, direct `cliStatuslineEntrypoint`, and `piggercode statusline <provider>`) expand `~`-prefixed and rebase relative config/home/cache paths against initial `cwd` before `chdir('/')` to release any shared-mount working directory. Foreground statusline invocations render non-blockingly from stdin plus a host-local cached snapshot (`panel-snapshot-<provider>-<hash>.json`), failing open (`exit 0`, recording `statusline-last-error.json`) on missing payloads for `claude`/`agy` while failing fast (`exit 1`) for `codex` stdio MCP, skipping shared/network mounts in `gitInfo.ts` before touching `cwd`, and delegating bounded incremental transcript spend scans (`transcriptSpend.ts`, covering both `~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain`, and reading each root once by its real path, so a connected-account home whose `projects` or `sessions` directory links to the shared transcripts is not counted twice) and local repository checks to a lockfile-deduplicated detached `__refresh-panel-snapshot` worker running in `tmpdir()`.
+- Claude Code and Antigravity CLI terminal launches inject `statusLine` through their session `--settings` flag (`claudeNativeTerminalLaunch.ts` and `agyNativeTerminal.ts`). For Antigravity CLI (`agy`) sessions on shared/network mounts (`isSharedOrNetworkMount`), `agyLaunchEnv` and `wrapAgyLaunchInLoginNamespace` clear `PWD`/`OLDPWD` (leaving `PATH` untouched) so `/bin/sh` does not `stat` a stalled FUSE mount before executing `statusLine` or `title` commands, while `AGY_STATE_TITLE_SETTING` runs from `/` with `PATH=/usr/bin:/bin` and PID-scoped `.$$.tmp` atomic writes. (Claude Code 2.1.x performs an internal `realpath`/`stat` on its workspace `cwd` inside its own hook runner before spawning `statusLine`.) On POSIX, statusline process entrypoints (`<installRoot>/statusline.mjs`, direct `cliStatuslineEntrypoint`, and `piggercode statusline <provider>`) expand `~`-prefixed and rebase relative config/home/cache paths against initial `cwd` before `chdir('/')` to release any shared-mount working directory. Foreground statusline invocations render non-blockingly from stdin plus a host-local cached snapshot (`panel-snapshot-<provider>-<hash>.json`), failing open (`exit 0`, recording `statusline-last-error.json`) on missing payloads for `claude`/`agy` while failing fast (`exit 1`) for `codex` stdio MCP, skipping shared/network mounts in `gitInfo.ts` before touching `cwd`, and delegating bounded incremental transcript spend scans (`transcriptSpend.ts`, covering both `~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain`, and reading each root once by its real path, so a connected-account home whose `projects` or `sessions` directory links to the shared transcripts is not counted twice) and local repository checks to a lockfile-deduplicated detached `__refresh-panel-snapshot` worker running in `tmpdir()`.
 - Claude Code sends a payload without usage after `--resume`, and after a compaction until the next request (`current_usage`, `prompt_cache` or its `recache_tokens_if_cold` null; observed on Claude Code 2.1.337). For that payload the foreground Claude render reads the session transcript itself (`claudeTranscriptCache.ts`, not on shared/network mounts): backwards in chunks (`transcriptLines.ts`) to the last main-chain request and the most recent cache write, whose single TTL bucket gives the cache TTL, and, when a `compact_boundary` follows that request, forwards to the session's first request. The Context row then shows the bar as `n/a`, the context size (after a compaction `≈` the boundary's `postTokens` plus the first request), the cache countdown (last request + TTL) or `compacted`, and `rebuild ≈$…` priced as cache writes of that TTL; without a single-TTL write it shows the size only.
 - Codex terminal launches keep native sessions free of statusline `-c` overrides by registering `piggercode_statusline` in `$CODEX_HOME/config.toml` (`ensureCodexStatuslineConfigToml`), while connected-account Codex sessions pass the equivalent `-c` overrides (`planCodexNativeTerminalLaunch`; their config.toml holds the same server switched off, see "Terminal sessions"). `codexMcpServer.ts` serves Codex's single-row `ui://piggercode/statusline` UI tree over stdio MCP.
 - `piggercode statusline setup` configures local `~/.claude/settings.json`, `~/.codex/config.toml`, and `~/.gemini/antigravity-cli/settings.json` to use the upgrade-safe launcher outside PiggerCode sessions (preserving user fields such as `padding` and `refreshInterval`), while `piggercode statusline repair` and daemon startup (`reconcileManagedStatuslineOnDaemonStart`) idempotently migrate legacy version-pinned PiggerCode statusline entries in place (preserving symlinks, JSONC comments, and TOML comments).

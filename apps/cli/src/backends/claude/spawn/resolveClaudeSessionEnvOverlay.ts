@@ -1,10 +1,8 @@
 import { isInSharedFolder } from '@/integrations/folderShare/sharedFolderHealth';
 
-export const CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS_ENV_VAR = 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' as const;
 export const CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS_ENV_VAR = 'CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS' as const;
 
 export function resolveClaudeSessionEnvOverlay(params: Readonly<{
-  claudeCodeExperimentalAgentTeamsEnabled?: boolean;
   claudeCodeIncludeInNativeHistory?: boolean;
   /** The folder the session works in. */
   cwd?: string | null;
@@ -13,8 +11,6 @@ export function resolveClaudeSessionEnvOverlay(params: Readonly<{
   inSharedFolder?: (path: string) => boolean;
 }>): Record<string, string> {
   return {
-    ...(params.claudeCodeExperimentalAgentTeamsEnabled === true
-      ? { [CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS_ENV_VAR]: '1' } : {}),
     // Claude Code 2.1.283/2.1.296 rewrite cli to sdk-cli on noninteractive runs.
     // Happier attribution survives and avoids the SDK history exclusion without
     // rewriting provider-owned transcripts.

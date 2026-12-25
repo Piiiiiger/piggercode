@@ -36,7 +36,6 @@ describe('createConnectedServiceContinuationMessageDispatcher', () => {
       localId: 'connected-service-continuation:test',
       requestedAction: { v: 1, kind: 'send_now' },
       pendingAdmissionMode: 'continuation_if_no_queued_user_input',
-      resumeInactiveSession: false,
       wait: false,
       timeoutMs: 1,
     });
@@ -79,7 +78,6 @@ describe('createConnectedServiceContinuationMessageDispatcher', () => {
     expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({
       message: 'Frozen custom continuation',
       localId: first.status === 'enqueued' ? first.localId : 'unexpected',
-      resumeInactiveSession: false,
     });
     expect(sendMessage.mock.calls[1]?.[0]).toEqual(sendMessage.mock.calls[0]?.[0]);
     expect(Reflect.get(dispatcher, 'retryOriginalUserMessage')).toBeUndefined();

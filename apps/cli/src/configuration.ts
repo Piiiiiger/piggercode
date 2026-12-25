@@ -22,7 +22,6 @@ import {
   createServerUrlComparableKey,
   PIGGERCODE_REPLAY_SEED_MAX_CHARS,
   PIGGERCODE_REPLAY_SEED_MIN_CHARS,
-  MAX_EXECUTION_RUN_OBSERVATION_TIMEOUT_SECONDS,
   type ClientEncryptionRequirement,
 } from '@piggercode/protocol'
 import packageJson from '../package.json'
@@ -31,11 +30,6 @@ import type { PublicReleaseRingId } from '@piggercode/release-runtime/releaseRin
 
 export const DEFAULT_MCP_TOOL_CALL_TIMEOUT_MS = 100_000_000;
 export const DEFAULT_EXECUTION_RUN_WAIT_MCP_TIMEOUT_GRACE_MS = 60_000;
-// Codex's default inbound MCP tool-call deadline is 300 seconds. Happier run waits
-// legitimately observe work for up to one hour, so leave two minutes for admission and the result
-// to traverse the bridge without making every stalled tool effectively unbounded.
-export const DEFAULT_CODEX_PIGGERCODE_MCP_TOOL_CALL_TIMEOUT_MS =
-  MAX_EXECUTION_RUN_OBSERVATION_TIMEOUT_SECONDS * 1_000 + 120_000;
 const MAX_SAFE_NODE_TIMEOUT_MS = 2_147_000_000;
 
 export type ShellBridgeContextEnvMode = 'off' | 'home' | 'full';
@@ -244,17 +238,13 @@ class Configuration {
   public readonly sessionKeepAliveThinkingMs: number
 
   public readonly pendingQueueStateReconcileThrottleMs: number
-  public readonly promptLoopUserMessageSeqWaitTimeoutMs: number
 
   // Codex app-server terminal notification settle time (allows slightly late item notifications to land before flushing).
   public readonly codexAppServerTurnCompletionSettleMs: number
 
-  // MCP server SSE keepalive (prevents client idle timeouts on long-lived streams).
-  public readonly mcpSseKeepAliveIntervalMs: number | null
   // MCP client request timeouts for tool calls proxied by Happier-owned bridges.
   public readonly mcpToolCallTimeoutMs: number
   public readonly mcpExecutionRunWaitTimeoutGraceMs: number
-  public readonly codexHappierMcpToolCallTimeoutMs: number
 
   // Transcript lookup / recovery (fallback path when socket ACK/broadcast is missed).
   public readonly transcriptLookupRequestTimeoutMs: number
@@ -271,54 +261,7 @@ class Configuration {
   // Startup transcript catch-up (avoids missing early prompts; prevents replaying entire history into the agent queue).
   public readonly startupTranscriptCatchUpSeqRewind: number
 
-  // Claude remote TaskOutput sidechain import limits (defense-in-depth against huge transcripts).
-  public readonly claudeTaskOutputMaxPendingPerAgent: number
-  public readonly claudeTaskOutputMaxSeenUuidsPerSidechain: number
-  public readonly claudeTaskOutputMaxToolUseEntries: number
-  public readonly claudeTaskOutputMaxAgentMappings: number
-
-  // Claude permission handler metadata watcher (prevents tight loops when metadata updates are unavailable).
-  public readonly claudeMetadataWatcherIdleBackoffMs: number
-
-  // Claude local transcript scanner (UI-facing missing-transcript warning delay).
-  public readonly claudeTranscriptMissingWarningMs: number
-  public readonly claudeLocalTurnCompletionQuiescenceMs: number
-  public readonly claudeUnifiedTerminalStartupReadinessPollMs: number
-  public readonly claudeUnifiedTerminalStartupReadinessTimeoutMs: number
-  public readonly claudeUnifiedTerminalStartupReadinessExtendedTimeoutMs: number
-  public readonly claudeUnifiedTerminalStartupReadinessProgressGraceMs: number
-  public readonly claudeUnifiedTerminalHostLivenessPollMs: number
   public readonly claudeUnifiedTerminalHostActionTimeoutMs: number
-  public readonly claudeUnifiedTerminalAcceptedPromptEchoWindowMs: number
-  public readonly claudeUnifiedTerminalInjectionRetryLimit: number
-  public readonly claudeUnifiedTerminalInjectionRetryBaseDelayMs: number
-
-  // Claude JSONL transcript repair (missing tool_result injection for interrupted tool calls).
-  public readonly claudeTranscriptRepairWaitForToolUseIdsTimeoutMs: number
-  public readonly claudeTranscriptRepairWaitForToolUseIdsPollIntervalMs: number
-
-  // Claude remote launcher: grace window between requesting a turn interrupt and force-aborting
-  // the underlying Claude Code subprocess during teardown (switch/exit).
-  public readonly claudeRemoteInterruptThenTeardownGraceMs: number
-  public readonly claudeLocalAbortEscalateAfterMs: number
-  public readonly claudeLocalAbortKillAfterMs: number
-
-  // Claude Task tool policy (remote mode).
-  public readonly claudeTaskAllowRunInBackground: boolean
-  /**
-   * When a user aborts a Claude session, the vendor SDK may surface a cancellation as a process-level
-   * unhandledRejection (known "Operation aborted" error). Within this short window after a user abort,
-   * the CLI treats that specific error as non-fatal so the session runner does not crash and respawn.
-   */
-  public readonly claudeAbortUnhandledRejectionIgnoreWindowMs: number
-  /**
-   * When a user approves ExitPlanMode, the UI/metadata update that clears plan mode may arrive slightly
-   * after Claude resumes tool execution. This latch window ensures same-turn tool calls are not denied
-   * as "still in plan mode" while the metadata update propagates.
-   */
-  public readonly claudeExitPlanModeLatchMs: number
-  /** Max number of per-message localIds remembered for ExitPlanMode latch. */
-  public readonly claudeExitPlanModeLatchMaxEntries: number
 
   // Permission-request push notifications (best-effort; bounded retries).
   public readonly permissionRequestPushRetryDelaysMs: readonly number[]
@@ -341,24 +284,11 @@ class Configuration {
   public readonly memoryMaxTranscriptWindowMessages: number
   public readonly memoryEmbeddingsRemoteRequestTimeoutMs: number
 
-  // Replay-fork synopsis lookup (memory artifacts may be older than the most recent replay page).
-  public readonly replaySynopsisScanMaxPages: number
-  public readonly replaySynopsisScanPageSize: number
   // Replay seed prompt budget (prevents oversized provider prompts).
   public readonly replaySeedMaxChars: number
   // Replay transcript fetch size for seed hydration (best-effort; bounded by server /v1/messages limit).
   public readonly replaySeedCandidateLimit: number
-  // Requests ONE seed hydration may spend walking the transcript backwards.
-  public readonly replaySeedMaxTranscriptRequests: number
-  // Wall clock for that whole walk (it runs while the user is waiting).
-  public readonly replaySeedTranscriptDeadlineMs: number
 
-  // Startup coordinator / deferred session buffering (fast-start).
-  public readonly startupTimingEnabled: boolean
-  public readonly startupDeferredSessionBufferMaxEntries: number
-  public readonly startupDeferredSessionBufferMaxBytes: number
-  public readonly startupPermissionSeedTranscriptTake: number
-  public readonly startupOverridesCacheMaxAgeMs: number
   // Shell-bridge command context env policy (default: off).
   public readonly shellBridgeContextEnvMode: ShellBridgeContextEnvMode
   public readonly clientEncryptionRequirement: ClientEncryptionRequirement
@@ -596,22 +526,12 @@ class Configuration {
       'PIGGERCODE_PENDING_QUEUE_STATE_RECONCILE_THROTTLE_MS',
       { min: 1_000, max: 60_000, default: 15_000 },
     );
-    this.promptLoopUserMessageSeqWaitTimeoutMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_PROMPT_LOOP_USER_MESSAGE_SEQ_WAIT_TIMEOUT_MS',
-      { min: 0, max: 10_000, default: 1_000 },
-    );
 
     this.codexAppServerTurnCompletionSettleMs = resolveIntEnvWithBounds(
       'PIGGERCODE_CODEX_APP_SERVER_TURN_COMPLETION_SETTLE_MS',
       { min: 0, max: 5_000, default: 25 },
     );
 
-    const mcpKeepAliveRaw = String(process.env.PIGGERCODE_MCP_SSE_KEEPALIVE_INTERVAL_MS ?? '').trim();
-    const mcpKeepAliveMs = Number.parseInt(mcpKeepAliveRaw, 10);
-    // Default: 15s. Must be < client idle timeouts (~5 minutes observed in Claude Code logs).
-    // Set to 0 to disable (not recommended).
-    this.mcpSseKeepAliveIntervalMs =
-      mcpKeepAliveRaw === '0' ? null : (Number.isFinite(mcpKeepAliveMs) && mcpKeepAliveMs >= 10 ? mcpKeepAliveMs : 15_000);
     this.mcpToolCallTimeoutMs = resolveIntEnvWithBounds('PIGGERCODE_MCP_TOOL_CALL_TIMEOUT_MS', {
       min: 1,
       max: MAX_SAFE_NODE_TIMEOUT_MS,
@@ -623,14 +543,6 @@ class Configuration {
         min: 0,
         max: MAX_SAFE_NODE_TIMEOUT_MS,
         default: DEFAULT_EXECUTION_RUN_WAIT_MCP_TIMEOUT_GRACE_MS,
-      },
-    );
-    this.codexHappierMcpToolCallTimeoutMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CODEX_PIGGERCODE_MCP_TOOL_CALL_TIMEOUT_MS',
-      {
-        min: 60_000,
-        max: MAX_SAFE_NODE_TIMEOUT_MS,
-        default: DEFAULT_CODEX_PIGGERCODE_MCP_TOOL_CALL_TIMEOUT_MS,
       },
     );
 
@@ -722,124 +634,9 @@ class Configuration {
       { min: 0, default: 1, max: 1000 },
     );
 
-    this.claudeTaskOutputMaxPendingPerAgent = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_TASKOUTPUT_MAX_PENDING_PER_AGENT', { min: 0, default: 2000 },
-    );
-    this.claudeTaskOutputMaxSeenUuidsPerSidechain = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_TASKOUTPUT_MAX_SEEN_UUIDS_PER_SIDECHAIN', { min: 0, default: 5000 },
-    );
-    this.claudeTaskOutputMaxToolUseEntries = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_TASKOUTPUT_MAX_TOOLUSE_ENTRIES', { min: 0, default: 5000 },
-    );
-    this.claudeTaskOutputMaxAgentMappings = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_TASKOUTPUT_MAX_AGENT_MAPPINGS', { min: 0, default: 2000 },
-    );
-
-    // Default: 250ms. Prevents tight loops when waitForMetadataUpdate returns false (e.g. detached session client).
-    this.claudeMetadataWatcherIdleBackoffMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_METADATA_WATCHER_IDLE_BACKOFF_MS',
-      { min: 25, max: 60_000, default: 250 },
-    );
-
-    // Default: 15s. Set to 0 to disable.
-    this.claudeTranscriptMissingWarningMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_TRANSCRIPT_MISSING_WARNING_MS',
-      { min: 0, max: 2 * 60_000, default: 15_000 },
-    );
-    this.claudeLocalTurnCompletionQuiescenceMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_LOCAL_TURN_COMPLETION_QUIESCENCE_MS',
-      { min: 0, max: 30_000, default: 500 },
-    );
-    this.claudeUnifiedTerminalStartupReadinessPollMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_STARTUP_READINESS_POLL_MS',
-      { min: 25, max: 5_000, default: 250 },
-    );
-    this.claudeUnifiedTerminalStartupReadinessTimeoutMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_STARTUP_READINESS_TIMEOUT_MS',
-      { min: 250, max: 120_000, default: 15_000 },
-    );
-    // Hard ceiling for the adaptive startup-readiness window (D17): a live host that is still
-    // progressing (heavy/xhigh fresh startups) keeps polling past the base timeout up to this ceiling
-    // instead of being killed before the interactive composer renders.
-    this.claudeUnifiedTerminalStartupReadinessExtendedTimeoutMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_STARTUP_READINESS_EXTENDED_TIMEOUT_MS',
-      { min: 250, max: 300_000, default: 60_000 },
-    );
-    // Static-screen grace past the base window (D17): a live host whose screen is unchanged for this
-    // long is considered stuck and times out (surfacing diagnostics) instead of extending forever.
-    this.claudeUnifiedTerminalStartupReadinessProgressGraceMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_STARTUP_READINESS_PROGRESS_GRACE_MS',
-      { min: 250, max: 60_000, default: 8_000 },
-    );
-    this.claudeUnifiedTerminalHostLivenessPollMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_HOST_LIVENESS_POLL_MS',
-      { min: 1_000, max: 30_000, default: 30_000 },
-    );
     this.claudeUnifiedTerminalHostActionTimeoutMs = resolveIntEnvWithBounds(
       'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_HOST_ACTION_TIMEOUT_MS',
       { min: 100, max: 60_000, default: 15_000 },
-    );
-    this.claudeUnifiedTerminalAcceptedPromptEchoWindowMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_ACCEPTED_PROMPT_ECHO_WINDOW_MS',
-      { min: 100, max: 10 * 60_000, default: 30_000 },
-    );
-    this.claudeUnifiedTerminalInjectionRetryLimit = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_INJECTION_RETRY_LIMIT',
-      { min: 0, max: 10, default: 3 },
-    );
-    this.claudeUnifiedTerminalInjectionRetryBaseDelayMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_UNIFIED_TERMINAL_INJECTION_RETRY_BASE_DELAY_MS',
-      { min: 1, max: 60_000, default: 250 },
-    );
-
-    // Default: 250ms. Best-effort grace window for the transcript to settle and for tool_use/tool_result
-    // blocks to flush to disk before we attempt to patch missing tool_result entries after an interrupt.
-    this.claudeTranscriptRepairWaitForToolUseIdsTimeoutMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_TRANSCRIPT_REPAIR_WAIT_TOOL_USE_IDS_TIMEOUT_MS',
-      { min: 0, max: 60_000, default: 250 },
-    );
-    this.claudeTranscriptRepairWaitForToolUseIdsPollIntervalMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_TRANSCRIPT_REPAIR_WAIT_TOOL_USE_IDS_POLL_INTERVAL_MS',
-      { min: 10, max: 5_000, default: 25 },
-    );
-
-    // Default: 5000ms. On switch/exit we prefer to request a turn interrupt first, then allow a brief
-    // window for Claude to cleanly settle before we force-abort the subprocess.
-    this.claudeRemoteInterruptThenTeardownGraceMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_REMOTE_INTERRUPT_THEN_TEARDOWN_GRACE_MS',
-      { min: 0, max: 30_000, default: 5_000 },
-    );
-
-    // Default: 3000ms. On local mode switching we send SIGINT first, then give Claude Code some time
-    // to close cleanly before escalating signals.
-    this.claudeLocalAbortEscalateAfterMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_LOCAL_ABORT_ESCALATE_AFTER_MS',
-      { min: 0, max: 60_000, default: 3_000 },
-    );
-    // Default: 15000ms. Hard kill is a last resort; allow generous time for shutdown.
-    this.claudeLocalAbortKillAfterMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_LOCAL_ABORT_KILL_AFTER_MS',
-      { min: 0, max: 5 * 60_000, default: 15_000 },
-    );
-
-    const allowTaskBackgroundRaw = String(process.env.PIGGERCODE_CLAUDE_TASK_ALLOW_RUN_IN_BACKGROUND ?? '')
-      .trim()
-      .toLowerCase();
-    this.claudeTaskAllowRunInBackground = ['1', 'true', 'yes', 'on'].includes(allowTaskBackgroundRaw);
-
-    // Default: 10s. Set to 0 to disable suppression.
-    this.claudeAbortUnhandledRejectionIgnoreWindowMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_ABORT_UNHANDLED_REJECTION_IGNORE_WINDOW_MS',
-      { min: 0, max: 60_000, default: 10_000 },
-    );
-
-    // Default: 15s. Needs to be long enough to cover same-turn tool calls while metadata update propagates.
-    this.claudeExitPlanModeLatchMs = resolveIntEnvWithBounds('PIGGERCODE_CLAUDE_EXIT_PLAN_MODE_LATCH_MS', {
-      min: 0, max: 5 * 60_000, default: 15_000,
-    });
-    this.claudeExitPlanModeLatchMaxEntries = resolveIntEnvWithBounds(
-      'PIGGERCODE_CLAUDE_EXIT_PLAN_MODE_LATCH_MAX_ENTRIES',
-      { min: 1, max: 2_000, default: 100 },
     );
 
     const maxConcurrentRunsRaw = Number.parseInt(String(process.env.PIGGERCODE_EXECUTION_RUNS_MAX_CONCURRENT_PER_SESSION ?? ''), 10);
@@ -918,15 +715,6 @@ class Configuration {
       { min: 1_000, default: 15_000 },
     );
 
-    // Default: 6 pages (enough to find the latest memory synopsis without scanning arbitrarily far back).
-    // Min 0 disables the scan; max 25 is a hard safety cap.
-    this.replaySynopsisScanMaxPages = resolveIntEnvWithBounds('PIGGERCODE_REPLAY_SYNOPSIS_SCAN_MAX_PAGES', {
-      min: 0, max: 25, default: 6,
-    });
-    // Default: 500 (server max). Min 1; max 500 to match server enforcement.
-    this.replaySynopsisScanPageSize = resolveIntEnvWithBounds('PIGGERCODE_REPLAY_SYNOPSIS_SCAN_PAGE_SIZE', {
-      min: 1, max: 500, default: 500,
-    });
     // Default: 120k chars. Hard bounds protect providers from oversized replay seeds.
     // Max 200k is a safety cap. The min is not a round number for its own sake:
     // the builder's frame floor is 814 characters after the container
@@ -945,43 +733,6 @@ class Configuration {
     this.replaySeedCandidateLimit = resolveIntEnvWithBounds('PIGGERCODE_REPLAY_SEED_CANDIDATE_LIMIT', {
       min: 50, max: 500, default: 500,
     });
-    // Default: 8 requests per hydration. `/v1/sessions/:id/messages` is shared and
-    // rate-limited per user, and the walk is bounded by CHARACTERS, not requests —
-    // 8 full pages is what it takes to fill the default 120k budget even when the
-    // server ignores the role filter and the yield collapses to raw-row density.
-    // The ceiling is per hydration, never per chain segment.
-    this.replaySeedMaxTranscriptRequests = resolveIntEnvWithBounds('PIGGERCODE_REPLAY_SEED_MAX_TRANSCRIPT_REQUESTS', {
-      min: 1, max: 24, default: 8,
-    });
-    // Default: 15s for the whole walk. The per-request timeout is 10s, so an
-    // unbounded walk could sit for 80s in a path that runs AFTER the source
-    // runtime was stopped and while the user is waiting for the switch.
-    this.replaySeedTranscriptDeadlineMs = resolveIntEnvWithBounds('PIGGERCODE_REPLAY_SEED_TRANSCRIPT_DEADLINE_MS', {
-      min: 1_000, max: 120_000, default: 15_000,
-    });
-
-    const startupTimingRaw = String(process.env.PIGGERCODE_STARTUP_TIMING_ENABLED ?? '').trim().toLowerCase();
-    this.startupTimingEnabled = startupTimingRaw === '1' || startupTimingRaw === 'true' || startupTimingRaw === 'yes' || startupTimingRaw === 'on';
-
-    // Defaults: conservative bounds to buffer early startup writes until the server session attaches.
-    this.startupDeferredSessionBufferMaxEntries = resolveIntEnvWithBounds(
-      'PIGGERCODE_STARTUP_DEFERRED_SESSION_MAX_ENTRIES', { min: 10, default: 500 },
-    );
-    this.startupDeferredSessionBufferMaxBytes = resolveIntEnvWithBounds(
-      'PIGGERCODE_STARTUP_DEFERRED_SESSION_MAX_BYTES', { min: 1024, default: 256_000 },
-    );
-
-    // Default: 50 messages (enough to recover the latest permission intent without excessive transcript fetches).
-    this.startupPermissionSeedTranscriptTake = resolveIntEnvWithBounds(
-      'PIGGERCODE_STARTUP_PERMISSION_SEED_TRANSCRIPT_TAKE',
-      { min: 1, max: 500, default: 50 },
-    );
-
-    // Default: 7 days. Used only to seed fast-start permission/model defaults when explicit args are missing.
-    this.startupOverridesCacheMaxAgeMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_STARTUP_OVERRIDES_CACHE_MAX_AGE_MS',
-      { min: 0, default: 7 * 24 * 60 * 60 * 1000 },
-    );
 
     this.currentCliVersion = packageJson.version
 

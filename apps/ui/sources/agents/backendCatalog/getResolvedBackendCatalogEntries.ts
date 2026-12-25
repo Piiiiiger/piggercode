@@ -1,4 +1,4 @@
-import { isAgentTerminalOnly } from '@piggercode/agents';
+import { isAgentTaskRunsSupported } from '@piggercode/agents';
 import { buildBackendTargetKey, isBuiltInAgentTarget, type BackendTargetRefV1 } from '@piggercode/protocol';
 
 import type { AgentId } from '@/agents/catalog/catalog';
@@ -39,12 +39,9 @@ export function getResolvedBackendCatalogEntries(params: Readonly<{
     return builtIns;
 }
 
-/**
- * The backends an LLM task (an execution run) can run on: the enabled agents but one whose sessions are only
- * its own terminal (Antigravity), which has no PiggerCode runtime to run a task on.
- */
+/** The backends an LLM task (an execution run) can run on: the enabled agents whose runs may do more than read. */
 export function getLlmTaskBackendCatalogEntries(params: Parameters<typeof getResolvedBackendCatalogEntries>[0]): ResolvedBackendCatalogEntry[] {
-    return getResolvedBackendCatalogEntries(params).filter((entry) => !isAgentTerminalOnly(entry.providerAgentId));
+    return getResolvedBackendCatalogEntries(params).filter((entry) => isAgentTaskRunsSupported(entry.providerAgentId));
 }
 
 /**

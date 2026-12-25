@@ -16,6 +16,27 @@ describe('createDaemonSpawnAttemptRegistry', () => {
     expect(registry.resolve('nonce-retained')).toEqual({ status: 'not_found' });
   });
 
+  it('keeps a start this daemon is still finishing until its outcome, however slow the start is', () => {
+    let now = 0;
+    const registry = createDaemonSpawnAttemptRegistry({ ttlMs: 1000, now: () => now });
+    const accepted = { type: 'success', sessionId: 'sess-slow' } as const;
+    registry.rememberAccepted({ spawnNonce: 'nonce-slow', result: accepted, settledByThisDaemon: true });
+    registry.rememberAccepted({ spawnNonce: 'nonce-fails', result: accepted, settledByThisDaemon: true });
+
+    now = 5000;
+    expect(registry.resolve('nonce-slow')).toEqual({ status: 'pending' });
+    registry.settle('nonce-slow', { type: 'success', sessionId: 'sess-slow' });
+    registry.settle('nonce-fails', {
+      type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT, errorMessage: 'too slow',
+    });
+    expect(registry.resolve('nonce-slow')).toEqual({ status: 'success', sessionId: 'sess-slow' });
+    expect(registry.resolve('nonce-fails')).toMatchObject({ status: 'error', errorMessage: 'too slow' });
+
+    now = 6000;
+    expect(registry.resolve('nonce-slow')).toEqual({ status: 'not_found' });
+    expect(registry.resolve('nonce-fails')).toEqual({ status: 'not_found' });
+  });
+
   it('settles an accepted nonce to terminal child-exit failure and never lets a late webhook resurrect it', () => {
     const registry = createDaemonSpawnAttemptRegistry({ ttlMs: 60_000 });
     const accepted = {

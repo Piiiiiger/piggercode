@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  normalizeClaudeToolNameToCanonicalToolNameV2,
-  normalizeClaudeToolUseNamesInSdkMessage,
-} from './normalizeClaudeToolUseNames';
+import { normalizeClaudeToolNameToCanonicalToolNameV2 } from './normalizeClaudeToolUseNames';
 
 describe('normalizeClaudeToolUseNames', () => {
   it('maps Claude Agent Teams tool names to canonical tool names', () => {
@@ -15,21 +12,5 @@ describe('normalizeClaudeToolUseNames', () => {
 
   it('maps Claude teammate Agent tool uses to canonical Task', () => {
     expect(normalizeClaudeToolNameToCanonicalToolNameV2('Agent')).toBe('SubAgent');
-  });
-
-  it('normalizes tool_use name in assistant SDK messages', () => {
-    const message: any = {
-      type: 'assistant',
-      message: {
-        role: 'assistant',
-        content: [
-          { type: 'tool_use', id: 'toolu_1', name: 'Agent', input: { prompt: 'Hello' } },
-        ],
-      },
-    };
-
-    const normalized: any = normalizeClaudeToolUseNamesInSdkMessage(message);
-    expect(normalized).not.toBe(message);
-    expect(normalized.message.content[0].name).toBe('SubAgent');
   });
 });

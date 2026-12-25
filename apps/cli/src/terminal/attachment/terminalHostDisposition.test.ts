@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { TerminalAttachmentId, TerminalHostAdapter, TerminalHostHandle } from '@/integrations/terminalHost/_types';
+import { writeOlderChatBorrowedTerminalFile } from '@/testkit/backends/olderChatFiles';
 import { logger } from '@/ui/logger';
 
 import {
@@ -50,12 +51,11 @@ const HANDLE = {
 } satisfies TerminalHostHandle & Readonly<{ attachmentId: TerminalAttachmentId }>;
 
 async function persistBoundAttachment(happyHomeDir: string, lifecycle: 'owned' | 'borrowed' = 'owned'): Promise<void> {
-  await writeTerminalAttachmentInfo({
+  await (lifecycle === 'borrowed' ? writeOlderChatBorrowedTerminalFile : writeTerminalAttachmentInfo)({
     happyHomeDir,
     sessionId: 'session-1',
     attachmentId: HANDLE.attachmentId,
     handle: HANDLE,
-    lifecycle,
     terminal: {
       mode: 'tmux',
       tmux: { target: 'happy:owned-window', tmpDir: HANDLE.socketDir },
@@ -66,10 +66,7 @@ async function persistBoundAttachment(happyHomeDir: string, lifecycle: 'owned' |
 function buildAdapter(dispose: TerminalHostAdapter['dispose']): TerminalHostAdapter {
   return {
     kind: 'tmux',
-    createOrAttachHost: async () => HANDLE,
-    injectUserPrompt: async () => ({ status: 'injected', at: 1, bytesWritten: 1 }),
-    interruptTurn: async () => undefined,
-    evaluateLiveness: vi.fn(async () => ({ paneAlive: true, observedAt: 1 })),
+    evaluateLiveness: vi.fn(async () => 'alive' as const),
     dispose,
   };
 }
@@ -228,11 +225,7 @@ describe('executeTerminalHostDisposition', () => {
     const adapter = buildAdapter(async () => {
       throw Object.assign(new Error('tmux target disappeared during kill'), { code: 'ENOENT' });
     });
-    vi.mocked(adapter.evaluateLiveness).mockResolvedValue({
-      paneAlive: false,
-      paneDead: true,
-      observedAt: 2,
-    });
+    vi.mocked(adapter.evaluateLiveness).mockResolvedValue('dead');
 
     await expect(executeTerminalHostDisposition({
       happyHomeDir: '/tmp/happy',
@@ -262,7 +255,7 @@ describe('executeTerminalHostDisposition', () => {
     const adapter = buildAdapter(async () => {
       throw disposalError;
     });
-    vi.mocked(adapter.evaluateLiveness).mockResolvedValue({ paneAlive: true, observedAt: 2 });
+    vi.mocked(adapter.evaluateLiveness).mockResolvedValue('alive');
 
     await expect(executeTerminalHostDisposition({
       happyHomeDir: '/tmp/happy',
@@ -289,7 +282,7 @@ describe('executeTerminalHostDisposition', () => {
         attachmentId: HANDLE.attachmentId,
         hostKind: 'tmux',
         error: disposalError,
-        livenessStatus: 'alive',
+        liveness: 'alive',
       }),
     );
   });

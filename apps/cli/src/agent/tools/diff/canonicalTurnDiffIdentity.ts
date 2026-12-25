@@ -41,10 +41,3 @@ export function resolveCanonicalTurnDiffCallId(boundedInput: unknown): string {
     .slice(0, 32);
   return `turn-diff-${digest}`;
 }
-
-export function resolveCanonicalTurnDiffSyntheticMessageUuid(
-  callId: string,
-  role: 'assistant' | 'user',
-): string {
-  return `${callId}-${role}`;
-}

@@ -136,21 +136,6 @@ export function bindingsNameConnectedAccount(
 }
 
 /**
- * The agent whose account the broker chooses for a daemon launch, or null when the launch keeps what it names. Every
- * Codex and Claude session runs on one of the account's PiggerCode logins, whoever starts it (app, action, automation,
- * resume): the broker chooses for terminal sessions, whose account it goes on watching, and for any other launch that
- * names no account of the agent; any other launch keeps exactly the account it names.
- */
-export function agentWhoseLaunchAccountBrokerChooses(input: Readonly<{
-  agentId: string;
-  nativeTerminal: boolean;
-  explicitBindings: ConnectedServiceBindingsV1 | null;
-}>): TerminalSwitchAgentId | null {
-  if (!isTerminalSwitchAgentId(input.agentId)) return null;
-  return input.nativeTerminal || !bindingsNameConnectedAccount(input.agentId, input.explicitBindings) ? input.agentId : null;
-}
-
-/**
  * An assignment naming another provider's service cannot run this agent: it leaves the choice to automatic
  * selection, keeping its time.
  */

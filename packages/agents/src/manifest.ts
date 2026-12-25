@@ -49,10 +49,6 @@ export const AGENTS_CORE = {
         resume: {
             vendorResume: 'supported',
             vendorResumeIdField: 'claudeSessionId',
-            // The Agent's own session-log POINTER for the handoff brief, not a
-            // resume gate (`AM-24`). The predecessor key name is retained
-            // deliberately — see `AgentResumeConfig`.
-            vendorResumeContinuityProofField: 'claudeTranscriptPath',
         },
         sessionStorage: { direct: true, persisted: true },
         sessionCapabilities: {
@@ -162,14 +158,12 @@ export const AGENTS_CORE = {
             nativeImageGeneration: 'supported',
         },
     },
-    // Google's Antigravity CLI (`agy`). It runs only as a 「终端」 session: its own TUI in tmux, with
-    // its own sign-in and permissions, and spawn-time model selection from `agy models`; PiggerCode has no chat runtime for it.
+    // Google's Antigravity CLI (`agy`), with its own sign-in and permissions, and spawn-time model selection from `agy models`.
     agy: {
         id: 'agy',
-        executionRuns: { supported: true },
+        executionRuns: { supported: true, readOnly: true },
         cliSubcommand: 'agy',
         detectKey: providerDetectKey('agy'),
-        terminalOnly: true,
         flavorAliases: [],
         cloudConnect: null,
         connectedServices: null,
@@ -195,14 +189,14 @@ export const AGENTS_CORE = {
     },
 } as const satisfies Record<AgentId, AgentCore>;
 
-/** Whether the agent's sessions are only its own terminal (see `AgentCore.terminalOnly`). */
-export function isAgentTerminalOnly(agentId: AgentId): boolean {
-    const core: AgentCore = AGENTS_CORE[agentId];
-    return core.terminalOnly === true;
-}
-
 /** Whether the agent supports bounded headless `ExecutionRun` backends (e.g. read-only audit runs). */
 export function isAgentExecutionRunsSupported(agentId: AgentId): boolean {
     const core: AgentCore = AGENTS_CORE[agentId];
-    return core.executionRuns?.supported === true;
+    return core.executionRuns.supported;
+}
+
+/** Whether such a run of the agent can be given a task (a review, a plan, a delegation), not only an audit to read for. */
+export function isAgentTaskRunsSupported(agentId: AgentId): boolean {
+    const core: AgentCore = AGENTS_CORE[agentId];
+    return core.executionRuns.supported && core.executionRuns.readOnly !== true;
 }

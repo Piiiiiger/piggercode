@@ -86,9 +86,9 @@ export async function recoverStrandedTerminalControlServiceability(params: Reado
   const adapter = adapters?.[handle.kind] ?? null;
   if (!adapter) return incompleteStopSession('terminal_host_adapter_unavailable');
 
-  const probe = await evaluateTerminalHostLivenessForRecovery(adapter, handle);
-  if (probe.status === 'alive') return incompleteStopSession('tracked_runner_absent');
-  if (probe.status === 'inconclusive') return incompleteStopSession('missing_topology_proof');
+  const liveness = await evaluateTerminalHostLivenessForRecovery(adapter, handle);
+  if (liveness === 'alive') return incompleteStopSession('tracked_runner_absent');
+  if (liveness === 'inconclusive') return incompleteStopSession('missing_topology_proof');
   if (serviceability.retired === true) return { status: 'stopped' };
 
   try {

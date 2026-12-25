@@ -27,7 +27,7 @@ describe.skipIf(process.platform !== 'linux')('Stop exit confirmation', () => {
     const exited = once(child, 'exit');
     await once(child, 'message');
     const pid = child.pid!;
-    const tracked = new Map([[pid, { pid, startedBy: 'daemon' as const, happySessionId: 'exit-during-safety', childProcess: child }]]);
+    const tracked = new Map([[pid, { pid, startedBy: 'daemon' as const, happySessionId: 'exit-during-safety' }]]);
     const observeExit = async ({ trackedPids }: Readonly<{ trackedPids: readonly number[] }>) => {
       return await waitForTrackedRunnerProcessesExit({
         runners: trackedPids.map((runnerPid) => ({ pid: runnerPid })), timeoutMs: 0, pollIntervalMs: 0,

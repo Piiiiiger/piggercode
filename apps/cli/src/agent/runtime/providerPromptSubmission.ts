@@ -1,10 +1,3 @@
-export class ProviderPromptSubmissionUnconfirmedError extends Error {
-  constructor() {
-    super('Provider prompt submission was unconfirmed');
-    this.name = 'ProviderPromptSubmissionUnconfirmedError';
-  }
-}
-
 export type ProviderPromptSubmissionRejectedBeforeEffectReason =
   | 'runtime_disposed_before_delivery'
   | 'provider_rejected_before_acceptance'
@@ -24,39 +17,3 @@ export class ProviderPromptSubmissionRejectedBeforeEffectError extends Error {
     this.cause = cause;
   }
 }
-
-export function resolveProviderPromptFailureDeliveryReason(
-  error: unknown,
-  didAttemptProviderSend: boolean,
-): 'ambiguous_terminal_delivery' | ProviderPromptSubmissionRejectedBeforeEffectReason {
-  if (error instanceof ProviderPromptSubmissionRejectedBeforeEffectError) {
-    return error.reason;
-  }
-  if (error instanceof ProviderPromptSubmissionUnconfirmedError) {
-    return 'ambiguous_terminal_delivery';
-  }
-  return didAttemptProviderSend
-    ? 'ambiguous_terminal_delivery'
-    : 'runtime_disposed_before_delivery';
-}
-
-export type ProviderPromptSubmissionCallbacks =
-  | Readonly<{
-      onProviderPromptAccepted?: () => void;
-      onProviderPromptSubmitted?: never;
-    }>
-  | Readonly<{
-      onProviderPromptSubmitted: () => Promise<void>;
-      onProviderPromptAccepted?: never;
-    }>;
-
-export type ProviderPromptWithMeta = Readonly<{
-  text: string;
-  localId?: string | null;
-  meta?: Record<string, unknown>;
-}> & ProviderPromptSubmissionCallbacks;
-
-/** Final output captured by the turn owner, independent of subsequent provider activity. */
-export type ProviderTurnCompletionResult = Readonly<{
-  assistantText: string | null;
-}>;

@@ -2,15 +2,12 @@ import {
   CONNECTED_SERVICE_UX_DIAGNOSTIC_CODES,
   ConnectedServiceIdSchema,
   isConnectedServiceRuntimeAuthRecoveryCancellation,
-  TranscriptRawAgentEventV1Schema,
-  normalizeConnectedServiceUxDiagnosticV1,
   type ConnectedServiceUxDiagnosticV1,
   type TranscriptRawAgentEventV1,
 } from '@piggercode/protocol';
 
 import { buildConnectedServiceUxDiagnostic } from '../../diagnostics/connectedServiceUxDiagnostics';
 import type { ConnectedServiceRuntimeFailureClassification } from '../types';
-import type { ConnectedServiceRuntimeAuthFailureStatusNote } from '../resolveConnectedServiceRuntimeAuthFailureStatusMessage';
 
 export type ConnectedServiceRuntimeAuthRecoveryTranscriptEventV1 = Extract<
   TranscriptRawAgentEventV1,
@@ -59,56 +56,6 @@ function normalizeTranscriptServiceId(
 ): ConnectedServiceRuntimeAuthRecoveryTranscriptEventV1['serviceId'] | null {
   const parsed = ConnectedServiceIdSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
-}
-
-function normalizeRuntimeAuthRecoveryTranscriptEvent(
-  value: unknown,
-): ConnectedServiceRuntimeAuthRecoveryTranscriptEventV1 | null {
-  const parsed = TranscriptRawAgentEventV1Schema.safeParse(value);
-  if (!parsed.success || parsed.data.type !== 'connected-service-runtime-auth-recovery') {
-    return null;
-  }
-  return parsed.data;
-}
-
-function readOuterResult(report: unknown): Readonly<Record<string, unknown>> | null {
-  const envelope = readRecord(report);
-  if (!envelope || envelope.ok !== true) return null;
-  return readRecord(envelope.result);
-}
-
-function readRecovery(reportResult: Readonly<Record<string, unknown>> | null): Readonly<Record<string, unknown>> | null {
-  return readRecord(reportResult?.recovery);
-}
-
-function readNextRetryAtMs(input: Readonly<{
-  recovery: Readonly<Record<string, unknown>> | null;
-  uxDiagnostic: ConnectedServiceUxDiagnosticV1 | null;
-}>): number | null {
-  const fromRecovery = readNonNegativeNumber(input.recovery?.nextRetryAtMs);
-  if (fromRecovery !== null) return fromRecovery;
-  const diagnostics = readRecord(input.uxDiagnostic?.diagnostics);
-  return readNonNegativeNumber(diagnostics?.nextRetryAtMs);
-}
-
-function readTerminalStatus(result: Readonly<Record<string, unknown>> | null): boolean | undefined {
-  if (!result) return undefined;
-  if (result.status === 'recovery_retry_scheduled') return false;
-  if (
-    result.status === 'recovery_dead_lettered'
-    || result.status === 'recovery_cancelled'
-    || result.status === 'recovery_terminal'
-  ) return true;
-  if (result.status === 'recovery_handler_failed') return true;
-  const recovery = readRecovery(result);
-  if (
-    recovery?.status === 'exhausted'
-    || recovery?.status === 'cancelled'
-    || recovery?.status === 'terminal'
-    || recovery?.status === 'terminal_non_retry'
-  ) return true;
-  if (recovery?.status === 'scheduled') return false;
-  return undefined;
 }
 
 export function buildRuntimeAuthRecoveryScheduledUxDiagnostic(input: Readonly<{
@@ -244,26 +191,5 @@ export function buildRuntimeAuthRecoveryTerminalResult(input: Readonly<{
     ...(input.originalResult === undefined ? {} : { originalResult: input.originalResult }),
     ...(uxDiagnostic ? { uxDiagnostic } : {}),
     terminal: true,
-  };
-}
-
-export function normalizeConnectedServiceRuntimeAuthRecoveryProjection(input: Readonly<{
-  report: unknown;
-  statusNote: ConnectedServiceRuntimeAuthFailureStatusNote | null;
-}>): ConnectedServiceRuntimeAuthRecoveryProjection {
-  const result = readOuterResult(input.report);
-  const recovery = readRecovery(result);
-  const uxDiagnostic = normalizeConnectedServiceUxDiagnosticV1(result?.uxDiagnostic);
-  const nextRetryAtMs = readNextRetryAtMs({ recovery, uxDiagnostic });
-  const transcriptEvent = normalizeRuntimeAuthRecoveryTranscriptEvent(result?.transcriptEvent);
-  const terminal = readTerminalStatus(result);
-  return {
-    handled: Boolean(input.statusNote || uxDiagnostic || transcriptEvent),
-    statusCode: input.statusNote?.code ?? null,
-    statusMessage: input.statusNote?.message ?? null,
-    ...(uxDiagnostic ? { uxDiagnostic } : {}),
-    ...(transcriptEvent ? { transcriptEvent } : {}),
-    ...(nextRetryAtMs === null ? {} : { nextRetryAtMs }),
-    ...(terminal === undefined ? {} : { terminal }),
   };
 }

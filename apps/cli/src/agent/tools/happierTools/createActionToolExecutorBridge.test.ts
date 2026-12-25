@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createHappierMcpServer } from '@/mcp/createHappierMcpServer';
 import { ActionsSettingsV1Schema, SessionGoalSetRequestV1Schema, SessionWorkStateGetResponseV1Schema } from '@piggercode/protocol';
 import { SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
 import { createCliActionExecutorHarness } from '@/session/actions/createCliActionExecutorHarness';
@@ -25,6 +22,7 @@ vi.mock('@/daemon/machine/metadata', async (importOriginal) => ({
   getPreferredHostName: async () => 'test-host',
 }));
 
+import { callBuiltInHappierTool } from './callBuiltInHappierTool';
 import { createActionToolExecutorBridge } from './createActionToolExecutorBridge';
 
 describe('createActionToolExecutorBridge', () => {
@@ -122,31 +120,19 @@ describe('createActionToolExecutorBridge', () => {
     return { ...harness, approvalCreated, credentials };
   }
 
-  it.each(['direct', 'generic'] as const)('can replace its blocked goal without a session ID through %s MCP tools', async (route) => {
+  it.each(['direct', 'generic'] as const)('can replace its blocked goal without a session ID through %s tools of its session', async (route) => {
     const { credentials } = await createGoalHarness();
-    const { mcp } = createHappierMcpServer({
-      sessionId: 'sess-current',
-      rpcHandlerManager: {
-        registerHandler: () => {},
-        invokeLocal: async () => { throw new Error('Goal calls must use the authenticated goal router'); },
-      },
-      sendClaudeSessionMessage: () => {}, updateMetadata: () => {},
-    }, { credentials });
-    const client = new Client({ name: 'goal-regression', version: '1.0.0' });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    cleanups.push(async () => { await client.close(); await mcp.close(); });
-    await mcp.connect(serverTransport);
-    await client.connect(clientTransport);
     const execute = async (operation: 'get' | 'clear' | 'set', input = {}) => {
-      const reply = await client.callTool(route === 'direct'
-        ? { name: `session_goal_${operation}`, arguments: input }
-        : { name: 'action_execute', arguments: { actionId: `session.goal.${operation}`, input } });
-      expect(reply.isError).toBe(false);
-      const content = reply.content;
-      if (!Array.isArray(content)) throw new Error('Missing MCP result content');
-      const text = content.find((part) => part.type === 'text')?.text;
-      if (typeof text !== 'string') throw new Error('Missing MCP result text');
-      return SessionWorkStateGetResponseV1Schema.parse(JSON.parse(text));
+      const reply = await callBuiltInHappierTool({
+        credentials,
+        sessionId: 'sess-current',
+        invocation: 'session_agent_bridge',
+        ...(route === 'direct'
+          ? { toolName: `session_goal_${operation}`, args: input }
+          : { toolName: 'action_execute', args: { actionId: `session.goal.${operation}`, input } }),
+      });
+      if (!reply.ok) throw new Error(`The goal call failed: ${reply.error}`);
+      return SessionWorkStateGetResponseV1Schema.parse(reply.result);
     };
     expect((await execute('get')).workState?.items).toMatchObject([{ title: 'Blocked goal', status: 'blocked' }]);
     expect((await execute('clear')).workState?.items).toEqual([]);

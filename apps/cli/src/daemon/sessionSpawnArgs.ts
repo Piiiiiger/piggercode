@@ -14,16 +14,11 @@ function normalizeDaemonSessionPermissionModeForBackend(opts: {
 
 export function buildHappySessionControlArgs(opts: Readonly<{
   permissionMode?: string;
-  permissionModeUpdatedAt?: number;
   agentModeId?: string;
-  agentModeUpdatedAt?: number;
   modelId?: string;
-  modelUpdatedAt?: number;
   resume?: string;
   existingSessionId?: string;
   backendTarget?: BackendTargetRefV1;
-  /** A 「终端」 session: the runner starts the provider's own terminal app and adds nothing to it. */
-  nativeTerminal?: boolean;
 }>): string[] {
   const args: string[] = [];
 
@@ -37,9 +32,8 @@ export function buildHappySessionControlArgs(opts: Readonly<{
     args.push('--existing-session', existingSessionId);
   }
 
-  if (opts.nativeTerminal === true) {
-    args.push('--native-terminal');
-  }
+  // The runner starts the agent's own terminal app in this window and adds nothing to it.
+  args.push('--native-terminal');
 
   const permissionMode = typeof opts.permissionMode === 'string' ? opts.permissionMode.trim() : '';
   if (permissionMode) {
@@ -47,23 +41,13 @@ export function buildHappySessionControlArgs(opts: Readonly<{
       backendTarget: opts.backendTarget,
       permissionMode,
     }));
-    if (typeof opts.permissionModeUpdatedAt === 'number') {
-      args.push('--permission-mode-updated-at', `${opts.permissionModeUpdatedAt}`);
-    }
   }
 
   const agentModeId = readNonBlankSessionControlIdentifier(opts.agentModeId) ?? '';
-  if (agentModeId) {
-    args.push('--agent-mode', agentModeId);
-    if (typeof opts.agentModeUpdatedAt === 'number') {
-      args.push('--agent-mode-updated-at', `${opts.agentModeUpdatedAt}`);
-    }
-  }
+  if (agentModeId) args.push('--agent-mode', agentModeId);
 
   const modelId = readNonBlankSessionControlIdentifier(opts.modelId) ?? '';
-  if (modelId && typeof opts.modelUpdatedAt === 'number') {
-    args.push('--model', modelId, '--model-updated-at', `${opts.modelUpdatedAt}`);
-  }
+  if (modelId) args.push('--model', modelId);
 
   return args;
 }

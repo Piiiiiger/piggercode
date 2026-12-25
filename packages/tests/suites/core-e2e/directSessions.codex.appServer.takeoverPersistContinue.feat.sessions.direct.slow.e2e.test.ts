@@ -23,7 +23,7 @@ import { parseTestTerminalAttachmentInfo } from '../../src/testkit/uiE2e/termina
 import {
   readFakeCodexAppServerRequestLog,
   writeFakeCodexAppServerScript,
-} from '../../src/testkit/codexAppServerRemoteHarness';
+} from '../../src/testkit/fakeCodexAppServer';
 
 const run = createRunDirs({ runLabel: 'core' });
 

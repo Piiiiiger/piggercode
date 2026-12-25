@@ -153,6 +153,26 @@ describe('createNativeTerminalActivityReporter', () => {
     expect(push.sent).toHaveLength(1);
   });
 
+  it('has the user look at an idle CLI that did not get what they asked for, until it works', async () => {
+    const { server, push, reporter } = setup();
+
+    reporter.report({ kind: 'working' });
+    reporter.report({ kind: 'idle', promptNotEntered: true });
+    reporter.report({ kind: 'idle', promptNotEntered: true });
+    await reporter.flush();
+    // The turn that ran is over, and one thing more is to be done.
+    await vi.waitFor(() => expect(push.sent).toHaveLength(2));
+    expect(server.turns.map(({ action }) => action)).toEqual(['begin', 'complete']);
+    expect(server.agentState().terminalWaiting).toMatchObject({ on: 'question' });
+    expect(reporter.quietSince()).toBeNull();
+
+    reporter.report({ kind: 'working' });
+    reporter.report({ kind: 'idle' });
+    await reporter.flush();
+    expect(server.agentState().terminalWaiting).toBeNull();
+    expect(reporter.quietSince()).not.toBeNull();
+  });
+
   it('marks the session as waiting while the CLI asks for permission, without approve buttons on the phone', async () => {
     const { server, push, reporter } = setup();
 

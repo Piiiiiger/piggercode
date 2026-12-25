@@ -8,32 +8,26 @@ import {
   type SessionEncryptionContext,
   type SessionStoredContentEncryptionMode,
 } from '@/session/transport/encryption/sessionEncryptionContext';
-import { resolveSessionUserMessageRequestedAction } from './resolveSessionUserMessageRequestedAction';
 
 /**
  * The single owner of "seal one user message and put it into durable Pending
  * custody".
  *
- * It exists because two callers need exactly this and nothing else: the
- * `piggercode session send` service, and the same-Session Agent transition, which
- * must admit the user's exact message after cutover without a running runtime
- * to accept it. Duplicating the record shape would duplicate two subtle
- * contracts — the `source: 'ui'` rule below, and the unconditional sealing
- * determinism that lets a retry reconcile instead of conflict.
+ * `sendSessionMessage` is its one caller. It is a module of its own for two subtle
+ * contracts of the record: the `source: 'ui'` rule below, and the unconditional
+ * sealing determinism that lets a retry reconcile instead of conflict.
  *
  * Sealing determinism is independent of `pendingAdmissionMode`. The message
  * owner reconciles a re-enqueue by comparing stored content, so a re-seal that
  * differs by one random nonce byte is refused as a conflict and the admission
- * never resolves. Both callers retry the same `localId` with the same text after
- * a lost acknowledgement, and neither wants non-reproducible ciphertext for a
- * fixed `localId`, so every admission seals deterministically by `localId`.
+ * never resolves. A sender retries the same `localId` with the same text after
+ * a lost acknowledgement, so every admission seals deterministically by `localId`.
  * `pendingAdmissionMode` carries only its delivery meaning — "do not deliver if
  * any queued user input already exists" — which the continuation nudge needs and
  * the user's own prompt must never inherit.
  *
  * It deliberately does NOT resume, wake, or wait: custody first, lifecycle
- * second is the predecessor's ordering invariant, and each caller owns the
- * lifecycle step that follows.
+ * second. What follows is the caller's step.
  */
 
 export type SessionUserMessageAdmissionResult =
@@ -50,23 +44,16 @@ export type SessionUserMessageAdmissionResult =
   /** The acknowledgement was not confirmed. Custody is genuinely unknown. */
   | Readonly<{ status: 'unconfirmed'; message: string }>;
 
-export function buildSessionUserMessageRecord(params: Readonly<{
+function buildSessionUserMessageRecord(params: Readonly<{
   text: string;
   permissionIntent: PermissionIntent;
   modelId?: string | null;
-  /**
-   * Structured input metadata from the canonical user-message request
-   * (mentions, attachments, …), already sanitized by its owner. Canonical
-   * fields below always win so provenance cannot be spoofed by a caller.
-   */
-  meta?: Readonly<Record<string, unknown>>;
 }>): Readonly<{ role: 'user'; content: { type: 'text'; text: string }; meta: Record<string, unknown> }> {
   const modelId = typeof params.modelId === 'string' ? params.modelId : null;
   return {
     role: 'user',
     content: { type: 'text', text: params.text },
     meta: {
-      ...(params.meta ?? {}),
       sentFrom: 'cli',
       // Important: `source: 'cli'` is reserved for CLI-authored transcript traffic that
       // the running agent runtime should treat as "self-sent" (e.g. local provider echoes).
@@ -88,7 +75,6 @@ export async function admitSessionUserMessageToPendingQueue(params: Readonly<{
   text: string;
   permissionIntent: PermissionIntent;
   modelId?: string | null;
-  meta?: Readonly<Record<string, unknown>>;
   requestedAction?: PendingRequestedActionV1;
   pendingAdmissionMode?: 'continuation_if_no_queued_user_input';
 }>): Promise<SessionUserMessageAdmissionResult> {
@@ -96,7 +82,6 @@ export async function admitSessionUserMessageToPendingQueue(params: Readonly<{
     text: params.text,
     permissionIntent: params.permissionIntent,
     ...(params.modelId === undefined ? {} : { modelId: params.modelId }),
-    ...(params.meta ? { meta: params.meta } : {}),
   });
 
   const content =
@@ -111,9 +96,7 @@ export async function admitSessionUserMessageToPendingQueue(params: Readonly<{
           }),
         } as const);
 
-  const requestedAction = resolveSessionUserMessageRequestedAction({
-    ...(params.requestedAction ? { requestedAction: params.requestedAction } : {}),
-  });
+  const requestedAction = params.requestedAction ?? { v: 1, kind: 'steer_if_active' };
 
   let enqueueResult: Awaited<ReturnType<typeof enqueuePendingQueueV2MessageViaHttp>>;
   try {

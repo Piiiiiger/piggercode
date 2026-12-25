@@ -21,6 +21,10 @@ import { buildSessionRunnerRespawnDescriptorV1FromSpawnOptions } from '../proces
 const DEFAULT_PARENT_PID_LOOKUP_TIMEOUT_MS = 1000;
 const PARENT_PID_LOOKUP_TIMEOUT_ENV_KEY = 'PIGGERCODE_DAEMON_PARENT_PID_LOOKUP_TIMEOUT_MS';
 
+function normalizeNonEmptyString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 function isPidPlaceholderSessionId(value: string): boolean {
   return /^PID-\d+$/.test(value);
 }
@@ -98,71 +102,23 @@ function findTrackedSessionByRunnerPid(
   return null;
 }
 
-function normalizeNonEmptyString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function resolveWindowsTerminalWindowId(metadata: Metadata['terminal'] | undefined): string {
-  if (metadata?.mode !== 'windows_terminal') return '';
-  if (metadata.windows?.host !== 'windows_terminal') return '';
-  return normalizeNonEmptyString(metadata.windows.windowId);
-}
-
-function resolveWindowsTerminalTitle(metadata: Metadata['terminal'] | undefined): string {
-  if (metadata?.mode !== 'windows_terminal') return '';
-  if (metadata.windows?.host !== 'windows_terminal') return '';
-  return normalizeNonEmptyString(metadata.windows.title);
-}
-
-function findPendingWindowsTerminalTrackedSession(params: Readonly<{
-  pidToTrackedSession: Map<number, TrackedSession>;
-  pidToAwaiter: Map<number, (session: TrackedSession) => void>;
-  webhookPid: number;
-  metadata: Pick<Metadata, 'startedBy' | 'terminal'>;
-}>): TrackedSession | null {
-  if (params.metadata.startedBy !== 'daemon') return null;
-
-  const webhookWindowId = resolveWindowsTerminalWindowId(params.metadata.terminal);
-  if (!webhookWindowId) return null;
-  const webhookTitle = resolveWindowsTerminalTitle(params.metadata.terminal);
-
-  const matches: TrackedSession[] = [];
-  for (const [trackedPid, tracked] of params.pidToTrackedSession.entries()) {
-    if (trackedPid === params.webhookPid) continue;
-    if (tracked.startedBy !== 'daemon') continue;
-    if (!params.pidToAwaiter.has(trackedPid)) continue;
-
-    const trackedWindowId = resolveWindowsTerminalWindowId(tracked.hostedTerminal);
-    if (trackedWindowId !== webhookWindowId) continue;
-    const trackedTitle = resolveWindowsTerminalTitle(tracked.hostedTerminal);
-    if (webhookTitle && trackedTitle !== webhookTitle) continue;
-    matches.push(tracked);
-  }
-
-  return matches.length === 1 ? matches[0] : null;
-}
-
 /** Correlate session identity without publishing webhook readiness or promoting custody. */
 export function correlateTrackedSessionReport(params: Readonly<{
   pidToTrackedSession: Map<number, TrackedSession>;
   pidToAwaiter: Map<number, (session: TrackedSession) => void>;
   pid: number;
-  metadata: Pick<Metadata, 'startedBy' | 'terminal'>;
   getParentPidFn?: (pid: number) => number | null;
 }>): TrackedSession | null {
-  const { pidToTrackedSession, pidToAwaiter, pid, metadata } = params;
+  const { pidToTrackedSession, pidToAwaiter, pid } = params;
   const direct = pidToTrackedSession.get(pid);
   if (direct) return direct;
   const recordedRunner = findTrackedSessionByRunnerPid(pidToTrackedSession, pid);
   if (recordedRunner) return recordedRunner;
-  // Only pending daemon launches perform bounded parent or hosted-tab matching.
+  // Only a start that is still waiting for its first report looks at the reporting process's parent.
   if (pidToAwaiter.size === 0) return null;
   const ppid = (params.getParentPidFn ?? getParentPid)(pid);
   const parent = typeof ppid === 'number' ? pidToTrackedSession.get(ppid) : undefined;
-  if (parent?.startedBy === 'daemon' && (pidToAwaiter.has(parent.pid) || parent.childProcess?.pid === parent.pid)) {
-    return parent;
-  }
-  return findPendingWindowsTerminalTrackedSession({ pidToTrackedSession, pidToAwaiter, webhookPid: pid, metadata });
+  return parent?.startedBy === 'daemon' && pidToAwaiter.has(parent.pid) ? parent : null;
 }
 
 export function createOnHappySessionWebhook(params: Readonly<{
@@ -186,8 +142,8 @@ export function createOnHappySessionWebhook(params: Readonly<{
     onTrackedSessionReported,
   } = params;
 
-  const correlateTrackedReport = (pid: number, metadata: Metadata): TrackedSession | null =>
-    correlateTrackedSessionReport({ pidToTrackedSession, pidToAwaiter, pid, metadata, getParentPidFn });
+  const correlateTrackedReport = (pid: number): TrackedSession | null =>
+    correlateTrackedSessionReport({ pidToTrackedSession, pidToAwaiter, pid, getParentPidFn });
 
   return async (sessionId: string, sessionMetadata: Metadata) => {
     const normalizedPath = expandHomeDirPath(sessionMetadata.path, process.env);
@@ -214,7 +170,7 @@ export function createOnHappySessionWebhook(params: Readonly<{
 
     // Check if we already have this PID (daemon-spawned)
     const isPlaceholderSessionId = isPidPlaceholderSessionId(sessionId);
-    let trackedForPid = correlateTrackedReport(pid, normalizedMetadata);
+    let trackedForPid = correlateTrackedReport(pid);
     const startReportMarkerWork = (): void => {
       if (!trackedForPid) return;
       const backendTarget = trackedForPid.spawnOptions?.backendTarget;
@@ -233,7 +189,7 @@ export function createOnHappySessionWebhook(params: Readonly<{
       const state = await readProcessRunState(pid);
       // Acceptance/promotion may arrive during the OS read. Its current custody
       // wins over the earlier absence snapshot (including an obsolete dead sample).
-      trackedForPid = correlateTrackedReport(pid, normalizedMetadata);
+      trackedForPid = correlateTrackedReport(pid);
       if (!trackedForPid && (state === 'dead' || state === 'zombie')) {
         logger.infoFile('[DAEMON RUN] Warning: ignored a positively dead untracked daemon session report', { pid });
         return;
@@ -292,15 +248,7 @@ export function createOnHappySessionWebhook(params: Readonly<{
         typeof trackedForPid?.processCommand === 'string' && trackedForPid.processCommand.trim().length > 0
           ? trackedForPid.processCommand
           : undefined;
-      const daemonChildSpawnArgsCommand =
-        trackedForPid?.startedBy === 'daemon' &&
-        Array.isArray(trackedForPid.childProcess?.spawnargs) &&
-        trackedForPid.childProcess.spawnargs.length > 0
-          ? trackedForPid.childProcess.spawnargs
-              .filter((arg): arg is string => typeof arg === 'string' && arg.trim().length > 0)
-              .join(' ')
-          : undefined;
-      const processCommand = discoveredProcessCommand ?? trackedProcessCommand ?? daemonChildSpawnArgsCommand;
+      const processCommand = discoveredProcessCommand ?? trackedProcessCommand;
       const processCommandHash = processCommand ? hashProcessCommand(processCommand) : undefined;
       const processInstanceFingerprint = readProcessInstanceFingerprintSync(pid)
         ?? trackedForPid?.processInstanceFingerprint;

@@ -1,58 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { resolveTerminalRequestFromSpawnOptions } from './terminalConfig';
+import { resolveTmuxPlacement, type TerminalSpawnOptions } from './terminalConfig';
 
 const linuxRuntime = { platform: 'linux', execPath: '/usr/bin/piggercode', uid: 1000 } as const;
 
-describe('resolveTerminalRequestFromSpawnOptions', () => {
-  it('prefers typed terminal config over legacy TMUX_* env vars', () => {
-    const resolved = resolveTerminalRequestFromSpawnOptions({
-      happyHomeDir: '/home/user/.happy',
-      tmuxSocketRuntime: linuxRuntime,
-      terminal: {
-        mode: 'tmux',
-        tmux: {
-          sessionName: 'happy',
-          isolated: true,
-        },
-      },
-      environmentVariables: {
-        TMUX_SESSION_NAME: 'legacy-session',
-        TMUX_TMPDIR: '/tmp/legacy',
-      },
-    });
+const placementOf = (terminal?: TerminalSpawnOptions) => resolveTmuxPlacement({
+  happyHomeDir: '/home/user/.piggercode', tmuxSocketRuntime: linuxRuntime, terminal,
+});
 
-    expect(resolved).toEqual({
-      requested: 'tmux',
-      tmux: {
-        sessionName: 'happy',
-        isolated: true,
-        tmpDir: '/home/user/.happy/tmux',
-        source: 'typed',
-      },
-    });
+describe('resolveTmuxPlacement', () => {
+  it.each<[string, TerminalSpawnOptions | undefined]>([
+    ['no terminal request', undefined],
+    ['a request for tmux that names no place', { mode: 'tmux' }],
+    ['no host at all, which older clients could ask for', { mode: 'plain' }],
+    ['another host, which older clients could ask for', { mode: 'herdr', herdr: { sessionName: 'work' } }],
+  ])("opens the window on PiggerCode's own tmux server for %s", (_request, terminal) => {
+    expect(placementOf(terminal)).toEqual({ sessionName: 'happy', isolated: true, tmpDir: '/home/user/.piggercode/tmux' });
   });
 
-  it('derives TMUX_TMPDIR from happyHomeDir when isolated and tmpDir not provided', () => {
-    const resolved = resolveTerminalRequestFromSpawnOptions({
-      happyHomeDir: '/x/.happy',
-      tmuxSocketRuntime: linuxRuntime,
-      terminal: { mode: 'tmux', tmux: { sessionName: 'happy', isolated: true } },
-      environmentVariables: {},
-    });
-
-    expect(resolved).toEqual({
-      requested: 'tmux',
-      tmux: {
-        sessionName: 'happy',
-        isolated: true,
-        tmpDir: '/x/.happy/tmux',
-        source: 'typed',
-      },
-    });
+  it.each<[string, TerminalSpawnOptions['tmux'], ReturnType<typeof placementOf>]>([
+    ['its own server', { sessionName: 'work', isolated: true, tmpDir: '/srv/tmux' }, { sessionName: 'work', isolated: true, tmpDir: '/srv/tmux' }],
+    ["the user's server", { sessionName: 'work', isolated: false }, { sessionName: 'work', isolated: false, tmpDir: null }],
+    ["the user's current session", { sessionName: '', isolated: false, tmpDir: '   ' }, { sessionName: '', isolated: false, tmpDir: null }],
+  ])('keeps the tmux place a start names (%s)', (_place, tmux, expected) => {
+    expect(placementOf({ mode: 'tmux', tmux })).toEqual(expected);
   });
 
-  it('selects separate macOS socket roots under /tmp/piggercode-tmux-<uid>-* after an executable path changes', () => {
-    const resolve = (version: string, tmpDir?: string) => resolveTerminalRequestFromSpawnOptions({
+  it('gives each installed version on macOS a socket folder of its own', () => {
+    const resolve = (version: string, tmpDir?: string) => resolveTmuxPlacement({
       happyHomeDir: '/Users/user/.piggercode',
       terminal: { mode: 'tmux', tmux: { ...(tmpDir ? { tmpDir } : {}) } },
       tmuxSocketRuntime: { platform: 'darwin', execPath: `/versions/${version}/piggercode`, uid: 501 },
@@ -62,88 +36,7 @@ describe('resolveTerminalRequestFromSpawnOptions', () => {
 
     expect(original).not.toEqual(updated);
     expect(resolve('0.3.62')).toEqual(updated);
-    expect(updated).toMatchObject({
-      requested: 'tmux',
-      tmux: { tmpDir: expect.stringMatching(/^\/tmp\/piggercode-tmux-501-[0-9a-f]{24}$/u) },
-    });
-    expect(resolve('0.3.62', '/tmp/selected')).toMatchObject({ tmux: { tmpDir: '/tmp/selected' } });
-  });
-
-  it('falls back to legacy TMUX_* env vars when typed terminal config is absent', () => {
-    const resolved = resolveTerminalRequestFromSpawnOptions({
-      happyHomeDir: '/home/user/.happy',
-      environmentVariables: {
-        TMUX_SESSION_NAME: '',
-        TMUX_TMPDIR: '/tmp/custom',
-      },
-    });
-
-    expect(resolved).toEqual({
-      requested: 'tmux',
-      tmux: {
-        sessionName: '',
-        isolated: false,
-        tmpDir: '/tmp/custom',
-        source: 'legacy',
-      },
-    });
-  });
-
-  it('returns requested=plain when terminal mode is plain', () => {
-    const resolved = resolveTerminalRequestFromSpawnOptions({
-      happyHomeDir: '/home/user/.happy',
-      terminal: { mode: 'plain' },
-      environmentVariables: { TMUX_SESSION_NAME: 'should-be-ignored' },
-    });
-
-    expect(resolved).toEqual({ requested: 'plain' });
-  });
-
-  it('preserves explicit Herdr and Zellij requests instead of silently spawning plain', () => {
-    expect(resolveTerminalRequestFromSpawnOptions({
-      happyHomeDir: '/home/user/.happy',
-      terminal: { mode: 'herdr', herdr: { sessionName: 'work' } },
-    })).toEqual({ requested: 'herdr', herdr: { sessionName: 'work' } });
-
-    expect(resolveTerminalRequestFromSpawnOptions({
-      happyHomeDir: '/home/user/.happy',
-      terminal: { mode: 'zellij' },
-    })).toEqual({ requested: 'zellij' });
-  });
-
-  it('preserves explicit empty typed sessionName and null tmpDir when isolated=false', () => {
-    const resolved = resolveTerminalRequestFromSpawnOptions({
-      happyHomeDir: '/home/user/.happy',
-      terminal: {
-        mode: 'tmux',
-        tmux: {
-          sessionName: '',
-          isolated: false,
-          tmpDir: '   ',
-        },
-      },
-      environmentVariables: {},
-    });
-
-    expect(resolved).toEqual({
-      requested: 'tmux',
-      tmux: {
-        sessionName: '',
-        isolated: false,
-        tmpDir: null,
-        source: 'typed',
-      },
-    });
-  });
-
-  it('ignores legacy TMUX_TMPDIR when TMUX_SESSION_NAME is absent', () => {
-    const resolved = resolveTerminalRequestFromSpawnOptions({
-      happyHomeDir: '/home/user/.happy',
-      environmentVariables: {
-        TMUX_TMPDIR: '/tmp/legacy',
-      },
-    });
-
-    expect(resolved).toEqual({ requested: null });
+    expect(updated.tmpDir).toMatch(/^\/tmp\/piggercode-tmux-501-[0-9a-f]{24}$/u);
+    expect(resolve('0.3.62', '/tmp/selected').tmpDir).toBe('/tmp/selected');
   });
 });

@@ -5,14 +5,12 @@ import {
     SessionAttachMetadataIdentityPolicySchema,
     SessionAuditModeSchema,
     SessionAuthoringValueV1Schema,
-    SessionInitialGoalRequestV1Schema,
     SpawnSessionExecutionAuthorizationSchema,
     TerminalAccountAssignmentV1Schema,
     type AgyAccountAssignmentV1,
     type SessionAttachMetadataIdentityPolicy,
     type SessionAuditMode,
     type BackendTargetRefV1,
-    type SessionInitialGoalRequestV1,
     type SessionAuthoringValueV1,
     type TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
@@ -46,7 +44,6 @@ export type ResumeHappySessionRpcParams = {
     accountSettingsVersionHint?: number;
     initialTranscriptAfterSeq?: number;
     executionAuthorization?: import('@piggercode/protocol').SpawnSessionExecutionAuthorization;
-    initialGoal?: SessionInitialGoalRequestV1;
     /** Every session runs as its CLI in a terminal: no chat backend goes with it. */
     nativeTerminal: true;
 };
@@ -77,7 +74,6 @@ const ResumeHappySessionRpcParamsSchema = z.object({
     accountSettingsVersionHint: z.number().int().min(0).optional(),
     initialTranscriptAfterSeq: z.number().int().min(0).optional(),
     executionAuthorization: SpawnSessionExecutionAuthorizationSchema.optional(),
-    initialGoal: SessionInitialGoalRequestV1Schema.optional(),
     nativeTerminal: z.literal(true),
 });
 

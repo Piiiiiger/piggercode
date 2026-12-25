@@ -15,7 +15,7 @@ So these tests intentionally run **real components** (server-light, DB, sockets,
 - real Socket.IO update routing + reconnection behavior
 - real message idempotency semantics (ACKs + broadcast rules)
 - real permission approval lifecycle (RPC + agentState)
-- provider “contract drift” detection via tool-trace fixtures + baselines
+- what the installed agent CLIs really write and draw (opt-in probes, recorded screens)
 
 ## Shared testkit boundaries
 
@@ -27,7 +27,7 @@ Canonical shared homes:
 - process cleanup / heartbeat / launcher helpers: `src/testkit/process/*`
 - timing / wait / poll helpers: `src/testkit/timing/*`
 - shared socket event capture: `src/testkit/socketEventCollector.ts` and `src/testkit/socketClient.ts`
-- provider harness orchestration: `src/testkit/providers/**`
+- agent stand-ins and probes: `src/testkit/{fakeClaude,fakeCodexAppServer}.ts`, `src/testkit/providers/**`
 
 Out of scope for this package:
 - UI-local render/store/router helpers
@@ -43,7 +43,7 @@ Out of scope for this package:
 - UI E2E (Playwright, web UI): `yarn workspace @piggercode/tests test:ui:e2e`
 - WSREPL Lima matrix (macOS/Linux host opt-in): `yarn workspace @piggercode/tests test:ui:e2e:wsrepl:lima -- happier-wsrepl-qa`
 - Stress (seeded chaos): `yarn workspace @piggercode/tests test:stress`
-- Providers (real provider CLIs, opt-in): `yarn workspace @piggercode/tests test:providers`
+- Kit tests, recorded agent screens, and opt-in probes of the installed Claude CLI: `yarn workspace @piggercode/tests test:providers`
 - Typecheck: `yarn workspace @piggercode/tests typecheck`
 
 Root aliases may exist (e.g. `yarn test:e2e`), but the workspace commands above are the source of truth.
@@ -57,7 +57,6 @@ Root aliases may exist (e.g. `yarn test:e2e`), but the workspace commands above 
 - Tempdir/path-bin bridge wrappers: `src/testkit/fs/withTempDir.ts`, `src/testkit/fs/withTempPathBin.ts`
 - Process cleanup / heartbeat / launcher convergence: `src/testkit/process/*`, `scripts/run-vitest-with-heartbeat.mjs`, `scripts/run-playwright-with-heartbeat.mjs`
 - Shared socket event capture: `src/testkit/socketEventCollector.ts`
-- Shared provider harness entrypoints: `src/testkit/providers/harness/index.ts`, `src/testkit/providers/scenarios/scenarioCatalog.ts`
 
 FS canonical surface note:
 - Prefer the handle-based APIs from `tempDir.ts` and `tempPathBin.ts` for new shared callsites.
@@ -67,26 +66,12 @@ Socket assertion surface:
 - `SocketCollector#getEvents()` and `attachSocketEventCollector(...)` both produce the same `CapturedEvent[]` contract (`connect`, `disconnect`, `connect_error`, `update`, `ephemeral`).
 - Server-local fake sockets should align to that event shape instead of introducing a parallel assertion format.
 
-## Providers convenience commands
-
-The provider suite is opt-in, but you can run common presets via yarn scripts:
-
-- `yarn workspace @piggercode/tests providers:claude:smoke`
-- `yarn workspace @piggercode/tests providers:codex:smoke`
-- `yarn workspace @piggercode/tests providers:all:smoke`
-- `yarn workspace @piggercode/tests providers:all:extended`
-
-Baseline updates are explicit:
-
-- `yarn workspace @piggercode/tests providers:claude:smoke:update-baselines`
-- `yarn workspace @piggercode/tests providers:codex:smoke:update-baselines`
-
 ## Suites
 
 - `suites/core-e2e/*`: release-gate candidates (fast + slow split)
 - `suites/ui-e2e/*`: Playwright-driven browser E2E against Expo web (covers critical UI flows like auth + terminal connect)
 - `suites/stress/*`: nightly/on-demand (repeat + chaos + flake classification)
-- `suites/providers/*`: opt-in “real provider contract” tests (slow, may consume provider credits)
+- `suites/providers/*`: tests of this kit, recorded agent screens, and opt-in probes of the installed Claude CLI (slow, use the account's quota)
 
 Core E2E split convention:
 - `*.slow.e2e.test.ts` -> slow lane (`test:core:slow`)
@@ -159,11 +144,6 @@ Messages (socket + HTTP) contract/idempotency:
 Permissions lifecycle:
 - `suites/core-e2e/permissions.lifecycle.encrypted.test.ts`: encrypted agentState permission requests are published; UI approves via encrypted RPC; offline device reconnect sees `completedRequests` converge correctly.
 
-Provider drift detection (unit-level, no server):
-- `suites/core-e2e/providers.toolSchemas.test.ts`: validates provider fixture payloads (canonical tool schemas + raw Claude envelopes).
-- `suites/core-e2e/providers.baselines.test.ts`: baseline semantics (missing keys, strict keys, shape drift, `_raw` masking).
-- `suites/core-e2e/providers.traceSatisfaction.test.ts`: correlation logic used while waiting for provider traces (tool-result ↔ tool-call mapping, caps).
-
 ## Stress suite: what it tests
 
 These are intentionally slower and are meant for nightly/on-demand runs.
@@ -176,159 +156,22 @@ Recommended knobs:
 - `PIGGERCODE_E2E_SEED=...` (deterministic repro)
 - `PIGGERCODE_E2E_FLAKE_RETRY=1` (retry once to classify flaky vs deterministic failure)
 
-## Providers suite (opt-in)
+## Providers suite
 
-### What the provider suite is testing
+`yarn workspace @piggercode/tests test:providers` runs three kinds of tests:
 
-Provider tests are **contract drift** detectors:
-- they run a real provider CLI through the Happier CLI
-- they drive the agent by sending real session messages
-- they capture a **tool-trace JSONL** file from the running agent (`PIGGERCODE_STACK_TOOL_TRACE_FILE`)
-- they extract small “fixture” samples from that tool trace using the same code path used for curated allowlists
-- they validate:
-  1) invariants for the scenario (required tool calls / permission requests / side effects)
-  2) schema correctness for canonicalized tools (where applicable)
-  3) baseline drift (fixture keys + payload shape)
-
-The goal is to fail loudly when a provider changes its tool formats or our normalization changes in a breaking way.
-
-By default, `test:providers` is a fast no-op. Enable explicitly:
+- **Kit tests** (`spawnProcess.*`, `processTree`, `runDir.*`, `cliAuth.*`, `socketClient.*`, …): the shared test kit itself.
+- **Recorded screens** (`claude.unifiedTui.screenFixtures.test.ts`): screens captured from real Claude versions
+  (`src/testkit/providers/claude/screenFixtures/<version>/<host>/<screen>.txt`) go through the parser that
+  terminal sessions use, `apps/cli/src/backends/claude/unifiedTerminal/tuiControls/screenState.ts`. After an update of
+  Claude that changes a screen, capture it into the folder of that version and add its expected flags to the test.
+- **Probes of the real Claude CLI** (`*.realProbe.test.ts`): they start the `claude` installed on this machine directly,
+  without PiggerCode, and check what it writes for agent teams and subagents. They are skipped unless they are switched on,
+  and they use the quota of the signed-in account:
 
 ```bash
-PIGGERCODE_E2E_PROVIDERS=1 PIGGERCODE_E2E_PROVIDER_CODEX=1 yarn workspace @piggercode/tests test:providers
+PIGGERCODE_TEST_REAL_CLAUDE=1 PIGGERCODE_TEST_REAL_CLAUDE_FULL=1 yarn workspace @piggercode/tests test:providers claude.agentTeams.subagentJsonl.realProbe.test.ts
 ```
 
-### Provider matrix runner
-
-The entrypoint is `suites/providers/provider.matrix.test.ts`, backed by:
-
-- `src/testkit/providers/harness/index.ts`
-- `src/testkit/providers/scenarios/scenarioCatalog.ts`
-- `src/testkit/providers/scenarios/scenarios.acp.ts`
-- `src/testkit/providers/scenarios/scenarios.claude.ts`
-- `src/testkit/providers/scenarios/scenarios.codex.ts`
-
-Current Codex scope note:
-- `PIGGERCODE_E2E_PROVIDER_CODEX=1` exercises the Codex ACP provider lane only.
-- Codex app-server behavior is covered outside the provider lane in targeted CLI/backend tests (for example `apps/cli/src/capabilities/probes/agentModesProbe.codexAppServer.test.ts`, `apps/cli/src/capabilities/probes/agentModelsProbe.codexAppServer.test.ts`, and `apps/cli/src/backends/codex/runCodex.acpResumePreflight.integration.test.ts`).
-
-### Environment flags
-
-- `PIGGERCODE_E2E_PROVIDERS=1`: enable provider contract matrix
-- `PIGGERCODE_E2E_PROVIDER_CLAUDE=1`: enable Claude scenarios (requires a working Claude auth/config)
-- `PIGGERCODE_E2E_PROVIDER_CODEX=1`: enable Codex scenarios
-- `PIGGERCODE_E2E_PROVIDER_WAIT_MS=...`: scenario timeout (default: 240000)
-- `PIGGERCODE_E2E_PROVIDER_FLAKE_RETRY=1`: retry once and fail as `FLAKY` if it passes on retry
-- `PIGGERCODE_E2E_PROVIDER_UPDATE_BASELINES=1`: write/update baseline snapshots under `packages/tests/baselines/providers/*`
-- `PIGGERCODE_E2E_PROVIDER_STRICT_KEYS=1`: fail if scenarios observe unexpected fixture keys (default: allow extra keys for forward-compat)
-- `PIGGERCODE_E2E_PROVIDER_YOLO_DEFAULT=1|0`: default whether provider CLI is started with `--yolo` (default: `1`)
-- Scenario selection:
-  - `PIGGERCODE_E2E_PROVIDER_SCENARIOS=execute_trace_ok,execute_error_exit_2`
-  - `PIGGERCODE_E2E_PROVIDER_SCENARIO_TIER=smoke` (or `extended`)
-
-Scenario IDs are source-of-truth in provider registries:
-- `apps/cli/src/backends/claude/e2e/providerScenarios.json`
-- `apps/cli/src/backends/codex/e2e/providerScenarios.json`
-
-Quick example (current at time of writing):
-- Claude smoke: `bash_echo_trace_ok`
-
-### What the harness does (high level)
-
-- Starts a real local `server-light`
-- Creates auth via `/v1/auth`
-- Creates a session with legacy encryption and writes a session-attach file
-- Spawns `yarn workspace @piggercode/cli dev <provider> --existing-session <id> ...`
-- Sends encrypted prompts to `/v2/sessions/:id/messages`
-- Waits for tool trace (`PIGGERCODE_STACK_TOOL_TRACE_FILE`)
-- Extracts fixtures using `@piggercode/cli tool:trace:extract`
-- Asserts scenario invariants (fixture keys + optional workspace file checks)
-- Optionally compares extracted fixture keys + payload shapes against committed baselines
-
-### How the provider harness works (step-by-step)
-
-Implementation: `src/testkit/providers/harness/index.ts`
-
-1) Start server-light (selected DB provider + migrations + readiness)
-2) Create a real auth token via `/v1/auth`
-3) Create a session via `/v1/sessions` using **legacy encryption** (for now) and write a session attach file
-4) Spawn a real agent via the Happier CLI:
-   - `yarn workspace @piggercode/cli dev <provider> --existing-session <id> [--yolo]`
-5) Send the prompt via POST `/v2/sessions/:id/messages` (encrypted)
-6) If YOLO is off, auto-respond to permission requests via `${sessionId}:permission` RPC
-7) Wait for the tool trace file to contain the events required by the scenario (correlated by callId/tool_use_id)
-8) Extract fixtures from the tool trace using:
-   - `yarn workspace @piggercode/cli tool:trace:extract --out <fixtures.json> <trace.jsonl>`
-9) Validate:
-   - schema validation (canonical tools where available, plus raw Claude envelope checks)
-   - baseline drift (fixture keys + payload shape)
-   - scenario-specific verification (e.g. file exists / contains sentinel)
-
-### Schema validation vs baselines (both are important)
-
-Provider drift detection uses two layers:
-
-1) **Schema validation**
-   - Implemented in `src/testkit/providers/toolSchemas/validateToolSchemas.ts`
-   - Uses `@piggercode/protocol/tools/v2` for canonical tool schemas
-   - Only enforces `_happier` + per-tool schemas for protocols that actually emit canonical V2 tool envelopes today (`acp`, `codex`)
-   - Claude currently records raw `tool_use`/`tool_result` blocks; we validate a minimal raw envelope for those without requiring `_happier`.
-
-2) **Baselines**
-   - Stored under `packages/tests/baselines/providers/<provider>/<scenario>.json`
-   - A baseline contains:
-     - `fixtureKeys`: the expected fixture key set (e.g. `acp/codex/tool-call/Bash`)
-     - `shapesByKey`: stable JSON “shape” strings for payload drift detection
-   - Shapes are computed from extracted fixture example payloads (first sample per key).
-   - `_raw` subtrees are intentionally treated as opaque during baseline comparisons to avoid noise from provider-added raw fields.
-
-### What are “fixtures”?
-
-Fixtures are extracted from the tool trace JSONL into a small JSON file:
-- `v: 1`
-- `examples: Record<string, ToolTraceEventV1[]>`
-
-Keys look like:
-- `<protocol>/<provider>/<kind>/<toolName?>`
-  - `acp/codex/tool-call/Bash`
-  - `acp/codex/tool-result/Bash`
-  - `acp/codex/permission-request/Edit`
-  - `claude/claude/tool-call/Read`
-
-The extractor lives in the CLI codebase and is reused here so tests match real production behavior:
-- `apps/cli/src/agent/tools/trace/extractToolTraceFixtures.ts`
-
-### Updating baselines (when and how)
-
-Baselines should be updated when:
-- a provider CLI legitimately changes tool payload shapes/keys
-- we intentionally adjust the normalization pipeline (schema changes, canonical names, etc.)
-
-To update baselines:
-- run the scenario(s) with `PIGGERCODE_E2E_PROVIDER_UPDATE_BASELINES=1`
-  - easiest: `yarn workspace @piggercode/tests providers:codex:smoke:update-baselines`
-  - or: `PIGGERCODE_E2E_PROVIDER_UPDATE_BASELINES=1 PIGGERCODE_E2E_PROVIDERS=1 PIGGERCODE_E2E_PROVIDER_CODEX=1 yarn workspace @piggercode/tests test:providers`
-
-After updating:
-- review the baseline JSON diff (keys and shapes)
-- commit baseline updates alongside the corresponding code change
-
-Optional strictness:
-- set `PIGGERCODE_E2E_PROVIDER_STRICT_KEYS=1` to fail when **new** fixture keys appear (default allows extra keys for forward-compat).
-
-## Adding a new provider
-
-Providers are CLI-backend-owned. The test harness discovers providers by reading JSON specs from the CLI backend folders.
-
-1) In the CLI backend folder, add:
-   - `apps/cli/src/backends/<providerId>/e2e/providerSpec.json`
-   - `apps/cli/src/backends/<providerId>/e2e/providerScenarios.json`
-2) In the tests package, add a scenario module:
-   - `packages/tests/src/testkit/providers/scenarios.<providerId>.ts`
-   - Register IDs in `src/testkit/providers/scenarios/scenarioCatalog.ts` so each id maps to a scenario factory.
-3) Keep scenarios small and explicit (single tool call, deterministic commands/paths).
-
-Practical tips:
-- start with `tier: smoke` scenarios only (fastest feedback)
-- include `maxTraceEvents` caps in scenarios that require “exactly one tool call”
-- keep prompts extremely explicit to reduce LLM/tool choice variance
+A session is the agent's own CLI in a terminal. How the CLI starts it, and what it passes on, is tested next to the code in
+`apps/cli/src/terminal/nativeTerminal` and `apps/cli/src/cli/sessionStart`.

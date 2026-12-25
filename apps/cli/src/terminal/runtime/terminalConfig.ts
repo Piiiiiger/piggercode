@@ -30,20 +30,11 @@ export type TerminalSpawnOptions = {
   herdr?: { sessionName?: string };
 };
 
-export type ResolvedTerminalRequest =
-  | { requested: 'plain' }
-  | { requested: 'zellij' }
-  | { requested: 'herdr'; herdr: { sessionName: string } }
-  | {
-    requested: 'tmux';
-    tmux: {
-      sessionName: string;
-      isolated: boolean;
-      tmpDir: string | null;
-      source: 'typed' | 'legacy';
-    };
-  }
-  | { requested: null };
+export type TmuxPlacement = Readonly<{
+  sessionName: string;
+  isolated: boolean;
+  tmpDir: string | null;
+}>;
 
 function normalizeOptionalPath(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
@@ -51,58 +42,24 @@ function normalizeOptionalPath(value: string | null | undefined): string | null 
   return trimmed.length > 0 ? trimmed : null;
 }
 
-export function resolveTerminalRequestFromSpawnOptions(params: {
+/**
+ * Where the window of a session opens. Every session lives in tmux: on PiggerCode's own tmux server, unless the start
+ * names another tmux place. A request that names no tmux place (or one of the hosts older clients could ask for) gets
+ * the default one.
+ */
+export function resolveTmuxPlacement(params: {
   happyHomeDir: string;
   terminal?: TerminalSpawnOptions;
-  environmentVariables?: Record<string, string>;
   tmuxSocketRuntime?: TmuxSocketRuntime;
-}): ResolvedTerminalRequest {
-  const terminal = params.terminal;
-  if (terminal?.mode === 'plain') {
-    return { requested: 'plain' };
-  }
-
-  if (terminal?.mode === 'zellij') {
-    return { requested: 'zellij' };
-  }
-
-  if (terminal?.mode === 'herdr') {
-    return { requested: 'herdr', herdr: { sessionName: terminal.herdr?.sessionName?.trim() || 'default' } };
-  }
-
-  if (terminal?.mode === 'tmux') {
-    const sessionName = terminal.tmux?.sessionName ?? 'happy';
-    const isolated = terminal.tmux?.isolated ?? true;
-    const tmpDirOverride = normalizeOptionalPath(terminal.tmux?.tmpDir ?? null);
-    const tmpDir = isolated
-      ? (tmpDirOverride ?? resolveMacOSTmuxSocketRoot(params.happyHomeDir, params.tmuxSocketRuntime) ?? pathPosix.join(params.happyHomeDir, 'tmux'))
-      : tmpDirOverride;
-
-    return {
-      requested: 'tmux',
-      tmux: {
-        sessionName,
-        isolated,
-        tmpDir,
-        source: 'typed',
-      },
-    };
-  }
-
-  const env = params.environmentVariables ?? {};
-  if (Object.prototype.hasOwnProperty.call(env, 'TMUX_SESSION_NAME')) {
-    const sessionName = env.TMUX_SESSION_NAME;
-    const tmpDir = normalizeOptionalPath(env.TMUX_TMPDIR ?? null);
-    return {
-      requested: 'tmux',
-      tmux: {
-        sessionName,
-        isolated: false,
-        tmpDir,
-        source: 'legacy',
-      },
-    };
-  }
-
-  return { requested: null };
+}): TmuxPlacement {
+  const requested = params.terminal?.mode === 'tmux' ? params.terminal.tmux : undefined;
+  const isolated = requested?.isolated ?? true;
+  const tmpDir = normalizeOptionalPath(requested?.tmpDir);
+  return {
+    sessionName: requested?.sessionName ?? 'happy',
+    isolated,
+    tmpDir: tmpDir ?? (isolated
+      ? resolveMacOSTmuxSocketRoot(params.happyHomeDir, params.tmuxSocketRuntime) ?? pathPosix.join(params.happyHomeDir, 'tmux')
+      : null),
+  };
 }

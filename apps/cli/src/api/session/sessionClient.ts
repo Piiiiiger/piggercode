@@ -625,7 +625,8 @@ export class ApiSessionClient extends EventEmitter {
     private queuedDisconnectedSessionMessages = new Map<string, { message: string | { t: 'plain'; v: unknown }; localId: string; sidechainId: string | null; messageRole?: SessionMessageRole; sessionEventType?: 'ready'; retryToken?: SessionMessageCommitRetryToken }>();
     private readonly sessionEncryptionMode: 'e2ee' | 'plain';
     private disconnectedSendLogged = false;
-    private latestSessionPresence: SessionPresenceSnapshot = { thinking: false, mode: 'remote' };
+    /** What the runner said last; null until it has said that the session runs. */
+    private latestSessionPresence: SessionPresenceSnapshot | null = null;
     private reconnectPresenceReassertTimer: ReturnType<typeof setTimeout> | null = null;
     // LocalId registries are intentionally phase-specific:
     // pendingMaterializedLocalIds: optimistic UI rows awaiting materialization.
@@ -5337,6 +5338,7 @@ export class ApiSessionClient extends EventEmitter {
     }
 
     private replayLatestSessionPresenceAfterReconnect(): boolean {
+        if (!this.latestSessionPresence) return false;
         return this.emitSessionAlive(this.createSessionAlivePayload(this.latestSessionPresence), {
             volatileWhenIdle: false,
         });

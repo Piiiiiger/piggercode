@@ -8,9 +8,6 @@ import {
   createProtectedLocalStateFileExclusive,
   ensureProtectedLocalStateDirectory,
   readProtectedLocalStateFile,
-  consumeProtectedLocalStateFile,
-  removeProtectedLocalStateFile,
-  writeProtectedLocalStateFileAtomic,
   type WindowsProtectedLocalStateCommandRunner,
 } from './protectedLocalState';
 
@@ -59,40 +56,6 @@ describe.runIf(process.platform !== 'win32')('protected local state on POSIX', (
     })).rejects.toThrow(/owner/i);
   });
 
-  it('atomically replaces durable state without leaving a permissive destination or temporary file', async () => {
-    const root = await createRoot();
-    const path = join(root, 'authority', 'state.json');
-
-    await writeProtectedLocalStateFileAtomic(path, 'one');
-    await writeProtectedLocalStateFileAtomic(path, 'two');
-
-    expect(await readFile(path, 'utf8')).toBe('two');
-    expect((await lstat(path)).mode & 0o777).toBe(0o600);
-    await expect((await import('node:fs/promises')).readdir(join(root, 'authority'))).resolves.toEqual(['state.json']);
-  });
-
-  it('validates an existing file before atomic replacement or removal', async () => {
-    const root = await createRoot();
-    const directory = join(root, 'authority');
-    const target = join(directory, 'target');
-    const link = join(directory, 'state.json');
-    await ensureProtectedLocalStateDirectory(directory);
-    await writeFile(target, 'secret', { mode: 0o600 });
-    await symlink(target, link);
-
-    await expect(writeProtectedLocalStateFileAtomic(link, 'replacement')).rejects.toThrow(/symbolic link|no-follow/i);
-    await expect(removeProtectedLocalStateFile(link)).rejects.toThrow(/symbolic link|no-follow/i);
-    expect(await readFile(target, 'utf8')).toBe('secret');
-  });
-
-  it('consumes a protected one-time file and removes its directory entry durably', async () => {
-    const root = await createRoot();
-    const path = join(root, 'authority', 'launch.json');
-    await createProtectedLocalStateFileExclusive(path, 'one-time-secret');
-
-    await expect(consumeProtectedLocalStateFile(path)).resolves.toBe('one-time-secret');
-    await expect(readFile(path, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
-  });
 });
 
 describe('protected local state Windows ACL boundary', () => {

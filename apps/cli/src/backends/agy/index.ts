@@ -14,6 +14,8 @@ export const agent = {
   getCliDetect: async () => (await import('@/backends/agy/cli/detect')).cliDetect,
   getCliAuthSpec: async () => (await import('@/backends/agy/cli/auth/agyCliAuthSpec')).agyCliAuthSpec,
   getDaemonSpawnHooks: async () => agyDaemonSpawnHooks,
+  getTerminalLaunchOptionCheck: async () =>
+    (await import('@/backends/agy/nativeTerminal/agyTerminalLaunchOptions')).checkAgyTerminalLaunchOptions,
   getPreflightSessionControlsProbeAdapter: async () =>
     (await import('@/backends/agy/preflight/agyPreflightSessionControlsProbeAdapter')).agyPreflightSessionControlsProbeAdapter,
   vendorResumeSupport: AGENTS_CORE.agy.resume.vendorResume,

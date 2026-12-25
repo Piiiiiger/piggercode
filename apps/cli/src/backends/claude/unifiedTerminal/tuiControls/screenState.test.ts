@@ -2,13 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  isClaudeScreenReadyForInput,
-  isSafeWindowForModeCycle,
-  isSafeWindowForSlashControl,
-  parseClaudeScreenState,
-  resolveClaudeScreenInFlightSteerVeto,
-} from './screenState';
+import { parseClaudeScreenState } from './screenState';
 
 const CLAUDE_2_1_228_USAGE_LIMIT_DIALOG = [
   "You've hit your session limit · resets 2:40am (Europe/Zurich)",
@@ -150,15 +144,9 @@ describe('parseClaudeScreenState — usage-limit chooser', () => {
     expect(active.usageLimitWaitVisible).toBe(true);
     expect(active.usageLimitDialogVisible).toBe(false);
     expect(active.generating).toBe(false);
-    expect(isSafeWindowForSlashControl(active)).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(active)).toBe('usage_limit_wait');
-
     const empty = parseClaudeScreenState(['────────────────────', '❯ ', '────────────────────', ...footer].join('\n'));
     expect(empty.usageLimitWaitVisible).toBe(true);
     expect(empty.inputBoxInteractive).toBe(true);
-    expect(isClaudeScreenReadyForInput(empty)).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(empty)).toBeNull();
-
     const historical = parseClaudeScreenState([...footer, ...composer].join('\n'));
     expect(historical.usageLimitWaitVisible).toBe(false);
     expect(historical.inputBoxInteractive).toBe(true);
@@ -183,9 +171,6 @@ describe('parseClaudeScreenState — usage-limit chooser', () => {
     expect(state.selectionListVisible).toBe(true);
     expect(state.composerContent).toBeNull();
     expect(state.userDraftPresent).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('selection_list');
   });
 
   it('recognizes the current chooser without pinning its paid alternatives', () => {
@@ -193,8 +178,6 @@ describe('parseClaudeScreenState — usage-limit chooser', () => {
 
     expect(state.usageLimitDialogVisible).toBe(true);
     expect(state.unrecognizedConfirmationDialogVisible).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('usage_limit_dialog');
-
     const changedAlternatives = parseClaudeScreenState(
       CLAUDE_2_1_228_USAGE_LIMIT_DIALOG
         .replace('Switch to usage credits', 'Use another billing source')
@@ -238,7 +221,6 @@ describe('parseClaudeScreenState — usage-limit chooser', () => {
     expect(state.visibleNumberedDialog?.options).toEqual([
       { choice: '1', label: 'Stop and wait for limit to reset' },
     ]);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('usage_limit_dialog');
   });
 });
 
@@ -300,7 +282,6 @@ describe('parseClaudeScreenState — generation and queued banners', () => {
     ].join('\n');
     const state = parseClaudeScreenState(liveCapture);
     expect(state.generating).toBe(true);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
   });
 
   it('does not mistake a completion line (no parens) for generation', () => {
@@ -463,9 +444,6 @@ describe('parseClaudeScreenState — empty-composer placeholder hint (2.1.174 fr
     });
     expect(state.composerContent).toBe('');
     expect(state.userDraftPresent).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(true);
-    expect(isSafeWindowForSlashControl(state)).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBeNull();
   });
 
   it('treats a segmented dim placeholder as an EMPTY composer even when spaces reset styling', () => {
@@ -476,7 +454,6 @@ describe('parseClaudeScreenState — empty-composer placeholder hint (2.1.174 fr
     const state = parseClaudeScreenState(segmentedDim, { cursor: { x: 2, y: 6 } });
     expect(state.composerContent).toBe('');
     expect(state.userDraftPresent).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBeNull();
   });
 
   it('still treats REAL typed text starting with Try but not quote-wrapped as a draft', () => {
@@ -524,13 +501,6 @@ describe('parseClaudeScreenState — dim contextual suggestion placeholder (2.1.
     const state = parseClaudeScreenState(CLAUDE_2_1_174_DIM_SUGGESTION_ANSI);
     expect(state.composerContent).toBe('');
     expect(state.userDraftPresent).toBe(false);
-  });
-
-  it('keeps the dim-suggestion screen ready for input and safe for controls/steering', () => {
-    const state = parseClaudeScreenState(CLAUDE_2_1_174_DIM_SUGGESTION_ANSI);
-    expect(isClaudeScreenReadyForInput(state)).toBe(true);
-    expect(isSafeWindowForSlashControl(state)).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBeNull();
   });
 
   it('keeps NON-dim composer text a draft even when other lines carry styling', () => {
@@ -581,8 +551,6 @@ describe('parseClaudeScreenState — cursor-highlighted contextual suggestion (2
 
     expect(state.composerContent).toBe('');
     expect(state.userDraftPresent).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBeNull();
   });
 
   it('keeps the same visible text as a real draft when it is normal intensity and the cursor is after it', () => {
@@ -594,7 +562,6 @@ describe('parseClaudeScreenState — cursor-highlighted contextual suggestion (2
 
     expect(state.composerContent).toBe('commit this');
     expect(state.userDraftPresent).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('user_draft');
   });
 
   it('does not treat inverse cursor position alone as placeholder evidence when the remaining text is normal', () => {
@@ -635,8 +602,6 @@ describe('parseClaudeScreenState — plain contextual suggestion with cursor pro
     });
     expect(state.composerContent).toBe('');
     expect(state.userDraftPresent).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBeNull();
   });
 
   it('keeps long plain composer content as a draft even when the cursor is at the text start', () => {
@@ -719,9 +684,6 @@ describe('parseClaudeScreenState — effort change confirmation dialog (incident
     expect(state.effortChangeDialogVisible).toBe(true);
     expect(state.effortChangeDialogTarget).toBe('high');
     expect(state.inputBoxInteractive).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(isSafeWindowForModeCycle(state)).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
   });
 
   it('does not treat the dialog screen as verified via stale scrollback confirmations', () => {
@@ -735,7 +697,6 @@ describe('parseClaudeScreenState — effort change confirmation dialog (incident
     const state = parseClaudeScreenState(CLAUDE_2_1_173.effortKept);
     expect(state.effortChangeDialogVisible).toBe(false);
     expect(state.inputBoxInteractive).toBe(true);
-    expect(isSafeWindowForSlashControl(state)).toBe(true);
   });
 
   it('reports the latest effort confirmation as kept when the dialog was declined', () => {
@@ -762,12 +723,6 @@ describe('parseClaudeScreenState — effort change confirmation dialog (incident
     ].join('\n'));
     expect(state.userDraftPresent).toBe(false);
     expect(state.inputBoxInteractive).toBe(true);
-    expect(isSafeWindowForSlashControl(state)).toBe(true);
-  });
-
-  it('vetoes in-flight steering while the effort dialog is visible (typed text would answer it)', () => {
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_173.effortChangeDialog)))
-      .toBe('effort_change_dialog');
   });
 });
 
@@ -812,8 +767,6 @@ describe('parseClaudeScreenState — effort default nudge (Claude Code 2.1.274, 
     expect(state.composerContent).toBeNull();
     expect(state.userDraftPresent).toBe(false);
     expect(state.inputBoxInteractive).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('effort_change_dialog');
   });
 
   it('captures a footer-less unindexed chooser with unknown wording as a generic dialog', () => {
@@ -836,7 +789,6 @@ describe('parseClaudeScreenState — effort default nudge (Claude Code 2.1.274, 
       ],
     });
     expect(state.userDraftPresent).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
   });
 
   it('still reads a rule-boxed multi-line draft as the composer, not a chooser', () => {
@@ -870,7 +822,6 @@ describe('parseClaudeScreenState — effort default nudge (Claude Code 2.1.274, 
     expect(state.visibleDialogSelection).toBeNull();
     expect(state.unrecognizedConfirmationDialogVisible).toBe(false);
     expect(state.composerContent).toBe('');
-    expect(isClaudeScreenReadyForInput(state)).toBe(true);
   });
 });
 
@@ -885,10 +836,6 @@ describe('parseClaudeScreenState — heavy-session resume choice dialog', () => 
   it('keeps the resume-choice interstitial blocking until it is answered', () => {
     const state = parseClaudeScreenState(CLAUDE_HEAVY_SESSION_RESUME_DIALOG);
     expect(state.inputBoxInteractive).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(isSafeWindowForModeCycle(state)).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('resume_choice_dialog');
   });
 
   it('recognizes the same resume dialog when the terminal renders an ASCII focus marker', () => {
@@ -920,9 +867,6 @@ describe('parseClaudeScreenState — safeguard pause chooser (Claude Code 2.1.20
       { choice: 'edit_prompt_and_retry', label: 'Edit prompt and retry with Fable 5', modelLabel: 'Fable 5' },
     ]);
     expect(state.unrecognizedConfirmationDialogVisible).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('safeguard_pause_dialog');
   });
 
   it('keeps unrelated numbered dialogs on the generic fail-closed path', () => {
@@ -935,7 +879,6 @@ describe('parseClaudeScreenState — safeguard pause chooser (Claude Code 2.1.20
 
     expect(state.safeguardPauseDialogVisible).toBe(false);
     expect(state.unrecognizedConfirmationDialogVisible).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('unrecognized_confirmation_dialog');
   });
 });
 
@@ -986,7 +929,6 @@ describe('parseClaudeScreenState — real 2.1.170 composer glyph', () => {
   it('treats the real `❯` composer as an interactive input box', () => {
     const state = parseClaudeScreenState(realIdle);
     expect(state.inputBoxInteractive).toBe(true);
-    expect(isSafeWindowForSlashControl(state)).toBe(true);
   });
 
   it('recognizes the real permissions editor heading (Permissions / Recently denied / Allow / Ask / Deny)', () => {
@@ -996,94 +938,13 @@ describe('parseClaudeScreenState — real 2.1.170 composer glyph', () => {
 });
 
 describe('safe-window predicates', () => {
-  it('treats an idle interactive composer as a safe window for slash controls and mode cycling', () => {
-    const state = parseClaudeScreenState(CLAUDE_2_1_170.idleDefault);
-    expect(isSafeWindowForSlashControl(state)).toBe(true);
-    expect(isSafeWindowForModeCycle(state)).toBe(true);
-  });
-
-  it('vetoes slash controls and mode cycling during generation', () => {
-    const state = parseClaudeScreenState(CLAUDE_2_1_170.generating);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(isSafeWindowForModeCycle(state)).toBe(false);
-  });
-
-  it('vetoes controls while a user draft, slash picker, or dialog is visible', () => {
-    expect(isSafeWindowForSlashControl(parseClaudeScreenState(CLAUDE_2_1_170.userDraft))).toBe(false);
-    expect(isSafeWindowForSlashControl(parseClaudeScreenState(CLAUDE_2_1_170.slashPicker))).toBe(false);
-    expect(isSafeWindowForSlashControl(parseClaudeScreenState(CLAUDE_2_1_170.permissionPrompt))).toBe(false);
-    expect(isSafeWindowForModeCycle(parseClaudeScreenState(CLAUDE_2_1_170.switchModelDialog))).toBe(false);
-  });
-
   it('vetoes controls on an unknown/non-interactive screen', () => {
     const state = parseClaudeScreenState('some heavy resume transcript with no composer');
     expect(state.inputBoxInteractive).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(isSafeWindowForModeCycle(state)).toBe(false);
-  });
-});
-
-describe('in-flight steer veto (D19)', () => {
-  it('treats an actively-generating screen with a clean composer as safe to steer', () => {
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.generating))).toBeNull();
-    // A queued-message banner means Claude is already queueing typed input; steering more is native behavior.
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.queuedMessageWhileGenerating))).toBeNull();
-  });
-
-  it('vetoes dialogs, editors, pickers, and drafts', () => {
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.permissionPrompt))).toBe('permission_prompt');
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.trustFolderPrompt))).toBe('trust_prompt');
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.switchModelDialog))).toBe('switch_model_dialog');
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.permissionsEditor))).toBe('permission_editor');
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.slashPicker))).toBe('slash_picker');
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.userDraft))).toBe('user_draft');
-  });
-
-  it('vetoes a mid-generation user draft in the composer', () => {
-    const generatingWithDraft = [
-      '● Counting to thirty…',
-      '✶ Forging… (12s · esc to interrupt)',
-      '╭───────────────────────────────────────────────╮',
-      '│ > half-typed user thought                       │',
-      '╰───────────────────────────────────────────────╯',
-    ].join('\n');
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(generatingWithDraft))).toBe('user_draft');
-  });
-
-  // D19b: steering is "deliver unless hard-blocked", not "only while generating". An idle
-  // interactive composer is SAFE — typing there submits as the next message, exactly like a user
-  // typing in the attached TUI. Real-world case: an orchestrator session whose turn is running but
-  // whose TUI sits idle while background agents work.
-  it('treats an idle interactive composer as safe to steer (D19b)', () => {
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.idleDefault))).toBeNull();
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(CLAUDE_2_1_170.idleAuto))).toBeNull();
-  });
-
-  it('vetoes unknown and transcript-only screens with no interactive composer (fail closed)', () => {
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(
-      'Resuming session abc123 from on-disk history…\n(rendered 3,128 lines of prior transcript; input not yet ready)',
-    ))).toBe('no_interactive_composer');
   });
 });
 
 describe('startup readiness predicate (D15 shared-parser unification)', () => {
-  it('treats a boxed idle composer and mode-marked composer as ready for input', () => {
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(CLAUDE_2_1_170.idleDefault))).toBe(true);
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(CLAUDE_2_1_170.idleAcceptEdits))).toBe(true);
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(CLAUDE_2_1_170.idleAuto))).toBe(true);
-  });
-
-  it('does not declare readiness during generation, dialogs, drafts, slash pickers, or heavy resume', () => {
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(CLAUDE_2_1_170.generating))).toBe(false);
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(CLAUDE_2_1_170.switchModelDialog))).toBe(false);
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(CLAUDE_2_1_170.permissionPrompt))).toBe(false);
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(CLAUDE_2_1_170.userDraft))).toBe(false);
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(CLAUDE_2_1_170.slashPicker))).toBe(false);
-    expect(isClaudeScreenReadyForInput(parseClaudeScreenState(
-      'Resuming session abc123 from on-disk history…\n(rendered 3,128 lines of prior transcript; input not yet ready)',
-    ))).toBe(false);
-  });
-
   it('does not infer readiness from a mode footer while the composer is absent', () => {
     const state = parseClaudeScreenState([
       'Applied runtime control; transcript is redrawing',
@@ -1092,10 +953,6 @@ describe('startup readiness predicate (D15 shared-parser unification)', () => {
 
     expect(state.userDraftPresent).toBe(false);
     expect(state.inputBoxInteractive).toBe(true);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(isSafeWindowForModeCycle(state)).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('no_interactive_composer');
   });
 });
 
@@ -1124,9 +981,6 @@ describe('parseClaudeScreenState — unrecognized confirmation dialogs (P-B fail
     ]);
     expect(state.unrecognizedConfirmationDialog?.signature).toContain('Yes, reset it');
     expect(state.inputBoxInteractive).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(isSafeWindowForModeCycle(state)).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
   });
 
   it('detects an ASCII-focused numbered dialog without treating it as a composer', () => {
@@ -1145,7 +999,6 @@ describe('parseClaudeScreenState — unrecognized confirmation dialogs (P-B fail
       { choice: '2', label: 'Yes, I accept' },
     ]);
     expect(state.userDraftPresent).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
   });
 
   it('captures an unindexed confirmation as a generic dialog that can self-adapt to new Claude prompts', () => {
@@ -1169,7 +1022,6 @@ describe('parseClaudeScreenState — unrecognized confirmation dialogs (P-B fail
       ],
     });
     expect(state.userDraftPresent).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
   });
 
   it('does not let the cursor on an unindexed confirmation masquerade as the composer', () => {
@@ -1190,14 +1042,12 @@ describe('parseClaudeScreenState — unrecognized confirmation dialogs (P-B fail
       { choice: 'option_2', label: 'Yes, I accept' },
     ]);
     expect(state.composerCursorRelation).toBeNull();
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
   });
 
   it('blocks the safe window even when a footer mode marker is visible (marker must not imply a composer)', () => {
     const state = parseClaudeScreenState([unrecognizedDialog, '', '  ⏵⏵ accept edits on'].join('\n'));
     expect(state.unrecognizedConfirmationDialogVisible).toBe(true);
     expect(state.inputBoxInteractive).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
   });
 
   it('does not flag RECOGNIZED dialogs (switch model / effort change) as unrecognized', () => {
@@ -1235,20 +1085,12 @@ describe('parseClaudeScreenState — unrecognized confirmation dialogs (P-B fail
     expect(cursorOwned.composerContent).toBe('');
     expect(cursorOwned.composerCursorRelation).toBe('at_content_start');
     expect(cursorOwned.unrecognizedConfirmationDialogVisible).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(cursorOwned)).toBeNull();
-
     const cursorElsewhere = parseClaudeScreenState(screen, { cursor: { x: 2, y: 1 } });
     expect(cursorElsewhere.composerCursorRelation).toBeNull();
     expect(cursorElsewhere.unrecognizedConfirmationDialogVisible).toBe(true);
 
     const cursorUnavailable = parseClaudeScreenState(screen);
     expect(cursorUnavailable.unrecognizedConfirmationDialogVisible).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(cursorUnavailable)).toBe('unrecognized_confirmation_dialog');
-  });
-
-  it('vetoes in-flight steering on an unrecognized confirmation dialog (typed text would answer it)', () => {
-    expect(resolveClaudeScreenInFlightSteerVeto(parseClaudeScreenState(unrecognizedDialog)))
-      .toBe('unrecognized_confirmation_dialog');
   });
 
   it.each([
@@ -1283,7 +1125,6 @@ describe('composer content exposure (incident cmq7pyqkj, U1)', () => {
       '╰───────────────────────────────────────╯',
     ].join('\n'));
     expect(state.slashPickerOpen).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('slash_picker');
   });
 
   it('reads the BOTTOM composer line, not an executed-prompt echo above it', () => {
@@ -1411,7 +1252,6 @@ describe('parseClaudeScreenState — agents selection panel (live 11:36 incident
   it('reports the selection list and blocks steering with a non-draft reason', () => {
     const state = parseClaudeScreenState(AGENTS_PANEL);
     expect(state.selectionListVisible).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('selection_list');
   });
 
   it('recognizes an ASCII-focused selector row as the same terminal-owned selection list', () => {
@@ -1422,13 +1262,6 @@ describe('parseClaudeScreenState — agents selection panel (live 11:36 incident
       .join('\n'));
     expect(state.selectionListVisible).toBe(true);
     expect(state.composerContent).toBeNull();
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('selection_list');
-  });
-
-  it('keeps controls/typing blocked while the selector is on screen', () => {
-    const state = parseClaudeScreenState(AGENTS_PANEL);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
   });
 
   // Live capture 2026-06-12 14:0x (incident cmq9x64qc, runner pid 17342, zellij dump-screen):
@@ -1456,7 +1289,6 @@ describe('parseClaudeScreenState — agents selection panel (live 11:36 incident
     expect(state.selectionListVisible).toBe(false);
     expect(state.composerContent).toBe('');
     expect(state.userDraftPresent).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBeNull();
   });
 
   it('still blocks on the footer hint when NO interactive composer is on screen (fail closed)', () => {
@@ -1465,7 +1297,6 @@ describe('parseClaudeScreenState — agents selection panel (live 11:36 incident
       '  ◯ general-purpose  QA lane resume          51m 0s · ↓ 154.0k tokens',
     ].join('\n'));
     expect(state.selectionListVisible).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('selection_list');
   });
 
   it('still blocks when the selector cursor row is focused even with a composer visible', () => {
@@ -1475,7 +1306,6 @@ describe('parseClaudeScreenState — agents selection panel (live 11:36 incident
       '❯ ◯ general-purpose  QA lane resume          51m 0s · ↓ 154.0k tokens',
     ].join('\n'));
     expect(state.selectionListVisible).toBe(true);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('selection_list');
   });
 
   it('does not flag a normal composer screen as a selection list', () => {
@@ -1530,10 +1360,6 @@ describe('parseClaudeScreenState — bash mode prompt (2.1.301)', () => {
       for (const context of [undefined, { cursor: { x: 2, y: 2 } }]) {
         const state = parseClaudeScreenState(screen, context);
         expect(state.composerContent).toBeNull();
-        expect(isClaudeScreenReadyForInput(state)).toBe(false);
-        expect(isSafeWindowForSlashControl(state)).toBe(false);
-        expect(isSafeWindowForModeCycle(state)).toBe(false);
-        expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('no_interactive_composer');
       }
     }
   });
@@ -1555,9 +1381,5 @@ describe('parseClaudeScreenState — bash mode prompt (2.1.301)', () => {
     const state = parseClaudeScreenState(['❯ ', RULE, STAGED].join('\n'));
     expect(state.composerContent).toBeNull();
     expect(state.shellComposerContent).toBe('echo hi');
-    expect(isClaudeScreenReadyForInput(state)).toBe(false);
-    expect(isSafeWindowForSlashControl(state)).toBe(false);
-    expect(isSafeWindowForModeCycle(state)).toBe(false);
-    expect(resolveClaudeScreenInFlightSteerVeto(state)).toBe('no_interactive_composer');
   });
 });

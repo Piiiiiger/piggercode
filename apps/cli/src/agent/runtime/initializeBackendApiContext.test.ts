@@ -43,23 +43,6 @@ describe('initializeBackendApiContext', () => {
     readDaemonStateMock.mockReset();
   });
 
-  it('skips machine registration when explicitly requested', async () => {
-    createApiClient.mockResolvedValue({ api: true });
-    readSettingsMock.mockResolvedValue({ machineId: 'machine-original' });
-
-    const { initializeBackendApiContext } = await import('./initializeBackendApiContext');
-    const params = {
-      credentials,
-      machineMetadata,
-      skipMachineRegistration: true,
-    };
-
-    const result = await initializeBackendApiContext(params);
-
-    expect(result.machineId).toBe('machine-original');
-    expect(ensureMachineRegisteredMock).not.toHaveBeenCalled();
-  });
-
   it('registers machine by default and returns rotated id when provided', async () => {
     createApiClient.mockResolvedValue({ api: true });
     readSettingsMock.mockResolvedValue({ machineId: 'machine-original' });

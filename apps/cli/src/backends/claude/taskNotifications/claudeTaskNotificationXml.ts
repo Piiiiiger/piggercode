@@ -1,17 +1,9 @@
-export type ClaudeTaskNotificationEnvelope = Readonly<{
-  text: string;
-  sourceSessionId?: string;
-  uuid?: string;
-}>;
-
 export type ClaudeTaskNotificationXml = Readonly<{
   taskId: string | null;
   toolUseId: string | null;
   status: string | null;
   summary: string | null;
   result: string | null;
-  sourceSessionId?: string;
-  uuid?: string;
 }>;
 
 function readRecord(value: unknown): Record<string, unknown> | null {
@@ -40,58 +32,24 @@ function readXmlTag(source: string, tag: string): string | null {
   return match?.[1] !== undefined ? readString(match[1]) : null;
 }
 
-function isTaskNotificationXml(text: string): boolean {
-  return /^\s*<task-notification\b/i.test(text);
-}
-
-export function extractClaudeTaskNotificationEnvelope(value: unknown): ClaudeTaskNotificationEnvelope | null {
+/** The notification text that a delivered prompt or a queued command carries. */
+function readTaskNotificationText(value: unknown): string | null {
   const message = readRecord(value);
-  if (!message) return null;
-
-  const sourceSessionId = readString(message.session_id) ?? readString(message.sessionId) ?? undefined;
-  const uuid = readString(message.uuid) ?? undefined;
-
-  if (message.type === 'queue-operation' && message.operation === 'enqueue') {
-    const text = readString(message.content);
-    if (text && isTaskNotificationXml(text)) {
-      return { text, ...(sourceSessionId ? { sourceSessionId } : {}), ...(uuid ? { uuid } : {}) };
-    }
-  }
-
-  if (message.type === 'attachment') {
-    const attachment = readRecord(message.attachment);
-    if (attachment?.type === 'queued_command') {
-      const text = readString(attachment.prompt);
-      if (text && isTaskNotificationXml(text)) {
-        return { text, ...(sourceSessionId ? { sourceSessionId } : {}), ...(uuid ? { uuid } : {}) };
-      }
-    }
-  }
-
-  if (message.type === 'user') {
-    const nested = readRecord(message.message);
-    const text = readTextContent(nested?.content);
-    if (text && isTaskNotificationXml(text)) {
-      return { text, ...(sourceSessionId ? { sourceSessionId } : {}), ...(uuid ? { uuid } : {}) };
-    }
-  }
-
-  return null;
+  const attachment = message?.type === 'attachment' ? readRecord(message.attachment) : null;
+  const text = attachment?.type === 'queued_command'
+    ? readString(attachment.prompt)
+    : message?.type === 'user' ? readTextContent(readRecord(message.message)?.content) : null;
+  return text && /^\s*<task-notification\b/i.test(text) ? text : null;
 }
 
 export function parseClaudeTaskNotificationXml(value: unknown): ClaudeTaskNotificationXml | null {
-  const envelope = typeof value === 'string'
-    ? (isTaskNotificationXml(value) ? { text: value } : null)
-    : extractClaudeTaskNotificationEnvelope(value);
-  if (!envelope) return null;
-
+  const text = readTaskNotificationText(value);
+  if (!text) return null;
   return {
-    taskId: readXmlTag(envelope.text, 'task-id'),
-    toolUseId: readXmlTag(envelope.text, 'tool-use-id'),
-    status: readXmlTag(envelope.text, 'status'),
-    summary: readXmlTag(envelope.text, 'summary'),
-    result: readXmlTag(envelope.text, 'result'),
-    ...(envelope.sourceSessionId ? { sourceSessionId: envelope.sourceSessionId } : {}),
-    ...(envelope.uuid ? { uuid: envelope.uuid } : {}),
+    taskId: readXmlTag(text, 'task-id'),
+    toolUseId: readXmlTag(text, 'tool-use-id'),
+    status: readXmlTag(text, 'status'),
+    summary: readXmlTag(text, 'summary'),
+    result: readXmlTag(text, 'result'),
   };
 }

@@ -7,10 +7,6 @@ import { createCodexAppServerClient } from '../client/createCodexAppServerClient
 export const CODEX_APP_SERVER_TRANSPORT_ENV_KEY = 'PIGGERCODE_CODEX_APP_SERVER_TRANSPORT';
 export const CODEX_APP_SERVER_DAEMON_PROXY_TRANSPORT = 'daemonProxy';
 
-export function shouldUseCodexAppServerDaemonProxy(env: NodeJS.ProcessEnv): boolean {
-  return env[CODEX_APP_SERVER_TRANSPORT_ENV_KEY] === CODEX_APP_SERVER_DAEMON_PROXY_TRANSPORT;
-}
-
 /**
  * Codex 0.166.0 serves its managed app-server daemon as JSON-RPC over WebSocket on this
  * control socket. `codex app-server proxy` only pipes raw stdio bytes to it, so it cannot

@@ -1,5 +1,5 @@
 import { compactHomePath } from '@/ui/format/styles';
-import type { AccountSettings } from '@piggercode/protocol';
+import { compareMachineHosts, type AccountSettings } from '@piggercode/protocol';
 
 import type { Credentials } from '@/persistence';
 import type { CliSessionRowModel } from '@/cli/output/session/buildCliSessionRowModel';
@@ -18,8 +18,9 @@ export type ResumeIneligibilityCategory =
   | 'vendor_resume_not_supported' // agent has no vendor resume capability
   | 'vendor_resume_id_missing'    // metadata is incomplete
   | 'experimental_disabled'        // backend gated by account settings
-  | 'path_unknown'                // cannot chdir on resume
+  | 'path_unknown'                // no folder to reopen it in
   | 'system_session'              // system sessions shouldn't be resumed
+  | 'other_machine'               // reopened by the service that has it, not from here
   | 'unknown';
 
 export type ResumeSelectionFooterHint = Readonly<{
@@ -38,6 +39,8 @@ export type ResumeSelectionModel = Readonly<{
 type ContinueSelectionParams = Parameters<typeof buildAttachSelectionModel>[0] & Readonly<{
   accountSettings: AccountSettings;
 }>;
+
+type ThisMachine = Partial<Pick<ContinueSelectionParams, 'currentMachineId' | 'currentMachineHost'>>;
 
 export async function buildContinueSelectionModel(params: ContinueSelectionParams): Promise<Readonly<{
   rows: SessionActionSelectorRow[];
@@ -81,10 +84,18 @@ export async function buildContinueSelectionModel(params: ContinueSelectionParam
   };
 }
 
-function classifyResumeIneligibility(rowModel: CliSessionRowModel): ResumeIneligibilityCategory {
+/** What the row itself says; whether this machine took the other's place is asked only for the one that is chosen. */
+function isOnAnotherMachine(rowModel: CliSessionRowModel, here: ThisMachine): boolean {
+  return rowModel.machineId !== null
+    && rowModel.machineId !== here.currentMachineId
+    && !compareMachineHosts(rowModel.host, here.currentMachineHost ?? null);
+}
+
+function classifyResumeIneligibility(rowModel: CliSessionRowModel, here: ThisMachine): ResumeIneligibilityCategory {
   if (rowModel.archivedAt !== null) return 'archived';
   if (rowModel.active === true) return 'still_active';
   if (rowModel.isSystem) return 'system_session';
+  if (isOnAnotherMachine(rowModel, here)) return 'other_machine';
   if (!rowModel.path) return 'path_unknown';
   if (rowModel.vendorResume.eligible) return 'unknown'; // shouldn't be called for eligible rows
   switch (rowModel.vendorResume.reasonCode) {
@@ -116,6 +127,8 @@ function shortReasonForResume(category: ResumeIneligibilityCategory): string {
       return 'session has no working directory recorded';
     case 'system_session':
       return 'internal system session';
+    case 'other_machine':
+      return 'on another machine';
     default:
       return 'cannot be resumed';
   }
@@ -137,12 +150,14 @@ function fullReasonForResume(category: ResumeIneligibilityCategory): string {
       return 'This session has no working directory recorded; CLI resume needs one.';
     case 'system_session':
       return 'This is an internal system session and cannot be resumed.';
+    case 'other_machine':
+      return 'This session is on another machine. Reopen it there, or in the app.';
     default:
       return 'This session cannot be resumed from this CLI.';
   }
 }
 
-export async function buildResumeSelectionModel(params: Readonly<{
+export async function buildResumeSelectionModel(params: ThisMachine & Readonly<{
   credentials: Credentials;
   accountSettings: AccountSettings;
   fetchSessionsPageFn: FetchSessionsPageFn;
@@ -176,9 +191,6 @@ function buildResumeSelectionModelFromSessions(params: Readonly<
       activeRunningCount += 1;
       continue;
     }
-    if (!rowModel.path) {
-      // No path means we can't chdir on resume; show disabled.
-    }
 
     const baseRow: SessionActionSelectorRow = {
       sessionId: rowModel.id,
@@ -192,11 +204,11 @@ function buildResumeSelectionModelFromSessions(params: Readonly<
       disabledReason: null,
     };
 
-    if (rowModel.vendorResume.eligible && rowModel.path) {
+    if (rowModel.vendorResume.eligible && rowModel.path && !isOnAnotherMachine(rowModel, params)) {
       rows.push(baseRow);
       resumableCount += 1;
     } else {
-      const category = classifyResumeIneligibility(rowModel);
+      const category = classifyResumeIneligibility(rowModel, params);
       ineligibleCount += 1;
       rows.push({
         ...baseRow,

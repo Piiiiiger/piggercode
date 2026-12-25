@@ -75,7 +75,10 @@ export function followCodexTerminal(params: Readonly<{
   paneWasEmptied: boolean;
   /** True while the account switcher takes care of a Codex that does not start: it goes back by itself. */
   isSwitchInProgress: () => boolean;
-  /** Told what Codex shows: working, idle, waiting for an approval, or asking something before its main screen. */
+  /**
+   * Told what Codex shows: working, idle (also with what the user asked for not entered), waiting for an approval, or
+   * asking something before its main screen.
+   */
   reportActivity: (activity: NativeTerminalActivity) => void;
   /** The conversation the terminal shows; null while it shows one that Codex has not written yet. */
   onConversationId: (threadId: string | null) => void;
@@ -136,6 +139,20 @@ export function followCodexTerminal(params: Readonly<{
 
   let promptToEnter = params.promptToEnter;
   let enterFailure: string | null = null;
+  /** What the user asked for was given up on: they are told at the input box, until Codex works again. */
+  let notEntered: 'to_tell' | 'told' | null = null;
+  const giveUpPrompt = (): void => {
+    promptToEnter = null;
+    if (params.isPromptFromUser) notEntered = 'to_tell';
+  };
+  const withNotEntered = (activity: NativeTerminalActivity): NativeTerminalActivity => {
+    if (activity.kind === 'idle' && notEntered !== null) {
+      notEntered = 'told';
+      return { ...activity, promptNotEntered: true };
+    }
+    if (activity.kind !== 'unknown' && notEntered === 'told') notEntered = null;
+    return activity;
+  };
   const enterPrompt = async (activity: NativeTerminalActivity, threadIdPrefix: string | null): Promise<void> => {
     if (!pane || promptToEnter === null || threadIdPrefix === null) return;
     const screen = await pane.readScreen();
@@ -146,7 +163,7 @@ export function followCodexTerminal(params: Readonly<{
     const isFree = thread?.writer !== 'maybe_other' && activity.kind === 'idle' && inputBox === 'empty';
     if (stopped || (!isLeftOut && !isFree)) return;
     if (isLeftOut) {
-      promptToEnter = null;
+      giveUpPrompt();
       logger.infoFile('[codex-terminal] Left out what the conversation was to go on with: the user is at the terminal');
       return;
     }
@@ -154,8 +171,9 @@ export function followCodexTerminal(params: Readonly<{
     const failure = entered.success ? null : entered.reason;
     if (failure !== null && failure !== enterFailure) logger.infoFile('[codex-terminal] Could not enter what the conversation goes on with', failure);
     enterFailure = failure;
+    if (entered.success) promptToEnter = null;
     // The next look tries again only when nothing of it can be in the terminal.
-    if (entered.success || entered.duplicateRisk !== 'none') promptToEnter = null;
+    else if (entered.duplicateRisk !== 'none') giveUpPrompt();
   };
 
   const showing = (threadId: string, sinceMs: number) => ({
@@ -221,7 +239,7 @@ export function followCodexTerminal(params: Readonly<{
     }
     const shown = readCodexWindowTitle(title);
     const activity = await readTurnActivity(shown.activity);
-    params.reportActivity(activity);
+    params.reportActivity(withNotEntered(activity));
     if (stopped) return;
     if (!mainScreenShown) {
       mainScreenShown = true;

@@ -194,7 +194,6 @@ export interface Settings {
    * it is set.
    */
   sharedFoldersSshAddress?: string
-  chromeMode?: boolean
   /**
    * Per-server, per-account reconnect cursor for `/v2/changes`.
    * Keyed by server id, then server account id.

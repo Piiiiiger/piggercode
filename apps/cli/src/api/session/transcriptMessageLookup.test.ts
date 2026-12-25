@@ -66,10 +66,6 @@ function lookupParams(localId = 'l1') {
   return { token: 'token', serverUrl: 'http://adapter.test', sessionId: 'sid', localId };
 }
 
-function wrapperParams(onError: (error: unknown) => void) {
-  return { token: 'token', sessionId: 'sid', localId: 'l1', onError };
-}
-
 function createSupervisorState(overrides: Partial<ManagedConnectionState> = {}): ManagedConnectionState {
   return {
     phase: 'online',
@@ -160,55 +156,6 @@ describe('findTranscriptEncryptedMessageByLocalIdV2', () => {
       { resolve: createAxiosResponse({ message }) },
       async () => expect(findTranscriptEncryptedMessageByLocalIdV2(lookupParams())).resolves.toMatchObject({ type: 'protocol_error' }),
     );
-  });
-});
-
-describe('findTranscriptEncryptedMessageByLocalId', () => {
-  afterEach(() => {
-    vi.resetModules();
-  });
-
-  it.each([
-    {
-      name: 'unhealthy',
-      mock: { reject: createAxiosLikeError({ status: 503, data: { error: 'unavailable' } }) },
-    },
-    {
-      name: 'protocol',
-      mock: {
-        resolve: createAxiosResponse({
-          message: { id: 'm1', seq: 1, localId: 'l1', content: { t: 'plain', v: {} } },
-        }),
-      },
-    },
-  ])('throws $name errors after reporting them to onError', async ({ name, mock }) => {
-    configureServerUrl();
-
-    const { findTranscriptEncryptedMessageByLocalId } = await import('./transcriptMessageLookup');
-    const onError = vi.fn();
-
-    await withAxiosGetMock(mock, async () => {
-      const expectation = expect(findTranscriptEncryptedMessageByLocalId(wrapperParams(onError))).rejects;
-      if (name === 'unhealthy' && 'reject' in mock) {
-        await expectation.toBe(mock.reject);
-      } else {
-        await expectation.toBeInstanceOf(Error);
-      }
-      expect(onError).toHaveBeenCalledOnce();
-    });
-  });
-
-  it('keeps old route-missing 404 responses compatible as reported null lookups', async () => {
-    configureServerUrl();
-
-    const { findTranscriptEncryptedMessageByLocalId } = await import('./transcriptMessageLookup');
-    const error = createAxiosLikeError({ status: 404, data: { error: 'Not found' } });
-    const onError = vi.fn();
-
-    await withAxiosGetMock({ reject: error }, async () => {
-      await expect(findTranscriptEncryptedMessageByLocalId(wrapperParams(onError))).resolves.toBeNull();
-      expect(onError).toHaveBeenCalledWith(error);
-    });
   });
 });
 

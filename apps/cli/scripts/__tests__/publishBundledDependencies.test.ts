@@ -16,7 +16,6 @@ describe('apps/cli package publish contract', () => {
     expect(cliPackageJson.bin).toEqual({
       piggercode: './bin/piggercode.mjs',
       'piggercode-dev': './bin/piggercode-dev.mjs',
-      'piggercode-mcp': './bin/piggercode-mcp.mjs',
     });
   });
 

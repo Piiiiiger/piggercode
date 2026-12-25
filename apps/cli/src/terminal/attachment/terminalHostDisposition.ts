@@ -188,14 +188,13 @@ export async function executeTerminalHostDisposition(input: Readonly<{
       await input.adapter.dispose(handle);
     } catch (error) {
       const liveness = await evaluateTerminalHostLivenessForRecovery(input.adapter, handle);
-      if (liveness.status !== 'dead') {
+      if (liveness !== 'dead') {
         logger.warn('[TERMINAL HOST] Failed to destroy exact terminal host; retaining descriptor for retry', {
           sessionId: input.sessionId,
           attachmentId: current.attachmentId,
           hostKind: handle.kind,
           error,
-          livenessStatus: liveness.status,
-          liveness: liveness.liveness,
+          liveness,
         });
         return { status: 'parked', reason: 'destroy_failed' };
       }

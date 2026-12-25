@@ -41,33 +41,6 @@ function baseIncomingOptions(overrides: Partial<SpawnSessionOptions> = {}): Spaw
 }
 
 describe('resolveSessionRuntimeSnapshot', () => {
-  it('keeps a 「终端」 session a terminal session on every respawn, and opens a chat session as one only when asked', () => {
-    const fromMetadata = resolveSessionRuntimeSnapshot({
-      incomingOptions: baseIncomingOptions(),
-      persistedMetadata: { nativeTerminal: true },
-    });
-    expect(fromMetadata.spawnOptions.nativeTerminal).toBe(true);
-
-    const fromTracked = resolveSessionRuntimeSnapshot({
-      incomingOptions: baseIncomingOptions(),
-      persistedMetadata: null,
-      trackedSpawnOptions: baseIncomingOptions({ nativeTerminal: true }),
-    });
-    expect(fromTracked.spawnOptions.nativeTerminal).toBe(true);
-
-    const chatReopenedAsTerminal = resolveSessionRuntimeSnapshot({
-      incomingOptions: baseIncomingOptions({ nativeTerminal: true }),
-      persistedMetadata: { flavor: 'claude' },
-    });
-    expect(chatReopenedAsTerminal.spawnOptions.nativeTerminal).toBe(true);
-
-    const chat = resolveSessionRuntimeSnapshot({
-      incomingOptions: baseIncomingOptions(),
-      persistedMetadata: { flavor: 'claude' },
-    });
-    expect(chat.spawnOptions.nativeTerminal).toBeUndefined();
-  });
-
   it('reopens a 「终端」 session with its own CLI and conversation even when the request names another agent', () => {
     // The 0.3.22 app reopened every terminal session as Claude.
     const reopened = resolveSessionRuntimeSnapshot({
@@ -77,7 +50,6 @@ describe('resolveSessionRuntimeSnapshot', () => {
     expect(reopened.spawnOptions).toMatchObject({
       backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
       resume: 'thread-1',
-      nativeTerminal: true,
     });
   });
 
@@ -408,7 +380,6 @@ describe('resolveSessionRuntimeSnapshot', () => {
         initialTranscriptAfterSeq: 33294,
         executionAuthorization: { provenance: 'user_request', requestId: 'message-1' },
         pendingFirstInput: { text: 'one-shot prompt', localId: 'spawn-first:nonce' },
-        initialGoal: { goalText: 'one-shot goal' } as unknown as SpawnSessionOptions['initialGoal'],
         existingSessionAttachPayload: { v: 2, encryptionMode: 'plain' },
         permissionMode: 'yolo',
         permissionModeUpdatedAt: 100,
@@ -419,7 +390,6 @@ describe('resolveSessionRuntimeSnapshot', () => {
     expect(result.spawnOptions.initialTranscriptAfterSeq).toBeUndefined();
     expect(result.spawnOptions.executionAuthorization).toBeUndefined();
     expect(result.spawnOptions.pendingFirstInput).toBeUndefined();
-    expect(result.spawnOptions.initialGoal).toBeUndefined();
     expect(result.spawnOptions.existingSessionAttachPayload).toBeUndefined();
     // Durable runtime controls are preserved.
     expect(result.spawnOptions.permissionMode).toBe('yolo');

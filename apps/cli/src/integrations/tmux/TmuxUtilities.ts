@@ -3,7 +3,6 @@ import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { logger } from '@/ui/logger';
-import type { TerminalHostLaunchFailure } from '@/integrations/terminalHost/_types';
 
 import {
   buildPosixShellCommand,
@@ -37,7 +36,6 @@ import {
   resolveTmuxInlineSpawnMaxBytes,
   writeTmuxSpawnScript,
 } from './spawnScript';
-import { parseTmuxCursorPosition, type TmuxCursorPosition } from './cursorPosition';
 import { prepareTmuxSocketRoot } from './socketRoot';
 
 export interface TmuxSpawnOptions extends Omit<SpawnOptions, 'env'> {
@@ -49,13 +47,18 @@ export interface TmuxSpawnOptions extends Omit<SpawnOptions, 'env'> {
   createWindow?: boolean;
   /** Window name for new windows */
   windowName?: string;
-  /** Create a new owned session whose initial window runs the command; fail if the name exists. */
-  requireNewSession?: boolean;
   // Note: env is intentionally excluded from this interface.
   // It's passed as a separate parameter to spawnInTmux() for clarity
   // and efficiency - only variables that differ from the tmux server
   // environment need to be passed via -e flags.
 }
+
+/** What is known of a window that could not be created: `unconfirmed` = the command may run all the same. */
+type TmuxLaunchFailure = Readonly<{
+  launchDisposition: 'not_started' | 'unconfirmed';
+  /** A file with what the command was to run with could not be removed. */
+  cleanupIncomplete: boolean;
+}>;
 
 export type TmuxSpawnResult = Readonly<{
   sessionId?: string;
@@ -64,7 +67,7 @@ export type TmuxSpawnResult = Readonly<{
   windowId?: string;
   pid?: number;
   error?: string;
-}> & (Readonly<{ success: true }> | (Readonly<{ success: false }> & TerminalHostLaunchFailure));
+}> & (Readonly<{ success: true }> | (Readonly<{ success: false }> & TmuxLaunchFailure));
 
 export class TmuxUtilities {
   /** Default session name to prevent interference */
@@ -443,36 +446,6 @@ export class TmuxUtilities {
   }
 
   /**
-   * Capture the FULL visible pane as raw screen text with SGR styling preserved (`-e`).
-   *
-   * R-E1: the in-flight steer evaluator and the readiness bridge parse this through the multi-line
-   * `parseClaudeScreenState` owner (dialogs / spinner / permission prompt / user draft all sit ABOVE
-   * the bottom composer line). Returning only the last line blinded every multi-line veto on tmux.
-   * QA-B F6: the parser normalizes internally, but it needs the RAW styling to distinguish a DIM
-   * empty-composer suggestion placeholder from a real typed draft, so this no longer pre-strips.
-   */
-  async captureCurrentInput(session?: string, window?: string, pane?: string): Promise<string> {
-    const result = await this.executeTmuxCommand(['capture-pane', '-p', '-e'], session, window, pane);
-    if (result && result.returncode === 0) {
-      return result.stdout;
-    }
-    throw new Error('Failed to capture the current tmux pane');
-  }
-
-  async captureCursorPosition(session?: string, window?: string, pane?: string): Promise<TmuxCursorPosition | null> {
-    const result = await this.executeTmuxCommand(
-      ['display-message', '-p', '#{cursor_x}\t#{cursor_y}'],
-      session,
-      window,
-      pane,
-    );
-    if (result && result.returncode === 0) {
-      return parseTmuxCursorPosition(result.stdout);
-    }
-    return null;
-  }
-
-  /**
    * Send keys to tmux pane with proper control sequence handling and type safety
    */
   async sendKeys(keys: string | TmuxControlSequence, session?: string, window?: string, pane?: string): Promise<boolean> {
@@ -572,7 +545,7 @@ export class TmuxUtilities {
     env?: Record<string, string>,
   ): Promise<TmuxSpawnResult> {
     let spawnScriptPath: string | null = null;
-    let launchDisposition: TerminalHostLaunchFailure['launchDisposition'] = 'not_started';
+    let launchDisposition: TmuxLaunchFailure['launchDisposition'] = 'not_started';
     try {
       const socketRoot = this.tmuxCommandEnv?.TMUX_TMPDIR;
       if (socketRoot) await prepareTmuxSocketRoot(socketRoot);
@@ -623,19 +596,14 @@ export class TmuxUtilities {
 
       const windowName = options.windowName || `happy-${Date.now()}`;
 
-      const requireNewSession = options.requireNewSession === true;
-      if (!requireNewSession) {
-        await this.ensureSessionExists(sessionName);
-      }
+      await this.ensureSessionExists(sessionName);
 
       // Build command to execute in the new window
       const fullCommand = buildPosixShellCommand(args);
 
       // Create new window in session with command and environment variables
       // IMPORTANT: Don't manually add -t here - executeTmuxCommand handles it via parameters
-      const baseCreateWindowArgs = requireNewSession
-        ? ['new-session', '-d', '-P', '-F', '#{pane_pid}\t#{window_id}', '-s', sessionName, '-n', windowName]
-        : ['new-window', '-d', '-P', '-F', '#{pane_pid}\t#{window_id}', '-n', windowName];
+      const baseCreateWindowArgs = ['new-window', '-d', '-P', '-F', '#{pane_pid}\t#{window_id}', '-n', windowName];
 
       // Add working directory if specified
       if (options.cwd) {
@@ -644,10 +612,8 @@ export class TmuxUtilities {
         baseCreateWindowArgs.push('-c', cwdPath);
       }
 
-      if (!requireNewSession) {
-        // Add target session explicitly so option ordering is correct.
-        baseCreateWindowArgs.push('-t', sessionName);
-      }
+      // Add target session explicitly so option ordering is correct.
+      baseCreateWindowArgs.push('-t', sessionName);
 
       // Add environment variables using -e flag (sets them in the window's environment)
       // Note: tmux windows inherit environment from tmux server, but we need to ensure
@@ -692,11 +658,8 @@ export class TmuxUtilities {
       // Note: tmux can fail with `create window failed: index N in use` when multiple
       // clients concurrently create windows in the same session (tmux does not always
       // auto-retry the window index allocation). Retry a few times to make concurrent
-      // session starts robust. An exclusive new-session attempt is atomic and never retries
-      // into an existing session: a duplicate name belongs to another live/recoverable owner.
-      const maxAttempts = requireNewSession
-        ? 1
-        : readPositiveIntegerEnv('PIGGERCODE_CLI_TMUX_CREATE_WINDOW_MAX_ATTEMPTS', 3);
+      // session starts robust.
+      const maxAttempts = readPositiveIntegerEnv('PIGGERCODE_CLI_TMUX_CREATE_WINDOW_MAX_ATTEMPTS', 3);
       const retryDelayMs = readNonNegativeIntegerEnv('PIGGERCODE_CLI_TMUX_CREATE_WINDOW_RETRY_DELAY_MS', 25);
 
       const withExplicitTargetWindowIndex = (args: string[], target: string): string[] => {
@@ -740,11 +703,9 @@ export class TmuxUtilities {
         if (createResult && createResult.returncode === 0 && createResult.timedOut !== true) break;
 
         const stderr = createResult?.stderr;
-        const explicitWindowConflict = !requireNewSession && createResult?.timedOut !== true && isTmuxWindowIndexConflict(stderr);
-        const explicitSessionConflict = requireNewSession && createResult?.timedOut !== true
-          && /(?:duplicate session|session .+ already exists)/i.test(stderr ?? '');
+        const explicitWindowConflict = createResult?.timedOut !== true && isTmuxWindowIndexConflict(stderr);
         const refusedByClient = createResult?.timedOut !== true && isTmuxCommandTooLong(stderr);
-        if (explicitWindowConflict || explicitSessionConflict || refusedByClient) launchDisposition = 'not_started';
+        if (explicitWindowConflict || refusedByClient) launchDisposition = 'not_started';
         const shouldRetry = attempt < maxAttempts && explicitWindowConflict;
         if (!shouldRetry) break;
 
@@ -770,8 +731,7 @@ export class TmuxUtilities {
       if (!createResult || createResult.returncode !== 0 || createResult.timedOut === true) {
         const tIndex = createWindowArgsForAttempt.indexOf('-t');
         const target = tIndex >= 0 ? createWindowArgsForAttempt[tIndex + 1] : sessionName;
-        const resourceKind = requireNewSession ? 'session' : 'window';
-        throw new Error(`Failed to create tmux ${resourceKind} (target=${target}): ${createResult?.stderr}`);
+        throw new Error(`Failed to create tmux window (target=${target}): ${createResult?.stderr}`);
       }
 
       // Capture both the runner PID and tmux's immutable window identity. Window names

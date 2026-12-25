@@ -1,12 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, readdir, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   readTerminalAttachmentInfo as readDefaultTerminalAttachmentInfo,
   type TerminalAttachmentInfo,
 } from '@/terminal/attachment/terminalAttachmentInfo';
-
-export const PIGGERCODE_CLAUDE_ENDPOINT_STATE_ENV_KEY = 'PIGGERCODE_CLAUDE_ENDPOINT_STATE';
 
 export type AttachmentBoundClaudeEndpointState = Readonly<{
   v: 2;
@@ -45,21 +42,6 @@ export function parseAttachmentBoundClaudeEndpointState(value: unknown): Attachm
   if (candidate.hookSettingsOverlayPath !== undefined && typeof candidate.hookSettingsOverlayPath !== 'string') return null;
   if (candidate.statuslineSecretFilePath !== undefined && typeof candidate.statuslineSecretFilePath !== 'string') return null;
   return candidate as AttachmentBoundClaudeEndpointState;
-}
-
-export async function writeClaudeEndpointDescriptor(params: Readonly<{
-  happyHomeDir: string;
-  sessionId: string;
-  endpointState: AttachmentBoundClaudeEndpointState;
-}>): Promise<void> {
-  const directory = sessionDescriptorDirectory(params.happyHomeDir, params.sessionId);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  await chmod(directory, 0o700).catch(() => {});
-  const path = descriptorPath(params.happyHomeDir, params.sessionId, params.endpointState.attachmentId);
-  const temporaryPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(temporaryPath, JSON.stringify(params.endpointState), { encoding: 'utf8', mode: 0o600 });
-  await rename(temporaryPath, path);
-  await chmod(path, 0o600).catch(() => {});
 }
 
 export async function readClaudeEndpointDescriptor(params: Readonly<{

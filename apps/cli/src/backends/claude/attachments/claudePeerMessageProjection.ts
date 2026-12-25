@@ -1,5 +1,4 @@
 import { RawJSONLinesSchema, type RawJSONLines } from '../types';
-import { parseClaudeQueuedCommandAttachment } from './claudeAttachmentTypes';
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -30,15 +29,16 @@ export function projectClaudePeerMessage(value: unknown): RawJSONLines | null {
   if (!row) return null;
   const attachment = record(row.attachment);
   const nativeOrigin = record(row.origin) ?? record(attachment?.origin);
-  const command = parseClaudeQueuedCommandAttachment(value);
-  if (command && nativeOrigin && nativeOrigin.kind !== 'peer') return null;
+  const queuedPrompt = row.type === 'attachment' && attachment?.type === 'queued_command'
+    && typeof attachment.prompt === 'string' && attachment.prompt.length > 0 ? attachment.prompt : null;
+  if (queuedPrompt !== null && nativeOrigin && nativeOrigin.kind !== 'peer') return null;
   const message = record(row.message);
   const content = message?.content;
   const peerInput = row.type === 'user' && nativeOrigin?.kind === 'peer';
   const peerTextBlocks = peerInput && Array.isArray(content) && content.length > 0
     && content.every(block => record(block)?.type === 'text' && typeof record(block)?.text === 'string')
     ? content.map(block => record(block)?.text).join('\n') : null;
-  const prompt = command?.prompt ?? (peerInput && typeof content === 'string' ? content : peerTextBlocks);
+  const prompt = queuedPrompt ?? (peerInput && typeof content === 'string' ? content : peerTextBlocks);
   if (prompt === null) return null;
   const wrapped = readCrossSessionMessage(prompt);
   // A queued attachment proves delivery only for the native cross-session wrapper. Queue

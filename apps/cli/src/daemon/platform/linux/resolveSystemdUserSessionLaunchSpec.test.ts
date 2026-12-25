@@ -13,7 +13,7 @@ describe('resolveSystemdUserSessionLaunchSpec', () => {
         }));
 
         await expect(resolveSystemdUserSessionLaunchSpec({
-            args: ['codex'],
+            launchSpec: { runtime: 'node', filePath: 'node', args: ['/runtime/index.mjs', 'codex'] },
             environment: { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/test/session-bus' },
             systemdUserResourceGovernorExecFile: execFile,
         })).resolves.toBeNull();
@@ -28,22 +28,20 @@ describe('resolveSystemdUserSessionLaunchSpec', () => {
         const entrypoint = '/runtime/.runner-snapshots/immutable/index.mjs';
 
         const spec = await resolveSystemdUserSessionLaunchSpec({
-            args: ['codex', '--happy-terminal-mode', 'plain'],
+            launchSpec: {
+                runtime: 'node',
+                filePath: 'node',
+                args: ['--no-warnings', entrypoint, 'codex', '--happy-terminal-mode', 'tmux'],
+                env: { PIGGERCODE_TEST_RUNNER_ENV: 'retained' },
+            },
             environment: { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/test/session-bus' },
             systemdUserResourceGovernorExecFile: execFile,
-            launchOptions: {
-                runtimeDecision: {
-                    runtime: 'node',
-                    argvPrefix: ['--no-warnings', entrypoint],
-                    env: { PIGGERCODE_TEST_RUNNER_ENV: 'retained' },
-                },
-            },
         });
 
         expect(spec?.filePath).toBe('systemd-run');
         expect(spec?.args).toEqual(expect.arrayContaining([
             '--user', '--scope', '--slice=happier-jobs.slice',
-            entrypoint, 'codex', '--happy-terminal-mode', 'plain',
+            entrypoint, 'codex', '--happy-terminal-mode', 'tmux',
         ]));
         expect(spec?.env).toEqual({ PIGGERCODE_TEST_RUNNER_ENV: 'retained' });
     });

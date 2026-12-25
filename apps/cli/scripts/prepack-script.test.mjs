@@ -29,8 +29,7 @@ test('apps/cli package exposes the published CLI binaries', () => {
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
 
   assert.deepEqual(pkg.bin, {
-    happier: './bin/piggercode.mjs',
-    'happier-dev': './bin/piggercode-dev.mjs',
-    'piggercode-mcp': './bin/piggercode-mcp.mjs',
+    piggercode: './bin/piggercode.mjs',
+    'piggercode-dev': './bin/piggercode-dev.mjs',
   });
 });

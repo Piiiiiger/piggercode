@@ -26,7 +26,6 @@ import {
     ReviewStartInputSchema,
     type SessionMediaItemV1,
     type SessionMediaUnavailableV1,
-    type SessionInitialGoalRequestV1,
     type SessionConnectedServiceAuthApplyGenerationRequestV1,
     type SessionConnectedServiceAuthApplyGenerationResponseV1,
     SessionConnectedServiceAuthCurrentGroupTruthV1Schema,
@@ -110,8 +109,10 @@ import {
 } from './streamEventBridge';
 import type { AgentMessage } from '@/agent';
 import { resolveSessionMediaDedupeKey } from '@/session/sessionMedia/sessionMediaDedupeKey';
-import type { SessionMediaPersistResult } from '@/session/sessionMedia/createAgentSessionMediaPersister';
-import { boundSessionMediaEnvelopeEntries } from '@/session/sessionMedia/boundSessionMediaEnvelopeEntries';
+import {
+    boundSessionMediaEnvelopeEntries,
+    type SessionMediaPersistResult,
+} from '@/session/sessionMedia/boundSessionMediaEnvelopeEntries';
 import {
     publishCodexAppServerSessionControlsMetadata,
     publishCodexAppServerRuntimeModelContextWindowMetadata,
@@ -204,8 +205,10 @@ import { resolveConfiguredCodexHome } from '../utils/resolveConfiguredCodexHome'
 import { readCodexProviderErrorRecord } from '../utils/readCodexProviderErrorRecord';
 import { deriveUsageLimitRecoveryTiming } from '@/session/usageLimitRecoveryControls/deriveUsageLimitRecoveryTiming';
 import { computeConnectedServiceAccessTokenFingerprint } from '@/daemon/connectedServices/refresh/credentialFreshness/tokenFingerprint';
-import type { ConnectedServiceRuntimeAuthFailureDaemonReport } from '@/daemon/connectedServices/runtimeAuth/reportConnectedServiceRuntimeAuthFailureToDaemon';
-import { isCommittedRuntimeAuthRecoveryDisposition } from '@/daemon/connectedServices/runtimeAuth/resolveRuntimeAuthRecoveryCommitDisposition';
+import {
+    isCommittedRuntimeAuthRecoveryDisposition,
+    type ConnectedServiceRuntimeAuthFailureDaemonReport,
+} from '@/daemon/connectedServices/runtimeAuth/resolveRuntimeAuthRecoveryCommitDisposition';
 
 type CodexAppServerStartOrLoadOptions = Readonly<{
     resumeId?: string | null;
@@ -215,7 +218,6 @@ type CodexAppServerStartOrLoadOptions = Readonly<{
     importHistory?: boolean;
     /** Codex keeps nothing of a new thread that is ephemeral: it is in no list and cannot be resumed. */
     ephemeral?: boolean;
-    initialGoal?: SessionInitialGoalRequestV1 | null;
 }>;
 
 const CODEX_APP_SERVER_STATE_RUNTIME_RETRY_INITIAL_DELAY_MS = 250;
@@ -4957,18 +4959,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
                 hydrateRollbackTurns: Boolean(resumeId || existingSessionId),
             },
         );
-        const initialGoal = options.initialGoal;
-        if (initialGoal?.objective) {
-            const response = await client.request('thread/goal/set', {
-                threadId: startOrLoadResult.nextThreadId,
-                objective: trimStringValue(initialGoal.objective),
-                ...(initialGoal.status ? { status: initialGoal.status } : {}),
-                ...(Object.prototype.hasOwnProperty.call(initialGoal, 'tokenBudget')
-                    ? { tokenBudget: initialGoal.tokenBudget ?? null }
-                    : {}),
-            });
-            await publishGoalWorkState(response);
-        }
         if (params.pendingQueue?.drainAfterStartOrLoad === true) {
             await params.pendingQueue.drainPending({
                 maxPopPerWake: params.pendingQueue.maxPopPerWake,

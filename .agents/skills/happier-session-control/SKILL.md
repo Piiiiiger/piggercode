@@ -50,14 +50,15 @@ When an independent session owns a complete work bundle:
 - do not wait for idle or pull its transcript merely to re-present the same result;
 - do not instruct the spawned session to create further independent sessions unless the user explicitly requested recursive orchestration.
 
-Use monitoring only when the user asks the parent to supervise, consolidate, or continue after the child. In that case, `session.wait.idle`, `session.transcript.get`, and `session.message.send` are optional follow-up tools, not part of the default spawn flow.
+Use monitoring only when the user asks the parent to supervise, consolidate, or continue after the child. In that case `session.wait.idle` tells when the child is idle; it is not part of the default spawn flow.
+
+A session is its agent's own terminal. Its conversation stays with that agent, so `session.transcript.get` and `session history` have nothing to return, and it takes no messages from outside, so `session.message.send` and `session send` are refused. Put everything the child needs into `initialMessage`; when the parent needs the result, have the child write it to a file. Only a chat that a CLI version up to 0.3.83 started has a transcript here, and takes messages while it still runs.
 
 The Happier MCP action ids are:
 
 - `session.spawn_new` — accepts `initialMessage`, `title`, `tag`, `path`, `machineId`, `profileId`, backend/model selection, and `permissionMode`;
 - `session.wait.idle` — optional monitoring;
-- `session.transcript.get` — optional transcript retrieval;
-- `session.message.send` — optional follow-up or correction.
+- `session.transcript.get`, `session.message.send` — only for chats of CLI versions up to 0.3.83 (see above).
 
 The MCP binding names are `session_spawn_new`, `session_wait_idle`, `session_transcript_get`, and `session_message_send`. When actions are unavailable, use the corresponding CLI JSON commands below where the needed options are supported, or report the missing capability instead of silently changing topology.
 
@@ -89,19 +90,19 @@ Inspect session status with a best-effort live refresh:
 piggercode session status <session-id-or-prefix> --live --json
 ```
 
-Create/load a session by tag:
+Start a session with its first message:
 
 ```bash
-piggercode session create --tag <tag> --json
+piggercode session create --path <folder> --backend claude --title "<title>" --prompt "<message>" --json
 ```
 
-Send a message to a session:
+Send a message to a chat of a CLI version up to 0.3.83 (a session of today is a terminal and refuses it):
 
 ```bash
 piggercode session send <session-id-or-prefix> "<message>" --json
 ```
 
-Send a message and wait until the session is idle:
+Send such a chat a message and wait until it is idle:
 
 ```bash
 piggercode session send <session-id-or-prefix> "<message>" --wait --timeout 300 --json
@@ -119,7 +120,7 @@ Stop a session:
 piggercode session stop <session-id-or-prefix> --json
 ```
 
-Read session history (compact is recommended for prompt stuffing):
+Read the history of such a chat (compact is recommended for prompt stuffing):
 
 ```bash
 piggercode session history <session-id-or-prefix> --limit 50 --format compact --json
