@@ -30,6 +30,7 @@ vi.mock('@/sync/api/account/apiConnectedServicesQuotasV3', () => ({
     requestConnectedServiceQuotaSnapshotRefreshV3: requestRefresh,
 }));
 
+import { t } from '@/text';
 import {
     __resetConnectedServiceQuotaSnapshotStore,
     buildQuotaSnapshotScopeKey,
@@ -158,7 +159,7 @@ describe('connectedServiceQuotaSnapshotStore polling lifecycle', () => {
         expect(getQuotaSnapshotEntry(key)).toMatchObject({
             refreshing: false,
             snapshot: { fetchedAt: outcome === 'snapshot' ? 2 : 1 },
-            error: outcome === 'snapshot' ? null : 'Quota read failed',
+            error: outcome === 'snapshot' ? null : `${t('connectedServices.quota.loadFailed')}\n\nQuota read failed`,
         });
         releaseAgain();
     });
@@ -412,7 +413,7 @@ describe('connectedServiceQuotaSnapshotStore polling lifecycle', () => {
         requestRefresh.mockRejectedValueOnce(new Error('Refresh refused'));
         void refreshQuotaSnapshot(key, ctx);
         await vi.advanceTimersByTimeAsync(11_000);
-        expect(getQuotaSnapshotEntry(key)).toMatchObject({ refreshing: false, error: 'Refresh refused' });
+        expect(getQuotaSnapshotEntry(key)).toMatchObject({ refreshing: false, error: `${t('connectedServices.quota.loadFailed')}\n\nRefresh refused` });
         release();
     });
 

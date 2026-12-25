@@ -122,7 +122,7 @@ describe('session video file preview', () => {
         vi.stubEnv('EXPO_PUBLIC_PIGGERCODE_FILES_DOWNLOAD_MAX_BYTES', '2');
         const { createSessionFilePreviewSource } = await import('@/sync/domains/sessionFilePreviews/createSessionFilePreviewSource');
         const result = await createSessionFilePreviewSource({ sessionId: 's1', filePath: 'demo.mp4', mimeType, maxBytes: mimeType === 'video/mp4' ? null : 100 });
-        expect(result).toEqual({ ok: false, error: 'File exceeds preview size limit' });
+        expect(result).toEqual({ ok: false, error: 'files.fileTooLargeToPreview' });
         expect(media.readChunk).not.toHaveBeenCalled();
         expect(URL.createObjectURL).not.toHaveBeenCalled();
     });
@@ -201,6 +201,7 @@ describe('session video file preview', () => {
         expect(screen.findAllHostsByTestId('file-video-loading')).toHaveLength(0);
         await act(async () => media.statusListener?.({ status: 'error', error: { message: 'Unsupported codec' } }));
         expect(screen.findAllHostsByTestId('file-video-error')).toHaveLength(1);
+        expect(screen.getTextContent()).toContain('files.videoPlayFailed\n\nUnsupported codec');
     });
 
     it('pauses and releases the preview URL when its tab becomes inactive or the app backgrounds', async () => {
@@ -235,9 +236,10 @@ describe('session video file preview', () => {
     });
 
     it('shows a transfer failure and lets the user retry', async () => {
-        media.rpc.mockResolvedValueOnce({ success: false, error: 'Machine disconnected' });
+        media.rpc.mockResolvedValueOnce({ success: false, error: 'EACCES: permission denied', failureReason: { code: 'access_denied' } });
         const screen = await renderScreen(<FileBinaryState theme={theme} filePath="demo.mp4" {...videoProps} />);
         await vi.waitFor(() => expect(screen.findAllHostsByTestId('file-video-error')).toHaveLength(1));
+        expect(screen.getTextContent()).toContain('files.fileReadFailed\n\nfailureReasons.access_denied');
         await act(async () => screen.findByTestId('file-video-retry')!.props.onPress());
         await vi.waitFor(() => expect(screen.findAllByType('VideoView')).toHaveLength(1));
     });

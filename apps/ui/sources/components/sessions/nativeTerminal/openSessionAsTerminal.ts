@@ -6,6 +6,7 @@ import { storage } from '@/sync/domains/state/storage';
 import { readMachineControlTargetForSession } from '@/sync/ops/sessionMachineTarget';
 import { resumeSession, sessionStopWithServerScope } from '@/sync/ops/sessions';
 import { t } from '@/text';
+import { describeSessionStartFailure } from '@/utils/errors/describeSessionStartFailure';
 
 import { buildTerminalReopenOptions } from './nativeTerminalSessions';
 
@@ -35,7 +36,7 @@ export async function reopenSessionAsTerminal(params: Readonly<{
     }
     const result = await resumeSession(options);
     if (result.type === 'error') {
-        Modal.alert(t('common.error'), result.errorMessage || t('session.resumeFailed'));
+        Modal.alert(t('common.error'), describeSessionStartFailure(result));
         return false;
     }
     return true;

@@ -30,6 +30,7 @@ import { isSocketIoAckTimeoutError } from '@piggercode/protocol/rpcErrors';
 import { raceSocketIoAckTimeout } from '@/sync/runtime/socketIoAckTimeout';
 import type { SocketRpcAuthorizationContext } from '@piggercode/protocol/rpc';
 import { t } from '@/text';
+import { SOCKET_NOT_CONNECTED_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 const STATIC_EXPO_PUBLIC_PIGGERCODE_SOCKET_ACK_AUTH_SETTLE_TIMEOUT_MS =
     process.env.EXPO_PUBLIC_PIGGERCODE_SOCKET_ACK_AUTH_SETTLE_TIMEOUT_MS;
@@ -463,7 +464,7 @@ class ApiSocket {
             throw createNotAuthenticatedError();
         }
         if (!this.socket) {
-            throw new Error('Socket not connected');
+            throw new Error(SOCKET_NOT_CONNECTED_ERROR);
         }
         if (
             opts?.onIssued
@@ -472,7 +473,7 @@ class ApiSocket {
                 || (this.socketTransport !== null && !this.socketTransport.isConnected())
             )
         ) {
-            throw new Error('Socket not connected');
+            throw new Error(SOCKET_NOT_CONNECTED_ERROR);
         }
         const timeoutMs = opts?.timeoutMs;
         try {

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { DaemonTerminalLaunchIntent } from '@piggercode/protocol';
+import type { DaemonTerminalError, DaemonTerminalLaunchIntent } from '@piggercode/protocol';
 
 import { createEmptyTerminalSurfaceState, readTerminalSurfaceState } from '@/components/sessions/terminal/terminalSurfaceStateCache';
 import {
@@ -41,6 +41,7 @@ import {
 import { isSocketIoDisconnectedError } from '@/sync/runtime/socketIoAckTimeout';
 import { isHostVisible, subscribeToRuntimeActiveChange } from '@/utils/runtime/isRuntimeActive';
 import { readHostWindowFocus } from '@/utils/runtime/readHostWindowFocus';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import { log } from '@/log';
 import { delay } from '@/utils/timing/time';
 
@@ -55,12 +56,10 @@ function isViewInUse(): boolean {
     return isHostVisible() && readHostWindowFocus() !== false;
 }
 
-function selectTerminalFailureMessage(response: Readonly<{ errorCode: string; error?: string | null }>): string {
-    const detail = typeof response.error === 'string' ? response.error.trim() : '';
-    if (detail.length > 0 && detail !== response.errorCode) {
-        return detail;
-    }
-    return response.errorCode;
+/** The code, which has a text of its own, or what the machine says beyond it. */
+function selectTerminalFailureMessage(response: DaemonTerminalError): string {
+    if (response.error.trim() === response.errorCode) return response.errorCode;
+    return failureReasonText(response) || response.errorCode;
 }
 
 /** `reconnecting`: connecting again while the view still shows the terminal's screen (it stays in sight). */

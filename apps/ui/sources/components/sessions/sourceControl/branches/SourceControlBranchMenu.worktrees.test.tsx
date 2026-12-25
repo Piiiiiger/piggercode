@@ -205,6 +205,50 @@ describe('SourceControlBranchMenu worktrees', () => {
         });
     });
 
+    it('says why worktrees are not cleaned up', async () => {
+        sourceControlBranchMenuModuleState.readMachineTargetForSessionMock.mockReturnValue({ machineId: 'machine-1', basePath: '/repo' });
+        sourceControlBranchMenuModuleState.pruneWorktreesForMachinePathMock.mockResolvedValue({
+            success: false,
+            stdout: '',
+            stderr: "fatal: could not lock config file",
+            failureReason: { code: 'scm_shared_read_only' },
+        });
+
+        const { SourceControlBranchMenu } = await import('./SourceControlBranchMenu');
+
+        const screen = await renderScreen(<SourceControlBranchMenu
+                    sessionId="s1"
+                    currentBranch="main"
+                    snapshot={{
+                        repo: {
+                            isRepo: true,
+                            rootPath: '/repo',
+                            backendId: 'git',
+                            mode: '.git',
+                            worktrees: [{ path: '/repo', branch: 'main', isCurrent: true, isMain: true }],
+                        },
+                        branch: { head: 'main', upstream: null, ahead: 0, behind: 0, detached: false },
+                        capabilities: { readBranches: true, writeBranchCheckout: true, worktreeCreate: true },
+                        totals: { includedFiles: 0, pendingFiles: 0, untrackedFiles: 0, includedAdded: 0, includedRemoved: 0, pendingAdded: 0, pendingRemoved: 0 },
+                        fetchedAt: Date.now(),
+                        projectKey: 'p1',
+                        hasConflicts: false,
+                        entries: [],
+                        stashCount: 0,
+                    } as any}
+                />);
+
+        const menu = screen.findByType('DropdownMenu' as any);
+        await act(async () => {
+            await menu.props.onSelect('worktree:prune');
+        });
+
+        expect(sourceControlBranchMenuModuleState.modalAlertSpy).toHaveBeenCalledWith(
+            'common.error',
+            'files.branchMenu.worktrees.pruneFailed\n\nfailureReasons.scm_shared_read_only',
+        );
+    });
+
     it('routes create-from-another-branch into the new-session worktree picker flow', async () => {
         sourceControlBranchMenuModuleState.readMachineTargetForSessionMock.mockReturnValue({ machineId: 'machine-1', basePath: '/repo' });
 

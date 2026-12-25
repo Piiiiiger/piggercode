@@ -11,7 +11,7 @@ import { useHappyAction } from '@/hooks/ui/useHappyAction';
 import { Modal } from '@/modal';
 import { t } from '@/text';
 import { sync } from '@/sync/sync';
-import { HappyError } from '@/utils/errors/errors';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { setAccountIdentityShowOnProfile } from '@/sync/api/account/apiIdentity';
 import { storage } from '@/sync/domains/state/storageStore';
 import { TokenStorage, type AuthCredentials } from '@/auth/storage/tokenStorage';
@@ -26,18 +26,6 @@ type ProviderIdentityItemsProps = Readonly<{
     applyProfile: (profile: Profile) => void;
     returnTo: string;
 }>;
-
-function mapIdentityErrorToMessage(error: unknown): string {
-    if (!(error instanceof HappyError)) return t('errors.operationFailed');
-    switch (error.message) {
-        case 'username-disabled':
-            return t('friends.username.disabled');
-        case 'friends-disabled':
-            return t('friends.disabled');
-        default:
-            return error.message;
-    }
-}
 
 async function openProviderConnectUrl(params: {
     url: string;
@@ -101,7 +89,7 @@ function ProviderIdentityItem(props: Readonly<{
             await openProviderConnectUrl({ url });
         } catch (error) {
             await TokenStorage.clearPendingExternalConnect();
-            await Modal.alert(t('common.error'), mapIdentityErrorToMessage(error));
+            await Modal.alert(t('common.error'), describeFailure(t('errors.connectServiceFailed', { service: providerDisplayName }), error));
         }
     });
 
@@ -126,7 +114,7 @@ function ProviderIdentityItem(props: Readonly<{
                 ),
             });
         } catch (error) {
-            await Modal.alert(t('common.error'), mapIdentityErrorToMessage(error));
+            await Modal.alert(t('common.error'), describeFailure(t('errors.operationFailed'), error));
         } finally {
             setSavingShowOnProfile(false);
         }

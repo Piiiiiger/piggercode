@@ -19,6 +19,10 @@ import { sessionRpcWithServerScope } from '@/sync/runtime/orchestration/serverSc
 import { resolvePreferredServerIdForSessionId } from '@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId';
 import { notifyExecutionRunActivity } from '@/sync/runtime/executionRuns/executionRunActivityBus';
 import { canUseSessionRpc } from '@/sync/ops/sessionMachineTarget';
+import {
+    INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR,
+    UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR,
+} from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 export type SessionExecutionRunActionResult =
     | ExecutionRunActionResponse
@@ -43,8 +47,6 @@ export type SessionExecutionRunListResult =
 export type SessionExecutionRunGetResult =
     | ExecutionRunGetResponse
     | { ok: false; error: string; errorCode?: string };
-
-const INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR = 'Session RPC unavailable for inactive session';
 
 function readErrorResponseShape(response: unknown): { ok: false; error: string; errorCode?: string } | null {
     if (!response || typeof response !== 'object') return null;
@@ -116,7 +118,7 @@ export async function sessionExecutionRunStart(
             || typeof (response as any).callId !== 'string'
             || typeof (response as any).sidechainId !== 'string'
         ) {
-            return { ok: false, error: 'Unsupported response from session RPC' };
+            return { ok: false, error: UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR };
         }
         notifyExecutionRunActivity(sessionId);
         return response;
@@ -149,7 +151,7 @@ export async function sessionExecutionRunSend(
         const errorResponse = readErrorResponseShape(response);
         if (errorResponse) return errorResponse;
         if (!response || typeof response !== 'object' || (response as any).ok !== true) {
-            return { ok: false, error: 'Unsupported response from session RPC' };
+            return { ok: false, error: UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR };
         }
         notifyExecutionRunMutationSuccess(sessionId, response);
         return response;
@@ -178,7 +180,7 @@ export async function sessionExecutionRunStop(
         const errorResponse = readErrorResponseShape(response);
         if (errorResponse) return errorResponse;
         if (!response || typeof response !== 'object' || (response as any).ok !== true) {
-            return { ok: false, error: 'Unsupported response from session RPC' };
+            return { ok: false, error: UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR };
         }
         notifyExecutionRunMutationSuccess(sessionId, response);
         return response;
@@ -211,7 +213,7 @@ export async function sessionExecutionRunList(
             || typeof response !== 'object'
             || !Array.isArray((response as any).runs)
         ) {
-            return { ok: false, error: 'Unsupported response from session RPC' };
+            return { ok: false, error: UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR };
         }
         return response;
     } catch (error) {
@@ -244,7 +246,7 @@ export async function sessionExecutionRunGet(
             || !(response as any).run
             || typeof (response as any).run?.runId !== 'string'
         ) {
-            return { ok: false, error: 'Unsupported response from session RPC' };
+            return { ok: false, error: UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR };
         }
         return response;
     } catch (error) {
@@ -272,7 +274,7 @@ export async function sessionExecutionRunAction(
         const errorResponse = readErrorResponseShape(response);
         if (errorResponse) return errorResponse;
         if (!response || typeof response !== 'object' || typeof (response as any).ok !== 'boolean') {
-            return { ok: false, error: 'Unsupported response from session RPC' };
+            return { ok: false, error: UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR };
         }
         notifyExecutionRunMutationSuccess(sessionId, response);
         return response;

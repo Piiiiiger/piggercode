@@ -789,6 +789,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     });
     const retryBtn = screen.findByTestId('audit-load-retry-button');
     expect(retryBtn).toBeTruthy();
+    expect(screen.getTextContent()).toContain('auditDiscussion.errors.loadFailed\n\nDaemon socket timeout');
 
     // Clicking retry succeeds and renders the recovered ledger!
     failNextRead = false;

@@ -35,7 +35,7 @@ export const SUPPORTED_LANGUAGES: Record<SupportedLanguage, LanguageInfo> = {
     },
     'zh-Hans': {
         code: 'zh-Hans',
-        nativeName: '中文(简体)',
+        nativeName: '简体中文',
         englishName: 'Chinese (Simplified)'
     },
 } as const;

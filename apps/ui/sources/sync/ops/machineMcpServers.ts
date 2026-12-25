@@ -15,6 +15,7 @@ import {
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
+import { UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 type MachineMcpServersOpts = Readonly<{
     serverId?: string | null;
@@ -22,7 +23,7 @@ type MachineMcpServersOpts = Readonly<{
 }>;
 
 function throwUnsupportedResponse(method: string): never {
-    throw new Error(`Unsupported response from machine RPC (${method})`);
+    throw new Error(`${UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR} (${method})`);
 }
 
 export async function machineMcpServersDetect(

@@ -1,6 +1,7 @@
 import * as React from 'react';
 
 import { Modal } from '@/modal';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import { sessionScmRemotePublish } from '@/sync/ops';
 import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
@@ -53,7 +54,7 @@ export function usePublishBranchAction(input: UsePublishBranchActionInput): UseP
         try {
             const response = await sessionScmRemotePublish(input.sessionId, { remote: publishRemote });
             if (!response.success) {
-                Modal.alert(t('common.error'), response.error || t('files.branchMenu.publish.failed'));
+                Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.publish.failed'), response));
                 return false;
             }
             await scmStatusSync.invalidateFromMutationAndAwait(input.sessionId);

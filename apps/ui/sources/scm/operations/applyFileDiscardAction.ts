@@ -86,11 +86,7 @@ export async function applyFileDiscardAction(input: Readonly<{
                 });
                 if (shownDaemonUnavailable) return;
 
-                const errorMessage = getScmUserFacingError({
-                    errorCode: response.errorCode,
-                    error: response.error,
-                    fallback: response.error || 'Source-control operation failed',
-                });
+                const errorMessage = getScmUserFacingError(response, t('sourceControl.failures.discard'));
                 reportSessionScmOperation({
                     state: storage.getState(),
                     sessionId,

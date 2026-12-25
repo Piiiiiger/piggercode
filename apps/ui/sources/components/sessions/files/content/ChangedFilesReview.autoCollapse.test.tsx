@@ -145,7 +145,6 @@ vi.mock('@/scm/registry/scmUiBackendRegistry', () => ({
                 availableModes: ['pending'],
                 labels: { pending: 'Pending' },
             }),
-            errorNormalizer: (err: any) => (err instanceof Error ? err.message : String(err)),
         }),
     },
 }));

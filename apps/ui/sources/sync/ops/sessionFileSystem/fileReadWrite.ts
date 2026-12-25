@@ -4,22 +4,22 @@ import { encodeBase64 } from '@/encryption/base64';
 import { digest } from '@/platform/digest';
 import { canUseSessionRpc, readMachineControlTargetForSession } from '@/sync/ops/sessionMachineTarget';
 import {
+    type BulkTransferFailureResponse,
     callDaemonSessionWriteFileRpc,
     downloadDaemonSessionFileToBase64,
     uploadDaemonSessionFileFromReader,
 } from '@/sync/domains/transfers/runtime/bulkTransferPipeline';
 
 import { readRpcErrorCode } from '../../runtime/rpcErrors';
+import { INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR, SESSION_WRITE_FILE_TOO_LARGE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
-const INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR = 'Session RPC unavailable for inactive session';
+export { SESSION_WRITE_FILE_TOO_LARGE_ERROR };
 
 const SESSION_FILE_INLINE_MAX_BYTES_ENV_KEY = 'EXPO_PUBLIC_PIGGERCODE_SESSION_FILE_INLINE_MAX_BYTES';
 const DEFAULT_SESSION_FILE_INLINE_MAX_BYTES = 256 * 1024;
 // Inline base64 file read/write is intentionally small-only to avoid OOM and to keep the
 // bulk-byte substrate canonical (`bulkTransferPipeline/**` for large payloads).
 const SESSION_FILE_INLINE_HARD_MAX_BYTES = 10_000_000;
-const SESSION_READ_FILE_TOO_LARGE_ERROR = 'File exceeds the inline file read size limit';
-export const SESSION_WRITE_FILE_TOO_LARGE_ERROR = 'File exceeds the inline file write size limit';
 
 function resolveSessionFileInlineMaxBytes(defaultMaxBytes: number): number {
     const raw = String(process.env[SESSION_FILE_INLINE_MAX_BYTES_ENV_KEY] ?? '').trim();
@@ -43,7 +43,7 @@ function bytesToHex(bytes: Uint8Array): string {
 
 export type SessionReadFileResponse =
   | Readonly<{ success: true; content: string }>
-  | Readonly<{ success: false; error: string }>;
+  | BulkTransferFailureResponse;
 
 export async function sessionReadFile(
     sessionId: string,
@@ -68,12 +68,8 @@ export async function sessionReadFile(
         maxBytes: inlineMaxBytes,
     });
     if (!download.ok) {
-        return {
-            success: false,
-            error: download.error === SESSION_READ_FILE_TOO_LARGE_ERROR
-                ? SESSION_READ_FILE_TOO_LARGE_ERROR
-                : download.error,
-        };
+        const { ok: _refused, ...refusal } = download;
+        return { success: false, ...refusal };
     }
 
     return {
@@ -90,7 +86,7 @@ type SessionWriteFileRequest = Readonly<{
 
 export type SessionWriteFileResponse =
   | Readonly<{ success: true; hash: string }>
-  | Readonly<{ success: false; error: string; errorCode?: string }>;
+  | BulkTransferFailureResponse;
 
 export async function sessionWriteFile(
   sessionId: string,
@@ -140,13 +136,7 @@ export async function sessionWriteFile(
             },
         });
 
-        if (upload.success !== true) {
-            return {
-                success: false,
-                error: upload.error,
-                errorCode: upload.errorCode,
-            };
-        }
+        if (upload.success !== true) return upload;
 
         return {
             success: true,

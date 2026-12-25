@@ -10,6 +10,7 @@ import type {
     CapabilitiesInvokeResponse,
 } from '@piggercode/protocol/capabilities';
 import type { ChecklistId as ProtocolChecklistId } from '@piggercode/protocol/checklists';
+import { readFailureReason } from '@piggercode/protocol';
 
 export type {
     CapabilityDetectRequest,
@@ -192,10 +193,15 @@ export function parseCapabilitiesInvokeResponse(raw: unknown): CapabilitiesInvok
     const error = (raw as any).error;
     if (!isPlainObject(error) || typeof error.message !== 'string') return null;
     const code = (error as any).code;
+    const failureReason = readFailureReason(error);
     const logPath = (raw as any).logPath;
     return {
         ok: false,
-        error: { message: error.message, ...(typeof code === 'string' ? { code } : {}) },
+        error: {
+            message: error.message,
+            ...(typeof code === 'string' ? { code } : {}),
+            ...(failureReason ? { failureReason } : {}),
+        },
         ...((typeof logPath === 'string') ? { logPath } : {}),
     };
 }

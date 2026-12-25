@@ -16,6 +16,7 @@ import { machineCreateDirectory, machineDeletePath, machineReadFile, machineRena
 import { delay } from '@/utils/timing/time';
 import { saveFileBytes } from '@/sync/runtime/files/saveFileBytes';
 import { t } from '@/text';
+import { describeFailure, failureReasonText } from '@/utils/errors/describeFailure';
 import { formatPathRelativeToHome } from '@/utils/sessions/formatPathRelativeToHome';
 
 import { readExplorerListing } from './explorerDirectoryListings';
@@ -69,7 +70,7 @@ export async function createExplorerFolder(parent: ExplorerFolderTarget): Promis
     }
     const result = await machineCreateDirectory(parent.machineId, path, { serverId: parent.serverId });
     if (!result.success) {
-        Modal.alert(t('common.error'), result.error || t('files.createFolderFailed'));
+        Modal.alert(t('common.error'), describeFailure(t('files.createFolderFailed'), result));
         return null;
     }
     return path;
@@ -105,7 +106,7 @@ async function promptRenameInPlace(entry: ExplorerFolderTarget, title: string): 
     }
     const result = await machineRenamePath(entry.machineId, entry.path, path, { serverId: entry.serverId });
     if (!result.success) {
-        Modal.alert(t('common.error'), result.error || t('files.repositoryTree.rename.failed'));
+        Modal.alert(t('common.error'), describeFailure(t('files.repositoryTree.rename.failed'), result));
         return null;
     }
     return path;
@@ -144,7 +145,7 @@ export async function deleteExplorerFile(file: ExplorerFolderTarget): Promise<bo
     if (!confirmed) return false;
     const result = await machineDeletePath(file.machineId, file.path, { serverId: file.serverId, recursive: false });
     if (!result.success) {
-        Modal.alert(t('common.error'), result.error || t('files.repositoryTree.delete.failed'));
+        Modal.alert(t('common.error'), describeFailure(t('files.repositoryTree.delete.failed'), result));
         return false;
     }
     return true;
@@ -155,7 +156,7 @@ export async function downloadExplorerFile(file: ExplorerFolderTarget): Promise<
     const name = file.path.slice(file.path.lastIndexOf('/') + 1);
     const read = await machineReadFile(file.machineId, file.path, { serverId: file.serverId });
     if (!read.success) {
-        Modal.alert(t('common.error'), read.error);
+        Modal.alert(t('common.error'), describeFailure(t('files.transferErrors.downloadFailed'), read));
         return false;
     }
     try {
@@ -167,7 +168,7 @@ export async function downloadExplorerFile(file: ExplorerFolderTarget): Promise<
         });
         return true;
     } catch (error) {
-        Modal.alert(t('common.error'), error instanceof Error ? error.message : t('files.repositoryTree.actions.download'));
+        Modal.alert(t('common.error'), describeFailure(t('files.transferErrors.downloadFailed'), error));
         return false;
     }
 }
@@ -340,7 +341,7 @@ export async function deleteExplorerFolder(
     if (!missing) {
         const result = await machineDeletePath(folder.machineId, folder.path, { serverId: folder.serverId, recursive: true });
         if (!result.success) {
-            Modal.alert(t('common.error'), result.error || t('files.repositoryTree.delete.failed'));
+            Modal.alert(t('common.error'), describeFailure(t('files.repositoryTree.delete.failed'), result));
             return false;
         }
     }
@@ -348,7 +349,7 @@ export async function deleteExplorerFolder(
     const failures: string[] = [];
     for (const target of inside.filter((candidate) => candidate.canDelete)) {
         const result = await ops.deleteSession(target.sessionId, { serverId: folder.serverId });
-        if (!result.success) failures.push(result.message || t('sessionInfo.failedToDeleteSession'));
+        if (!result.success) failures.push(failureReasonText(result) || t('sessionInfo.failedToDeleteSession'));
     }
     if (failures.length > 0) {
         Modal.alert(title, t('sessionsList.explorerDeleteFolderSessionsFailed', { count: failures.length, reason: failures[0]! }));

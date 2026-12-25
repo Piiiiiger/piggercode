@@ -1,3 +1,4 @@
+import type { ScmFailure } from '@/scm/operations/scmFailure';
 import { repoScmWorktreeService } from '@/scm/repository/repoScmWorktreeService';
 import { resolveSessionPathWithinWorktree } from '@/scm/repository/resolveSessionPathWithinWorktree';
 import type { NewSessionCheckoutCreationDraft } from '@/sync/domains/state/newSessionCheckoutDraft';
@@ -15,10 +16,7 @@ export type MaterializeNewSessionCheckoutResult =
         sessionPath: string;
         repositoryRootPath: string;
       }
-    | {
-        success: false;
-        error: string;
-      };
+    | ScmFailure & { success: false };
 
 export async function materializeNewSessionCheckout(
     params: Readonly<MaterializeNewSessionCheckoutParams>,
@@ -39,12 +37,7 @@ export async function materializeNewSessionCheckout(
         baseRef: params.checkoutCreationDraft?.baseRef ?? null,
         branchMode: params.checkoutCreationDraft?.branchMode ?? 'new',
     });
-    if (!worktreeResult.success) {
-        return {
-            success: false,
-            error: worktreeResult.error || 'Unknown error',
-        };
-    }
+    if (!worktreeResult.success) return { ...worktreeResult, success: false };
 
     return {
         success: true,

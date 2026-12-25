@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectedServiceQuotaSnapshotV1Schema } from '@piggercode/protocol';
 import type { connectedServiceQuotaRecoveryCreditConsume } from '@/sync/ops/connectedServiceQuotaRecoveryCredits';
+import { t } from '@/text';
 
 const { consumeSpy } = vi.hoisted(() => ({
     consumeSpy: vi.fn<
@@ -68,5 +69,35 @@ describe('connectedServiceQuotaSnapshotStore recovery-credit receipts', () => {
             receipt: { idempotencyKey: 'aggregate-key', status: 'nothing_to_reset' },
         });
         expect(consumeSpy).toHaveBeenCalledWith(expect.not.objectContaining({ providerCreditId: expect.anything() }));
+    });
+
+    it('says that the reset failed and why, without the secrets of an address', async () => {
+        const { buildQuotaSnapshotScopeKey, consumeQuotaRecoveryCredit } = await import('@/sync/domains/connectedServices/connectedServiceQuotaSnapshotStore');
+        const ctx = {
+            credentials: { token: 't', secret: 's' },
+            credentialScope: 'scope',
+            serviceId: 'openai-codex',
+            profileId: 'work',
+            resolveAccountMode: async () => 'plain' as const,
+        } as const;
+        const reset = () => consumeQuotaRecoveryCredit(
+            buildQuotaSnapshotScopeKey(ctx.credentialScope, ctx.serviceId, ctx.profileId),
+            { ...ctx, machineId: 'machine-1' },
+        );
+        const failed = t('connectedServices.quota.recoveryCreditFailed');
+
+        consumeSpy.mockResolvedValueOnce({ ok: false, errorCode: 'provider_rejected', error: 'The reset was refused.' });
+        await expect(reset()).resolves.toEqual({ ok: false, error: `${failed}\n\nThe reset was refused.` });
+
+        consumeSpy.mockResolvedValueOnce({ ok: false, errorCode: 'unsupported_response', error: 'unsupported_response' });
+        await expect(reset()).resolves.toEqual({
+            ok: false,
+            error: `${failed}\n\n${t('errors.errorCode', { code: 'unsupported_response' })}`,
+        });
+
+        consumeSpy.mockRejectedValueOnce(new Error('GET https://admin:secret@relay.example.test/quota failed'));
+        const thrown = await reset();
+        expect(thrown).toMatchObject({ ok: false, error: expect.stringContaining(failed) });
+        expect(JSON.stringify(thrown)).not.toContain('secret');
     });
 });

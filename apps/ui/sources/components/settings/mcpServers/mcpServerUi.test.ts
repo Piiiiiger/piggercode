@@ -15,6 +15,7 @@ const installMcpServerUiMocks = () => installMcpServersCommonModuleMocks({
 installMcpServerUiMocks();
 
 let resolveDetectedProviderName: typeof import('./mcpServerUi').resolveDetectedProviderName;
+let formatDetectedWarning: typeof import('./mcpServerUi').formatDetectedWarning;
 
 describe('resolveDetectedProviderName', () => {
     beforeAll(async () => {
@@ -28,5 +29,21 @@ describe('resolveDetectedProviderName', () => {
 
     it('falls back to the raw provider when no registered agent matches', () => {
         expect(resolveDetectedProviderName('unknown-provider')).toBe('unknown-provider');
+    });
+});
+
+describe('formatDetectedWarning', () => {
+    beforeAll(async () => {
+        ({ formatDetectedWarning } = await import('./mcpServerUi'));
+    });
+
+    it('says what is wrong with a configuration file, which one, and the reason or the words that came with it', () => {
+        expect(formatDetectedWarning({ provider: 'claude', code: 'parse_failed', path: '/h/.claude.json' }))
+            .toBe('tx:settings.mcpServersDetectWarnings.parse_failed\n/h/.claude.json');
+        const unread = { provider: 'claude', code: 'read_failed', path: '/h/.claude.json', detail: 'EACCES: permission denied' } as const;
+        expect(formatDetectedWarning(unread))
+            .toBe('tx:settings.mcpServersDetectWarnings.read_failed\n/h/.claude.json\nEACCES: permission denied');
+        expect(formatDetectedWarning({ ...unread, failureReason: { code: 'access_denied' } }))
+            .toBe('tx:settings.mcpServersDetectWarnings.read_failed\n/h/.claude.json\ntx:failureReasons.access_denied');
     });
 });

@@ -9,6 +9,7 @@ import { Typography } from '@/constants/Typography';
 import { Avatar } from '@/components/ui/avatar/Avatar';
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
 import { useAllSessions, useSessionListViewDataByServerId, useSessionOrganizationPinnedSessionKeys, useSetting } from '@/sync/domains/state/storage';
 import type { Session } from '@/sync/domains/state/storageTypes';
@@ -275,7 +276,7 @@ export default function ArchivedSessionsScreen() {
             target: createSessionActionTarget({ session, serverId, isConnected: true }),
         }), {
             tag: 'ArchivedSessions.unarchive',
-            onError: (error) => Modal.alert(t('common.error'), error instanceof Error ? error.message : t('sessionInfo.failedToUnarchiveSession')),
+            onError: (error) => Modal.alert(t('common.error'), describeFailure(t('sessionInfo.failedToUnarchiveSession'), error)),
         });
     }, []);
 

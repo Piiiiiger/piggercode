@@ -1,11 +1,6 @@
-import { type ChunkDownloadProgress, downloadInChunks } from './chunkTransferClient';
+import { type ChunkDownloadProgress, downloadInChunks, readTransferRefusal, type TransferRefusal } from './chunkTransferClient';
 import { createTransferRecipientKeyPair } from './transferChunkEncryption';
-
-type BulkTransferFailureResponse = Readonly<{
-    success: false;
-    error: string;
-    errorCode?: string;
-}>;
+import type { BulkTransferFailureResponse } from './uploadBulkPayloadFromFile';
 
 export type BulkTransferFileDestination = Readonly<{
     writeBytes: (bytes: Uint8Array) => Promise<void>;
@@ -64,7 +59,7 @@ export async function downloadBulkPayloadToFile(params: Readonly<{
     signal?: AbortSignal | null;
 }>): Promise<
     | Readonly<{ ok: true; name: string; sizeBytes: number }>
-    | Readonly<{ ok: false; error: string }>
+    | (Readonly<{ ok: false }> & TransferRefusal)
 > {
     let failure: { error: unknown } | null = null;
     try {
@@ -75,10 +70,7 @@ export async function downloadBulkPayloadToFile(params: Readonly<{
 
         if (init.success !== true) {
             failure = { error: new Error(init.error) };
-            return {
-                ok: false,
-                error: init.error,
-            };
+            return { ok: false, ...readTransferRefusal(init, init.error) };
         }
 
         const download = await downloadInChunks<

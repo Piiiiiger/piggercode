@@ -5,6 +5,7 @@ import { flushHookEffects, renderHook, standardCleanup } from '@/dev/testkit';
 import { createMachineFixture } from '@/dev/testkit/fixtures/machineFixtures';
 import { createSessionFixture } from '@/dev/testkit/fixtures/sessionFixtures';
 import type { Machine, Session } from '@/sync/domains/state/storageTypes';
+import { t } from '@/text';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -116,14 +117,14 @@ describe('useSessionEmbeddedTerminalPty pasted images', () => {
     });
 
     it('says why when an image cannot be put on the machine, and types nothing', async () => {
-        uploadToMachineSpy.mockResolvedValue({ success: false, error: 'File exceeds maximum allowed size' });
+        uploadToMachineSpy.mockResolvedValue({ success: false, error: 'No space left on device', failureReason: { code: 'disk_full' } });
         const hook = await renderSessionTerminal();
 
         const paths = await hook.getCurrent().onPasteImages([screenshot(), screenshot()]);
 
         expect(paths).toEqual([]);
         expect(uploadToMachineSpy).toHaveBeenCalledTimes(1);
-        expect(alertSpy).toHaveBeenCalledWith(expect.any(String), 'File exceeds maximum allowed size');
+        expect(alertSpy).toHaveBeenCalledWith(expect.any(String), t('failureReasons.disk_full'));
     });
 });
 

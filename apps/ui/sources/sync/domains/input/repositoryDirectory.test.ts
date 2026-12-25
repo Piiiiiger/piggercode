@@ -54,11 +54,28 @@ describe('listRepositoryDirectoryEntries', () => {
         expect(angular?.sizeBytes).toBe(12);
         expect(angular?.modifiedMs).toBe(1700000000000);
     });
+
+    it('passes on why the computer does not list a folder', async () => {
+        const { sessionListDirectory } = await import('@/sync/ops');
+        (sessionListDirectory as any).mockResolvedValue({
+            success: false,
+            error: "EACCES: permission denied, scandir '/repo/private'",
+            failureReason: { code: 'access_denied' },
+        });
+
+        expect(await listRepositoryDirectoryEntries({ sessionId: 's', directoryPath: 'private' })).toEqual({
+            ok: false,
+            error: "EACCES: permission denied, scandir '/repo/private'",
+            failureReason: { code: 'access_denied' },
+        });
+    });
 });
 
 describe('warmRepositoryDirectoryCache', () => {
     it('dedupes in-flight warms and reuses cached entries', async () => {
         const { sessionListDirectory } = await import('@/sync/ops');
+        clearCachedRepositoryDirectoryEntries({ sessionId: 's' });
+        (sessionListDirectory as any).mockReset();
 
         let resolve!: (value: any) => void;
         const pending = new Promise((r) => {

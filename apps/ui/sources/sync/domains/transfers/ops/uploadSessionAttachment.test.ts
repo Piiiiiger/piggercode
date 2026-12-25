@@ -479,6 +479,24 @@ describe('uploadSessionAttachment', () => {
         );
     });
 
+    it('passes on why the machine refused the attachment', async () => {
+        const { sessionAttachmentsUploadFile } = await import('./uploadSessionAttachment');
+        sessionRPCSpy.mockResolvedValue({ success: false, error: 'EACCES: permission denied', failureReason: { code: 'access_denied' } });
+
+        expect(await sessionAttachmentsUploadFile({
+            sessionId: 's1',
+            file: { kind: 'memory', name: 'a.txt', bytes: new Uint8Array([1]) },
+            messageLocalId: 'm1',
+            config: {
+                uploadLocation: 'workspace',
+                workspaceRelativeDir: '.piggercode/uploads',
+                vcsIgnoreStrategy: 'none',
+                vcsIgnoreWritesEnabled: false,
+                maxFileBytes: 1024,
+            },
+        })).toMatchObject({ success: false, error: 'EACCES: permission denied', failureReason: { code: 'access_denied' } });
+    });
+
     it('fails when the attachment size cannot be resolved', async () => {
         const { sessionAttachmentsUploadFile } = await import('./uploadSessionAttachment');
 
@@ -529,7 +547,7 @@ describe('uploadSessionAttachment', () => {
 
         const raced = await racedPromise;
 
-        expect(raced).toEqual({ success: false, error: 'Upload preflight size resolution timed out' });
+        expect(raced).toEqual({ success: false, error: 'Reading the file size timed out. Try again.' });
         expect(sessionRPCSpy).not.toHaveBeenCalled();
         expect(uploadBulkPayloadFromFileSpy).not.toHaveBeenCalled();
     });

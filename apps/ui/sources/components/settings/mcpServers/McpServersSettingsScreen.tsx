@@ -31,6 +31,8 @@ import { deleteMcpServerCatalogEntryV1 } from '@/sync/domains/settings/mcpServer
 import { usePrimaryMachineFromActiveSelection } from '@/components/settings/server/hooks/usePrimaryMachineFromActiveSelection';
 import { t } from '@/text';
 import { getPreferredMcpPreviewAgentId, listDetectedMcpProviderIds, listMcpPreviewAgentIds } from './mcpServerScreenHelpers';
+import { describeFailure } from '@/utils/errors/describeFailure';
+import { resolveDetectedProviderName } from './mcpServerUi';
 import { Icon } from '@/components/ui/icons/Icon';
 
 export const McpServersSettingsScreen = React.memo(function McpServersSettingsScreen() {
@@ -137,7 +139,7 @@ export const McpServersSettingsScreen = React.memo(function McpServersSettingsSc
         if (!response.ok) {
             setDetected(null);
             setDetectWarnings(null);
-            Modal.alert(t('common.error'), response.error);
+            Modal.alert(t('common.error'), describeFailure(t('settings.mcpServersDetectFailed'), response));
             return;
         }
         setDetected(response.servers);
@@ -160,7 +162,7 @@ export const McpServersSettingsScreen = React.memo(function McpServersSettingsSc
         });
         if (!response.ok) {
             setPreview(null);
-            Modal.alert(t('common.error'), response.error);
+            Modal.alert(t('common.error'), describeFailure(t('settings.mcpServersPreviewFailed'), response));
             return;
         }
         setPreview(response);
@@ -178,7 +180,7 @@ export const McpServersSettingsScreen = React.memo(function McpServersSettingsSc
 
         const confirmed = await Modal.confirm(
             t('settings.mcpServersImportTitle'),
-            t('settings.mcpServersImportConfirm', { provider: server.provider, name: server.name }),
+            t('settings.mcpServersImportConfirm', { provider: resolveDetectedProviderName(server.provider), name: server.name }),
             { cancelText: t('common.cancel'), confirmText: t('settings.mcpServersImportAction') },
         );
         if (!confirmed) return;
@@ -196,7 +198,7 @@ export const McpServersSettingsScreen = React.memo(function McpServersSettingsSc
             }
             router.push(`/settings/mcp-server?serverId=${encodeURIComponent(imported.entry.id)}`);
         } catch (error) {
-            Modal.alert(t('common.error'), error instanceof Error ? error.message : t('errors.unknownError'));
+            Modal.alert(t('common.error'), describeFailure(t('settings.mcpServersImportFailed'), error));
         }
     }, [mcpSettings, router, selectedMachineId, setMcpSettings]);
 

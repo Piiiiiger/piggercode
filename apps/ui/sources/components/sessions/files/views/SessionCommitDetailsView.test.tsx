@@ -226,10 +226,6 @@ vi.mock('@/scm/core/operationPolicy', () => ({
     evaluateScmOperationPreflight: () => ({ allowed: true, message: '' }),
 }));
 
-vi.mock('@/scm/operations/userFacingErrors', () => ({
-    getScmUserFacingError: ({ fallback }: { fallback: string }) => fallback,
-}));
-
 vi.mock('@/scm/operations/revertFeedback', () => ({
     buildRevertConfirmBody: () => 'body',
 }));
@@ -333,9 +329,23 @@ describe('SessionCommitDetailsView', () => {
         mountedTrees.push(screen.tree);
         await settleCommitDetailsView();
 
-        expect(screen.findByTestId('scm-commit-details-error-message')?.props.children).toBe('network down');
+        expect(screen.findByTestId('scm-commit-details-error-message')?.props.children)
+            .toBe('files.commitDetails.failedToLoadDiff\n\nnetwork down');
         await screen.pressByTestIdAsync('scm-commit-details-back');
         expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('says the reason the computer names for a diff it does not give', async () => {
+        sessionScmDiffCommitSpy.mockResolvedValueOnce({
+            success: false,
+            error: 'The computer did not answer.',
+            failureReason: { code: 'shared_computer_commands_off' },
+        } as never);
+
+        const tree = await renderCommitDetailsView();
+
+        expect(tree.findByProps({ testID: 'scm-commit-details-error-message' }).props.children)
+            .toBe('files.commitDetails.failedToLoadDiff\n\nfailureReasons.shared_computer_commands_off');
     });
 
     it('hides the revert action when SCM writes are disabled', async () => {
@@ -359,7 +369,7 @@ describe('SessionCommitDetailsView', () => {
         await screen.pressByTestIdAsync('scm-commit-details-revert');
         await settleCommitDetailsView();
 
-        expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'rpc unavailable');
+        expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'files.commitDetails.revert.failed\n\nrpc unavailable');
     });
 
     it('tracks the first visible file as the large-review expansion anchor', async () => {

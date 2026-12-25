@@ -2,10 +2,12 @@ import * as React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 
-import type { ScmDiffArea } from '@piggercode/protocol';
+import { SCM_OPERATION_ERROR_CODES, type ScmDiffArea } from '@piggercode/protocol';
 
 import type { ScmFileStatus } from '@/scm/scmStatusFiles';
 import { renderScreen } from '@/dev/testkit';
+import { SOCKET_NOT_CONNECTED_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
+import { t } from '@/text';
 
 
 vi.mock('@/sync/ops', () => ({
@@ -24,8 +26,6 @@ vi.mock('@/sync/ops', () => ({
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 type HookValue = ReturnType<typeof import('./useChangedFilesReviewDiffLoading')['useChangedFilesReviewDiffLoading']>;
-
-const normalizeError = (v: unknown) => String(v);
 
 async function waitForCondition(condition: () => boolean, options?: { maxTurns?: number }): Promise<void> {
     const maxTurns = options?.maxTurns ?? 25;
@@ -96,8 +96,6 @@ describe('useChangedFilesReviewDiffLoading', () => {
             diffCache: null,
             tooLarge: false,
             selectedPath: '',
-            normalizeError,
-            fallbackError: 'failed',
         } as any));
 
         await waitForCondition(() => vi.mocked(sessionScmDiffFile).mock.calls.length === 1);
@@ -130,8 +128,6 @@ describe('useChangedFilesReviewDiffLoading', () => {
             diffCache,
             tooLarge: false,
             selectedPath: '',
-            normalizeError,
-            fallbackError: 'failed',
         } as any));
 
         await waitForCondition(() => vi.mocked(sessionScmDiffFile).mock.calls.length === 1);
@@ -167,8 +163,6 @@ describe('useChangedFilesReviewDiffLoading', () => {
             tooLarge: false,
             selectedPath: '',
             providerDiffByPath,
-            normalizeError,
-            fallbackError: 'failed',
         } as any));
 
         await waitForCondition(() => hook.getCurrent().diffStateSource.getDiffState('b.ts').status === 'loaded');
@@ -218,8 +212,6 @@ describe('useChangedFilesReviewDiffLoading', () => {
             tooLarge: false,
             selectedPath: '',
             maxConcurrency: 2,
-            normalizeError,
-            fallbackError: 'failed',
         } as any));
 
         await waitForCondition(() => vi.mocked(sessionScmDiffFile).mock.calls.length === 2);
@@ -255,8 +247,6 @@ describe('useChangedFilesReviewDiffLoading', () => {
             diffCache,
             tooLarge: false,
             selectedPath: '',
-            normalizeError,
-            fallbackError: 'failed',
         } as any));
 
         await waitForCondition(() => hook.getCurrent().diffStateSource.getDiffState('a.ts').status === 'loaded');
@@ -265,6 +255,35 @@ describe('useChangedFilesReviewDiffLoading', () => {
         expect(hook.getCurrent().diffStateSource.getDiffState('a.ts').status).toBe('loaded');
         expect(hook.getCurrent().diffStateSource.getDiffState('a.ts').diff).toBe('cached-diff');
         hook.unmount();
+    });
+
+    it('says that a diff did not load and below it why', async () => {
+        const { sessionScmDiffFile } = await import('@/sync/ops');
+        const { useChangedFilesReviewDiffLoading } = await import('./useChangedFilesReviewDiffLoading');
+        const reviewFiles = [file('a.ts')];
+        const failed = async (): Promise<string | null> => {
+            const hook = await renderHook(() => useChangedFilesReviewDiffLoading({
+                sessionId: 's1', isRepo: true, reviewFiles, diffArea: 'pending', diffCache: null, tooLarge: false, selectedPath: '',
+            }));
+            await waitForCondition(() => hook.getCurrent().diffStateSource.getDiffState('a.ts').status === 'error');
+            const { error } = hook.getCurrent().diffStateSource.getDiffState('a.ts');
+            hook.unmount();
+            return error;
+        };
+
+        vi.mocked(sessionScmDiffFile).mockResolvedValueOnce({
+            success: false,
+            errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+            error: 'The computer is away.',
+            failureReason: { code: 'shared_computer_unavailable', params: { computer: 'Mac' } },
+        });
+        expect(await failed()).toBe(`${t('files.reviewDiffRequestFailed')}\n\n${t('failureReasons.shared_computer_unavailable', { computer: 'Mac' })}`);
+
+        vi.mocked(sessionScmDiffFile).mockRejectedValueOnce(new Error(SOCKET_NOT_CONNECTED_ERROR));
+        expect(await failed()).toBe(`${t('files.reviewDiffRequestFailed')}\n\n${t('errors.serverUnreachable')}`);
+
+        vi.mocked(sessionScmDiffFile).mockResolvedValueOnce({ success: false });
+        expect(await failed()).toBe(t('files.reviewDiffRequestFailed'));
     });
 
     it('keeps already loaded diffs when requestedPaths shrink', async () => {
@@ -285,8 +304,6 @@ describe('useChangedFilesReviewDiffLoading', () => {
                 diffCache: null,
                 tooLarge: false,
                 selectedPath: '',
-                normalizeError,
-                fallbackError: 'failed',
             } as any);
             return null;
         }
@@ -335,8 +352,6 @@ describe('useChangedFilesReviewDiffLoading', () => {
                 diffCache: null,
                 tooLarge: false,
                 selectedPath: '',
-                normalizeError,
-                fallbackError: 'failed',
             } as any);
             return null;
         }

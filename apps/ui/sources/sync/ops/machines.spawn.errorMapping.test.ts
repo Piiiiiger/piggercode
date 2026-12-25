@@ -365,6 +365,30 @@ describe('machineSpawnNewSession error mapping', () => {
     expect(getPersistenceStorage().getString(spawnCustodyStorageKey)).toBeUndefined();
   });
 
+  it('keeps the reason the machine refused for, with the names of the machines, in its direct answer and in the one it gives later', async () => {
+    const refusal = {
+      errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
+      errorMessage: 'Update PiggerCode on: laptop',
+      errorDetail: { kind: 'failure_reason', failureReason: { code: 'subscription_machines_outdated', params: { machines: 'laptop' } } },
+    };
+    const { machineSpawnNewSession } = await import('./machines');
+    const spawn = async (userAttemptId: string) => await machineSpawnNewSession({
+      machineId: 'machine-1',
+      directory: '/tmp',
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      serverId: 'server-b',
+      userAttemptId,
+    });
+
+    machineRpcWithServerScopeMock.mockResolvedValueOnce({ type: 'error', ...refusal });
+    expect(await spawn('attempt-direct')).toEqual({ type: 'error', ...refusal });
+
+    machineRpcWithServerScopeMock
+      .mockResolvedValueOnce({ type: 'success', spawnNonce: 'nonce-later', sessionIdStatus: 'pending' })
+      .mockResolvedValueOnce({ status: 'error', ...refusal });
+    expect(await spawn('attempt-later')).toEqual({ type: 'error', ...refusal });
+  });
+
   it('keeps settling the accepted nonce across a transient resolver transport failure', async () => {
     machineRpcWithServerScopeMock
       .mockResolvedValueOnce({

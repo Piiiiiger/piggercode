@@ -109,11 +109,10 @@ export async function applyBulkFileStageAction(input: Readonly<{
                 });
                 if (shownDaemonUnavailable) return;
 
-                const errorMessage = getScmUserFacingError({
-                    errorCode: response.errorCode,
-                    error: response.error,
-                    fallback: response.error || 'Source-control operation failed',
-                });
+                const errorMessage = getScmUserFacingError(
+                    response,
+                    t(stage ? 'sourceControl.failures.stage' : 'sourceControl.failures.unstage'),
+                );
                 reportSessionScmOperation({
                     state: storage.getState(),
                     sessionId,

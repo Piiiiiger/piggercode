@@ -186,11 +186,7 @@ export function useScmRemoteOperations(input: {
                             });
 
                     if (!response.success) {
-                        const message = getScmUserFacingError({
-                            errorCode: response.errorCode,
-                            error: response.error,
-                            fallback: response.error || `Failed to ${kind}`,
-                        });
+                        const message = getScmUserFacingError(response, t(`sourceControl.failures.${kind}`));
                         if (
                             kind === 'push'
                             && response.errorCode === SCM_OPERATION_ERROR_CODES.REMOTE_NON_FAST_FORWARD

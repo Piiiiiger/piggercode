@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { McpServersSettingsV1 } from '@piggercode/protocol';
 
+import { t } from '@/text';
+
 import { materializeImportedMcpServerDrafts } from './materializeImportedMcpServerDrafts';
 
 function createEmptySettings(): McpServersSettingsV1 {
@@ -104,7 +106,7 @@ describe('materializeImportedMcpServerDrafts', () => {
         });
 
         expect(result.warnings).toEqual([
-            'context7: unresolved input "api_token" was mapped to ${API_TOKEN}',
+            t('settings.mcpServersImportInputUnresolved', { server: 'context7', input: 'api_token', variable: 'API_TOKEN' }),
         ]);
         expect(result.nextSettings.servers[0]).toMatchObject({
             name: 'context7',
@@ -184,7 +186,7 @@ describe('materializeImportedMcpServerDrafts', () => {
         });
 
         expect(result.warnings).toEqual([
-            'github: incomplete saved secret mapping for "github_token" was mapped to ${GITHUB_TOKEN}',
+            t('settings.mcpServersImportSecretIncomplete', { server: 'github', input: 'github_token', variable: 'GITHUB_TOKEN' }),
         ]);
         expect(result.nextSettings.servers[0]).toMatchObject({
             id: 'id-1',

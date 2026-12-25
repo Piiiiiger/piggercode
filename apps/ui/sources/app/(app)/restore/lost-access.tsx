@@ -19,7 +19,7 @@ import { StyleSheet } from 'react-native-unistyles';
 import { Typography } from '@/constants/Typography';
 import { layout } from '@/components/ui/layout/layout';
 import { useUnistyles } from 'react-native-unistyles';
-import { formatOperationFailedDebugMessage } from '@/utils/errors/formatOperationFailedDebugMessage';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { getActiveServerSnapshot } from '@/sync/domains/server/serverRuntime';
 import { Text } from '@/components/ui/text/Text';
 import { UnauthenticatedSplitShell } from '@/components/onboarding/unauthShell';
@@ -138,7 +138,7 @@ export default function LostAccess() {
         } catch (error) {
             await TokenStorage.clearPendingExternalAuth();
             const message = process.env.EXPO_PUBLIC_DEBUG
-                ? formatOperationFailedDebugMessage(t('errors.operationFailed'), error)
+                ? describeFailure(t('errors.operationFailed'), error)
                 : t('errors.operationFailed');
             await Modal.alert(t('common.error'), message);
         }

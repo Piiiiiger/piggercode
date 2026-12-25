@@ -78,7 +78,7 @@ export async function createNativeCacheFileSink(input: Readonly<{
         const cacheRoot = FileSystem.Paths?.cache ?? null;
         const cacheRootUri = typeof cacheRoot === 'string' ? cacheRoot.trim() : String(cacheRoot?.uri ?? '').trim();
         if (!cacheRoot || !cacheRootUri) {
-            return { ok: false, error: t('errors.operationFailed') };
+            return { ok: false, error: t('files.transferErrors.cannotSave') };
         }
 
         const cacheSubdir = new FileSystem.Directory(
@@ -152,7 +152,7 @@ export async function createNativeCacheFileSink(input: Readonly<{
             },
         };
     } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : t('errors.operationFailed') };
+        return { ok: false, error: error instanceof Error ? error.message : t('files.transferErrors.cannotSave') };
     }
 }
 

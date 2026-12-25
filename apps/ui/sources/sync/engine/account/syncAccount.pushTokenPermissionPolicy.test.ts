@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthCredentials } from '@/auth/storage/tokenStorage';
 import { clearLastRegisteredExpoPushToken } from '@/sync/domains/state/pushTokenRegistration';
+import { resolveDeviceLanguage } from '@/text';
 
 const mocks = vi.hoisted(() => ({
     registerPushToken: vi.fn(),
@@ -122,6 +123,32 @@ describe('registerPushTokenIfAvailable push policy', () => {
 
         expect(notifications.requestPermissionsAsync).not.toHaveBeenCalled();
         expect(mocks.registerPushToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('records the language of the device its pushes go to, only once the relay has it and only when it changes', async () => {
+        const notifications = await notificationsMock();
+        vi.mocked(notifications.getPermissionsAsync).mockResolvedValue({
+            status: 'granted', granted: true, canAskAgain: true,
+        } as never);
+        vi.mocked(notifications.getExpoPushTokenAsync).mockResolvedValue({ data: pushToken } as never);
+        const { log } = collectLogs();
+        const { registerPushTokenIfAvailable } = await import('./syncAccount');
+        const applySettings = vi.fn();
+
+        mocks.registerPushToken.mockRejectedValue(new Error('offline'));
+        await registerPushTokenIfAvailable({ credentials, log, getAccountSettings: () => ({}), applySettings });
+        expect(applySettings).not.toHaveBeenCalled();
+
+        mocks.registerPushToken.mockResolvedValue({ ok: true });
+        await registerPushTokenIfAvailable({
+            credentials, log, getAccountSettings: () => ({ preferredLanguage: 'zh-Hans' }), applySettings,
+        });
+        expect(applySettings.mock.calls).toEqual([[{ pushDeviceLanguage: resolveDeviceLanguage() }]]);
+
+        await registerPushTokenIfAvailable({
+            credentials, log, getAccountSettings: () => ({ pushDeviceLanguage: resolveDeviceLanguage() }), applySettings,
+        });
+        expect(applySettings).toHaveBeenCalledTimes(1);
     });
 
     it('returns instead of stalling when the notification runtime never answers', async () => {

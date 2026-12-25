@@ -58,8 +58,6 @@ describe('useChangedFilesReviewPrefetch (requestedPaths)', () => {
             rows: [{ kind: 'file', file: file('a.ts') }, { kind: 'file', file: file('b.ts') }] as any,
             reviewFiles: [file('a.ts'), file('b.ts')] as any,
             isCollapsed: () => false,
-            normalizeError: () => 'e',
-            fallbackError: 'failed',
             initialRequestedPaths: ['a.ts'],
         }));
 
@@ -77,8 +75,6 @@ describe('useChangedFilesReviewPrefetch (requestedPaths)', () => {
             rows: [{ kind: 'file', file: file('a.ts') }, { kind: 'file', file: file('b.ts') }] as any,
             reviewFiles: [file('a.ts'), file('b.ts')] as any,
             isCollapsed: () => false,
-            normalizeError: () => 'e',
-            fallbackError: 'failed',
             initialRequestedPaths: ['a.ts'],
         }));
 

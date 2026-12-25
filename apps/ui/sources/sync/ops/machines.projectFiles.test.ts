@@ -55,8 +55,9 @@ describe('machineWriteFile', () => {
     });
 
     it('keeps every other failure apart from that', async () => {
-        machineRpc.mockResolvedValueOnce({ success: false, error: 'ENOSPC: no space left on device' });
-        expect(await machineWriteFile('m1', '/w/a', 'QQ==', { expectedHash: 'a' })).toMatchObject({ success: false, conflict: false, error: 'ENOSPC: no space left on device' });
+        const full = { success: false, error: 'ENOSPC: no space left on device', failureReason: { code: 'disk_full' } };
+        machineRpc.mockResolvedValueOnce(full);
+        expect(await machineWriteFile('m1', '/w/a', 'QQ==', { expectedHash: 'a' })).toEqual({ ...full, conflict: false });
         machineRpc.mockRejectedValueOnce(new Error('machine offline'));
         expect(await machineWriteFile('m1', '/w/a', 'QQ==', { expectedHash: 'a' })).toMatchObject({ success: false, conflict: false, error: 'machine offline' });
     });

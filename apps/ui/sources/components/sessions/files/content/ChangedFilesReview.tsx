@@ -424,7 +424,6 @@ function ChangedFilesReviewInner(props: ChangedFilesReviewProps) {
     const collapsedKeysRef = React.useRef<ReadonlySet<string>>(new Set());
     const isCollapsed = React.useCallback((path: string) => collapsedKeysRef.current.has(path), []);
 
-    const fallbackError = t('files.reviewDiffRequestFailed');
     const viewabilityConfig = useScmReviewViewabilityConfig();
     const tooLargeForExpansion = tooLarge && viewabilityConfig.enabled;
 
@@ -460,8 +459,6 @@ function ChangedFilesReviewInner(props: ChangedFilesReviewProps) {
         rows: prefetchRows,
         reviewFiles: reviewListFiles,
         isCollapsed,
-        normalizeError: plugin.errorNormalizer,
-        fallbackError,
         initialRequestedPaths,
     });
 
@@ -706,8 +703,6 @@ function ChangedFilesReviewInner(props: ChangedFilesReviewProps) {
         minRefetchMs: diffAutoRefreshIntervalMs,
         refreshToken: diffRefreshToken,
         providerDiffByPath: props.providerDiffByPath,
-        normalizeError: plugin.errorNormalizer,
-        fallbackError,
     });
 
     const scrollToPath = React.useCallback((path: string) => {

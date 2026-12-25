@@ -3,6 +3,7 @@ import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import { readRpcErrorCode } from '../../runtime/rpcErrors';
 import {
   INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR,
+  type SessionMachineRpcFailure,
   callSessionMachineRpcWithFallback,
   rebasePathRequestToMachineTarget,
   resolveDefaultSessionRpcFallbackRoute,
@@ -12,7 +13,7 @@ type SessionCreateDirectoryRequest = Readonly<{ path: string }>;
 
 export type SessionCreateDirectoryResponse =
   | Readonly<{ success: true }>
-  | Readonly<{ success: false; error: string; errorCode?: string }>;
+  | SessionMachineRpcFailure;
 
 export async function sessionCreateDirectory(sessionId: string, path: string): Promise<SessionCreateDirectoryResponse> {
   const request: SessionCreateDirectoryRequest = { path };
@@ -50,7 +51,7 @@ export type DirectoryEntry = Readonly<{
 
 export type SessionListDirectoryResponse =
   | Readonly<{ success: true; entries: DirectoryEntry[]; gitIgnoreAvailable?: boolean }>
-  | Readonly<{ success: false; error: string }>;
+  | SessionMachineRpcFailure;
 
 export async function sessionListDirectory(sessionId: string, path: string, options?: Readonly<{ includeGitIgnore?: boolean }>): Promise<SessionListDirectoryResponse> {
   const request: SessionListDirectoryRequest = { path, ...options };
@@ -87,7 +88,7 @@ export type TreeNode = Readonly<{
 
 export type SessionGetDirectoryTreeResponse =
   | Readonly<{ success: true; tree: TreeNode }>
-  | Readonly<{ success: false; error: string }>;
+  | SessionMachineRpcFailure;
 
 export async function sessionGetDirectoryTree(
   sessionId: string,

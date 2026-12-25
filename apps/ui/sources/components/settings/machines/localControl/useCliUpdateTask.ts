@@ -4,7 +4,7 @@ import type { SystemTaskSpec } from '@piggercode/protocol';
 import { getSystemTasksRunner } from '@/components/systemTasks/systemTasksRuntime';
 import { useSystemTaskSnapshot } from '@/components/systemTasks/useSystemTaskSnapshot';
 import { awaitSystemTaskResult } from '@/components/systemTasks/awaitSystemTaskResult';
-import { isSystemTaskBridgeUnavailableError, readSystemTaskStartErrorMessage } from '@/components/systemTasks/systemTaskStartError';
+import { describeSystemTaskStartFailure } from '@/components/systemTasks/systemTaskStartError';
 import type { SystemTaskRunState, SystemTaskRunner } from '@/components/systemTasks/types';
 import { desktopSetupCoordinator, resolveThisComputerServiceForActiveRelay } from '@/setup/desktopSetupCoordinator';
 import { cliAcquisitionFailureStatus } from '@/setup/setupStageModel';
@@ -105,9 +105,7 @@ function createCliUpdateAction(runner: SystemTaskRunner): CliUpdateAction {
                 set({
                     ...state,
                     starting: false,
-                    startError: isSystemTaskBridgeUnavailableError(error)
-                        ? t('settings.systemTaskBridgeUnavailable')
-                        : (readSystemTaskStartErrorMessage(error) ?? t('settings.systemTaskStartFailed')),
+                    startError: describeSystemTaskStartFailure(error),
                 });
             }
         },

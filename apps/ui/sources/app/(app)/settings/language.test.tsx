@@ -18,8 +18,9 @@ vi.mock('@/hooks/inbox/useUpdates', () => ({
     useUpdates: () => ({ reloadApp: async () => { calls.push('reload'); } }),
 }));
 
-vi.mock('expo-localization', () => ({
-    getLocales: () => [{ languageTag: 'en-US' }],
+// A device set to Chinese.
+vi.mock('@/text/deviceLocales', () => ({
+    getDeviceLocales: () => [{ languageCode: 'zh', languageScriptCode: null }],
 }));
 
 vi.mock('@/modal', async () => {
@@ -41,5 +42,14 @@ describe('Settings › Language', () => {
         await pressTestInstanceAsync(row, 'language row');
 
         expect(calls).toEqual(['set:zh-Hans', 'flush', 'reload']);
+    });
+
+    it('names the language the app speaks while it follows the device', async () => {
+        const { default: LanguageSettingsScreen } = await import('./language');
+        const { getLanguageNativeName, t } = await import('@/text');
+        const screen = await renderScreen(<LanguageSettingsScreen />);
+        const automatic = screen.findAllByType('Item' as never).find((node) => node.props.title === t('settingsLanguage.automatic'));
+
+        expect(automatic?.props.subtitle).toContain(getLanguageNativeName('zh-Hans'));
     });
 });

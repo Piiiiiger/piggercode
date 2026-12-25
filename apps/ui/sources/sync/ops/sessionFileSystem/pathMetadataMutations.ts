@@ -3,6 +3,7 @@ import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import { readRpcErrorCode } from '../../runtime/rpcErrors';
 import {
   INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR,
+  type SessionMachineRpcFailure,
   callSessionMachineRpcWithFallback,
   rebaseFromToRequestToMachineTarget,
   rebasePathRequestToMachineTarget,
@@ -19,7 +20,7 @@ export type SessionStatFileResponse =
       sizeBytes?: number;
       modifiedMs?: number;
     }>
-  | Readonly<{ success: false; error: string; errorCode?: string }>;
+  | SessionMachineRpcFailure;
 
 export async function sessionStatFile(sessionId: string, path: string): Promise<SessionStatFileResponse> {
   const request: SessionStatFileRequest = { path };
@@ -49,7 +50,7 @@ type SessionRenamePathRequest = Readonly<{ from: string; to: string; overwrite?:
 
 export type SessionRenamePathResponse =
   | Readonly<{ success: true }>
-  | Readonly<{ success: false; error: string; errorCode?: string }>;
+  | SessionMachineRpcFailure;
 
 export async function sessionRenamePath(
   sessionId: string,
@@ -87,7 +88,7 @@ type SessionDeletePathRequest = Readonly<{ path: string; recursive?: boolean }>;
 
 export type SessionDeletePathResponse =
   | Readonly<{ success: true }>
-  | Readonly<{ success: false; error: string; errorCode?: string }>;
+  | SessionMachineRpcFailure;
 
 export async function sessionDeletePath(
   sessionId: string,

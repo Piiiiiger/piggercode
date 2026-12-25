@@ -132,4 +132,21 @@ describe('materializeNewSessionCheckout', () => {
             repositoryRootPath: '/repo',
         });
     });
+
+    it('hands on a refusal whole: its words, its code and its reason', async () => {
+        const refusal = {
+            success: false,
+            error: '~/code is a folder the computer laptop shares here, and that computer is not answering now.',
+            errorCode: 'INVALID_PATH',
+            failureReason: { code: 'shared_folder_unavailable', params: { path: '~/code', computer: 'laptop' } },
+        };
+        createWorktreeForMachinePathSpy.mockResolvedValueOnce({ ...refusal, worktreePath: '', branchName: '' });
+
+        const { materializeNewSessionCheckout } = await import('./materializeNewSessionCheckout');
+        await expect(materializeNewSessionCheckout({
+            machineId: 'machine-1',
+            selectedPath: '/repo',
+            checkoutCreationDraft: { kind: 'git_worktree', displayName: 'feature/auth', baseRef: null },
+        })).resolves.toMatchObject(refusal);
+    });
 });

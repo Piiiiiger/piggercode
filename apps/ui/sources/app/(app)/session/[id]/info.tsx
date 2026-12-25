@@ -23,6 +23,7 @@ import {
     isSessionRouteHydrationAvailable,
     isSessionRouteHydrationMissing,
 } from '@/sync/domains/session/sessionRouteHydrationState';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { HappyError } from '@/utils/errors/errors';
 import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 import { resolveProfileById } from '@/sync/domains/profiles/profileUtils';
@@ -941,11 +942,7 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
                 input: { title: newName },
             });
         } catch (error) {
-            if (error instanceof HappyError) {
-                Modal.alert(t('common.error'), error.message);
-            } else {
-                Modal.alert(t('common.error'), t('errors.unknownError'));
-            }
+            Modal.alert(t('common.error'), describeFailure(t('sessionInfo.failedToRenameSession'), error));
         }
     }, [canRenameSession, sessionActionTarget, sessionName]);
 

@@ -283,6 +283,31 @@ describe('sessionReadFile', () => {
         expect(machineRPCSpy).not.toHaveBeenCalledWith('m1', RPC_METHODS.READ_FILE, expect.anything());
     });
 
+    it.each([
+        RPC_METHODS.STAT_FILE,
+        RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_INIT,
+        RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_CHUNK,
+        RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_FINALIZE,
+    ])('passes on why the machine refused at %s', async (refusedMethod) => {
+        const { sessionReadFile } = await import('./sessionFileSystem');
+        readMachineTargetForSessionSpy.mockReturnValue({ machineId: 'm1', basePath: '/repo' });
+        const answers: Record<string, unknown> = {
+            [RPC_METHODS.STAT_FILE]: { success: true, exists: true, kind: 'file', sizeBytes: 5, modifiedMs: 0 },
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_INIT]: { success: true, downloadId: 'd1', chunkSizeBytes: 8, sizeBytes: 5, name: 'a.ts' },
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_CHUNK]: { success: true, contentBase64: 'aGVsbG8=', isLast: true },
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_FINALIZE]: { success: true },
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_ABORT]: { success: true },
+            [refusedMethod]: { success: false, error: 'EACCES: permission denied', failureReason: { code: 'access_denied' } },
+        };
+        machineRPCSpy.mockImplementation(async (_machineId: string, method: string) => answers[method]);
+
+        expect(await sessionReadFile('s1', 'src/a.ts')).toMatchObject({
+            success: false,
+            error: 'EACCES: permission denied',
+            failureReason: { code: 'access_denied' },
+        });
+    });
+
     it('fails closed when inactive session has no machine target', async () => {
         const { sessionReadFile } = await import('./sessionFileSystem');
 

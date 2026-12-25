@@ -4,6 +4,7 @@ import { readRpcErrorCode } from '@piggercode/protocol/rpcErrors';
 
 import { sessionRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedSessionRpc';
 import { resolvePreferredServerIdForSessionId } from '@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId';
+import { UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 export type SessionEphemeralTaskRunResult =
     | EphemeralTaskRunResponse
@@ -23,7 +24,7 @@ export async function sessionEphemeralTaskRun(
         });
 
         if (!response || typeof response !== 'object' || typeof (response as any).ok !== 'boolean') {
-            return { ok: false, error: 'Unsupported response from session RPC' };
+            return { ok: false, error: UNSUPPORTED_SESSION_RPC_RESPONSE_ERROR };
         }
         return response;
     } catch (error) {

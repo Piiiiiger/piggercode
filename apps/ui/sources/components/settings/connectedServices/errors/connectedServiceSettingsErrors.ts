@@ -1,4 +1,5 @@
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import {
   isConnectedServiceApiErrorCode,
   readConnectedServiceApiErrorFields,
@@ -94,11 +95,6 @@ export function resolveConnectedServiceSettingsErrorMessage(error: unknown): str
     }
   }
 
-  if (error instanceof Error && error.message) {
-    return isRawConnectedServiceMessage(error.message)
-      ? t('connectedServices.detail.errors.requestFailed')
-      : error.message;
-  }
-
-  return t('common.error');
+  const raw = error instanceof Error && isRawConnectedServiceMessage(error.message);
+  return describeFailure(t('connectedServices.detail.errors.requestFailed'), raw ? null : error);
 }

@@ -4,7 +4,10 @@ import { encodeBase64 } from '@/encryption/base64';
 import {
     rebasePathRequestToMachineTarget,
     rebaseTransferRequestPathToMachineTarget,
+    type SessionMachineRpcFailure as SessionRpcFailure,
 } from '@/sync/runtime/sessionMachineRpcFallback';
+import { SESSION_READ_FILE_TOO_LARGE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
+import { readTransferRefusal, type TransferRefusal } from './chunkTransferClient';
 import { createSessionFileTransferRpcCaller } from './sessionFileTransferRpcCaller';
 import { mergeTransferChunks } from './mergeTransferChunks';
 
@@ -18,8 +21,6 @@ import {
     uploadBulkPayloadFromFile,
 } from './uploadBulkPayloadFromFile';
 import { t } from '@/text';
-
-type SessionRpcFailure = Readonly<{ success: false; error: string; errorCode?: string }>;
 
 type SessionStatFileRequest = Readonly<{ path: string }>;
 
@@ -180,7 +181,7 @@ export async function downloadDaemonSessionFileToDestination(params: Readonly<{
     onInit?: ((init: Readonly<{ name: string; sizeBytes: number }>) => Promise<void | BulkTransferFailureResponse>) | null;
     signal?: AbortSignal | null;
     onProgress?: ((progress: Readonly<{ downloadedBytes: number; totalBytes: number }>) => void) | null;
-}>): Promise<Readonly<{ ok: true; name: string; sizeBytes: number }> | Readonly<{ ok: false; error: string }>> {
+}>): Promise<Readonly<{ ok: true; name: string; sizeBytes: number }> | (Readonly<{ ok: false }> & TransferRefusal)> {
     let sessionRpcTransferSizeBytes: number | null = null;
     // We intentionally keep an "unsized" transfer client around so abort/cleanup can still run
     // even when the actual bulk payload is denied once the size becomes known.
@@ -196,7 +197,7 @@ export async function downloadDaemonSessionFileToDestination(params: Readonly<{
             toMachineRequest: rebasePathRequestToMachineTarget,
         });
         if (stat.success !== true) {
-            return { ok: false, error: stat.error };
+            return { ok: false, ...readTransferRefusal(stat, stat.error) };
         }
         if (!stat.exists) {
             return { ok: false, error: t('files.transferErrors.missing') };
@@ -295,7 +296,7 @@ export async function downloadDaemonSessionFileToBase64(params: Readonly<{
     path: string;
     maxBytes: number;
     signal?: AbortSignal | null;
-}>): Promise<Readonly<{ ok: true; contentBase64: string }> | Readonly<{ ok: false; error: string; errorCode?: string }>> {
+}>): Promise<Readonly<{ ok: true; contentBase64: string }> | (Readonly<{ ok: false; errorCode?: string }> & TransferRefusal)> {
     const statClient = createSessionFileTransferRpcCaller({
         sessionId: params.sessionId,
     });
@@ -306,7 +307,7 @@ export async function downloadDaemonSessionFileToBase64(params: Readonly<{
         toMachineRequest: rebasePathRequestToMachineTarget,
     });
     if (stat.success !== true) {
-        return { ok: false, error: stat.error, ...(stat.errorCode ? { errorCode: stat.errorCode } : {}) };
+        return { ok: false, ...readTransferRefusal(stat, stat.error), ...(stat.errorCode ? { errorCode: stat.errorCode } : {}) };
     }
     if (!stat.exists) {
         return { ok: false, error: t('files.transferErrors.missing'), errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE };
@@ -322,7 +323,7 @@ export async function downloadDaemonSessionFileToBase64(params: Readonly<{
     if (fileSizeBytes > params.maxBytes) {
         return {
             ok: false,
-            error: 'File exceeds the inline file read size limit',
+            error: SESSION_READ_FILE_TOO_LARGE_ERROR,
             errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
         };
     }
@@ -341,7 +342,7 @@ export async function downloadDaemonSessionFileToBase64(params: Readonly<{
                 writeBytes: async (bytes) => {
                     bufferedBytes += bytes.byteLength;
                     if (bufferedBytes > params.maxBytes) {
-                        throw new Error('File exceeds the inline file read size limit');
+                        throw new Error(SESSION_READ_FILE_TOO_LARGE_ERROR);
                     }
                     chunks.push(new Uint8Array(bytes));
                 },
@@ -375,7 +376,7 @@ export async function downloadDaemonSessionFileToBase64(params: Readonly<{
                     });
                     return {
                         success: false,
-                        error: 'File exceeds the inline file read size limit',
+                        error: SESSION_READ_FILE_TOO_LARGE_ERROR,
                         errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
                     };
                 }
@@ -402,12 +403,7 @@ export async function downloadDaemonSessionFileToBase64(params: Readonly<{
             signal: params.signal ?? null,
         });
 
-        if (!download.ok) {
-            return {
-                ok: false,
-                error: download.error,
-            };
-        }
+        if (!download.ok) return download;
 
         const bytes = mergeTransferChunks(chunks);
         return {

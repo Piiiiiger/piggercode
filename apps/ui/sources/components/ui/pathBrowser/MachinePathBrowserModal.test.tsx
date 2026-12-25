@@ -790,6 +790,49 @@ describe('MachinePathBrowserModal', () => {
         );
     });
 
+    it('says why a folder is not created', async () => {
+        modalPromptMock.mockResolvedValueOnce('new-folder');
+        machineCreateDirectoryMock.mockResolvedValueOnce({
+            success: false,
+            error: 'It already exists.',
+            failureReason: { code: 'path_exists' },
+        } as never);
+        const { MachinePathBrowserModal } = await import('./MachinePathBrowserModal');
+
+        const screen = await renderScreen(<MachinePathBrowserModal
+            machineId="machine-1"
+            onResolve={vi.fn()}
+            onClose={vi.fn()}
+        />);
+
+        await waitForTestId(screen, getPathBrowserToggleTestId('/'));
+        await screen.pressByTestIdAsync(getPathBrowserToggleTestId('/'));
+        await waitForTestId(screen, getPathBrowserRowTestId('/Users'));
+        await screen.pressByTestIdAsync(getPathBrowserRowTestId('/Users'));
+        await screen.pressByTestIdAsync(PATH_BROWSER_CREATE_FOLDER_TEST_ID);
+        await flushHookEffects({ cycles: 2, turns: 2 });
+
+        expect(modalAlertMock).toHaveBeenCalledWith('common.error', 'files.createFolderFailed\n\nfailureReasons.path_exists');
+    });
+
+    it('says why a folder cannot be read', async () => {
+        const refusal = { ok: false, error: "EACCES: permission denied, scandir '/'", failureReason: { code: 'access_denied' } };
+        const { MachinePathBrowserModal } = await import('./MachinePathBrowserModal');
+
+        const screen = await renderScreen(<MachinePathBrowserModal
+            machineId="machine-1"
+            onResolve={vi.fn()}
+            onClose={vi.fn()}
+        />);
+
+        await waitForTestId(screen, getPathBrowserToggleTestId('/'));
+        listMachineFileBrowserDirectoryEntriesMock.mockResolvedValueOnce(refusal as never);
+        await screen.pressByTestIdAsync(getPathBrowserToggleTestId('/'));
+        await flushHookEffects({ cycles: 2, turns: 2 });
+
+        expect(screen.findAllByType('Item').some((node) => node.props.subtitle === 'failureReasons.access_denied')).toBe(true);
+    });
+
     it('opens a context menu on right click and creates a folder in the clicked directory', async () => {
         modalPromptMock.mockResolvedValueOnce('child');
         const { MachinePathBrowserModal } = await import('./MachinePathBrowserModal');

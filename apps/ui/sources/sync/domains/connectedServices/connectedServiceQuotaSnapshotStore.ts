@@ -34,6 +34,7 @@ import type {
     ConnectedServiceQuotaSnapshotV1,
 } from '@piggercode/protocol';
 import { t } from '@/text';
+import { describeFailure, knownFailureReasonText } from '@/utils/errors/describeFailure';
 
 export type CredentialScopedAccountMode = 'plain' | 'e2ee';
 
@@ -156,6 +157,11 @@ function computeErrorBackoffMs(consecutiveErrors: number): number {
         QUOTA_SNAPSHOT_ERROR_BACKOFF_MIN_MS,
         Math.min(QUOTA_SNAPSHOT_ERROR_BACKOFF_MAX_MS, Math.trunc(exp)),
     );
+}
+
+/** What failed and why, without the secrets an address in the original words may carry. */
+function describeQuotaFailure(sentence: string, error: unknown): string {
+    return describeFailure(sentence, knownFailureReasonText(error) ?? sanitizeEndpointErrorMessage(error));
 }
 
 function notify(key: string): void {
@@ -383,7 +389,7 @@ async function runLoad(
             return opened;
         } catch (error) {
             if (!isCurrentEntry()) return null;
-            entry.error = sanitizeEndpointErrorMessage(error) ?? t('common.error');
+            entry.error = describeQuotaFailure(t('connectedServices.quota.loadFailed'), error);
             entry.consecutiveErrors += 1;
             entry.nextFetchAtMs = Date.now() + computeErrorBackoffMs(entry.consecutiveErrors);
             if (!entry.snapshot) entry.snapshot = null;
@@ -490,7 +496,7 @@ export async function refreshQuotaSnapshot(
             if (!ok && mode === 'plain') {
                 ok = await requestConnectedServiceQuotaSnapshotRefresh(ctx.credentials, { serviceId: ctx.serviceId, profileId: ctx.profileId });
             }
-            if (!ok) throw new Error(t('common.error'));
+            if (!ok) throw new Error('Failed to refresh usage');
             if (entry.refreshPromise !== promise || !isCurrentEntry() || !entry.refreshing) return;
             if (options?.machineId) {
                 // Only brings the stored request forward, so it must not hold up the reads below.
@@ -504,7 +510,7 @@ export async function refreshQuotaSnapshot(
             await runLoad(key, ctx);
         } catch (error) {
             if (entry.refreshPromise !== promise || !isCurrentEntry() || !entry.refreshing) return;
-            entry.error = sanitizeEndpointErrorMessage(error) ?? t('common.error');
+            entry.error = describeQuotaFailure(t('connectedServices.quota.loadFailed'), error);
             entry.refreshSinceFetchedAt = null;
             entry.refreshing = false;
             // Leave the failure on screen until the next regular read.
@@ -554,11 +560,11 @@ export async function consumeQuotaRecoveryCredit(
         }
         return {
             ok: false,
-            error: result.error,
+            error: describeQuotaFailure(t('connectedServices.quota.recoveryCreditFailed'), result.error),
             ...(result.receipt ? { receipt: result.receipt } : {}),
         };
     } catch (error) {
-        return { ok: false, error: sanitizeEndpointErrorMessage(error) ?? t('common.error') };
+        return { ok: false, error: describeQuotaFailure(t('connectedServices.quota.recoveryCreditFailed'), error) };
     }
 }
 

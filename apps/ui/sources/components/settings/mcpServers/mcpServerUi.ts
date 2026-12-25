@@ -1,5 +1,6 @@
 import type {
     DaemonMcpServersDetectWarningV1,
+    DaemonMcpServersTestErrorCode,
     DetectedMcpPreviewEntryV1,
     ManagedMcpPreviewEntryV1,
     McpServerCatalogEntryTransportV1,
@@ -13,6 +14,7 @@ import type { AgentToolsDelivery } from '@piggercode/agents';
 import { getAgentCore, resolveAgentIdFromFlavor } from '@/agents/registry/registryCore';
 import type { Machine } from '@/sync/domains/state/storageTypes';
 import { t, type TranslationKeyNoParams } from '@/text';
+import { describeFailure, failureReasonText } from '@/utils/errors/describeFailure';
 import { inferMcpServerAuthModeV1 } from '@piggercode/protocol';
 
 export function describeMachine(machineId: string, machines: readonly Machine[]): string {
@@ -78,11 +80,20 @@ export function resolveManagedServerAuthMode(server: Pick<McpServerCatalogEntryV
     return resolveAuthBadgeLabel(inferMcpServerAuthModeV1(server));
 }
 
+/** What is wrong with a provider's configuration file, which file it is, and why, each on its own line. */
 export function formatDetectedWarning(warning: DaemonMcpServersDetectWarningV1): string {
-    const base = `${warning.provider} · ${warning.code}`;
-    if (warning.path) return `${base} · ${warning.path}`;
-    if (warning.detail) return `${base} · ${warning.detail}`;
-    return base;
+    const why = failureReasonText({ error: warning.detail, failureReason: warning.failureReason });
+    return [t(`settings.mcpServersDetectWarnings.${warning.code}`), warning.path, why].filter(Boolean).join('\n');
+}
+
+/** Here the server itself was tried, and what came back says more than the code. */
+const TEST_ERRORS_WITH_DETAIL: ReadonlySet<DaemonMcpServersTestErrorCode> = new Set(['materialization_failed', 'mcp_connect_failed', 'mcp_list_tools_failed']);
+
+export function describeTestFailure(failure: Readonly<{ errorCode: DaemonMcpServersTestErrorCode; error: string }>): string {
+    return describeFailure(
+        t(`settings.mcpServersTestErrors.${failure.errorCode}`),
+        TEST_ERRORS_WITH_DETAIL.has(failure.errorCode) ? failure : null,
+    );
 }
 
 export function resolvePreviewScopeLabel(scopeKind: McpPreviewScopeKindV1): string {

@@ -550,7 +550,7 @@ describe('ConnectionStatusControl (native popover config)', () => {
         };
         accountSettingsSyncStatusState.value = {
             state: 'failed',
-            message: 'account settings auth required',
+            message: 'Not authenticated',
             retryable: false,
             kind: 'auth',
             at: Date.now(),
@@ -571,7 +571,8 @@ describe('ConnectionStatusControl (native popover config)', () => {
             .map((node: any) => String(node.props.children ?? ''))
             .join('\n');
 
-        expect(allText).toContain('account settings auth required');
+        expect(allText).toContain('errors.signInRequired');
+        expect(allText).not.toContain('Not authenticated');
         expect(allText).not.toContain('generic sync unavailable');
 
         await act(async () => {

@@ -8,9 +8,15 @@ import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { machineMcpServersPreview } from '@/sync/ops/machineMcpServers';
 import { isRpcMethodNotAvailableError, isRpcMethodNotFoundError } from '@/sync/runtime/rpcErrors';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import type { DaemonMcpServersPreviewResponse, SessionMcpSelectionV1 } from '@piggercode/protocol';
 
 type PreviewSuccess = Extract<DaemonMcpServersPreviewResponse, { ok: true }>;
+
+/** Shown under the title “Error”. */
+function describePreviewFailure(cause: unknown): string {
+    return failureReasonText(cause) || t('errors.operationFailed');
+}
 
 export type UseNewSessionMcpSelectionResult = Readonly<{
     mcpChip: AgentInputExtraActionChip | null;
@@ -75,7 +81,7 @@ export function useNewSessionMcpSelection(params: Readonly<{
                     setMcpPreviewUnsupported(true);
                 } else {
                     setMcpPreview(null);
-                    setMcpPreviewError(response.error);
+                    setMcpPreviewError(describePreviewFailure(response));
                 }
             }
         } catch (error) {
@@ -90,7 +96,7 @@ export function useNewSessionMcpSelection(params: Readonly<{
                 return;
             }
             setMcpPreview(null);
-            setMcpPreviewError(error instanceof Error ? error.message : String(error ?? 'unknown error'));
+            setMcpPreviewError(describePreviewFailure(error));
         } finally {
             setMcpPreviewLoading(false);
         }
@@ -141,7 +147,7 @@ export function useNewSessionMcpSelection(params: Readonly<{
                         setMcpPreviewUnsupported(true);
                     } else {
                         setMcpPreview(null);
-                        setMcpPreviewError(response.error);
+                        setMcpPreviewError(describePreviewFailure(response));
                     }
                 }
             })
@@ -158,7 +164,7 @@ export function useNewSessionMcpSelection(params: Readonly<{
                     return;
                 }
                 setMcpPreview(null);
-                setMcpPreviewError(error instanceof Error ? error.message : String(error ?? 'unknown error'));
+                setMcpPreviewError(describePreviewFailure(error));
             })
             .finally(() => {
                 if (cancelled) return;

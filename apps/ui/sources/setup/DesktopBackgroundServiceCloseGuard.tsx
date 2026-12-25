@@ -5,6 +5,7 @@ import { getActiveServerSnapshot } from '@/sync/domains/server/serverRuntime';
 import { getActiveServerAccountScope } from '@/sync/domains/scope/activeServerAccountScope';
 import { getStorage } from '@/sync/domains/state/storageStore';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { invokeTauri, listenTauriEvent } from '@/utils/platform/tauri';
 
 import {
@@ -82,13 +83,11 @@ function resolveQuitAutostart(inspection: DesktopLocalInspection, nativeStartAtL
  * again from there.
  */
 async function presentStopFailure(error: unknown): Promise<void> {
-    // The executor's own named reason, the same one the tray's failure notice carries.
-    const reason = error instanceof Error ? error.message.trim() : '';
-    const body = t('settingsDesktop.closeStopFailedBody');
     await invokeTauri('desktop_show_main_window');
     await Modal.alertAsync(
         t('settingsDesktop.trayActionFailedTitle'),
-        reason ? `${body}\n\n${reason}` : body,
+        // The executor's own named reason, the same one the tray's failure notice carries.
+        describeFailure(t('settingsDesktop.closeStopFailedBody'), error),
         [{ text: t('common.ok'), style: 'cancel' }],
     );
 }

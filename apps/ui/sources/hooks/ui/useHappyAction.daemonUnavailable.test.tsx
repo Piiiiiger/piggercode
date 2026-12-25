@@ -48,6 +48,22 @@ describe('useHappyAction (daemon unavailable)', () => {
         });
         expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'errors.unknownError', expect.any(Array));
     });
+
+    it('says an error of the app in its language, whatever its words', async () => {
+        const { useHappyAction } = await import('./useHappyAction');
+        const { HappyError } = await import('@/utils/errors/errors');
+        for (const [words, shown] of [
+            ['session-not-found', 'errors.sessionNotFound'],
+            ['Failed to query usage', 'errors.unknownError'],
+            ['Your plan has ended.', 'Your plan has ended.'],
+        ] as const) {
+            modalAlertSpy.mockClear();
+            const hook = await renderHook(() => useHappyAction(async () => { throw new HappyError(words, false); }));
+            await act(async () => { await hook.getCurrent()[1](); });
+            expect(modalAlertSpy, words).toHaveBeenCalledWith('common.error', shown, expect.any(Array));
+        }
+    });
+
     it('shows a daemon-unavailable alert with Retry when action throws RPC method-not-available', async () => {
         vi.resetModules();
         modalAlertSpy.mockClear();

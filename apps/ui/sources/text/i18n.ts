@@ -82,7 +82,8 @@ function normalizeDeviceLanguageCode(languageCode: string | null | undefined): S
     return isSupportedLanguage(normalizedLanguageCode) ? normalizedLanguageCode : null;
 }
 
-function resolveLanguageFromDeviceLocales(): SupportedLanguage {
+/** The device's own language, among those the app speaks; what the app speaks while no language is chosen. */
+export function resolveDeviceLanguage(): SupportedLanguage {
     if (cachedDeviceLanguage) return cachedDeviceLanguage;
     for (const locale of getDeviceLocales()) {
         const resolved = normalizeDeviceLanguageCode(locale.languageCode ?? null);
@@ -97,7 +98,7 @@ function resolveLanguageFromDeviceLocales(): SupportedLanguage {
 
 /** The language the app speaks now. */
 export function resolveActiveLanguage(): SupportedLanguage {
-    return preferredLanguageOverride ?? resolveLanguageFromDeviceLocales();
+    return preferredLanguageOverride ?? resolveDeviceLanguage();
 }
 
 function getTranslationTree(language: SupportedLanguage): Translations {

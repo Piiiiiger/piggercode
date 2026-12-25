@@ -129,7 +129,11 @@ describe('runMachineItemUpdate — a remote CLI update is started, then observed
             machineId: 'studio', title: 'Happier CLI', online: true, platform: 'linux', happyCliVersion: '0.2.14', remoteUpdateAdvertised: true, task,
             facts: { currentVersion: '0.2.14', latestVersion: '0.2.14', channel: 'stable', installSource: 'managed', updateCommand: 'piggercode self update', canUpdateRemotely: true, lastUpdate },
         });
-        expect(row).toMatchObject({ state: 'failed', failure: { kind: 'message', message: lastUpdate.message }, action: { kind: 'run', verb: 'retry' } });
+        expect(row).toMatchObject({
+            state: 'failed',
+            failure: { kind: 'message', message: { key: 'updates.row.failedWithReason', params: { message: lastUpdate.message } } },
+            action: { kind: 'run', verb: 'retry' },
+        });
     });
 
     it('another update holding the lock is a retryable refusal, never "installing" (its lock may not be this update)', async () => {
@@ -249,7 +253,7 @@ describe('runMachineItemUpdate — a remote CLI update is started, then observed
         expect(rpc.invoke.mock.calls[0]?.[1]).toMatchObject({ method: 'install', params: { intent: 'update', allowVendorRecipeExecution: true } });
         expect(runs.observeMachineUpdateRun(runs.readMachineUpdateRuns('server-a'), codex.id)).toMatchObject({
             running: false,
-            errorMessage: 'npm won’t install a release less than a day old.',
+            errorMessage: { key: 'updates.row.failedWithReason', params: { message: 'npm won’t install a release less than a day old.' } },
         });
     });
 
@@ -347,7 +351,10 @@ describe('runMachineItemUpdate — a remote CLI update is started, then observed
         for (const call of rpc.invoke.mock.calls) expect(call[2]).toMatchObject({ serverId: scope.serverId });
         expect(runs.readUnseenUpdateCompletions(scope).get(parallel.id)).toBe('done');
         expect(runs.readUnseenUpdateCompletions(otherAccount).size).toBe(0);
-        expect(runs.observeMachineUpdateRun(runs.readMachineUpdateRuns(scope.serverId), agent.id)).toMatchObject({ running: false, errorMessage: 'Failed.' });
+        expect(runs.observeMachineUpdateRun(runs.readMachineUpdateRuns(scope.serverId), agent.id)).toMatchObject({
+            running: false,
+            errorMessage: { key: 'updates.row.failedWithReason', params: { message: 'Failed.' } },
+        });
         expect(original.getCurrent().batch).toBeNull();
         await switched.unmount();
         await original.unmount();

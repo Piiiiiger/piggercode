@@ -303,4 +303,24 @@ describe('SessionRepositoryTreeBrowserView (create actions)', () => {
         expect(createDirectorySpy).toHaveBeenCalledWith('s1', 'src/new-folder');
         expect(alertSpy).toHaveBeenCalledTimes(0);
     });
+
+    it('says why a file or a folder was not created', async () => {
+        const refusal = { success: false, error: 'EROFS: read-only file system', failureReason: { code: 'disk_read_only' } } as never;
+        alertSpy.mockClear();
+        const screen = await renderRepositoryTreeBrowserView();
+
+        promptSpy.mockResolvedValueOnce('src/new-file.ts');
+        writeFileSpy.mockResolvedValueOnce(refusal);
+        await act(async () => {
+            screen.pressByTestId('repository-tree-create-file');
+        });
+        expect(alertSpy).toHaveBeenLastCalledWith('common.error', 'files.createFileFailed\n\nfailureReasons.disk_read_only');
+
+        promptSpy.mockResolvedValueOnce('src/new-folder');
+        createDirectorySpy.mockResolvedValueOnce(refusal);
+        await act(async () => {
+            screen.pressByTestId('repository-tree-create-folder');
+        });
+        expect(alertSpy).toHaveBeenLastCalledWith('common.error', 'files.createFolderFailed\n\nfailureReasons.disk_read_only');
+    });
 });

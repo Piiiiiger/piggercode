@@ -9,6 +9,7 @@ import {
 } from './sessionBulkActionExecution';
 import { buildSessionBulkActionResultSummary } from './sessionActionResultMessages';
 import { storage } from '@/sync/domains/state/storage';
+import { t } from '@/text';
 import type { SessionListRenderableSession } from '@/sync/domains/session/listing/sessionListRenderable';
 import { createDeferred } from '@/dev/testkit';
 import { setActiveServerId, upsertServerProfile } from '@/sync/domains/server/serverProfiles';
@@ -671,11 +672,12 @@ describe('buildSessionBulkActionResultSummary', () => {
             context: {
                 unarchiveSession: async (entry) => (
                     entry.sessionId === 's2'
-                        ? { success: false, message: 'nope' }
+                        ? { success: false, message: 'Forbidden' }
                         : { success: true }
                 ),
             },
         });
+        expect(result.failed.map((entry) => entry.reason)).toEqual([t('errors.permissionDenied')]);
 
         expect(buildSessionBulkActionResultSummary(result)).toMatchObject({
             kind: 'partial',

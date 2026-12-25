@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Platform, View, Pressable } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import { StatusDot } from '@/components/ui/status/StatusDot';
 import { StatusPill, type StatusPillVariant } from '@/components/ui/status/StatusPill';
 import { Popover } from '@/components/ui/popover';
@@ -590,7 +591,7 @@ export const ConnectionStatusControl = React.memo(function ConnectionStatusContr
                                     <View style={styles.popoverRow}>
                                         <Text style={styles.popoverLabel}>{t('connectionStatus.labels.lastError')}</Text>
                                         <Text style={styles.popoverValue} numberOfLines={3}>
-                                            {primarySyncIssue.message}
+                                            {failureReasonText(primarySyncIssue.message) || t('errors.unknownError')}
                                         </Text>
                                     </View>
                                 ) : null}

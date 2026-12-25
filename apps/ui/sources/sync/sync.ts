@@ -7495,7 +7495,7 @@ class Sync {
 
       private registerPushToken = async () => {
           log.log('registerPushToken');
-          await registerPushTokenIfAvailable({ credentials: this.credentials, log });
+          await registerPushTokenIfAvailable({ credentials: this.credentials, log, applySettings: this.applySettings });
     }
 
     private subscribeToUpdates = () => {

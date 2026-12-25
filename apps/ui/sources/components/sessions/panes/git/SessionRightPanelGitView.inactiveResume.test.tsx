@@ -39,7 +39,11 @@ installSessionDetailsPanelCommonModuleMocks({
             useSessionProjectScmInFlightOperation: () => null,
             useSessionProjectScmOperationLog: () => [],
             useSessionProjectScmSnapshot: () => null,
-            useSessionProjectScmSnapshotError: () => ({ message: 'RPC method not available', at: 1 }),
+            useSessionProjectScmSnapshotError: () => ({
+                message: 'Remote commands are off on that computer.',
+                at: 1,
+                failureReason: { code: 'shared_computer_commands_off' },
+            }),
             useSessionRealtimeScmTranscriptConsumer: () => {},
             useSessionProjectScmTouchedPaths: () => [],
         });
@@ -98,7 +102,7 @@ vi.mock('@/hooks/server/useFeatureEnabled', () => ({
 
 vi.mock('@/components/sessions/sourceControl/states', () => ({
     NotSourceControlRepositoryState: () => React.createElement('NotSourceControlRepositoryState'),
-    SourceControlUnavailableState: () => React.createElement('SourceControlUnavailableState'),
+    SourceControlUnavailableState: (props: any) => React.createElement('SourceControlUnavailableState', props),
     SourceControlSessionInactiveState: (props: any) => {
         capturedInactiveProps = props;
         return React.createElement('SourceControlSessionInactiveState', props);
@@ -202,7 +206,11 @@ describe('SessionRightPanelGitView (inactive session resume)', () => {
         const screen = await renderScreen(<SessionRightPanelGitView sessionId="s1" scopeId="session:s1" />);
 
         expect(capturedInactiveProps).toBeNull();
-        expect(screen.findAllByType('SourceControlUnavailableState').length).toBe(1);
+        expect(screen.findAllByType('SourceControlUnavailableState').map((node) => node.props.failure)).toEqual([{
+            error: 'Remote commands are off on that computer.',
+            errorCode: undefined,
+            failureReason: { code: 'shared_computer_commands_off' },
+        }]);
     });
 
     it('loads commit history when project path is available even if session metadata path is missing', async () => {

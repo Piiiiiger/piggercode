@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { refreshSessionFileDetails, type SessionFileDetailsFileContent } from './refreshSessionFileDetails';
 
 type Input = Parameters<typeof refreshSessionFileDetails>[0] & Readonly<{ isActive: boolean; refreshFingerprint: string }>;
@@ -93,7 +94,7 @@ export function useSessionFileDetailsLoading(input: Input) {
             if (request.current !== current) return;
             reusableFile.current = null;
             setIsDiffLoading(false);
-            setError(err instanceof Error ? err.message : t('files.fileReadFailed'));
+            setError(describeFailure(t('files.fileReadFailed'), err));
             setIsLoading(false);
         }
     }, [sessionId, filePath, diffMode, sessionPath, sessionsReady, fileEntryKind, fileHasIncludedDelta, imagePreviewMaxBytes, includeDiff, includeFile, snapshotSignature, isActive, fileKey]);

@@ -214,8 +214,16 @@ describe('machineFileBrowser domain', () => {
             error: null,
         });
 
-        (ops.machineFilesystemListDirectory as any).mockResolvedValueOnce({ ok: false, error: 'machine offline' });
-        await listMachineFileBrowserDirectoryEntries(target);
+        (ops.machineFilesystemListDirectory as any).mockResolvedValueOnce({
+            ok: false,
+            error: 'machine offline',
+            failureReason: { code: 'access_denied' },
+        });
+        expect(await listMachineFileBrowserDirectoryEntries(target)).toEqual({
+            ok: false,
+            error: 'machine offline',
+            failureReason: { code: 'access_denied' },
+        });
         expect(getMachineFileBrowserDirectoryState(target)).toMatchObject({
             entries: [{ name: 'code' }],
             loading: false,

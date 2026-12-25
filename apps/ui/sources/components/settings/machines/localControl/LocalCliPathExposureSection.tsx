@@ -3,7 +3,7 @@ import type { SystemTaskResult } from '@piggercode/protocol';
 
 import { getDefaultSystemTaskRunner, useSystemTaskSnapshot } from '@/components/systemTasks';
 import type { SystemTaskRunner } from '@/components/systemTasks/types';
-import { isSystemTaskBridgeUnavailableError, readSystemTaskStartErrorMessage } from '@/components/systemTasks/systemTaskStartError';
+import { describeSystemTaskFailure, describeSystemTaskStartFailure } from '@/components/systemTasks/systemTaskStartError';
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { t } from '@/text';
@@ -17,8 +17,7 @@ function readTaskOutcome(kind: CliPathExposureTaskKind, result: SystemTaskResult
         return null;
     }
     if (!result.ok) {
-        const message = typeof result.error?.message === 'string' ? result.error.message.trim() : '';
-        return message || t('settings.systemTaskStartFailed');
+        return describeSystemTaskFailure(result.error);
     }
     const data = (result.data ?? {}) as Record<string, unknown>;
     if (kind === 'cli.pathExposure.remove.v1') {
@@ -61,9 +60,7 @@ export const LocalCliPathExposureSection = React.memo(function LocalCliPathExpos
             setActiveTask({ kind, taskId });
         } catch (error) {
             setActiveTask(null);
-            setStartErrorMessage(isSystemTaskBridgeUnavailableError(error)
-                ? t('settings.systemTaskBridgeUnavailable')
-                : (readSystemTaskStartErrorMessage(error) ?? t('settings.systemTaskStartFailed')));
+            setStartErrorMessage(describeSystemTaskStartFailure(error));
         }
     }, [isUnavailable, runner]);
 

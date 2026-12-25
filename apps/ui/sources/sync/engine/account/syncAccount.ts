@@ -26,6 +26,7 @@ import { deriveSettingsSecretsKey, sealSecretsDeep } from '@/sync/encryption/sec
 import { loadLastRegisteredExpoPushToken, saveLastRegisteredExpoPushToken } from '@/sync/domains/state/pushTokenRegistration';
 import { isExpoPushNotificationChannelEnabled } from '@piggercode/protocol';
 import { readExpoPushToken, readPushPermission } from '@/activity/notifications/permission/pushNotificationAccess';
+import { resolveDeviceLanguage } from '@/text';
 
 export async function handleUpdateAccountSocketUpdate(params: {
     accountUpdate: any;
@@ -226,6 +227,8 @@ export async function registerPushTokenIfAvailable(params: {
      * already hold a settings snapshot.
      */
     getAccountSettings?: () => unknown;
+    /** Changes the settings of the active relay's account. */
+    applySettings?: (delta: Readonly<{ pushDeviceLanguage: string }>) => void;
 }): Promise<void> {
     const { credentials, log } = params;
 
@@ -315,6 +318,14 @@ export async function registerPushTokenIfAvailable(params: {
 
         if (didRegisterAnyServer) {
             saveLastRegisteredExpoPushToken(token);
+        }
+
+        // The machines write the pushes. While the account follows the device's language (`preferredLanguage`
+        // is null) they cannot know it, so the phone that gets them says it.
+        const deviceLanguage = resolveDeviceLanguage();
+        const accountSettings = readAccountSettings() as Readonly<{ pushDeviceLanguage?: unknown }> | null;
+        if (accountSettings?.pushDeviceLanguage !== deviceLanguage) {
+            params.applySettings?.({ pushDeviceLanguage: deviceLanguage });
         }
 
         // Best-effort cleanup when Expo rotates the token: remove the old token from servers we can still reach.

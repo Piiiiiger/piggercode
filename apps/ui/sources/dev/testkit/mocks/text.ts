@@ -19,6 +19,7 @@ export function createTextModuleMock(options: TextModuleMockOptions = {}) {
         t: translate,
         tLoose: translateLoose,
         getPreferredLanguage,
+        resolveDeviceLanguage: () => 'en' as const,
     };
 }
 

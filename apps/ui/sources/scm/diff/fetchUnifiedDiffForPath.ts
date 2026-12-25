@@ -1,9 +1,10 @@
 import type { ScmDiffArea } from '@piggercode/protocol';
 
 import { scmDiffCache } from '@/scm/diffCache/scmDiffCacheSingleton';
-import type { ScmDiffCache } from '@/scm/diffCache/scmDiffCache';
+import type { ScmDiffCache, ScmDiffLoadResult } from '@/scm/diffCache/scmDiffCache';
 
 import type { ScmFileStatus } from '@/scm/scmStatusFiles';
+import type { ScmFailure } from '@/scm/operations/scmFailure';
 import { isBinaryContent, isKnownBinaryPath } from '@/scm/utils/filePresentation';
 import { buildAddedFileUnifiedDiff } from '@/scm/diff/fallbackUnifiedDiff';
 import { looksLikeUnifiedDiff } from '@/scm/diff/looksLikeUnifiedDiff';
@@ -12,18 +13,16 @@ import type { ScmDiffCacheKey } from '@/scm/diffCache/scmDiffCache';
 
 export type UnifiedDiffInput = Readonly<{
     cacheKey?: ScmDiffCacheKey | null;
-    loadDiff: () => Promise<{ success: boolean; diff?: string; error?: string }>;
+    loadDiff: () => Promise<ScmFailure & Readonly<{ success: boolean; diff?: string }>>;
     diffArea: ScmDiffArea;
     path: string;
     file: Pick<ScmFileStatus, 'status' | 'hasIncludedDelta'> | null;
-    normalizeError: (input: unknown) => string;
-    fallbackError: string;
     diffCache?: ScmDiffCache | null;
     forceRefresh?: boolean;
     readFileForFallback: () => Promise<string | null>;
 }>;
 
-export async function fetchUnifiedDiffForPath(input: UnifiedDiffInput): Promise<Readonly<{ success: true; diff: string }> | Readonly<{ success: false; error: string }>> {
+export async function fetchUnifiedDiffForPath(input: UnifiedDiffInput): Promise<ScmDiffLoadResult> {
     const cache = input.diffCache === undefined ? scmDiffCache : input.diffCache;
     if (cache && input.cacheKey && input.forceRefresh) {
         cache.invalidatePaths({ sessionId: input.cacheKey.sessionId, paths: new Set([input.path]) });
@@ -31,10 +30,7 @@ export async function fetchUnifiedDiffForPath(input: UnifiedDiffInput): Promise<
     const response = cache && input.cacheKey
         ? await cache.getOrLoad(input.cacheKey, () => loadDiff(input))
         : await loadDiff(input);
-    if (!response.success) {
-        const normalized = response.error.trim() ? input.normalizeError(response.error) : '';
-        return { success: false, error: typeof normalized === 'string' && normalized.trim() ? normalized : input.fallbackError };
-    }
+    if (!response.success) return response;
     // A working-tree read cannot reconstruct the separately included content.
     if (response.diff || input.diffArea === 'included') return response;
     const file = input.file;
@@ -52,11 +48,9 @@ export async function fetchUnifiedDiffForPath(input: UnifiedDiffInput): Promise<
     };
 }
 
-async function loadDiff(input: UnifiedDiffInput): ReturnType<typeof fetchUnifiedDiffForPath> {
+async function loadDiff(input: UnifiedDiffInput): Promise<ScmDiffLoadResult> {
     const response = await input.loadDiff();
-    if (!response.success) {
-        return { success: false, error: typeof response.error === 'string' ? response.error : '' };
-    }
+    if (!response.success) return { ...response, success: false };
 
     let resolvedDiff = response.diff ?? '';
     // Defensive: some SCM backends return a combined patch for multiple files even when a single file is requested.

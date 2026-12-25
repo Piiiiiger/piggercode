@@ -47,6 +47,7 @@ import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverSc
 import { isRpcMethodNotAvailableError, isRpcMethodNotFoundError } from '@/sync/runtime/rpcErrors';
 import { storage } from '@/sync/domains/state/storage';
 import { resolveTerminalSpawnOptions } from '@/sync/domains/settings/terminalSettings';
+import { SESSION_MACHINE_TARGET_UNAVAILABLE_ERROR, UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 import { readReplacementAwareMachineRpcTarget } from './machineRpcTarget';
 
 type MachineDirectSessionsOpts = Readonly<{
@@ -55,7 +56,7 @@ type MachineDirectSessionsOpts = Readonly<{
 }>;
 
 function throwUnsupportedResponse(method: string): never {
-    throw new Error(`Unsupported response from machine RPC (${method})`);
+    throw new Error(`${UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR} (${method})`);
 }
 
 async function callDirectSessionMachineRpc<Request, Response>(params: Readonly<{
@@ -69,7 +70,7 @@ async function callDirectSessionMachineRpc<Request, Response>(params: Readonly<{
     const payload = params.requestSchema.parse(params.input);
     const routeTarget = readReplacementAwareMachineRpcTarget(params.machineId);
     if (!routeTarget) {
-        throw new Error(`Machine RPC target is unavailable (${params.method})`);
+        throw new Error(SESSION_MACHINE_TARGET_UNAVAILABLE_ERROR);
     }
     const response = await machineRpcWithServerScope<unknown, Request>({
         machineId: routeTarget.machineId,

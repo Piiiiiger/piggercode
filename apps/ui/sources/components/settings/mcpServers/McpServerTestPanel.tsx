@@ -2,7 +2,7 @@ import * as React from 'react';
 import { View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
-import type { McpServerBindingV1, McpServerCatalogEntryV1 } from '@piggercode/protocol';
+import type { DaemonMcpServersTestErrorCode, McpServerBindingV1, McpServerCatalogEntryV1 } from '@piggercode/protocol';
 import { McpServerBindingV1Schema, McpServerCatalogEntryV1Schema } from '@piggercode/protocol';
 
 import type { Machine } from '@/sync/domains/state/storageTypes';
@@ -16,6 +16,7 @@ import { Modal } from '@/modal';
 import { useHappyAction } from '@/hooks/ui/useHappyAction';
 import { machineMcpServersTest } from '@/sync/ops/machineMcpServers';
 import { t } from '@/text';
+import { describeTestFailure } from './mcpServerUi';
 import { resolveMachineServerId } from './resolveMachineServerId';
 import { Icon } from '@/components/ui/icons/Icon';
 
@@ -63,7 +64,7 @@ export const McpServerTestPanel = React.memo(function McpServerTestPanel(props: 
     const [bindingId, setBindingId] = React.useState<string | null>(null);
     const [openMenu, setOpenMenu] = React.useState<'machine' | 'binding' | null>(null);
     const [directory, setDirectory] = React.useState<string>('');
-    const [lastResult, setLastResult] = React.useState<null | { ok: true; toolCount: number; durationMs: number } | { ok: false; errorCode: string; error: string; durationMs: number }>(null);
+    const [lastResult, setLastResult] = React.useState<null | { ok: true; toolCount: number; durationMs: number } | { ok: false; errorCode: DaemonMcpServersTestErrorCode; error: string; durationMs: number }>(null);
 
     React.useEffect(() => {
         if (machineId && props.machines.some((m) => m.id === machineId)) return;
@@ -250,7 +251,7 @@ export const McpServerTestPanel = React.memo(function McpServerTestPanel(props: 
                     <Item
                         testID="mcp.server.test.result.error"
                         title={t('settings.mcpServersTestResultErrorTitle')}
-                        subtitle={`${lastResult.errorCode} · ${lastResult.error}`}
+                        subtitle={describeTestFailure(lastResult)}
                         icon={<Icon name="warning-circle" size={29} color={theme.colors.status.error} />}
                         showChevron={false}
                     />

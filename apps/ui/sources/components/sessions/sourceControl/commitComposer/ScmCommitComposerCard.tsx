@@ -8,6 +8,7 @@ import { Text, TextInput } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { Icon } from '@/components/ui/icons/Icon';
 
 // One glyph size for the composer's action row, so its spinner and icons agree.
@@ -108,7 +109,7 @@ export const ScmCommitComposerCard = React.memo((props: ScmCommitComposerCardPro
                 Modal.alert(t('common.error'), res.error);
             }
         } catch (error) {
-            Modal.alert(t('common.error'), error instanceof Error ? error.message : String(error));
+            Modal.alert(t('common.error'), describeFailure(t('files.commitMessageEditor.generateFailed'), error));
         } finally {
             setGenerating(false);
         }

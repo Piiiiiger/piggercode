@@ -11,6 +11,8 @@ import {
     type DynamicModelProbeCacheEntry,
 } from '@/sync/domains/models/dynamicModelProbeCache';
 import { parsePreflightModelListFromProbeModelsResult } from '@/sync/domains/models/parsePreflightModelListFromProbeModelsResult';
+import { t } from '@/text';
+import { describeFailure, knownFailureReasonText } from '@/utils/errors/describeFailure';
 import { stableJsonStringify } from '@/utils/json/stableJsonStringify';
 
 /** Shared discovery lifecycle for model pickers and voice catalog requests. */
@@ -38,7 +40,10 @@ export async function discoverMachineModels(params: Readonly<{
                     ...(params.bypassCache ? { bypassCache: true } : {}),
                 },
             }, { ...(params.serverId ? { serverId: params.serverId } : {}) });
-            if (response.supported && !response.response.ok) failureMessage = response.response.error.message.trim();
+            if (response.supported && !response.response.ok) {
+                const { error } = response.response;
+                failureMessage = knownFailureReasonText(error) ?? describeFailure(t('modelPickerOverlay.loadFailed'), error);
+            }
             if (response.supported && response.response.ok) {
                 const result = response.response.result;
                 const parsed = parsePreflightModelListFromProbeModelsResult(result);

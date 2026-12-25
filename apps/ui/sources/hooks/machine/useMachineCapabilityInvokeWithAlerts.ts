@@ -7,6 +7,7 @@ import {
     type CapabilitiesInvokeResponse,
 } from '@/sync/ops/capabilities';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 
 type UnsupportedReason = 'not-supported' | 'error';
 
@@ -21,7 +22,6 @@ export type CapabilityInvokeAlerts = Readonly<{
     errorTitle: string;
     successTitle: string;
     unsupportedMessage: (reason: UnsupportedReason) => string;
-    formatErrorMessage?: (error: Readonly<{ message: string; code?: string }>) => string;
     successMessage?: string;
     successWithLogPath?: (logPath: string) => string;
 }>;
@@ -52,10 +52,7 @@ export function useMachineCapabilityInvokeWithAlerts() {
             }
 
             if (!invoke.response.ok) {
-                const msg = params.alerts.formatErrorMessage
-                    ? params.alerts.formatErrorMessage(invoke.response.error)
-                    : invoke.response.error.message;
-                Modal.alert(params.alerts.errorTitle, msg);
+                Modal.alert(params.alerts.errorTitle, failureReasonText(invoke.response.error) || t('common.requestFailed'));
                 return invoke;
             }
 
@@ -66,7 +63,7 @@ export function useMachineCapabilityInvokeWithAlerts() {
             Modal.alert(params.alerts.successTitle, successMsg);
             return invoke;
         } catch (e) {
-            Modal.alert(params.alerts.errorTitle, e instanceof Error ? e.message : t('common.requestFailed'));
+            Modal.alert(params.alerts.errorTitle, failureReasonText(e) || t('common.requestFailed'));
             return { supported: false, reason: 'error' as const };
         } finally {
             setIsInvoking(false);

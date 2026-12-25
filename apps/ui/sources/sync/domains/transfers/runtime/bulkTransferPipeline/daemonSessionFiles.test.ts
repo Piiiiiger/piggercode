@@ -86,6 +86,27 @@ describe('daemonSessionFiles download', () => {
         });
     });
 
+    it.each([
+        [RPC_METHODS.STAT_FILE, false],
+        [RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_INIT, true],
+        [RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_CHUNK, true],
+    ])('passes on why the machine refused a download at %s', async (refusedMethod, asZip) => {
+        const answers: Record<string, unknown> = {
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_INIT]: { success: true, downloadId: 'd1', chunkSizeBytes: 10, sizeBytes: 4, name: 'a.zip' },
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_ABORT]: { success: true },
+            [refusedMethod]: { success: false, error: 'refused', failureReason: { code: 'archive_too_large' } },
+        };
+        createSessionFileTransferRpcCallerMock.mockReturnValue({
+            call: async ({ machineMethod }: { machineMethod: string }) => answers[machineMethod],
+        });
+
+        expect(await downloadDaemonSessionFileToDestination({
+            sessionId: 'session-1',
+            request: { path: 'repo', asZip },
+            destination: { writeBytes: async () => {}, close: async () => {}, cleanup: async () => {} },
+        })).toEqual({ ok: false, error: 'refused', failureReason: { code: 'archive_too_large' } });
+    });
+
     it('uses the size-agnostic caller for abort when the chunk route is denied due to size', async () => {
         const initCallerCall = vi.fn();
         const chunkCallerCall = vi.fn();

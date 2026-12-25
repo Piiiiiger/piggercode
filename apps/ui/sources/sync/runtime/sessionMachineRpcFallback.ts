@@ -10,6 +10,7 @@ import {
     SESSION_MACHINE_TARGET_UNAVAILABLE_ERROR,
     SESSION_MACHINE_TARGET_UNAVAILABLE_ERROR_CODE,
 } from '@/sync/runtime/sessionMachineRpcErrorCodes';
+import type { FailureReasonWire } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { resolveAppSessionTransferAvailability } from '@piggercode/transfers';
 import {
@@ -27,10 +28,12 @@ export type SessionMachineRpcTarget = Readonly<{
     agentBasePath?: string;
 }>;
 
+/** A refusal: the words, and why as a code where the computer gives one. */
 export type SessionMachineRpcFailure = Readonly<{
     success: false;
     error: string;
     errorCode?: string;
+    failureReason?: FailureReasonWire;
 }>;
 
 const GUARDED_MACHINE_RPC_METHOD_PREFIXES = [

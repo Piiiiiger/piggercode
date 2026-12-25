@@ -9,7 +9,6 @@ import {
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { readRpcErrorCode } from '@piggercode/protocol/rpcErrors';
 
-import { t } from '@/text';
 import { sanitizeEndpointErrorMessage } from '@/sync/runtime/connectivity/sanitizeEndpointErrorMessage';
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
 
@@ -30,7 +29,7 @@ function failure(
     return {
         ok: false,
         errorCode,
-        error: sanitizeEndpointErrorMessage(error) ?? t('common.error'),
+        error: sanitizeEndpointErrorMessage(error) ?? errorCode,
         ...(receipt ? { receipt } : {}),
     };
 }

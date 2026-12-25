@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
 
+import { t } from '@/text';
+
 const downloadDaemonSessionFileToDestination = vi.hoisted(() => vi.fn());
 const nativeFileSystem = vi.hoisted(() => ({
     writes: [] as Uint8Array[],
@@ -166,7 +168,7 @@ describe('createSessionFilePreviewSource', () => {
             createDestination: () => ({ ok: true, destination: memory.destination }),
         });
 
-        expect(result).toEqual({ ok: false, error: 'File exceeds preview size limit' });
+        expect(result).toEqual({ ok: false, error: t('files.fileTooLargeToPreview') });
         expect(memory.chunks).toEqual([]);
         expect(memory.destination.cleanup).toHaveBeenCalled();
         expect(memory.destination.buildSource).not.toHaveBeenCalled();

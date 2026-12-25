@@ -95,7 +95,10 @@ describe('SourceControlBranchMenu', () => {
         sourceControlBranchMenuModuleState.readCachedBranchesForSessionMock.mockReturnValue([
             { name: 'cached-branch', type: 'local', isCurrent: false, upstream: null },
         ]);
-        sourceControlBranchMenuModuleState.fetchBranchesForSessionMock.mockRejectedValue(new Error('refresh failed'));
+        sourceControlBranchMenuModuleState.fetchBranchesForSessionMock.mockRejectedValue(Object.assign(
+            new Error('Remote commands are off on that computer.'),
+            { failureReason: { code: 'shared_computer_commands_off' } },
+        ));
 
         const { SourceControlBranchMenu } = await import('./SourceControlBranchMenu');
 
@@ -125,7 +128,10 @@ describe('SourceControlBranchMenu', () => {
         const menu = screen.findByType('DropdownMenu' as any);
 
         expect(menu.props.items.some((item: any) => item.id === 'branch:cached-branch')).toBe(true);
-        expect(sourceControlBranchMenuModuleState.modalAlertSpy).toHaveBeenCalledWith('common.error', 'refresh failed');
+        expect(sourceControlBranchMenuModuleState.modalAlertSpy).toHaveBeenCalledWith(
+            'common.error',
+            'files.branchMenu.failedToLoad\n\nfailureReasons.shared_computer_commands_off',
+        );
     });
 
     it('allows the branch menu popover to grow wider than the branch trigger', async () => {

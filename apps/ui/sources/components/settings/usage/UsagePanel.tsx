@@ -10,7 +10,7 @@ import { useSetting } from '@/sync/store/hooks';
 import { UsageChart } from './UsageChart';
 import { UsageBar } from './UsageBar';
 import { getUsageForPeriod, calculateTotals, UsageDataPoint } from '@/sync/api/account/apiUsage';
-import { HappyError } from '@/utils/errors/errors';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { t } from '@/text';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { Icon } from '@/components/ui/icons/Icon';
@@ -154,11 +154,7 @@ export const UsagePanel: React.FC<{ sessionId?: string }> = ({ sessionId }) => {
             setUsageData(response.usage || []);
             setTotals(calculateTotals(response.usage || []));
         } catch (err) {
-            if (err instanceof HappyError) {
-                setError(err.message);
-            } else {
-                setError(t('usage.errors.failedToLoad'));
-            }
+            setError(describeFailure(t('usage.errors.failedToLoad'), err));
         } finally {
             setLoading(false);
         }

@@ -618,7 +618,7 @@ describe('LocalDaemonControlSection', () => {
 
         // The list could not be read: said in the tray's words, never as an old single-service sentence.
         expect(screen.findByTestId('settings.localDaemonControl.status')?.props.subtitle).toBe('settingsDesktop.trayReadFailed');
-        expect(screen.findByProps({ subtitle: 'daemon status request failed' })).toBeTruthy();
+        expect(screen.findByProps({ subtitle: 'settingsDesktop.trayReadFailed\n\ndaemon status request failed' })).toBeTruthy();
         expect(screen.findByTestId('settings.localDaemonControl.repair')?.props.disabled).toBe(false);
     });
     it('shows the named reason when Start could not start a service, even though another one started (N3)', async () => {

@@ -55,7 +55,6 @@ installSessionSettingsEntryModuleMocks({
     useDeviceType: 'desktop',
 });
 
-vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }));
 vi.mock('expo-system-ui', () => ({ setBackgroundColorAsync: vi.fn() }));
 
 afterEach(() => {

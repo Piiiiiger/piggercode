@@ -115,7 +115,7 @@ import { useKeyboardShortcutHandlers } from '@/keyboard/KeyboardShortcutProvider
 import { ESCAPE_LAYER_PRIORITIES, useEscapeLayer } from '@/keyboard/escape';
 import { CollapsibleSectionHeader } from './CollapsibleSectionHeader';
 import { resolveSessionListFolderMoveTargets } from './view-state/resolveSessionListFolderMoveTargets';
-import { HappyError } from '@/utils/errors/errors';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { useSessionListViewState } from './view-state/useSessionListViewState';
 import { useSessionListRowInteractions } from './view-state/useSessionListRowInteractions';
 import { readSessionIdFromPathname } from './readSessionIdFromPathname';
@@ -1333,7 +1333,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         ))
     ), [data]);
     const showMoveError = React.useCallback((error: unknown) => {
-        Modal.alert(t('common.error'), error instanceof HappyError ? error.message : t('errors.unknownError'));
+        Modal.alert(t('common.error'), describeFailure(t('sessionActionErrors.folderUnavailable'), error));
     }, []);
 
     const rowLabelByTreeRowId = React.useMemo(() => {

@@ -23,6 +23,7 @@ import { storage, useSessionProjectScmSnapshot, useSessionRepositoryTreeExpanded
 import { t } from '@/text';
 import { Modal } from '@/modal';
 import { sessionCreateDirectory, sessionWriteFile } from '@/sync/ops';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { isSafeWorkspaceRelativePath } from '@/utils/path/isSafeWorkspaceRelativePath';
 import { computeExpandedPathsForReveal } from '@/components/sessions/files/repositoryTree/computeExpandedPathsForReveal';
 import { scmStatusSync } from '@/scm/scmStatusSync';
@@ -325,7 +326,7 @@ export const SessionRepositoryTreeBrowserView = React.memo((props: SessionReposi
 
             const res = await sessionWriteFile(props.sessionId, path, '', null);
             if (!res.success) {
-                Modal.alert(t('common.error'), res.error || t('files.createFileFailed'));
+                Modal.alert(t('common.error'), describeFailure(t('files.createFileFailed'), res));
                 return;
             }
 
@@ -357,7 +358,7 @@ export const SessionRepositoryTreeBrowserView = React.memo((props: SessionReposi
 
             const res = await sessionCreateDirectory(props.sessionId, directoryPath);
             if (!res.success) {
-                Modal.alert(t('common.error'), res.error || t('files.createFolderFailed'));
+                Modal.alert(t('common.error'), describeFailure(t('files.createFolderFailed'), res));
                 return;
             }
 

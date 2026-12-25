@@ -182,6 +182,6 @@ describe('RemoteSshMachineSetupSection', () => {
         });
         await screen.pressByTestIdAsync('settings.machineSetup.remoteStart');
 
-        expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'remote ssh bootstrap failed');
+        expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'settings.systemTaskStartFailed\n\nremote ssh bootstrap failed');
     });
 });

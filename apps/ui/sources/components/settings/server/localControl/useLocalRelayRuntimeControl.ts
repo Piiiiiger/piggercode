@@ -3,8 +3,7 @@ import type { SystemTaskResult } from '@piggercode/protocol';
 
 import { getDefaultSystemTaskRunner, useSystemTaskSnapshot } from '@/components/systemTasks';
 import type { SystemTaskRunState, SystemTaskRunner } from '@/components/systemTasks/types';
-import { isSystemTaskBridgeUnavailableError, readSystemTaskStartErrorMessage } from '@/components/systemTasks/systemTaskStartError';
-import { t } from '@/text';
+import { describeSystemTaskFailure, describeSystemTaskStartFailure, isSystemTaskBridgeUnavailableError } from '@/components/systemTasks/systemTaskStartError';
 import { buildLocalRelayRuntimeSystemTaskSpec } from './buildLocalRelayRuntimeSystemTaskSpec';
 import { decorateLocalControlSnapshot } from './decorateLocalControlSnapshot';
 
@@ -53,8 +52,7 @@ function readErrorMessage(result: SystemTaskResult | null): string | null {
     if (!result || result.ok) {
         return null;
     }
-    const message = typeof result.error?.message === 'string' ? result.error.message.trim() : '';
-    return message || null;
+    return describeSystemTaskFailure(result.error);
 }
 
 export function useLocalRelayRuntimeControl(options: Readonly<{
@@ -80,12 +78,8 @@ export function useLocalRelayRuntimeControl(options: Readonly<{
             setLastErrorMessage(null);
             return taskId;
         } catch (error) {
-            const message = readSystemTaskStartErrorMessage(error);
-            const unavailable = isSystemTaskBridgeUnavailableError(error);
-            setBridgeUnavailable(unavailable);
-            setLastErrorMessage(unavailable
-                ? t('settings.systemTaskBridgeUnavailable')
-                : (message ?? t('settings.systemTaskStartFailed')));
+            setBridgeUnavailable(isSystemTaskBridgeUnavailableError(error));
+            setLastErrorMessage(describeSystemTaskStartFailure(error));
             return null;
         }
     }, [runner]);

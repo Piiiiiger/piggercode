@@ -17,6 +17,7 @@ import {
 } from './mcpCatalogNaming';
 import { hasImportedMcpInputResolutionIssues } from './importedMcpInputResolutionValidation';
 import type { ImportedMcpDraftValueV1, ImportedMcpServerDraftV1 } from './parseImportedMcpServerJson';
+import { t } from '@/text';
 
 export type ImportedMcpInputResolutionV1 =
     | {
@@ -54,7 +55,7 @@ function resolveInputValueRef(params: Readonly<{
     const mapping = params.inputMappings[params.inputId];
     if (!mapping) {
         const envVarName = toEnvToken(params.inputId);
-        params.warnings.push(`${params.draftName}: unresolved input "${params.inputId}" was mapped to \${${envVarName}}`);
+        params.warnings.push(t('settings.mcpServersImportInputUnresolved', { server: params.draftName, input: params.inputId, variable: envVarName }));
         return { t: 'literal', v: `\${${envVarName}}` };
     }
 
@@ -62,7 +63,7 @@ function resolveInputValueRef(params: Readonly<{
         const envVarName = toEnvToken(mapping.envVarName);
         if (!envVarName) {
             const fallbackEnvVarName = toEnvToken(params.inputId);
-            params.warnings.push(`${params.draftName}: incomplete machine env mapping for "${params.inputId}" was mapped to \${${fallbackEnvVarName}}`);
+            params.warnings.push(t('settings.mcpServersImportVariableIncomplete', { server: params.draftName, input: params.inputId, variable: fallbackEnvVarName }));
             return { t: 'literal', v: `\${${fallbackEnvVarName}}` };
         }
         return { t: 'literal', v: `\${${envVarName}}` };
@@ -70,7 +71,7 @@ function resolveInputValueRef(params: Readonly<{
 
     if (hasImportedMcpInputResolutionIssues(mapping)) {
         const envVarName = toEnvToken(params.inputId);
-        params.warnings.push(`${params.draftName}: incomplete saved secret mapping for "${params.inputId}" was mapped to \${${envVarName}}`);
+        params.warnings.push(t('settings.mcpServersImportSecretIncomplete', { server: params.draftName, input: params.inputId, variable: envVarName }));
         return { t: 'literal', v: `\${${envVarName}}` };
     }
 

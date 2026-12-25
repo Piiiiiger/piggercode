@@ -15,6 +15,7 @@ import {
     type MachineSharedFoldersState,
 } from '@/sync/ops/machines';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import { formatPathRelativeToHome } from '@/utils/sessions/formatPathRelativeToHome';
 
 /** Another machine of the account that this one can share folders with. */
@@ -244,7 +245,7 @@ export function MachineSharedFoldersGroup(props: MachineSharedFoldersGroupProps)
                         subtitle={share.state === 'connected'
                             ? t('machine.sharedFolders.connected', { machine, path: share.serverPath })
                             : share.state === 'retrying'
-                                ? t('machine.sharedFolders.retrying', { machine, reason: share.error ?? t('errors.unknownError') })
+                                ? t('machine.sharedFolders.retrying', { machine, reason: failureReasonText(share) || t('errors.unknownError') })
                                 : t('machine.sharedFolders.connecting', { machine })}
                         subtitleLines={0}
                         disabled={!isOnline || busy}

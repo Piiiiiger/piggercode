@@ -1,6 +1,6 @@
 import type { ScmDiffArea } from '@piggercode/protocol';
 
-import type { ScmDiffCache } from './scmDiffCache';
+import type { ScmDiffCache, ScmDiffLoadResult } from './scmDiffCache';
 
 export type ScmDiffPrefetchRequest = Readonly<{
     sessionId: string;
@@ -14,7 +14,7 @@ export type ScmDiffPrefetchFetchFn = (input: Readonly<{
     sessionId: string;
     diffArea: ScmDiffArea;
     path: string;
-}>) => Promise<Readonly<{ success: true; diff: string }> | Readonly<{ success: false; error: string }>>;
+}>) => Promise<ScmDiffLoadResult>;
 
 type PrefetchScopeState = {
     readonly scopeKey: string;

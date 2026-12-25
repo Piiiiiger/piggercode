@@ -11,6 +11,7 @@ import { isRpcSessionMachineControlUnavailableError, readRpcErrorCode } from '@p
 import { readMachineControlTargetForSession, shouldFallbackFromMachineRpc } from './sessionMachineTarget';
 import { log } from '@/log';
 import { t } from '@/text';
+import { UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 type SessionKillRequest = Record<string, never>;
 
@@ -216,7 +217,7 @@ export async function stopSessionViaDaemonMachineRpc(params: Readonly<{
         log.log(`[SESSION STOP] Unsupported machine RPC response ${JSON.stringify(
             describeUnsupportedMachineStopResponse(response),
         )}`);
-        return { type: 'failed', message: 'Unsupported response from machine RPC' };
+        return { type: 'failed', message: UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR };
     } catch (error) {
         const message = unknownErrorMessage(error);
         const errorCode = readRpcErrorCode(error);

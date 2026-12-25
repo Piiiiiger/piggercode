@@ -6,6 +6,7 @@ import { openLocalUploadSourceReader } from '@/sync/runtime/files/localUploadSou
 import { resolveKeepBothTargetPath } from '@/sync/domains/files/resolveKeepBothTargetPath';
 import { downloadDaemonSessionFileToDestination, uploadDaemonSessionFileFromReader } from '@/sync/domains/transfers/runtime/bulkTransferPipeline';
 import { sessionStatFile } from '@/sync/ops';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { isSafeWorkspaceRelativePath } from '@/utils/path/isSafeWorkspaceRelativePath';
 import { resolveLocalUploadSourceSizeBytes } from '@/sync/runtime/files/localUploadSourceReader';
 import { createNativeCacheFileSink, shareNativeCacheFile, type NativeCacheFileSink } from '@/sync/runtime/files/nativeCacheFileSink';
@@ -332,7 +333,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
 
                     if (result.success !== true) {
                         if (!controller.signal.aborted) {
-                            failures.push(result.error);
+                            failures.push(describeFailure(t('files.transferErrors.uploadFailed'), result));
                             controller.abort();
                         }
                         return;
@@ -398,6 +399,16 @@ export function useWorkspaceFileTransfers(params: Readonly<{
             setDownloadState((prev) => prev.status === 'downloading'
                 ? { ...prev, downloadedBytes: progress.downloadedBytes, totalBytes: progress.totalBytes }
                 : prev);
+        };
+
+        const endUnfinished = (cause: unknown): TransferResult => {
+            const canceled = controller.signal.aborted && operation.cancelable;
+            const error = canceled
+                ? t('files.transferErrors.downloadCanceled')
+                : describeFailure(t('files.transferErrors.downloadFailed'), cause);
+            failureMessage = error;
+            setDownloadState(canceled ? { status: 'canceled' } : { status: 'error', error });
+            return { ok: false, error, ...(canceled ? { canceled: true } : {}) };
         };
 
         let cleanupOverride: TransferResult | null = null;
@@ -493,12 +504,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                     return { ok: false, error: t('files.transferErrors.tooLargeForWeb') };
                 }
 
-                if (!res.ok) {
-                    failureMessage = res.error;
-                    const canceled = controller.signal.aborted && operation.cancelable;
-                    setDownloadState(canceled ? { status: 'canceled' } : { status: 'error', error: res.error });
-                    return { ok: false, error: res.error, ...(canceled ? { canceled: true } : {}) };
-                }
+                if (!res.ok) return endUnfinished(res);
 
                 if (Platform.OS === 'web') {
                     const blob = new Blob(downloadedChunks as BlobPart[], { type: 'application/octet-stream' });
@@ -566,11 +572,7 @@ export function useWorkspaceFileTransfers(params: Readonly<{
                     : prev);
                 return { ok: true };
             } catch (error) {
-                const message = error instanceof Error ? error.message : t('errors.operationFailed');
-                failureMessage = message;
-                const canceled = controller.signal.aborted && operation.cancelable;
-                setDownloadState(canceled ? { status: 'canceled' } : { status: 'error', error: message });
-                return { ok: false, error: message, ...(canceled ? { canceled: true } : {}) };
+                return endUnfinished(error);
             }
         })();
         return download.finally(async () => {
@@ -578,8 +580,8 @@ export function useWorkspaceFileTransfers(params: Readonly<{
             try {
                 if (nativeSinkRef.current && !keepNativeSink) await nativeSinkRef.current.cleanup();
             } catch (error) {
-                const cleanupMessage = error instanceof Error ? error.message : t('files.fileCleanupFailed');
-                const message = failureMessage ? `${failureMessage}; ${t('common.labeled', { label: t('files.fileCleanupFailed'), value: cleanupMessage })}` : cleanupMessage;
+                const cleanupMessage = describeFailure(t('files.fileCleanupFailed'), error);
+                const message = failureMessage ? `${failureMessage}\n\n${cleanupMessage}` : cleanupMessage;
                 setDownloadState({ status: 'error', error: message });
                 cleanupResult = { ok: false, error: message };
             } finally {

@@ -1,9 +1,13 @@
 import {
+    localizeConnectedServiceQuotaMeterLabel,
     readConnectedServiceLimitCategoryV1,
+    readConnectedServiceQuotaMeterNameTokens,
+    resolveConnectedServiceQuotaMeterWindow,
     type ConnectedServiceAuthGroupQuotaLimitSelectionV1,
     type ConnectedServiceQuotaMeterV1,
     type ConnectedServiceQuotaRecoveryCreditsV1,
     type ConnectedServiceQuotaSnapshotV1,
+    type ConnectedServiceQuotaWindowNamer,
     type SessionRuntimeIssueV1,
 } from '@piggercode/protocol';
 
@@ -27,8 +31,6 @@ import { t } from '@/text';
 export type { ConnectedServiceQuotaGaugeWindowMode } from './quotaGaugeWindows';
 
 export type ConnectedServiceQuotaGaugeTone = 'neutral' | 'warning' | 'critical';
-
-type ConnectedServiceQuotaGaugeWindow = 'session' | 'daily' | 'weekly';
 
 /** One composer ring. Its number is the remaining percent, like the main gauge. */
 export type ConnectedServiceQuotaGaugeRing = Readonly<{
@@ -73,7 +75,7 @@ export type ConnectedServiceQuotaGaugeLabelFormatter = Readonly<{
      * The name of a usage window in the reader's language. Providers name their windows in English
      * ("Session", "5-hour", "Weekly (Opus)"); without this the rows keep those names.
      */
-    windowLabel?: (window: Readonly<{ kind: 'session'; hours: number } | { kind: 'daily' | 'weekly' }>) => string;
+    windowLabel?: ConnectedServiceQuotaWindowNamer;
 }>;
 
 export type ConnectedServiceQuotaGaugeViewModel = Readonly<{
@@ -150,40 +152,12 @@ function readMetadataNumber(meter: ConnectedServiceQuotaMeterV1, key: string): n
     return typeof detailValue === 'number' && Number.isFinite(detailValue) ? detailValue : null;
 }
 
-function meterNameTokens(meter: Pick<ConnectedServiceQuotaMeterV1, 'meterId' | 'label'>): ReadonlySet<string> {
-    return new Set(`${meter.meterId} ${meter.label}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
-}
-
 function readPublicLimitCategory(meter: ConnectedServiceQuotaMeterV1): ReturnType<typeof readConnectedServiceLimitCategoryV1> {
     return readConnectedServiceLimitCategoryV1(
         readMetadataString(meter, 'limitCategory')
         ?? readMetadataString(meter, 'category')
         ?? readMetadataString(meter, 'stateFamily'),
     );
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * The usage window a meter measures: from its reported duration when present (Codex), otherwise
- * from its name (Claude `five_hour` / `seven_day_*`). Weekly names are checked before daily ones
- * because `seven_day` also carries a `day` token.
- */
-function resolveConnectedServiceQuotaMeterWindow(
-    meter: Pick<ConnectedServiceQuotaMeterV1, 'meterId' | 'label' | 'windowDurationMs'>,
-): ConnectedServiceQuotaGaugeWindow | null {
-    const durationMs = meter.windowDurationMs;
-    if (typeof durationMs === 'number' && durationMs > 0) {
-        if (durationMs < DAY_MS) return 'session';
-        if (durationMs < 2 * DAY_MS) return 'daily';
-        if (durationMs < 8 * DAY_MS) return 'weekly';
-        return null;
-    }
-    const tokens = meterNameTokens(meter);
-    if (tokens.has('weekly') || tokens.has('week') || tokens.has('seven')) return 'weekly';
-    if (tokens.has('daily') || tokens.has('day')) return 'daily';
-    if (tokens.has('session') || tokens.has('hour') || tokens.has('5h')) return 'session';
-    return null;
 }
 
 export function resolveConnectedServiceQuotaMeterScopePrefix(
@@ -203,7 +177,7 @@ function meterMatchesWindowMode(
     if (windowMode === 'daily' || windowMode === 'weekly' || windowMode === 'session') {
         return resolveConnectedServiceQuotaMeterWindow(meter) === windowMode;
     }
-    return meterNameTokens(meter).has(windowMode) || meter.meterId.toLowerCase() === windowMode;
+    return readConnectedServiceQuotaMeterNameTokens(meter).has(windowMode) || meter.meterId.toLowerCase() === windowMode;
 }
 
 export function isConnectedServiceQuotaMeterPercentRankable(meter: ConnectedServiceQuotaMeterV1): boolean {
@@ -303,25 +277,6 @@ function resolveTone(remainingPct: number | null): ConnectedServiceQuotaGaugeTon
     return mapMeterToneToGaugeTone(resolveQuotaTone(remainingPct));
 }
 
-const HOUR_MS = 60 * 60 * 1000;
-/** A session window that names no length is the providers' five hours (Claude `five_hour`, Codex's primary window). */
-const DEFAULT_SESSION_WINDOW_HOURS = 5;
-
-/** The provider's English window word, replaced by the reader's; a qualifier such as "(Opus)" stays. */
-function localizeMeterLabel(meter: ConnectedServiceQuotaMeterV1, formatter: ConnectedServiceQuotaGaugeLabelFormatter): string {
-    const window = formatter.windowLabel ? resolveConnectedServiceQuotaMeterWindow(meter) : null;
-    if (!window || !formatter.windowLabel) return meter.label;
-    const durationMs = meter.windowDurationMs;
-    const namedHours = Number(/^(\d+)-hour\b/u.exec(meter.label)?.[1] ?? Number.NaN);
-    const hours = typeof durationMs === 'number' && durationMs >= HOUR_MS
-        ? Math.round(durationMs / HOUR_MS)
-        : Number.isFinite(namedHours) && namedHours > 0 ? namedHours : DEFAULT_SESSION_WINDOW_HOURS;
-    const name = window === 'session'
-        ? formatter.windowLabel({ kind: 'session', hours })
-        : formatter.windowLabel({ kind: window });
-    return meter.label.replace(/^(?:Session|\d+-hour|Daily|Weekly)\b/u, name);
-}
-
 function buildMeterRow(
     meter: ConnectedServiceQuotaMeterV1,
     nowMs: number,
@@ -336,7 +291,7 @@ function buildMeterRow(
         : formatResetCountdown(nowMs, meter.resetAtMs ?? meter.resetsAt, formatter);
     return {
         meterId: meter.meterId,
-        label: localizeMeterLabel(meter, formatter),
+        label: formatter.windowLabel ? localizeConnectedServiceQuotaMeterLabel(meter, formatter.windowLabel) : meter.label,
         remainingPct,
         usedPct,
         detailRightSemantics: 'remaining',

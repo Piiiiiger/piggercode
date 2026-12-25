@@ -3,6 +3,7 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { readRpcErrorCode } from '@piggercode/protocol/rpcErrors';
 
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
+import { UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 export type MachineExecutionRunsListResult =
     | { ok: true; runs: readonly DaemonExecutionRunEntry[] }
@@ -20,7 +21,7 @@ export async function machineExecutionRunsList(
             payload: {},
         });
         if (!response || typeof response !== 'object' || !Array.isArray((response as any).runs)) {
-            return { ok: false, error: 'Unsupported response from machine RPC' };
+            return { ok: false, error: UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR };
         }
         return { ok: true, runs: (response as any).runs ?? [] };
     } catch (error) {

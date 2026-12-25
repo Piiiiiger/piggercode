@@ -10,6 +10,7 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { machineReadFile } from '@/sync/ops/machines';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 import { isMachineFilePreviewBinaryByName, resolveMachineFilePreview, type MachineFilePreview } from './machineFilePreview';
 
@@ -79,7 +80,7 @@ export function MachineFilePreviewView(props: MachineFilePreviewViewProps) {
             if (!result.success) {
                 setState({
                     status: 'error',
-                    message: result.error === MACHINE_READ_TOO_LARGE_ERROR ? t('files.fileTooLargeToPreview') : result.error,
+                    message: result.error === MACHINE_READ_TOO_LARGE_ERROR ? t('files.fileTooLargeToPreview') : describeFailure(t('files.fileReadFailed'), result),
                 });
                 return;
             }

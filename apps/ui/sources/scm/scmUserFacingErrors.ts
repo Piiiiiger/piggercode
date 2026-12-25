@@ -1,1 +1,1 @@
-export { getScmUserFacingError } from './operations/userFacingErrors';
+export { describeScmFailure, getScmUserFacingError } from './operations/userFacingErrors';

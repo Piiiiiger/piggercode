@@ -73,7 +73,6 @@ installSessionSettingsEntryModuleMocks({
     useDeviceType: 'desktop',
 });
 
-vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }));
 
 afterEach(() => {
     standardCleanup();

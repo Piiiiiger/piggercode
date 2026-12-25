@@ -116,7 +116,7 @@ describe('LocalRelayRuntimeControlSection', () => {
 
         expect(startMock).toHaveBeenCalledTimes(1);
         expect(screen.findByTestId('settings.localRelayRuntime.status')?.props.subtitle).toBe('settings.localRelayRuntime.statusChecking');
-        expect(screen.findByProps({ subtitle: 'failed to start hsetup' })).toBeTruthy();
+        expect(screen.findByProps({ subtitle: 'settings.systemTaskStartFailed\n\nfailed to start hsetup' })).toBeTruthy();
         expect(screen.findByTestId('settings.localRelayRuntime.installOrUpdate')?.props.disabled).toBe(false);
     });
 

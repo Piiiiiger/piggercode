@@ -43,7 +43,6 @@ export type ScmUiBackendPlugin = {
         confirmationCopy: string;
     };
     inferRemoteTarget: (snapshot: ScmWorkingSnapshot | null) => ScmRemoteTarget;
-    errorNormalizer: (input: unknown) => string;
     statusSummaryMapper: (snapshot: ScmWorkingSnapshot | null) => ScmStatusSummary | null;
 };
 

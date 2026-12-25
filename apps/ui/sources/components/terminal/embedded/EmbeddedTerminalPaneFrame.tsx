@@ -5,6 +5,7 @@ import { useUnistyles } from 'react-native-unistyles';
 import { PrimaryCircleIconButton } from '@/components/ui/buttons/PrimaryCircleIconButton';
 import { Text } from '@/components/ui/text/Text';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import { useDeviceType } from '@/utils/platform/responsive';
 import { setClipboardStringSafe } from '@/utils/ui/clipboard';
 import { openExternalUrl } from '@/utils/url/openExternalUrl';
@@ -87,7 +88,7 @@ export const EmbeddedTerminalPaneFrame = React.memo(function EmbeddedTerminalPan
         }
         const copy = resolveTerminalErrorCopy(props.controller.error);
         if (copy) return t(copy.bodyKey);
-        return props.controller.error ? String(props.controller.error) : t('errors.tryAgain');
+        return failureReasonText(props.controller.error) || t('errors.tryAgain');
     }, [props.controller.error, props.controller.status]);
 
     const reconnectingLabel = React.useMemo(() => {

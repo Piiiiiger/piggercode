@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
+import { t } from '@/text';
+
 import { createProjectMapTestMachine } from '../projectMapTestHelpers';
 
 const machine = vi.hoisted(() => ({ rpc: null as null | ((request: unknown) => Promise<unknown>) }));
@@ -39,6 +41,10 @@ describe('reading the project map file', () => {
         computer.beforeNext(RPC_METHODS.READ_FILE, () => ({ success: false, error: 'The computer that shares this folder is not answering' }));
         computer.beforeNext(RPC_METHODS.STAT_FILE, () => ({ success: false, error: 'The computer that shares this folder is not answering' }));
         expect(await readProjectMapFile(target)).toEqual({ kind: 'failed', message: 'The computer that shares this folder is not answering' });
+        const away = { success: false, error: 'It is away', failureReason: { code: 'shared_folder_unavailable', params: { path: '/w/app', computer: 'Mac' } } };
+        computer.beforeNext(RPC_METHODS.READ_FILE, () => away);
+        computer.beforeNext(RPC_METHODS.STAT_FILE, () => away);
+        expect(await readProjectMapFile(target)).toEqual({ kind: 'failed', message: t('failureReasons.shared_folder_unavailable', { path: '/w/app', computer: 'Mac' }) });
         computer.beforeNext(RPC_METHODS.READ_FILE, () => { throw new Error('machine offline'); });
         computer.beforeNext(RPC_METHODS.STAT_FILE, () => { throw new Error('machine offline'); });
         expect(await readProjectMapFile(target)).toEqual({ kind: 'failed', message: 'machine offline' });

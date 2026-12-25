@@ -8,6 +8,7 @@ import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
 import { InvalidateSync } from '@/utils/sessions/sync';
 import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
 
+import { readScmFailure } from './operations/scmFailure';
 import { scmRepositoryService, snapshotToScmStatus } from './scmRepositoryService';
 import {
     buildSnapshotSignature,
@@ -472,18 +473,15 @@ export class ScmStatusSync {
                 await clearSearchCacheForProject(this.sessionToProjectKey, activeProjectKey);
             }
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error ?? 'Unknown source-control status error');
-            const scmErrorCode =
-                typeof error === 'object' && error !== null && 'scmErrorCode' in error && typeof (error as { scmErrorCode?: unknown }).scmErrorCode === 'string'
-                    ? (error as { scmErrorCode: string }).scmErrorCode
-                    : undefined;
+            const failure = readScmFailure(error);
             const now = Date.now();
             storage.getState().updateSessionProjectScmSnapshotError(sessionId, {
-                message,
+                message: failure.error || 'Unknown source-control status error',
                 at: now,
-                ...(scmErrorCode ? { errorCode: scmErrorCode } : {}),
+                ...(failure.errorCode ? { errorCode: failure.errorCode } : {}),
+                ...(failure.failureReason ? { failureReason: failure.failureReason } : {}),
             });
-            if (scmErrorCode === SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED) {
+            if (failure.errorCode === SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED) {
                 this.projectAutoRefreshSuspended.add(scheduledProjectKey);
             }
             reportScmStatusSyncError({ projectKey, error });

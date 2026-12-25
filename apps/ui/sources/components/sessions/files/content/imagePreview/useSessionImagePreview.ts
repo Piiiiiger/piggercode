@@ -2,6 +2,7 @@ import * as React from 'react';
 
 import { getImageMimeTypeFromPath } from '@/scm/utils/filePresentation';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { useSetting } from '@/sync/domains/state/storage';
 import { createSessionFilePreviewSource } from '@/sync/domains/sessionFilePreviews/createSessionFilePreviewSource';
 
@@ -152,7 +153,7 @@ export function useSessionImagePreview(input: Readonly<{
                 });
                 if (!res.ok) {
                     if (cancelled) return;
-                    const errorMessage = res.error.trim().length > 0 ? res.error : t('files.fileReadFailed');
+                    const errorMessage = describeFailure(t('files.fileReadFailed'), res);
                     if (canCache) {
                         imagePreviewCache.set(
                             { sessionId, signature: cacheKey!, filePath },
@@ -186,7 +187,7 @@ export function useSessionImagePreview(input: Readonly<{
                 setState({ status: 'loaded', uri: source.uri, svgXml: source.svgXml, error: null });
             } catch (err) {
                 if (cancelled) return;
-                const errorMessage = err instanceof Error ? err.message : t('files.fileReadFailed');
+                const errorMessage = describeFailure(t('files.fileReadFailed'), err);
                 if (canCache) {
                     imagePreviewCache.set(
                         { sessionId, signature: cacheKey!, filePath },

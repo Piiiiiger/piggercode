@@ -146,7 +146,7 @@ describe('another machine — Happier CLI row (K5)', () => {
             facts: { ...k5, currentVersion: '0.2.11', lastUpdate: { targetVersion: '0.2.11', outcome: 'failed', at: 2, message: 'Restoring the old daemon failed.' } },
             remoteUpdateAdvertised: true, task: IDLE_TASK,
         });
-        expect(item).toMatchObject({ state: 'failed', failure: { kind: 'message', message: 'Restoring the old daemon failed.' }, action: { kind: 'run', verb: 'retry' } });
+        expect(item).toMatchObject({ state: 'failed', failure: { kind: 'message', message: 'updates.row.failedWithReason:{"message":"Restoring the old daemon failed."}' }, action: { kind: 'run', verb: 'retry' } });
     });
 });
 

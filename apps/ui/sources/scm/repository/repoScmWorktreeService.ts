@@ -102,7 +102,7 @@ export class RepoScmWorktreeService {
             return {
                 success: false,
                 stdout: '',
-                stderr: 'Invalid worktree request',
+                stderr: '',
                 errorCode: SCM_OPERATION_ERROR_CODES.INVALID_REQUEST,
             };
         }
@@ -122,7 +122,7 @@ export class RepoScmWorktreeService {
             return {
                 success: false,
                 stdout: '',
-                stderr: 'Invalid worktree request',
+                stderr: '',
                 errorCode: SCM_OPERATION_ERROR_CODES.INVALID_REQUEST,
             };
         }

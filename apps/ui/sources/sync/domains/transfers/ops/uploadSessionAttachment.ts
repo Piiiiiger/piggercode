@@ -2,6 +2,7 @@ import type { AttachmentsUploadFileSource } from '@/sync/domains/attachments/att
 import { openLocalUploadSourceReader, resolveLocalUploadSourceSizeBytes } from '@/sync/runtime/files/localUploadSourceReader';
 import {
     uploadDaemonSessionAttachmentFromReader,
+    type BulkTransferFailureResponse,
     type DaemonAttachmentUploadTarget,
 } from '@/sync/domains/transfers/runtime/bulkTransferPipeline';
 import { readRpcErrorCode } from '@/sync/runtime/rpcErrors';
@@ -27,7 +28,7 @@ export type AttachmentsUploadProgress = Readonly<{
 
 export type SessionAttachmentsUploadFileResult =
     | Readonly<{ success: true; path: string; sizeBytes: number; sha256: string }>
-    | Readonly<{ success: false; error: string; errorCode?: string }>;
+    | BulkTransferFailureResponse;
 
 function parseOptionalPositiveInt(value: unknown): number | undefined {
     const raw = String(value ?? '').trim();
@@ -159,9 +160,7 @@ export async function sessionAttachmentsUploadFile(args: DaemonAttachmentUploadT
                 : null,
         });
 
-        if (bulkUpload.success !== true) {
-            return { success: false, error: bulkUpload.error ?? t('files.transferErrors.uploadFailed'), errorCode: bulkUpload.errorCode };
-        }
+        if (bulkUpload.success !== true) return bulkUpload;
 
         return { success: true, path: bulkUpload.path, sizeBytes: bulkUpload.sizeBytes, sha256: bulkUpload.sha256 };
     } catch (error) {

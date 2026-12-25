@@ -62,6 +62,9 @@ import { isAccountSettingsScopeChangedDuringSpawnPreparationError } from '@/sync
 import { delay } from '@/utils/timing/time';
 import { ConnectedServiceAuthSelectionUnsupportedError, machineRpcWithConnectedServiceAuthAdmission, requireMachineConnectedServiceAuthSelection } from './connectedServiceAuthSupport';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
+import { UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
+import type { SessionMachineRpcFailure } from '@/sync/runtime/sessionMachineRpcFallback';
 
 export type { SpawnHappySessionRpcParams, SpawnSessionOptions } from '../domains/session/spawn/spawnSessionPayload';
 export { buildSpawnHappySessionRpcParams } from '../domains/session/spawn/spawnSessionPayload';
@@ -827,17 +830,16 @@ async function callMachineFeatureRpc(
         if (code === RPC_ERROR_CODES.METHOD_NOT_AVAILABLE || code === RPC_ERROR_CODES.METHOD_NOT_FOUND) {
             return { status: 'unavailable' };
         }
-        return error instanceof Error && error.message ? { status: 'error', message: error.message } : { status: 'error' };
+        return machineFeatureError(error);
     }
     if (isRpcMethodNotFoundResult(result)) return { status: 'unavailable' };
     return { status: 'answered', result };
 }
 
-/** A daemon handler that throws answers with an `{ error }` result rather than a failed call. */
-function readMachineHandlerError(result: unknown): Readonly<{ status: 'error'; message?: string }> {
-    return isPlainObject(result) && typeof result.error === 'string' && result.error
-        ? { status: 'error', message: result.error }
-        : { status: 'error' };
+/** Why the call failed: the error as thrown, or the `{ error }` a daemon handler that throws answers with. */
+function machineFeatureError(cause: unknown): Readonly<{ status: 'error'; message?: string }> {
+    const message = failureReasonText(cause);
+    return message ? { status: 'error', message } : { status: 'error' };
 }
 
 async function callMachineRemoteCommandsSettings(
@@ -850,7 +852,7 @@ async function callMachineRemoteCommandsSettings(
     if (call.status !== 'answered') return call;
     const parsed = MachineCommandSettingsResponseSchema.safeParse(call.result);
     if (parsed.success) return { status: 'ok', enabled: parsed.data.remoteCommandsEnabled };
-    return readMachineHandlerError(call.result);
+    return machineFeatureError(call.result);
 }
 
 /** Whether agents on the account's other machines may run commands on this machine. */
@@ -870,7 +872,7 @@ export async function machineRemoteCommandsSet(
     return await callMachineRemoteCommandsSettings(machineId, RPC_METHODS.DAEMON_MACHINE_COMMAND_SETTINGS_SET, { enabled }, options);
 }
 
-/** The folders a machine shares with other machines of the account, as the app sees them. */
+/** The folders a machine shares with other machines of the account, as the app sees them; `unsupported` says why it cannot. */
 export type MachineSharedFoldersState =
     | Readonly<{ status: 'ok'; shares: readonly FolderShare[]; unsupported?: string }>
     /** The machine can't take the call: its PiggerCode predates shared folders, or it just went offline. */
@@ -891,10 +893,11 @@ export async function machineSharedFoldersList(
     const call = await callMachineFeatureRpc(machineId, RPC_METHODS.DAEMON_FOLDER_SHARE_LIST, {}, options);
     if (call.status !== 'answered') return call;
     const parsed = FolderShareListResponseSchema.safeParse(call.result);
-    if (!parsed.success) return readMachineHandlerError(call.result);
-    return parsed.data.unsupported
-        ? { status: 'ok', shares: parsed.data.shares, unsupported: parsed.data.unsupported }
-        : { status: 'ok', shares: parsed.data.shares };
+    if (!parsed.success) return machineFeatureError(call.result);
+    const { shares, unsupported, failureReason } = parsed.data;
+    return unsupported
+        ? { status: 'ok', shares, unsupported: failureReasonText({ message: unsupported, failureReason }) }
+        : { status: 'ok', shares };
 }
 
 /** Shares `folder` (a path on that machine) of the machine with another machine of the account. */
@@ -924,10 +927,10 @@ async function changeMachineSharedFolders(
     const call = await callMachineFeatureRpc(machineId, method, payload, options);
     if (call.status !== 'answered') return call;
     const parsed = FolderShareMutationResponseSchema.safeParse(call.result);
-    if (!parsed.success) return readMachineHandlerError(call.result);
+    if (!parsed.success) return machineFeatureError(call.result);
     return parsed.data.ok
         ? { status: 'ok', shares: parsed.data.shares }
-        : { status: 'refused', errorCode: parsed.data.errorCode, message: parsed.data.error };
+        : { status: 'refused', errorCode: parsed.data.errorCode, message: failureReasonText(parsed.data) };
 }
 
 /**
@@ -972,27 +975,32 @@ export async function machineBash(
     }
 }
 
+/** A file operation the machine never answered. */
+function machineFileFailure(error: unknown): SessionMachineRpcFailure {
+    return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        errorCode: readRpcErrorCode(error),
+    };
+}
+
 export async function machineCreateDirectory(
     machineId: string,
     path: string,
     options?: { serverId?: string | null },
 ): Promise<
     | { success: true }
-    | { success: false; error: string; errorCode?: string }
+    | SessionMachineRpcFailure
 > {
     try {
-        return await machineRpcWithServerScope<{ success: true } | { success: false; error: string }, { path: string }>({
+        return await machineRpcWithServerScope<{ success: true } | SessionMachineRpcFailure, { path: string }>({
             machineId,
             method: RPC_METHODS.CREATE_DIRECTORY,
             payload: { path },
             serverId: options?.serverId,
         });
     } catch (error) {
-        return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
-            errorCode: readRpcErrorCode(error),
-        };
+        return machineFileFailure(error);
     }
 }
 
@@ -1006,10 +1014,10 @@ export async function machineReadFile(
     options?: { serverId?: string | null },
 ): Promise<
     | { success: true; contentBase64: string }
-    | { success: false; error: string; errorCode?: string }
+    | SessionMachineRpcFailure
 > {
     try {
-        const result = await machineRpcWithServerScope<{ success: true; content: string } | { success: false; error: string }, { path: string }>({
+        const result = await machineRpcWithServerScope<{ success: true; content: string } | SessionMachineRpcFailure, { path: string }>({
             machineId,
             method: RPC_METHODS.READ_FILE,
             payload: { path },
@@ -1018,13 +1026,9 @@ export async function machineReadFile(
         if (!result.success) return result;
         return typeof result.content === 'string'
             ? { success: true, contentBase64: result.content }
-            : { success: false, error: 'Unexpected readFile response' };
+            : { success: false, error: UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR };
     } catch (error) {
-        return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
-            errorCode: readRpcErrorCode(error),
-        };
+        return machineFileFailure(error);
     }
 }
 
@@ -1039,11 +1043,11 @@ export async function machineStatPath(
 ): Promise<
     | { success: true; exists: false }
     | { success: true; exists: true; kind: 'file' | 'directory' | 'other' }
-    | { success: false; error: string; errorCode?: string }
+    | SessionMachineRpcFailure
 > {
     try {
         const result = await machineRpcWithServerScope<
-            { success: true; exists: boolean; kind?: 'file' | 'directory' | 'other' } | { success: false; error: string },
+            { success: true; exists: boolean; kind?: 'file' | 'directory' | 'other' } | SessionMachineRpcFailure,
             { path: string }
         >({
             machineId,
@@ -1055,13 +1059,9 @@ export async function machineStatPath(
         if (result.exists === false) return { success: true, exists: false };
         return result.exists === true
             ? { success: true, exists: true, kind: result.kind ?? 'other' }
-            : { success: false, error: 'Unexpected statFile response' };
+            : { success: false, error: UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR };
     } catch (error) {
-        return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
-            errorCode: readRpcErrorCode(error),
-        };
+        return machineFileFailure(error);
     }
 }
 
@@ -1077,11 +1077,11 @@ export async function machineWriteFile(
     options: { serverId?: string | null; expectedHash: string | null },
 ): Promise<
     | { success: true }
-    | { success: false; conflict: boolean; error: string; errorCode?: string }
+    | (SessionMachineRpcFailure & { conflict: boolean })
 > {
     try {
         const result = await machineRpcWithServerScope<
-            { success: true; hash: string } | { success: false; error: string },
+            { success: true; hash: string } | SessionMachineRpcFailure,
             { path: string; content: string; expectedHash: string | null }
         >({
             machineId,
@@ -1089,15 +1089,9 @@ export async function machineWriteFile(
             payload: { path, content: contentBase64, expectedHash: options.expectedHash },
             serverId: options.serverId,
         });
-        if (result.success) return { success: true };
-        return { success: false, conflict: isGuardedWriteConflictError(result.error), error: result.error };
+        return result.success ? { success: true } : { ...result, conflict: isGuardedWriteConflictError(result.error) };
     } catch (error) {
-        return {
-            success: false,
-            conflict: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
-            errorCode: readRpcErrorCode(error),
-        };
+        return { ...machineFileFailure(error), conflict: false };
     }
 }
 
@@ -1109,21 +1103,17 @@ export async function machineRenamePath(
     options?: { serverId?: string | null },
 ): Promise<
     | { success: true }
-    | { success: false; error: string; errorCode?: string }
+    | SessionMachineRpcFailure
 > {
     try {
-        return await machineRpcWithServerScope<{ success: true } | { success: false; error: string }, { from: string; to: string; overwrite: boolean }>({
+        return await machineRpcWithServerScope<{ success: true } | SessionMachineRpcFailure, { from: string; to: string; overwrite: boolean }>({
             machineId,
             method: RPC_METHODS.RENAME_PATH,
             payload: { from, to, overwrite: false },
             serverId: options?.serverId,
         });
     } catch (error) {
-        return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
-            errorCode: readRpcErrorCode(error),
-        };
+        return machineFileFailure(error);
     }
 }
 
@@ -1134,21 +1124,17 @@ export async function machineDeletePath(
     options?: { serverId?: string | null; recursive?: boolean },
 ): Promise<
     | { success: true }
-    | { success: false; error: string; errorCode?: string }
+    | SessionMachineRpcFailure
 > {
     try {
-        return await machineRpcWithServerScope<{ success: true } | { success: false; error: string }, { path: string; recursive: boolean }>({
+        return await machineRpcWithServerScope<{ success: true } | SessionMachineRpcFailure, { path: string; recursive: boolean }>({
             machineId,
             method: RPC_METHODS.DELETE_PATH,
             payload: { path, recursive: options?.recursive === true },
             serverId: options?.serverId,
         });
     } catch (error) {
-        return {
-            success: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
-            errorCode: readRpcErrorCode(error),
-        };
+        return machineFileFailure(error);
     }
 }
 
@@ -1363,7 +1349,7 @@ export async function machineReadSessionLogTail(
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : t('sessionLog.readFailed'),
+            error: error instanceof Error ? error.message : '',
         };
     }
 }

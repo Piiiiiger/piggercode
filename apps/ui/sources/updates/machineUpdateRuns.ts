@@ -220,7 +220,7 @@ function readRuntimeSentence(message: string): string | null {
 function describeInstallFailure({ code, message }: Readonly<{ code?: string; message: string }>): string {
     if (code === 'archive-expanded-byte-limit') return t('updates.row.archiveExpandedByteLimit');
     const runtimeSentence = readRuntimeSentence(message);
-    if (runtimeSentence) return runtimeSentence;
+    if (runtimeSentence) return t('updates.row.failedWithReason', { message: runtimeSentence });
     if (code === 'update-not-verified') return t('updates.row.updateNotVerified');
     if (code === 'update-not-available') return t('updates.row.updateItYourWay');
     return t('updates.row.failedGeneric');

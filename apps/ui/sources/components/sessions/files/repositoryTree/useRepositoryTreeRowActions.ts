@@ -4,6 +4,7 @@ import { Modal } from '@/modal';
 import { t } from '@/text';
 import { resolveKeepBothTargetPath } from '@/sync/domains/files/resolveKeepBothTargetPath';
 import { sessionDeletePath, sessionRenamePath, sessionStatFile } from '@/sync/ops';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { setClipboardStringSafe } from '@/utils/ui/clipboard';
 import type { WorkspaceFileTransferResult } from '@/hooks/session/files/useWorkspaceFileTransfers';
 
@@ -118,7 +119,7 @@ export function useRepositoryTreeRowActions(params: Readonly<{
             }
 
             if (!result.success) {
-                Modal.alert(t('common.error'), result.error || t('files.repositoryTree.rename.failed'));
+                Modal.alert(t('common.error'), describeFailure(t('files.repositoryTree.rename.failed'), result));
                 return;
             }
 
@@ -142,7 +143,7 @@ export function useRepositoryTreeRowActions(params: Readonly<{
 
             const result = await sessionDeletePath(sessionId, { path: node.path, recursive: confirm.recursive });
             if (!result.success) {
-                Modal.alert(t('common.error'), result.error || t('files.repositoryTree.delete.failed'));
+                Modal.alert(t('common.error'), describeFailure(t('files.repositoryTree.delete.failed'), result));
                 return;
             }
 

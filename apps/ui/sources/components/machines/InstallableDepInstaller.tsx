@@ -7,6 +7,7 @@ import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { useMachineCapabilityInvokeWithAlerts } from '@/hooks/machine/useMachineCapabilityInvokeWithAlerts';
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import type { CapabilityDetectResult, CapabilityId } from '@/sync/api/capabilities/capabilitiesProtocol';
 import { isInstallableDepUpdateAvailable } from '@/capabilities/installablesUpdateAvailable';
 import type { InstallableDepDataLike } from '@/capabilities/installablesRegistry';
@@ -102,7 +103,7 @@ export function InstallableDepInstaller(props: InstallableDepInstallerProps) {
             props.refreshStatus();
             props.refreshLatestVersion?.();
         } catch (e) {
-            Modal.alert(t('common.error'), e instanceof Error ? e.message : t('deps.installFailed'));
+            Modal.alert(t('common.error'), describeFailure(t('deps.installFailed'), e));
         }
     };
 

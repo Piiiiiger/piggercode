@@ -260,7 +260,7 @@ describe('useSessionFileEditorState (daemon unavailable)', () => {
         }
 
         expect(showDaemonUnavailableAlertSpy).not.toHaveBeenCalled();
-        expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'File exceeds the inline file write size limit', undefined);
+        expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'files.fileWriteFailed\n\nfailureReasons.file_too_large', undefined);
         expect(getState().fileChangedExternally).toBe(false);
         expect(getState().isEditingFile).toBe(true);
     });

@@ -394,7 +394,7 @@ export const SessionScmReviewDetailsView = React.memo((props: SessionScmReviewDe
     if (!effectiveSnapshot && snapshotError) {
         return (
             <SourceControlUnavailableState
-                details={snapshotError.message}
+                failure={{ error: snapshotError.message, errorCode: snapshotError.errorCode, failureReason: snapshotError.failureReason }}
                 onRetry={() => void scmStatusSync.invalidateFromUser(props.sessionId)}
             />
         );

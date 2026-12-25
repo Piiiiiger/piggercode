@@ -5,6 +5,7 @@ import { Modal } from '@/modal';
 import { storage } from '@/sync/domains/state/storage';
 import { sessionAuditSetMode } from '@/sync/ops/sessionAuditDiscussion';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 function isLegacyRunnerMissingAuditRpc(result: Readonly<{ error: string; errorCode?: string }>): boolean {
   if (result.errorCode === RPC_ERROR_CODES.METHOD_NOT_AVAILABLE) return true;
@@ -38,6 +39,6 @@ export async function toggleSessionAuditEnabled(params: Readonly<{
     });
   }
 
-  Modal.alert(t('common.error'), res.error || t('auditDiscussion.errors.toggleFailed'));
+  Modal.alert(t('common.error'), describeFailure(t('auditDiscussion.errors.toggleFailed'), res));
   return false;
 }

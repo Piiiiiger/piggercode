@@ -5,6 +5,9 @@ import type { ScmDiffArea } from '@piggercode/protocol';
 import type { ScmFileStatus } from '@/scm/scmStatusFiles';
 import type { ScmDiffCache } from '@/scm/diffCache/scmDiffCache';
 import { fetchSessionUnifiedDiffForPath } from '@/scm/diff/fetchSessionUnifiedDiffForPath';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
+import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 import {
     createChangedFilesReviewDiffStateSource,
@@ -60,8 +63,6 @@ export function useChangedFilesReviewDiffLoading(input: {
     minRefetchMs?: number;
     refreshToken?: number;
     providerDiffByPath?: ReadonlyMap<string, string> | null;
-    normalizeError: (input: unknown) => string;
-    fallbackError: string;
 }) {
     const {
         sessionId,
@@ -74,8 +75,6 @@ export function useChangedFilesReviewDiffLoading(input: {
         tooLarge,
         selectedPath,
         maxConcurrency,
-        normalizeError,
-        fallbackError,
         minRefetchMs,
         refreshToken,
         providerDiffByPath,
@@ -216,8 +215,6 @@ export function useChangedFilesReviewDiffLoading(input: {
                     diffArea,
                     path,
                     file,
-                    normalizeError,
-                    fallbackError,
                     snapshotSignature,
                     diffCache,
                 });
@@ -228,7 +225,7 @@ export function useChangedFilesReviewDiffLoading(input: {
                         if (prev?.status === 'loaded' && prev.diff) {
                             return prev;
                         }
-                        return { status: 'error', diff: '', error: response.error };
+                        return { status: 'error', diff: '', error: describeScmFailure(t('files.reviewDiffRequestFailed'), response) };
                     });
                     return;
                 }
@@ -237,16 +234,11 @@ export function useChangedFilesReviewDiffLoading(input: {
 
             } catch (err) {
                 if (cancelled) return;
-                const normalized = normalizeError(err);
                 diffStateSource.updateDiffState(path, (prev) => {
                     if (prev?.status === 'loaded' && prev.diff) {
                         return prev;
                     }
-                    return {
-                        status: 'error',
-                        diff: '',
-                        error: (typeof normalized === 'string' && normalized.trim()) ? normalized : fallbackError,
-                    };
+                    return { status: 'error', diff: '', error: describeFailure(t('files.reviewDiffRequestFailed'), err) };
                 });
                 lastFetchAtMsByPathRef.current[path] = Date.now();
             } finally {
@@ -286,11 +278,9 @@ export function useChangedFilesReviewDiffLoading(input: {
     }, [
         diffArea,
         diffCache,
-        fallbackError,
         fileStatusByPath,
         isRepo,
         minRefetchMsResolved,
-        normalizeError,
         refreshToken,
         requestedPathsKey,
         reviewFiles,

@@ -23,6 +23,7 @@ import { useMachineListByServerId, useProfile } from '@/sync/domains/state/stora
 import { serverFetch } from '@/sync/http/client';
 import { machineCollectBugReportDiagnostics } from '@/sync/ops/machines';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
@@ -163,7 +164,7 @@ async function probeServerDiagnostics(timeoutMs: number): Promise<ServerDiagnost
         return { state: 'http_error', httpStatus: response.status };
     } catch (error) {
         if (controller.signal.aborted) return { state: 'timeout' };
-        return { state: 'unknown', detail: error instanceof Error ? error.message : t('errors.unknownError') };
+        return { state: 'unknown', detail: failureReasonText(error) || t('errors.unknownError') };
     } finally {
         clearTimeout(timeout);
     }

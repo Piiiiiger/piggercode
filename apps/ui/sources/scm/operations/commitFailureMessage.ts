@@ -1,19 +1,9 @@
-import type { ScmOperationErrorCode } from '@piggercode/protocol';
-
+import type { ScmFailure } from './scmFailure';
 import { getScmUserFacingError } from './userFacingErrors';
 import { t } from '@/text';
 
-export function buildScmCommitFailureMessage(input: {
-    errorCode?: ScmOperationErrorCode;
-    error?: string;
-    commitSha?: string;
-}): string {
-    const fallback = input.error || t('sourceControl.commit.failed');
-    const baseMessage = getScmUserFacingError({
-        errorCode: input.errorCode,
-        error: input.error,
-        fallback,
-    });
+export function buildScmCommitFailureMessage(input: ScmFailure & Readonly<{ commitSha?: string }>): string {
+    const baseMessage = getScmUserFacingError(input, t('sourceControl.commit.failed'));
 
     if (!input.commitSha) {
         return baseMessage;

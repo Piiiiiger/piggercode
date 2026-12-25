@@ -3,6 +3,8 @@ import { View } from 'react-native';
 
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import type { ScmFailure } from '@/scm/operations/scmFailure';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import type { ScmRemoteInfo, ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
 import {
@@ -80,9 +82,9 @@ export function SourceControlRemotesSection(props: Readonly<{
         await scmStatusSync.invalidateFromMutationAndAwait(props.sessionId);
     }, [props.sessionId]);
 
-    const showFailure = React.useCallback((fallback: string, response: { success: boolean; error?: string }) => {
+    const showFailure = React.useCallback((sentence: string, response: ScmFailure & Readonly<{ success: boolean }>) => {
         if (response.success) return;
-        Modal.alert(t('common.error'), response.error || fallback);
+        Modal.alert(t('common.error'), describeScmFailure(sentence, response));
     }, []);
 
     const save = React.useCallback(() => {

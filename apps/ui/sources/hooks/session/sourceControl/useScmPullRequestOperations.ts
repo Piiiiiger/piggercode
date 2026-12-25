@@ -1,6 +1,7 @@
 import * as React from 'react';
 
 import { Modal } from '@/modal';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import {
     sessionScmBranchCreate,
@@ -63,7 +64,7 @@ export function useScmPullRequestOperations(input: Readonly<{
         if (!response.success) {
             Modal.alert(
                 t('common.error'),
-                response.error || t('files.sourceControlOperations.update.pullRequests.errors.stackedFailed'),
+                describeScmFailure(t('files.sourceControlOperations.update.pullRequests.errors.stackedFailed'), response),
             );
             return;
         }
@@ -124,7 +125,7 @@ export function useScmPullRequestOperations(input: Readonly<{
             if (!response.success) {
                 Modal.alert(
                     t('common.error'),
-                    response.error || t('files.sourceControlOperations.update.pullRequests.errors.openFailed'),
+                    describeScmFailure(t('files.sourceControlOperations.update.pullRequests.errors.openFailed'), response),
                 );
                 return;
             }
@@ -198,7 +199,7 @@ export function useScmPullRequestOperations(input: Readonly<{
             if (!response.success) {
                 Modal.alert(
                     t('common.error'),
-                    response.error || t('files.sourceControlOperations.update.pullRequests.errors.createBranchFailed'),
+                    describeScmFailure(t('files.sourceControlOperations.update.pullRequests.errors.createBranchFailed'), response),
                 );
                 return;
             }

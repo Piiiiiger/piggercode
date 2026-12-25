@@ -2,6 +2,7 @@ import * as React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
+import { t } from '@/text';
 
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,6 +73,27 @@ describe('useRepositoryTreeBrowser', () => {
         await vi.waitFor(() => {
             expect(api.nodes.map((n: any) => n.path)).toEqual(['src', 'README.md']);
         });
+    });
+
+    it('says why the folder cannot be read', async () => {
+        cachedDirectoryEntries.clear();
+        listRepositoryDirectoryEntriesSpy.mockResolvedValueOnce({
+            ok: false,
+            error: "EACCES: permission denied, scandir '/repo'",
+            failureReason: { code: 'access_denied' },
+        } as never);
+
+        const { useRepositoryTreeBrowser } = await import('./useRepositoryTreeBrowser');
+
+        let api: any = null;
+        function Test() {
+            api = useRepositoryTreeBrowser({ sessionId: 'session-refused', enabled: true });
+            return null;
+        }
+        await renderScreen(<Test />);
+        await act(async () => {});
+
+        expect(api.rootError).toBe(t('failureReasons.access_denied'));
     });
 
     it('persists expanded directories via provided callbacks and collapses all', async () => {

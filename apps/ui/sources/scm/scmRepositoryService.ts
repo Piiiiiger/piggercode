@@ -10,6 +10,7 @@ import { sessionScmStatusSnapshot } from '@/sync/ops';
 import { machineScmStatusSnapshot, machineScmWorktreesEnrichment } from '@/sync/ops/scm/machineScm';
 import { normalizeFileSystemPath } from '@/sync/domains/fileSystem/normalizeFileSystemPath';
 import { syncPerformanceTelemetry } from '@/sync/runtime/syncPerformanceTelemetry';
+import { toScmFailureError } from '@/scm/operations/scmFailure';
 import { resolveRepoScmMachinePathRequest } from '@/scm/repository/resolveRepoScmMachinePathRequest';
 import { resolveRepoScmSessionRequest } from '@/scm/repository/resolveRepoScmSessionRequest';
 import { LruMap } from '@/utils/cache/lruMap';
@@ -151,12 +152,7 @@ function normalizeScmSnapshotResponseOrThrow(input: {
         throw new Error('Invalid source-control status snapshot response');
     }
     if (!response.success) {
-        const message = response.error || 'Failed to fetch source-control status snapshot';
-        const err = new Error(message) as Error & { scmErrorCode?: string };
-        if (typeof (response as { errorCode?: unknown }).errorCode === 'string') {
-            err.scmErrorCode = (response as { errorCode?: string }).errorCode;
-        }
-        throw err;
+        throw toScmFailureError(response, 'Failed to fetch source-control status snapshot');
     }
 
     if (!response.snapshot) {

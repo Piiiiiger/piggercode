@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { createSessionFilePreviewSource, type SessionFilePreviewSource } from '@/sync/domains/sessionFilePreviews/createSessionFilePreviewSource';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 type VideoPreviewState =
     | Readonly<{ status: 'disabled' | 'loading'; uri: null; error: null }>
@@ -40,14 +41,14 @@ export function useSessionVideoPreview(input: Readonly<{
                     return;
                 }
                 if (!result.ok) {
-                    setState({ status: 'error', uri: null, error: result.error || t('files.fileReadFailed') });
+                    setState({ status: 'error', uri: null, error: describeFailure(t('files.fileReadFailed'), result) });
                     return;
                 }
                 source = result.source;
                 setState({ status: 'loaded', uri: source.uri, error: null });
             } catch (error) {
                 if (controller.signal.aborted) return;
-                setState({ status: 'error', uri: null, error: error instanceof Error ? error.message : t('files.fileReadFailed') });
+                setState({ status: 'error', uri: null, error: describeFailure(t('files.fileReadFailed'), error) });
             }
         })();
         return () => {

@@ -3,6 +3,7 @@ import { act } from 'react-test-renderer';
 import { flushHookEffects, renderHook } from '@/dev/testkit';
 import * as cache from '@/sync/domains/models/dynamicModelProbeCache';
 import { buildDynamicModelProbeCacheKey } from '@/sync/domains/models/dynamicModelProbeCacheKey';
+import { t } from '@/text';
 import { useNewSessionPreflightModelsState } from './useNewSessionPreflightModelsState';
 
 const { machineCapabilitiesInvokeMock } = vi.hoisted(() => ({ machineCapabilitiesInvokeMock: vi.fn() }));
@@ -50,7 +51,7 @@ it("shows the machine's own reason for a failed probe until a probe succeeds", a
         capabilityServerId: 'reason-server', cwd: '/repo', enabled: true,
     }));
     await flushHookEffects();
-    expect(hook.getCurrent().probe).toMatchObject({ error: true, errorMessage: 'No account can run this.' });
+    expect(hook.getCurrent().probe).toMatchObject({ error: true, errorMessage: `${t('modelPickerOverlay.loadFailed')}\n\nNo account can run this.` });
     // The built-in list stays usable meanwhile.
     expect(hook.getCurrent().modelOptions.length).toBeGreaterThan(1);
 

@@ -3,7 +3,7 @@ import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import { createRpcCallError } from '@piggercode/protocol/rpcErrors';
-import type { FolderShare } from '@piggercode/protocol';
+import type { FailureReasonWire, FolderShare } from '@piggercode/protocol';
 
 import { flushHookEffects, renderScreen, standardCleanup } from '@/dev/testkit';
 
@@ -62,7 +62,7 @@ const SERVER = { id: 'machine-server', name: 'server' };
 /** The laptop's daemon, answering the way its shared-folder handlers do. */
 function connectLaptop(initial: Readonly<{
     shares?: FolderShare[];
-    refuseAdd?: string;
+    refuseAdd?: Readonly<{ error: string; failureReason?: FailureReasonWire }>;
     ignoresPlace?: boolean;
     /** Folders the computer reaches through a symbolic link, by the name it resolves them to. */
     links?: Readonly<Record<string, string>>;
@@ -72,7 +72,7 @@ function connectLaptop(initial: Readonly<{
         expect(call.machineId).toBe('machine-laptop');
         if (call.method === RPC_METHODS.DAEMON_FOLDER_SHARE_LIST) return { shares: laptop.shares };
         if (call.method === RPC_METHODS.DAEMON_FOLDER_SHARE_ADD) {
-            if (initial.refuseAdd) return { ok: false, errorCode: 'server_refused', error: initial.refuseAdd };
+            if (initial.refuseAdd) return { ok: false, errorCode: 'server_refused', ...initial.refuseAdd };
             const picked = String(call.payload.folder).replace('/home/pigger/', '');
             const folder = initial.links?.[picked] ?? picked;
             // As the computer reads a place (trimmed, no trailing slashes or `~/`); one from before places
@@ -178,15 +178,18 @@ describe('MachineSharedFoldersGroup', () => {
         expect(calledMethods()).not.toContain(RPC_METHODS.DAEMON_FOLDER_SHARE_ADD);
     });
 
-    it('passes on why the folder was not shared, in the machine’s words', async () => {
-        connectLaptop({ refuseAdd: 'sshfs is not installed there.' });
+    it.each([
+        ['in the language of the app', { code: 'share_needs_sshfs' }, 'failureReasons.share_needs_sshfs'],
+        ['in the machine’s words when it gives no reason the app knows', undefined, 'sshfs is not installed there.'],
+    ])('says why the folder was not shared, %s', async (_name, failureReason, said) => {
+        connectLaptop({ refuseAdd: { error: 'sshfs is not installed there.', failureReason } });
         pickFolderMock.mockResolvedValue('/home/pigger/code');
         promptMock.mockResolvedValue('~/code');
         const group = await renderGroup();
 
         await group.press('machine-shared-folders-add');
 
-        expect(alertMock).toHaveBeenCalledWith('machine.sharedFolders.addFailedTitle', 'sshfs is not installed there.');
+        expect(alertMock).toHaveBeenCalledWith('machine.sharedFolders.addFailedTitle', said);
         expect(group.share('code')).toBeFalsy();
     });
 
@@ -310,6 +313,15 @@ describe('MachineSharedFoldersGroup', () => {
             params: { machine: 'server', reason: 'Connection refused' },
         });
 
+        laptop.shares = [{ ...laptop.shares[0]!, error: 'The server closed the connection.', failureReason: { code: 'share_connection_closed' } }];
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1_000);
+        });
+        expect(group.share('code')?.props.subtitle).toEqual({
+            key: 'machine.sharedFolders.retrying',
+            params: { machine: 'server', reason: 'failureReasons.share_connection_closed' },
+        });
+
         laptop.shares = [{ ...laptop.shares[0]!, state: 'connected', error: undefined }];
         await act(async () => {
             await vi.advanceTimersByTimeAsync(1_000);
@@ -341,14 +353,16 @@ describe('MachineSharedFoldersGroup', () => {
         standardCleanup();
 
         machineRpcMock.mockReset();
-        machineRpcMock.mockResolvedValue({ shares: [], unsupported: 'Sharing folders works on Linux computers for now.' });
-        const mac = await renderGroup();
-        expect(mac.add()?.props.disabled).toBe(true);
-        expect(mac.add()?.props.subtitle).toEqual({
-            key: 'machine.sharedFolders.unsupported',
-            params: { reason: 'Sharing folders works on Linux computers for now.' },
-        });
-        standardCleanup();
+        for (const [failureReason, reason] of [
+            [undefined, 'Sharing folders works on Linux computers for now.'],
+            [{ code: 'sharing_needs_openssh' }, 'failureReasons.sharing_needs_openssh'],
+        ]) {
+            machineRpcMock.mockResolvedValue({ shares: [], unsupported: 'Sharing folders works on Linux computers for now.', failureReason });
+            const mac = await renderGroup();
+            expect(mac.add()?.props.disabled).toBe(true);
+            expect(mac.add()?.props.subtitle).toEqual({ key: 'machine.sharedFolders.unsupported', params: { reason } });
+            standardCleanup();
+        }
 
         connectLaptop();
         const alone = await renderGroup({ targets: [] });

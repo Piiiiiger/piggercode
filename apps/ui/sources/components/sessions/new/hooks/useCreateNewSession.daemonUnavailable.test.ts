@@ -403,7 +403,7 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['daemon', 'terminal_host'] as const)('preserves the draft with actionable %s startup recovery', async (failure) => {
+  it.each(['daemon', 'terminal_host', 'reason'] as const)('preserves the draft with actionable %s startup recovery', async (failure) => {
     const {
       useCreateNewSession,
       modalAlertSpy,
@@ -417,6 +417,12 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       machineSpawnNewSessionSpy.mockResolvedValue({
         type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED, errorMessage: 'Host launch failed',
         errorDetail: { kind: 'terminal_host_unavailable', host: 'herdr', reason: 'installation_unavailable' },
+      });
+    }
+    if (failure === 'reason') {
+      machineSpawnNewSessionSpy.mockResolvedValue({
+        type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED, errorMessage: 'Terminal sessions need tmux on this machine.',
+        errorDetail: { kind: 'failure_reason', failureReason: { code: 'tmux_missing' } },
       });
     }
 
@@ -481,6 +487,12 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       expect(persistDraftForLaunch).toHaveBeenCalledTimes(1);
       expect(clearSessionDraftCurrentnessSpy).not.toHaveBeenCalled();
       expect(clearSessionDraftLaunchCurrentnessSpy).not.toHaveBeenCalled();
+      expect(setIsCreating).toHaveBeenLastCalledWith(false);
+      return;
+    }
+    if (failure === 'reason') {
+      expect(args).toEqual(['common.error', 'newSession.startFailed\n\nfailureReasons.tmux_missing']);
+      expect(clearSessionDraftCurrentnessSpy).not.toHaveBeenCalled();
       expect(setIsCreating).toHaveBeenLastCalledWith(false);
       return;
     }

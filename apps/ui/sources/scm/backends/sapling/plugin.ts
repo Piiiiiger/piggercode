@@ -51,9 +51,6 @@ export const saplingScmUiPlugin: ScmUiBackendPlugin = {
             allowHeadFallback: false,
         });
     },
-    errorNormalizer(input) {
-        return input instanceof Error ? input.message : String(input ?? 'Unknown source-control error');
-    },
     statusSummaryMapper(snapshot) {
         if (!snapshot) return null;
         return {

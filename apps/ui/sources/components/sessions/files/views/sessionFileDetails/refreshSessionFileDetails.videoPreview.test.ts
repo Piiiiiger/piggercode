@@ -30,6 +30,17 @@ describe('session video preview metadata', () => {
         expect(boundaries.diff).not.toHaveBeenCalled();
     });
 
+    it('says why a video could not be opened', async () => {
+        boundaries.stat.mockResolvedValueOnce({
+            success: false, error: 'EACCES: permission denied', failureReason: { code: 'access_denied' },
+        } as never);
+        const result = await refreshSessionFileDetails({
+            sessionId: 's1', filePath: 'media/demo.MP4', diffMode: 'pending',
+            sessionPath: '/repo', sessionsReady: true, includeFile: false,
+        });
+        expect(result).toMatchObject({ status: 'ready', error: 'files.fileReadFailed\n\nfailureReasons.access_denied', fileContent: null });
+    });
+
     it('classifies other known binary files without applying the text preview limit', async () => {
         const result = await refreshSessionFileDetails({
             sessionId: 's1', filePath: 'archive.zip', diffMode: 'pending',

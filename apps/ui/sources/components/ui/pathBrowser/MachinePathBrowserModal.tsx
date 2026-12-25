@@ -11,6 +11,7 @@ import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { shadowLevelStyle } from '@/shadowElevation';
+import { toLazyDirectoryLoadFailure } from '@/hooks/ui/filesystem/lazyDirectoryLoadFailure';
 import { useLazyDirectoryTree } from '@/hooks/ui/filesystem/useLazyDirectoryTree';
 import type { LazyDirectoryTreeLoadResult } from '@/hooks/ui/filesystem/lazyDirectoryTreeTypes';
 import {
@@ -26,6 +27,7 @@ import {
 } from '@/sync/domains/input/machineFileBrowser';
 import { machineCreateDirectory } from '@/sync/ops/machines';
 import { machineRipgrep } from '@/sync/ops/machineRipgrep';
+import { describeFailure, failureReasonText } from '@/utils/errors/describeFailure';
 import { t } from '@/text';
 import { DropdownMenu } from '@/components/ui/forms/dropdown/DropdownMenu';
 import type { ItemAction } from '@/components/ui/lists/itemActions';
@@ -456,7 +458,7 @@ export function MachinePathBrowserView(props: MachinePathBrowserViewProps): Reac
     const loadDirectoryEntries = React.useCallback(async (directoryPath: string): Promise<LazyDirectoryTreeLoadResult> => {
         if (usesRootsListing && directoryPath === '') {
             const result = await listMachineFileBrowserRoots({ machineId: props.machineId, serverId: props.serverId });
-            if (!result.ok) return result;
+            if (!result.ok) return toLazyDirectoryLoadFailure(result);
             return {
                 ok: true,
                 entries: topLevelRoots(result.roots).map((root) => ({
@@ -473,7 +475,7 @@ export function MachinePathBrowserView(props: MachinePathBrowserViewProps): Reac
             includeFiles,
             serverId: props.serverId,
         });
-        if (!result.ok) return result;
+        if (!result.ok) return toLazyDirectoryLoadFailure(result);
         return {
             ok: true,
             entries: result.entries.map((entry) => ({
@@ -491,7 +493,7 @@ export function MachinePathBrowserView(props: MachinePathBrowserViewProps): Reac
     const warmDirectoryEntries = React.useCallback(async (directoryPath: string): Promise<LazyDirectoryTreeLoadResult> => {
         if (usesRootsListing && directoryPath === '') {
             const result = await warmMachineFileBrowserRoots({ machineId: props.machineId, serverId: props.serverId });
-            if (!result.ok) return result;
+            if (!result.ok) return toLazyDirectoryLoadFailure(result);
             return {
                 ok: true,
                 entries: topLevelRoots(result.roots).map((root) => ({
@@ -508,7 +510,7 @@ export function MachinePathBrowserView(props: MachinePathBrowserViewProps): Reac
             includeFiles,
             serverId: props.serverId,
         });
-        if (!result.ok) return result;
+        if (!result.ok) return toLazyDirectoryLoadFailure(result);
         return {
             ok: true,
             entries: result.entries.map((entry) => ({
@@ -618,7 +620,7 @@ export function MachinePathBrowserView(props: MachinePathBrowserViewProps): Reac
 
                 if (!result.success) {
                     setDeepSearchNodes([]);
-                    setDeepSearchError(result.error ?? t('errors.unknownError'));
+                    setDeepSearchError(failureReasonText(result) || t('errors.searchFailed'));
                     setDeepSearchLoading(false);
                     return;
                 }
@@ -905,7 +907,7 @@ export function MachinePathBrowserView(props: MachinePathBrowserViewProps): Reac
             setIsCreatingFolder(true);
             const res = await machineCreateDirectory(props.machineId, nextDirectoryPath, { serverId: props.serverId });
             if (!res.success) {
-                Modal.alert(t('common.error'), res.error || t('files.createFolderFailed'));
+                Modal.alert(t('common.error'), describeFailure(t('files.createFolderFailed'), res));
                 return;
             }
 
@@ -920,7 +922,7 @@ export function MachinePathBrowserView(props: MachinePathBrowserViewProps): Reac
             setSelectedPath(nextDirectoryPath);
             closeContextMenu();
         } catch (error) {
-            Modal.alert(t('common.error'), error instanceof Error ? error.message : t('files.createFolderFailed'));
+            Modal.alert(t('common.error'), describeFailure(t('files.createFolderFailed'), error));
         } finally {
             setIsCreatingFolder(false);
         }

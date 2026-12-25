@@ -31,6 +31,7 @@ import {
 } from './file/projectMapDeviceRecord';
 import {
     readProjectMapFile,
+    whyNot,
     writeProjectMapFile,
     type ProjectMapTarget,
     type ProjectMapThere,
@@ -349,7 +350,7 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
             set({ save: { kind: 'saved' }, rereadFailure: null });
             return true;
         } catch (error) {
-            set({ save: { kind: 'failed', message: error instanceof Error ? error.message : String(error) } });
+            set({ save: { kind: 'failed', message: whyNot(error) } });
             return false;
         }
     };

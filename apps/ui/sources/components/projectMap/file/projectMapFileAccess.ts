@@ -4,6 +4,8 @@ import { decodeBase64, encodeBase64 } from '@/encryption/base64';
 import { digest } from '@/platform/digest';
 import { projectMapFilePath } from '@piggercode/protocol';
 import { machineReadFile, machineStatPath, machineWriteFile } from '@/sync/ops/machines';
+import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 
 /** A project's folder on one of the user's computers. */
 export type ProjectMapTarget = Readonly<{
@@ -20,6 +22,11 @@ export type ProjectMapVersion = Readonly<{ text: string; hash: string }>;
 export type ProjectMapThere = Readonly<{ kind: 'file'; version: ProjectMapVersion }> | Readonly<{ kind: 'nothing' | 'notText' }>;
 
 type Failed = Readonly<{ kind: 'failed'; message: string }>;
+
+/** Why a computer did not read or write, for the page to show. */
+export const whyNot = (cause: unknown): string => failureReasonText(cause) || t('errors.unknownError');
+
+const failed = (answer: unknown): Failed => ({ kind: 'failed', message: whyNot(answer) });
 
 async function hashOf(bytes: Uint8Array): Promise<string> {
     return bytesToHex(await digest('SHA-256', bytes));
@@ -57,13 +64,13 @@ export async function readProjectMapFile(target: ProjectMapTarget, known: Known 
     const found = await machineStatPath(target.machineId, path, { serverId: target.serverId });
     if (found.success && !found.exists) return { kind: 'nothing' };
     if (found.success && found.kind !== 'file') return { kind: 'notText' };
-    return { kind: 'failed', message: read.error };
+    return failed(read);
 }
 
 /** Whether the project's folder is there. Writing a file makes the folders above it, so this comes before a new one. */
 async function findProjectFolder(target: ProjectMapTarget): Promise<Readonly<{ kind: 'there' | 'folderGone' }> | Failed> {
     const found = await machineStatPath(target.machineId, target.folder, { serverId: target.serverId });
-    if (!found.success) return { kind: 'failed', message: found.error };
+    if (!found.success) return failed(found);
     return { kind: found.exists && found.kind === 'directory' ? 'there' : 'folderGone' };
 }
 
@@ -81,9 +88,9 @@ async function writeAndReadBack(target: ProjectMapTarget, path: string, bytes: U
     | Failed
 > {
     const written = await machineWriteFile(target.machineId, path, encodeBase64(bytes), { serverId: target.serverId, expectedHash });
-    if (!written.success) return written.conflict ? { kind: 'refused' } : { kind: 'failed', message: written.error };
+    if (!written.success) return written.conflict ? { kind: 'refused' } : failed(written);
     const read = await machineReadFile(target.machineId, path, { serverId: target.serverId });
-    if (!read.success) return { kind: 'failed', message: read.error };
+    if (!read.success) return failed(read);
     const there = decodeBase64(read.contentBase64);
     const [hash, hashThere] = await Promise.all([hashOf(bytes), hashOf(there)]);
     return hashThere === hash ? { kind: 'written', hash } : { kind: 'differs', there };

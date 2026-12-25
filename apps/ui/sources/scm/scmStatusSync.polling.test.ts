@@ -498,6 +498,7 @@ describe('ScmStatusSync polling', () => {
 
     const err = Object.assign(new Error('RPC method not available'), {
       scmErrorCode: SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED,
+      failureReason: { code: 'shared_computer_commands_off' },
     });
     fetchSnapshotForSessionMock.mockRejectedValueOnce(err).mockResolvedValueOnce(buildRepoSnapshot({ fetchedAt: 123 }));
 
@@ -522,6 +523,7 @@ describe('ScmStatusSync polling', () => {
     expect(lastCall?.[1]).toMatchObject({
       message: 'RPC method not available',
       errorCode: SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED,
+      failureReason: { code: 'shared_computer_commands_off' },
     });
   });
 

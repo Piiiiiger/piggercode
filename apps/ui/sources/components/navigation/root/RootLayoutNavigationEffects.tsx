@@ -22,6 +22,7 @@ import { buildScopedSessionRouteHref } from '@/hooks/session/sessionRouteServerS
 import { useNotificationResponseRouting } from '@/activity/notifications/runtime/useNotificationResponseRouting';
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { storage, useActiveServerAccountScope } from '@/sync/domains/state/storage';
 
 const bootstrappedWebServerOverride = bootstrapActiveServerFromWebLocation({ scope: 'device' });
@@ -139,7 +140,7 @@ export function RootLayoutNavigationEffects(): React.ReactElement | null {
                     } catch (error) {
                         const shouldRetry = await Modal.confirm(
                             t('common.error'),
-                            error instanceof Error ? error.message : t('common.requestFailed'),
+                            describeFailure(t('server.failedToConnectToServer'), error),
                             {
                                 cancelText: t('common.cancel'),
                                 confirmText: t('common.retry'),

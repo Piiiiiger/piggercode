@@ -165,7 +165,7 @@ describe('LocalCliPathExposureSection', () => {
         await harness.fail('task_1:cli.pathExposure.ensure.v1', 'Could not update shell profile /home/me/.profile: EACCES');
 
         expect(harness.screen.findByTestId('settings.localCliPath.status')?.props.subtitle)
-            .toBe('Could not update shell profile /home/me/.profile: EACCES');
+            .toBe('settings.systemTaskFailed\n\nCould not update shell profile /home/me/.profile: EACCES');
         expect(harness.screen.findByTestId('settings.localCliPath.add')?.props.disabled).toBe(false);
         expect(harness.screen.findByTestId('settings.localCliPath.remove')?.props.disabled).toBe(false);
     });

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { t } from '@/text';
+
 import { parseImportedMcpServerJson } from './parseImportedMcpServerJson';
 
 describe('parseImportedMcpServerJson', () => {
@@ -178,8 +180,20 @@ describe('parseImportedMcpServerJson', () => {
 
         expect(result.errors).toEqual([]);
         expect(result.warnings).toEqual([
-            'context7: unsupported field "cwd"',
-            'context7: unsupported field "envFile"',
+            t('settings.mcpServersImportUnsupportedField', { server: 'context7', field: 'cwd' }),
+            t('settings.mcpServersImportUnsupportedField', { server: 'context7', field: 'envFile' }),
         ]);
+    });
+
+    it('says what is wrong with a text that holds no servers', () => {
+        for (const [raw, key] of [
+            ['{', 'settings.mcpServersImportInvalidJson'],
+            ['[]', 'settings.mcpServersImportNotAnObject'],
+            ['{"name":"x"}', 'settings.mcpServersImportNoServers'],
+        ] as const) {
+            expect(parseImportedMcpServerJson(raw).errors, raw).toEqual([t(key)]);
+        }
+        expect(parseImportedMcpServerJson('{"mcpServers":{"empty":{}}}').warnings)
+            .toEqual([t('settings.mcpServersImportUnsupportedServer', { server: 'empty' })]);
     });
 });

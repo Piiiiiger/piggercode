@@ -12,6 +12,7 @@ import { getAppInstallId } from '@/sync/domains/state/appInstallId';
 import { sessionAttachmentsUploadFile } from '@/sync/domains/transfers/ops/uploadSessionAttachment';
 import { sessionRecordTerminalInput } from '@/sync/ops/sessionTerminalInput';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import type { SessionTerminalMode } from './sessionTerminalMode';
 
 export function useSessionEmbeddedTerminalPty(params: Readonly<{
@@ -71,7 +72,7 @@ export function useSessionEmbeddedTerminalPty(params: Readonly<{
                 config: uploadConfig,
             });
             if (!uploaded.success) {
-                Modal.alert(t('terminalEmbedded.pasteImageFailed'), uploaded.error);
+                Modal.alert(t('terminalEmbedded.pasteImageFailed'), failureReasonText(uploaded));
                 break;
             }
             paths.push(uploaded.path);

@@ -52,7 +52,7 @@ import {
 import { syncPerformanceTelemetry } from '@/sync/runtime/syncPerformanceTelemetry';
 import { Modal } from '@/modal';
 import { t } from '@/text';
-import { HappyError } from '@/utils/errors/errors';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 
 import {
     countCollapsedSessionListGroups,
@@ -269,7 +269,7 @@ export function useSessionListViewState({
         void mutation().catch((error: unknown) => {
             Modal.alert(
                 t('common.error'),
-                error instanceof HappyError ? error.message : t('errors.unknownError'),
+                failureReasonText(error) || t('errors.operationFailed'),
             );
         });
     }, []);

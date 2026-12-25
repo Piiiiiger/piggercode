@@ -9,7 +9,7 @@ import { getAuthProvider } from '@/auth/providers/registry';
 import { TokenStorage } from '@/auth/storage/tokenStorage';
 import { setAccountUsername } from '@/sync/api/account/apiUsername';
 import { storage } from '@/sync/domains/state/storageStore';
-import { HappyError } from '@/utils/errors/errors';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { Modal } from '@/modal';
 import { useUnistyles } from 'react-native-unistyles';
 import { useFriendsIdentityReadiness } from '@/hooks/server/useFriendsIdentityReadiness';
@@ -197,11 +197,7 @@ export function RequireFriendsIdentityForFriends(props: { children: React.ReactN
             await Linking.openURL(url);
         } catch (e) {
             await TokenStorage.clearPendingExternalConnect();
-            if (e instanceof HappyError) {
-                await Modal.alert(t('common.error'), e.message);
-            } else {
-                await Modal.alert(t('common.error'), e instanceof Error ? e.message : String(e));
-            }
+            await Modal.alert(t('common.error'), describeFailure(t('errors.connectServiceFailed', { service: provider.displayName ?? provider.id }), e));
         } finally {
             if (isMountedRef.current) setConnectingProvider(false);
         }
@@ -217,17 +213,7 @@ export function RequireFriendsIdentityForFriends(props: { children: React.ReactN
             const currentProfile = storage.getState().profile;
             applyProfile({ ...currentProfile, username: res.username });
         } catch (e) {
-            if (e instanceof HappyError) {
-                const msg =
-                    e.message === 'username-taken' ? t('friends.username.taken')
-                        : e.message === 'invalid-username' ? t('friends.username.invalid')
-                            : e.message === 'username-disabled' ? t('friends.username.disabled')
-                                : e.message === 'friends-disabled' ? t('friends.disabled')
-                                    : e.message;
-                await Modal.alert(t('common.error'), msg);
-            } else {
-                await Modal.alert(t('common.error'), e instanceof Error ? e.message : String(e));
-            }
+            await Modal.alert(t('common.error'), describeFailure(t('friends.username.saveFailed'), e));
         } finally {
             if (isMountedRef.current) setSavingUsername(false);
         }

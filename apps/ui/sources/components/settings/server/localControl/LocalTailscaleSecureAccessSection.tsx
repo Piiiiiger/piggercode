@@ -5,7 +5,7 @@ import type { SystemTaskResult } from '@piggercode/protocol';
 
 import { SystemTaskProgressCard, getDefaultSystemTaskRunner, useSystemTaskSnapshot } from '@/components/systemTasks';
 import type { SystemTaskRunState, SystemTaskRunner } from '@/components/systemTasks/types';
-import { isSystemTaskBridgeUnavailableError, readSystemTaskStartErrorMessage } from '@/components/systemTasks/systemTaskStartError';
+import { describeSystemTaskFailure, describeSystemTaskStartFailure, isSystemTaskBridgeUnavailableError } from '@/components/systemTasks/systemTaskStartError';
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { CopiedPill } from '@/components/ui/copy/CopiedPill';
@@ -133,10 +133,7 @@ export const LocalTailscaleSecureAccessSection = React.memo(function LocalTailsc
         }
 
         if (snapshot?.result && !snapshot.result.ok) {
-            const message = typeof snapshot.result.error?.message === 'string' ? snapshot.result.error.message.trim() : '';
-            if (message) {
-                setLastErrorMessage(message);
-            }
+            setLastErrorMessage(describeSystemTaskFailure(snapshot.result.error));
         }
     }, [snapshot]);
 
@@ -179,12 +176,8 @@ export const LocalTailscaleSecureAccessSection = React.memo(function LocalTailsc
             setLastErrorMessage(null);
             setTaskId(nextTaskId);
         } catch (error) {
-            const message = readSystemTaskStartErrorMessage(error);
-            const unavailable = isSystemTaskBridgeUnavailableError(error);
-            setBridgeUnavailable(unavailable);
-            setLastErrorMessage(unavailable
-                ? t('settings.systemTaskBridgeUnavailable')
-                : (message ?? t('settings.systemTaskStartFailed')));
+            setBridgeUnavailable(isSystemTaskBridgeUnavailableError(error));
+            setLastErrorMessage(describeSystemTaskStartFailure(error));
         }
     }, [hasUpstreamUrl, isAwaitingPrompt, isUnavailable, normalizedUpstreamUrl, runner, taskId]);
 

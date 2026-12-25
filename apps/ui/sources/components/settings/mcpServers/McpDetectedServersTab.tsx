@@ -13,7 +13,7 @@ import { TextInput } from '@/components/ui/text/Text';
 import type { Machine } from '@/sync/domains/state/storageTypes';
 import { t } from '@/text';
 
-import { describeMachine, formatDetectedWarning, resolveDetectedServerStatusLabel, resolveTransportIconName } from './mcpServerUi';
+import { describeMachine, formatDetectedWarning, resolveDetectedProviderName, resolveDetectedServerStatusLabel, resolveTransportIconName } from './mcpServerUi';
 import { resolveMachineServerId } from './resolveMachineServerId';
 import { Icon } from '@/components/ui/icons/Icon';
 
@@ -114,7 +114,7 @@ export const McpDetectedServersTab = React.memo(function McpDetectedServersTab(p
                     {props.warnings.map((warning, index) => (
                     <Item
                         key={`${warning.provider}:${warning.code}:${index}`}
-                        title={t('settings.mcpServersDetectedWarningsTitle')}
+                        title={resolveDetectedProviderName(warning.provider)}
                         subtitle={formatDetectedWarning(warning)}
                         icon={<Icon name="warning-circle" size={29} color={theme.colors.text.secondary} />}
                         showChevron={false}

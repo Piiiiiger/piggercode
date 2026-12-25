@@ -3,6 +3,15 @@ import {
     decryptEncryptedTransferChunkEnvelope,
 } from './transferChunkEncryption';
 import { decodeBase64 } from '@/encryption/base64';
+import type { SessionMachineRpcFailure } from '@/sync/runtime/sessionMachineRpcFallback';
+
+export type TransferRefusal = Pick<SessionMachineRpcFailure, 'error' | 'failureReason'>;
+
+/** What a refusing answer says of itself, to pass it on; `words` where it says nothing. */
+export function readTransferRefusal(answer: unknown, words: string): TransferRefusal {
+    const { error, failureReason } = (answer && typeof answer === 'object' ? answer : {}) as Partial<TransferRefusal>;
+    return { error: typeof error === 'string' ? error : words, ...(failureReason ? { failureReason } : {}) };
+}
 
 export type ChunkUploadProgress = Readonly<{
     uploadedBytes: number;
@@ -33,14 +42,13 @@ export async function uploadInChunks<
     abort?: ((request: Readonly<{ uploadId: string }>) => Promise<unknown>) | null;
     onProgress?: ((progress: ChunkUploadProgress) => void) | null;
     signal?: AbortSignal | null;
-}>): Promise<TFinalize | { success: false; error: string }> {
+}>): Promise<TFinalize | ({ success: false } & TransferRefusal)> {
     let uploadId: string | null = null;
 
     try {
         const init = await params.init();
         if (!init || typeof init !== 'object' || init.success !== true) {
-            const error = typeof (init as any)?.error === 'string' ? (init as any).error : 'Upload init failed';
-            return { success: false, error };
+            return { success: false, ...readTransferRefusal(init, 'Upload init failed') };
         }
 
         const initUploadId = (init as any)?.uploadId;
@@ -97,8 +105,7 @@ export async function uploadInChunks<
                 encryptedDataKeyEnvelopeBase64: encryptedChunk.encryptedDataKeyEnvelopeBase64,
             });
             if (!chunk || typeof chunk !== 'object' || (chunk as any).success !== true) {
-                const error = typeof (chunk as any)?.error === 'string' ? (chunk as any).error : 'Upload chunk failed';
-                return { success: false, error };
+                return { success: false, ...readTransferRefusal(chunk, 'Upload chunk failed') };
             }
 
             uploadedBytes += chunkBytes.byteLength;
@@ -108,8 +115,7 @@ export async function uploadInChunks<
 
         const finalized = await params.finalize({ uploadId });
         if (!finalized || typeof finalized !== 'object' || (finalized as any).success !== true) {
-            const error = typeof (finalized as any)?.error === 'string' ? (finalized as any).error : 'Upload finalize failed';
-            return { success: false, error };
+            return { success: false, ...readTransferRefusal(finalized, 'Upload finalize failed') };
         }
 
         uploadId = null;
@@ -150,14 +156,13 @@ export async function downloadInChunks<
     writeBytes: (bytes: Uint8Array) => Promise<void>;
     onProgress?: ((progress: ChunkDownloadProgress) => void) | null;
     signal?: AbortSignal | null;
-}>): Promise<{ ok: true; sizeBytes: number } | { ok: false; error: string }> {
+}>): Promise<{ ok: true; sizeBytes: number } | ({ ok: false } & TransferRefusal)> {
     let downloadId: string | null = null;
 
     try {
         const init = await params.init();
         if (!init || typeof init !== 'object' || (init as any).success !== true) {
-            const error = typeof (init as any)?.error === 'string' ? (init as any).error : 'Download init failed';
-            return { ok: false, error };
+            return { ok: false, ...readTransferRefusal(init, 'Download init failed') };
         }
 
         const initDownloadId = (init as any)?.downloadId;
@@ -188,8 +193,7 @@ export async function downloadInChunks<
 
             const chunk = await params.readChunk({ downloadId, index });
             if (!chunk || typeof chunk !== 'object' || (chunk as any).success !== true) {
-                const error = typeof (chunk as any)?.error === 'string' ? (chunk as any).error : 'Download chunk failed';
-                return { ok: false, error };
+                return { ok: false, ...readTransferRefusal(chunk, 'Download chunk failed') };
             }
 
             const payloadBase64 = typeof (chunk as any).payloadBase64 === 'string' ? (chunk as any).payloadBase64 : '';
@@ -244,8 +248,7 @@ export async function downloadInChunks<
 
         const finalized = await params.finalize({ downloadId });
         if (!finalized || typeof finalized !== 'object' || (finalized as any).success !== true) {
-            const error = typeof (finalized as any)?.error === 'string' ? (finalized as any).error : 'Download finalize failed';
-            return { ok: false, error };
+            return { ok: false, ...readTransferRefusal(finalized, 'Download finalize failed') };
         }
 
         downloadId = null;

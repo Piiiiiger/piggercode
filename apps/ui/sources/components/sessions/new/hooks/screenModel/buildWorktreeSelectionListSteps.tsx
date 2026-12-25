@@ -7,6 +7,8 @@ import type {
     SelectionListStep,
 } from '@/components/ui/selectionList';
 import { StatusPill } from '@/components/ui/status/StatusPill';
+import { readScmFailure } from '@/scm/operations/scmFailure';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { repoScmBranchService } from '@/scm/repository/repoScmBranchService';
 import { buildWorktreeRelativePath, type ScmBranchListEntry, type ScmWorktree } from '@piggercode/protocol';
 import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
@@ -444,6 +446,9 @@ function buildBranchesResolver(params: WorktreeSelectionListBuilderParams, opts:
             machineId: params.machineId,
             path: params.machinePath,
             includeRemotes: opts.includeRemotes,
+        }).catch((error: unknown) => {
+            // The list shows the words of what its loader throws.
+            throw new Error(describeScmFailure(t('files.branchMenu.failedToLoad'), readScmFailure(error)));
         });
         const matchingBranches = branches
             .filter((branch) => (opts.includeRemotes ? branch.type === 'remote' : branch.type !== 'remote'));

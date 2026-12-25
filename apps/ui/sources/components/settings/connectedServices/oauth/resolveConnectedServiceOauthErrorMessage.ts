@@ -1,4 +1,5 @@
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 export function resolveConnectedServiceOauthErrorMessage(
   error: unknown,
@@ -25,5 +26,5 @@ export function resolveConnectedServiceOauthErrorMessage(
     return t('errors.tokenExchangeFailed');
   }
   if (code.startsWith('connect_oauth_')) return fallbackMessage;
-  return code;
+  return describeFailure(fallbackMessage, error);
 }

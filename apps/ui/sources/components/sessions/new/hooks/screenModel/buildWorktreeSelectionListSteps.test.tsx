@@ -22,6 +22,7 @@ vi.mock('@/scm/repository/repoScmBranchService', () => {
     } satisfies RepoScmBranchServiceMockShape;
 });
 
+import { toScmFailureError } from '@/scm/operations/scmFailure';
 import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
 import type {
     SelectionListDynamicSection,
@@ -1031,6 +1032,36 @@ describe('buildWorktreeSelectionListSteps', () => {
 
         expect(localSection.showSkeletonsOnFirstLoad).toBe(true);
         expect(remoteSection.showSkeletonsOnFirstLoad).toBe(true);
+    });
+
+    it('says in the app\'s language why the branches could not be loaded', async () => {
+        const { buildWorktreeSelectionListSteps } = await import('./buildWorktreeSelectionListSteps');
+        const repoScmBranchServiceModule = await import('@/scm/repository/repoScmBranchService');
+        (repoScmBranchServiceModule.repoScmBranchService.fetchBranchesForMachinePath as ReturnType<typeof vi.fn>)
+            .mockRejectedValueOnce(toScmFailureError({
+                error: 'EACCES: permission denied',
+                failureReason: { code: 'access_denied' },
+            }, 'Failed to fetch source-control branches'));
+
+        const rootStep = buildWorktreeSelectionListSteps({
+            snapshot: makeSnapshot(),
+            currentDirPath: '/repo',
+            rowIconColor: TEST_ROW_ICON_COLOR,
+            machineId: 'machine-1',
+            machinePath: '/repo',
+            nowMs: 1_700_000_000_000,
+            onSelectCurrentDir: vi.fn(),
+            onSelectExistingWorktree: vi.fn(),
+            worktreeNameSuggestion: WORKTREE_NAME_SUGGESTION,
+            onCreateWorktreeWithName: vi.fn(),
+            onReuseExistingWorktreeForBranch: vi.fn(),
+        });
+        const localSection = requireDynamicSection(requireCreateWorktreeStep(rootStep), 'worktree:branches:local');
+
+        // The list shows the words of what its loader throws.
+        const thrown = await localSection.resolve('', new AbortController().signal).then(() => null, (error: Error) => error.message);
+        expect(thrown).toContain('failureReasons.access_denied');
+        expect(thrown).not.toContain('EACCES');
     });
 
     it('puts the main-worktree branch first, then the current branch, while preserving the remaining order', async () => {

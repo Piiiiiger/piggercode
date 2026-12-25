@@ -91,7 +91,7 @@ describe('useWorkspaceFileTransfers upload pipeline', () => {
     });
 
     it('reports why an upload failed instead of calling it canceled', async () => {
-        uploadDaemonSessionFileFromReaderMock.mockResolvedValue({ success: false, error: 'No space left on device' });
+        uploadDaemonSessionFileFromReaderMock.mockResolvedValue({ success: false, error: 'No space left on device', failureReason: { code: 'disk_full' } });
         const { useWorkspaceFileTransfers } = await import('./useWorkspaceFileTransfers');
         const hook = await renderHook(() => useWorkspaceFileTransfers({ sessionId: 'session-1' }));
         const file = new File([new TextEncoder().encode('hello')], 'hello.txt', { type: 'text/plain' });
@@ -101,8 +101,9 @@ describe('useWorkspaceFileTransfers upload pipeline', () => {
             result = await hook.getCurrent().startUploads({ destinationDir: 'files', entries: [{ kind: 'web', file, relativePath: 'hello.txt' }] });
         });
 
-        expect(result).toEqual({ ok: false, error: 'No space left on device' });
-        expect(hook.getCurrent().uploadState).toEqual({ status: 'error', error: 'No space left on device' });
+        const why = 'files.transferErrors.uploadFailed\n\nfailureReasons.disk_full';
+        expect(result).toEqual({ ok: false, error: why });
+        expect(hook.getCurrent().uploadState).toEqual({ status: 'error', error: why });
     });
 
     it('marks an upload that was canceled while running as canceled', async () => {

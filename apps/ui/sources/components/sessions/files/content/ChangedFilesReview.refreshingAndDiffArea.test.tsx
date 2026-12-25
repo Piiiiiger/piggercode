@@ -255,7 +255,6 @@ vi.mock('@/scm/registry/scmUiBackendRegistry', () => ({
                     };
                 })(),
             }),
-            errorNormalizer: (err: unknown) => (err instanceof Error ? err.message : String(err)),
         }),
     },
 }));
@@ -460,20 +459,17 @@ vi.mock('@/components/sessions/files/content/review/useChangedFilesReviewDiffLoa
                     lastFetchAtMsByPathRef.current[path] = Date.now();
                     if (cancelled) return;
                     if (!response.success) {
-                        const rawError = typeof response.error === 'string' ? response.error : '';
-                        const normalized = rawError.trim() ? input.normalizeError(rawError) : '';
                         diffStateSource.updateDiffState(path, (prev) => prev?.status === 'loaded' && prev.diff
                             ? prev
-                            : { status: 'error', diff: '', error: (typeof normalized === 'string' && normalized.trim()) ? normalized : input.fallbackError });
+                            : { status: 'error', diff: '', error: 'files.reviewDiffRequestFailed' });
                         return;
                     }
                     diffStateSource.setDiffState(path, { status: 'loaded', diff: response.diff ?? '', error: null });
-                } catch (err) {
+                } catch {
                     if (cancelled) return;
-                    const normalized = input.normalizeError(err);
                     diffStateSource.updateDiffState(path, (prev) => prev?.status === 'loaded' && prev.diff
                         ? prev
-                        : { status: 'error', diff: '', error: (typeof normalized === 'string' && normalized.trim()) ? normalized : input.fallbackError });
+                        : { status: 'error', diff: '', error: 'files.reviewDiffRequestFailed' });
                 } finally {
                     inFlightPathsRef.current.delete(path);
                 }
@@ -487,10 +483,8 @@ vi.mock('@/components/sessions/files/content/review/useChangedFilesReviewDiffLoa
             diffStateSource,
             fileStatusByPath,
             input.diffArea,
-            input.fallbackError,
             input.isRepo,
             input.minRefetchMs,
-            input.normalizeError,
             input.providerDiffByPath,
             input.refreshToken,
             input.requestedPaths,
@@ -1207,21 +1201,6 @@ describe('ChangedFilesReview', () => {
         });
         await flushReviewEffects();
         expect(screen.findAllByType('CodeLinesView' as any)).toHaveLength(2);
-    });
-
-    it('uses a localized fallback when diff loading fails without an error string', async () => {
-        sessionScmDiffFileSpy.mockClear();
-        sessionScmDiffFileSpy.mockImplementation(async () => ({
-            success: false,
-            diff: null,
-            error: null,
-        }));
-
-        const screen = await renderChangedFilesReview();
-        await flushReviewEffects();
-
-        const texts = screen.findAllByType('Text' as any);
-        expect(texts.some((n) => String(n.props?.children) === 'files.reviewDiffRequestFailed')).toBe(true);
     });
 
     it('supports injecting per-file actions for commit/stage flows', async () => {

@@ -10,6 +10,7 @@ import {
     ScmStatus,
     ScmWorkingSnapshot,
 } from '@/sync/domains/state/storageTypes';
+import type { ScmFailure } from '@/scm/operations/scmFailure';
 import {
     clearSessionScmCommitSelectionPatches,
     clearSessionScmCommitSelectionPaths,
@@ -69,10 +70,9 @@ export type BeginScmProjectOperationResult =
     | { started: true; operation: ScmProjectInFlightOperation }
     | { started: false; reason: 'missing_project' | 'operation_in_flight'; inFlight: ScmProjectInFlightOperation | null };
 
-export type ProjectScmSnapshotError = Readonly<{
+export type ProjectScmSnapshotError = Pick<ScmFailure, 'errorCode' | 'failureReason'> & Readonly<{
     message: string;
     at: number;
-    errorCode?: string;
 }>;
 
 /**

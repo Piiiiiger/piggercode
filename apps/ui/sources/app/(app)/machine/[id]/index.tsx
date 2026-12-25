@@ -18,6 +18,8 @@ import { isMachineOnline } from '@/utils/sessions/machineUtils';
 import { sync } from '@/sync/sync';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { tryShowDaemonUnavailableAlertForRpcError } from '@/utils/errors/daemonUnavailableAlert';
+import { describeFailure } from '@/utils/errors/describeFailure';
+import { describeSessionStartFailure } from '@/utils/errors/describeSessionStartFailure';
 import { useUnistyles, StyleSheet } from 'react-native-unistyles';
 import { t } from '@/text';
 import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
@@ -495,8 +497,8 @@ export default function MachineDetailScreen() {
         const runStopDaemon = async () => {
             setIsStoppingDaemon(true);
             try {
-                const result = await machineStopDaemon(machineId!, { serverId: activeServerId });
-                Modal.alert(t('machine.daemonStoppedTitle'), result.message);
+                await machineStopDaemon(machineId!, { serverId: activeServerId });
+                Modal.alert(t('machine.daemonStoppedTitle'), t('machine.daemonStoppedBody'));
                 // Refresh to get updated metadata
                 await sync.refreshMachines();
             } catch (error) {
@@ -643,7 +645,7 @@ export default function MachineDetailScreen() {
             } catch (error) {
                 Modal.alert(
                     t('common.error'),
-                    error instanceof Error ? error.message : t('machine.renameFailed')
+                    describeFailure(t('machine.renameFailed'), error)
                 );
                 // Refresh to get latest state
                 await sync.refreshMachines();
@@ -677,7 +679,7 @@ export default function MachineDetailScreen() {
         } catch (error) {
             Modal.alert(
                 t('common.error'),
-                error instanceof Error ? error.message : t('machine.windows.remoteSessionConsoleUpdateFailed'),
+                describeFailure(t('machine.windows.remoteSessionConsoleUpdateFailed'), error),
             );
             await sync.refreshMachines();
         } finally {
@@ -758,15 +760,11 @@ export default function MachineDetailScreen() {
                     ) {
                         machineDetailSpawnAttemptRef.current = null;
                     }
-                    Modal.alert(t('common.error'), result.errorMessage);
+                    Modal.alert(t('common.error'), describeSessionStartFailure(result));
                     break;
             }
         } catch (error) {
-            let errorMessage = t('newSession.failedToStart');
-            if (error instanceof Error && !error.message.includes('Failed to spawn session')) {
-                errorMessage = error.message;
-            }
-            Modal.alert(t('common.error'), errorMessage);
+            Modal.alert(t('common.error'), describeFailure(t('newSession.startFailed'), error));
         } finally {
             setIsSpawning(false);
         }
@@ -1044,7 +1042,7 @@ export default function MachineDetailScreen() {
                                     <>
                                         <View style={[styles.tmuxInputContainer, { paddingTop: 0 }]}>
                                             <Text style={styles.tmuxFieldLabel}>
-                                                {t('profiles.tmuxSession')} ({t('common.optional')})
+                                                {t('profiles.tmuxSession')}
                                             </Text>
                                             <TextInput
                                                 style={styles.tmuxTextInput}
@@ -1066,7 +1064,7 @@ export default function MachineDetailScreen() {
                                         {tmuxOverride.isolated && (
                                             <View style={[styles.tmuxInputContainer, { paddingTop: 0, paddingBottom: 16 }]}>
                                                 <Text style={styles.tmuxFieldLabel}>
-                                                    {t('profiles.tmuxTempDir')} ({t('common.optional')})
+                                                    {t('profiles.tmuxTempDir')}
                                                 </Text>
                                                 <TextInput
                                                     style={styles.tmuxTextInput}

@@ -1,3 +1,5 @@
+import type { FailureReasonWire } from '@piggercode/protocol';
+
 import {
     machineFilesystemListDirectory,
     machineFilesystemListRoots,
@@ -22,13 +24,15 @@ export type MachineFileBrowserEntry = Readonly<{
     modifiedMs?: number;
 }>;
 
+type ListingRefusal = Readonly<{ ok: false; error: string; failureReason?: FailureReasonWire }>;
+
 type ListMachineFileBrowserRootsResult =
     | { ok: true; roots: MachineFileBrowserRoot[] }
-    | { ok: false; error: string };
+    | ListingRefusal;
 
 type ListMachineFileBrowserDirectoryEntriesResult =
     | { ok: true; entries: MachineFileBrowserEntry[]; truncated: boolean }
-    | { ok: false; error: string };
+    | ListingRefusal;
 
 type CachedDirectoryEntries = Readonly<{
     entries: MachineFileBrowserEntry[];
@@ -229,8 +233,7 @@ export async function listMachineFileBrowserRoots(input: {
 }): Promise<ListMachineFileBrowserRootsResult> {
     const response = await machineFilesystemListRoots(input.machineId, { serverId: input.serverId });
     if (!response.ok) {
-        const error = typeof response.error === 'string' ? response.error.trim() : '';
-        return { ok: false, error: error || 'unknown_error' };
+        return toListingRefusal(response);
     }
 
     const roots = response.roots
@@ -288,9 +291,9 @@ export async function listMachineFileBrowserDirectoryEntries(input: {
         }, { serverId: input.serverId });
 
         if (!response.ok) {
-            const error = readListingError(response.error);
-            directoryErrors.set(key, error);
-            return { ok: false, error };
+            const refusal = toListingRefusal(response);
+            directoryErrors.set(key, refusal.error);
+            return refusal;
         }
 
         const entries = normalizeDirectoryEntries(response.entries);
@@ -313,8 +316,9 @@ export async function listMachineFileBrowserDirectoryEntries(input: {
     }
 }
 
-function readListingError(error: unknown): string {
-    return (typeof error === 'string' ? error.trim() : '') || 'unknown_error';
+function toListingRefusal(response: Readonly<{ error?: unknown; failureReason?: FailureReasonWire }>): ListingRefusal {
+    const error = (typeof response.error === 'string' ? response.error.trim() : '') || 'unknown_error';
+    return { ok: false, error, ...(response.failureReason ? { failureReason: response.failureReason } : {}) };
 }
 
 type RawDirectoryEntry = Readonly<{ name?: unknown; path?: unknown; type?: unknown; size?: unknown; modified?: unknown }> | null | undefined;
@@ -372,7 +376,7 @@ export async function revalidateMachineFileBrowserDirectory(input: {
         // A listing or a clear since this was sent (a refresh, a folder opened, deleted or renamed) is newer.
         if (directoryClearEpoch !== clearEpoch || (directoryListingStarts.get(key) ?? 0) !== listingStarts) return false;
         if (!response.ok) {
-            const error = readListingError(response.error);
+            const { error } = toListingRefusal(response);
             if (directoryErrors.get(key) === error) return false;
             directoryErrors.set(key, error);
             notifyDirectoryListeners();

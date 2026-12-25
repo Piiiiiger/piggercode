@@ -77,12 +77,8 @@ describe('useFilesScmOperations (unsupported is not daemon unavailable)', () => 
     withSessionProjectScmOperationLock.mockClear();
   });
 
-  it('does not show daemon-unavailable alert for FEATURE_UNSUPPORTED even if error text is method-not-available', async () => {
-    sessionScmRemotePush.mockResolvedValueOnce({
-      success: false,
-      errorCode: SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED,
-      error: 'RPC method not available',
-    });
+  async function pushAndReadAlert(refusal: Record<string, unknown>): Promise<readonly unknown[]> {
+    sessionScmRemotePush.mockResolvedValueOnce({ success: false, ...refusal });
 
     const { useFilesScmOperations } = await import('./useFilesScmOperations');
 
@@ -109,13 +105,31 @@ describe('useFilesScmOperations (unsupported is not daemon unavailable)', () => 
     await act(async () => {
       await current!.runRemoteOperation('push');
     });
-
-    expect(modalAlert).toHaveBeenCalled();
-    const [title] = modalAlert.mock.calls[0] ?? [];
-    expect(title).toBe('common.error');
-
     act(() => {
       tree.unmount();
     });
+
+    expect(modalAlert).toHaveBeenCalledTimes(1);
+    return modalAlert.mock.calls[0] ?? [];
+  }
+
+  it('does not show daemon-unavailable alert for FEATURE_UNSUPPORTED even if error text is method-not-available', async () => {
+    const [title] = await pushAndReadAlert({
+      errorCode: SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED,
+      error: 'RPC method not available',
+    });
+
+    expect(title).toBe('common.error');
+  });
+
+  it('says the reason the computer names, else that the push failed', async () => {
+    expect((await pushAndReadAlert({
+      errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+      error: 'Read only here.',
+      failureReason: { code: 'scm_shared_read_only' },
+    }))[1]).toBe('failureReasons.scm_shared_read_only');
+
+    modalAlert.mockReset();
+    expect((await pushAndReadAlert({ errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED }))[1]).toBe('sourceControl.failures.push');
   });
 });

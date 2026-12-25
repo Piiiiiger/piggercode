@@ -13,6 +13,7 @@ import type { MachineDisplayRenderable } from '@/sync/domains/machines/machineDi
 import { resolveSessionMachineId } from '@/sync/domains/session/directSessions/resolveSessionMachineId';
 import { normalizeKnownProjectMachineId } from '@/sync/runtime/orchestration/projectKeyIdentity';
 import { resolvePathRelativeToRoot } from '@/utils/path/resolvePathRelativeToRoot';
+import { SOCKET_NOT_CONNECTED_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 type SessionTargetMetadataLike = Readonly<{
   machineId?: string | null;
@@ -477,7 +478,7 @@ export function shouldFallbackFromMachineRpc(error: unknown): boolean {
   if (readRpcErrorCode(error) === 'machine_rpc_context_unavailable') return true;
   if (error instanceof Error && typeof error.message === 'string') {
     if (error.message.includes('Machine encryption not found')) return true;
-    if (error.message.includes('Socket not connected')) return true;
+    if (error.message.includes(SOCKET_NOT_CONNECTED_ERROR)) return true;
     if (error.message.includes('Scoped RPC socket connection timeout')) return true;
     if (error.message.includes('Scoped RPC socket connection failed')) return true;
   }

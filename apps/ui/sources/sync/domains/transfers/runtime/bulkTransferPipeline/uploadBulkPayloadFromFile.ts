@@ -1,10 +1,8 @@
+import type { SessionMachineRpcFailure } from '@/sync/runtime/sessionMachineRpcFallback';
+
 import { type ChunkUploadProgress, uploadInChunks } from './chunkTransferClient';
 
-export type BulkTransferFailureResponse = Readonly<{
-    success: false;
-    error: string;
-    errorCode?: string;
-}>;
+export type BulkTransferFailureResponse = SessionMachineRpcFailure;
 
 export type BulkTransferFileReader = Readonly<{
     sizeBytes: number;

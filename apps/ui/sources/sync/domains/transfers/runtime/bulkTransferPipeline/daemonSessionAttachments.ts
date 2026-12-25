@@ -1,5 +1,8 @@
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
-import { rebaseWorkspaceRootRequestToMachineTarget } from '@/sync/runtime/sessionMachineRpcFallback';
+import {
+    rebaseWorkspaceRootRequestToMachineTarget,
+    type SessionMachineRpcFailure as SessionRpcFailure,
+} from '@/sync/runtime/sessionMachineRpcFallback';
 
 import {
     createMachineFileTransferRpcCaller,
@@ -9,8 +12,6 @@ import {
 
 import type { BulkTransferFailureResponse, BulkTransferFileReader } from './uploadBulkPayloadFromFile';
 import { uploadBulkPayloadFromFile } from './uploadBulkPayloadFromFile';
-
-type SessionRpcFailure = Readonly<{ success: false; error: string; errorCode?: string }>;
 
 export type SessionAttachmentsUploadInitRequest = Readonly<{
     messageLocalId: string;

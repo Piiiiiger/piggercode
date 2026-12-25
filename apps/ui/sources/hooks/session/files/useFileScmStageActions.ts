@@ -173,11 +173,10 @@ export function useFileScmStageActions(input: {
                         : await sessionScmChangeExclude(sessionId, { patch });
 
                     if (!response.success) {
-                        const errorMessage = getScmUserFacingError({
-                            errorCode: response.errorCode,
-                            error: response.error,
-                            fallback: response.error || t('files.stageActions.diffChangedRefreshAndReselect'),
-                        });
+                        const errorMessage = getScmUserFacingError(
+                            response,
+                            t(stageSelected ? 'sourceControl.failures.stage' : 'sourceControl.failures.unstage'),
+                        );
                         reportSessionScmOperation({
                             state: storage.getState(),
                             sessionId,

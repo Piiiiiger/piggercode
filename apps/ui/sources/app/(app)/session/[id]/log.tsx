@@ -18,6 +18,7 @@ import {
 import { useIsDataReady, useSession } from '@/sync/domains/state/storage';
 import { machineReadSessionLogTail } from '@/sync/ops';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { useUnistyles } from 'react-native-unistyles';
 import { Text } from '@/components/ui/text/Text';
 import { Icon } from '@/components/ui/icons/Icon';
@@ -73,7 +74,7 @@ export default function SessionLogScreen() {
                 maxBytes: LOG_TAIL_MAX_BYTES,
             });
             if (!response.success) {
-                setError(response.error || t('sessionLog.readFailed'));
+                setError(describeFailure(t('sessionLog.readFailed'), response));
                 setTailText('');
                 setTruncated(false);
                 setResolvedLogPath(metadataLogPath || null);

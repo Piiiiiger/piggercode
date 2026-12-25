@@ -5,7 +5,7 @@ import { useUnistyles } from 'react-native-unistyles';
 
 import { SystemTaskProgressCard } from '@/components/systemTasks';
 import { resolveThisComputerSetupFollowUp, useThisComputerSetupTask } from '@/components/systemTasks/useThisComputerSetupTask';
-import { isSystemTaskBridgeUnavailableError, readSystemTaskStartErrorMessage } from '@/components/systemTasks/systemTaskStartError';
+import { describeSystemTaskStartFailure, isSystemTaskBridgeUnavailableError } from '@/components/systemTasks/systemTaskStartError';
 import { ProviderSetupFlow } from '@/components/settings/providers/setup/ProviderSetupFlow';
 import { LocalRelayRuntimeControlSection } from '@/components/settings/server/localControl/LocalRelayRuntimeControlSection';
 import { LocalTailscaleSecureAccessSection } from '@/components/settings/server/localControl/LocalTailscaleSecureAccessSection';
@@ -24,6 +24,7 @@ import { getActiveServerAccountScope } from '@/sync/domains/scope/activeServerAc
 import { getActiveServerSnapshot, upsertServerProfile } from '@/sync/domains/server/serverProfiles';
 import { setPendingSetupIntent } from '@/sync/domains/pending/pendingSetupIntent';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { setClipboardStringSafe } from '@/utils/ui/clipboard';
 import { isTauriDesktop } from '@/utils/platform/tauri';
 
@@ -253,8 +254,7 @@ const DesktopMachineSetupFlowScreen = React.memo(function DesktopMachineSetupFlo
         try {
             await verifyLocalReadiness('adopt');
         } catch (error) {
-            const message = readSystemTaskStartErrorMessage(error);
-            Modal.alert(t('common.error'), message ?? t('settings.systemTaskStartFailed'));
+            Modal.alert(t('common.error'), describeSystemTaskStartFailure(error));
         }
     }, [verifyLocalReadiness]);
 
@@ -282,8 +282,7 @@ const DesktopMachineSetupFlowScreen = React.memo(function DesktopMachineSetupFlo
                 scope: 'device',
             });
         } catch (error) {
-            const message = error instanceof Error ? error.message.trim() : '';
-            Modal.alert(t('common.error'), message || t('server.failedToConnectToServer'));
+            Modal.alert(t('common.error'), describeFailure(t('server.failedToConnectToServer'), error));
             return;
         }
 

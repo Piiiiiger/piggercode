@@ -11,6 +11,7 @@ import { randomUUID } from '@/platform/randomUUID';
 import { sessionAttachmentsUploadFile } from '@/sync/domains/transfers/ops/uploadSessionAttachment';
 import { resolveMachinePathFromSessionBase } from '@/sync/ops/sessionMachineTarget';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import { resolveAbsolutePath } from '@/utils/path/pathUtils';
 import { blurActiveElementOnWeb, deferOnWeb } from '@/utils/platform/deferOnWeb';
 
@@ -171,8 +172,9 @@ export function useNewSessionSend(params: Readonly<{
                 if (!uploaded.success) {
                     // Taken out of the composer meanwhile: its failure no longer matters.
                     if (!imagesRef.current.some((current) => current.key === image.key)) continue;
-                    updateImage(image.key, { status: 'error', progress: undefined, error: uploaded.error });
-                    Modal.alert(t('newSession.imageUploadFailed'), uploaded.error);
+                    const why = failureReasonText(uploaded);
+                    updateImage(image.key, { status: 'error', progress: undefined, error: why });
+                    Modal.alert(t('newSession.imageUploadFailed'), why);
                     return;
                 }
                 // Workspace uploads answer a path inside the folder: the session may start elsewhere (a worktree).

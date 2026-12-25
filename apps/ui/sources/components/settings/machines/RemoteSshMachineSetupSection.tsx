@@ -5,7 +5,7 @@ import { StyleSheet } from 'react-native-unistyles';
 import { AttachmentFilePicker } from '@/components/sessions/attachments/AttachmentFilePicker';
 import type { AttachmentFilePickerHandle, PickedAttachment } from '@/components/sessions/attachments/AttachmentFilePicker.types';
 import { SystemTaskProgressCard } from '@/components/systemTasks';
-import { isSystemTaskBridgeUnavailableError, readSystemTaskStartErrorMessage } from '@/components/systemTasks/systemTaskStartError';
+import { describeSystemTaskStartFailure } from '@/components/systemTasks/systemTaskStartError';
 import type { SystemTaskRunner } from '@/components/systemTasks/types';
 import { motionTokens } from '@/components/ui/motion/motionTokens';
 import { Item } from '@/components/ui/lists/Item';
@@ -115,13 +115,6 @@ function readCompletedRelayRuntime(snapshot: ReturnType<typeof useRemoteSshBoots
     };
 }
 
-function resolveStartFailureMessage(error: unknown): string {
-    if (isSystemTaskBridgeUnavailableError(error)) {
-        return t('settings.systemTaskBridgeUnavailable');
-    }
-    return readSystemTaskStartErrorMessage(error) ?? t('settings.systemTaskStartFailed');
-}
-
 export const RemoteSshMachineSetupSection = React.memo(function RemoteSshMachineSetupSection(props: Readonly<{
     expanded: boolean;
     runner?: SystemTaskRunner;
@@ -218,7 +211,7 @@ export const RemoteSshMachineSetupSection = React.memo(function RemoteSshMachine
             }
             updateIdentityFilePath(nextPath.startsWith('file://') ? normalizeFileUriToPath(nextPath) : nextPath);
         } catch (error) {
-            Modal.alert(t('common.error'), resolveStartFailureMessage(error));
+            Modal.alert(t('common.error'), describeSystemTaskStartFailure(error));
         }
     }, [updateIdentityFilePath]);
 
@@ -231,7 +224,7 @@ export const RemoteSshMachineSetupSection = React.memo(function RemoteSshMachine
                 installRelayRuntime,
             });
         } catch (error) {
-            Modal.alert(t('common.error'), resolveStartFailureMessage(error));
+            Modal.alert(t('common.error'), describeSystemTaskStartFailure(error));
         }
     }, [identityFilePath, installRelayRuntime, sshAuth, sshTarget, start]);
 
@@ -244,7 +237,7 @@ export const RemoteSshMachineSetupSection = React.memo(function RemoteSshMachine
                 installRelayRuntime,
             });
         } catch (error) {
-            Modal.alert(t('common.error'), resolveStartFailureMessage(error));
+            Modal.alert(t('common.error'), describeSystemTaskStartFailure(error));
         }
     }, [continueAfterPrompt, identityFilePath, installRelayRuntime, sshAuth, sshTarget]);
 

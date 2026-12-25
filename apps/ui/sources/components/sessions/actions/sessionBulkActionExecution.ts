@@ -23,6 +23,7 @@ import {
     type SessionBulkServerGroup,
 } from './sessionBulkActionTypes';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 
 export {
     SESSION_BULK_ACTION_IDS,
@@ -71,11 +72,6 @@ function createTargetResult(
     };
 }
 
-function reasonFromUnknown(error: unknown, fallback: string): string {
-    if (error instanceof Error && error.message.trim()) return error.message;
-    if (typeof error === 'string' && error.trim()) return error;
-    return fallback;
-}
 
 function resultFromMutation(
     target: SessionBulkActionTarget,
@@ -85,7 +81,7 @@ function resultFromMutation(
     if (mutation.success) return createTargetResult(target, 'succeeded');
     return createTargetResult(target, 'failed', {
         reasonCode: mutation.code,
-        reason: mutation.message || fallback,
+        reason: failureReasonText(mutation) || fallback,
     });
 }
 
@@ -191,7 +187,7 @@ async function executeNetworkTargets(params: Readonly<{
         } catch (error) {
             tracker.fail();
             return createTargetResult(target, 'failed', {
-                reason: reasonFromUnknown(error, t('errors.operationFailed')),
+                reason: failureReasonText(error) || t('errors.operationFailed'),
             });
         }
     });
@@ -562,7 +558,7 @@ async function executeDeleteAction(params: Readonly<{
             } catch (error) {
                 return createTargetResult(target, 'failed', {
                     reasonCode: 'load_failed',
-                    reason: reasonFromUnknown(error, t('sessionInfo.failedToDeleteSession')),
+                    reason: failureReasonText(error) || t('sessionInfo.failedToDeleteSession'),
                 });
             }
             if (target.stopsBeforeDelete === true) {

@@ -5,12 +5,11 @@ import { INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR } from '@/sync/runtime/sessionMa
 import {
     resolveAppSessionTransferAvailability,
     resolveMachineTransferRoute,
+    SERVER_ROUTED_TRANSFER_DISABLED_ERROR,
     SERVER_TRANSFER_POLICY_UNAVAILABLE_ERROR as TRANSFERS_SERVER_TRANSFER_POLICY_UNAVAILABLE_ERROR,
     SESSION_ROUTED_FILE_TRANSFER_TOO_LARGE_ERROR,
 } from '@piggercode/transfers';
 export { INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR } from '@/sync/runtime/sessionMachineRpcFallback';
-
-const SERVER_ROUTED_TRANSFER_DISABLED_ERROR = 'Server-routed transfer is disabled on the selected server';
 
 export { SERVER_ROUTED_TRANSFER_DISABLED_ERROR };
 export const SERVER_TRANSFER_POLICY_UNAVAILABLE_ERROR = TRANSFERS_SERVER_TRANSFER_POLICY_UNAVAILABLE_ERROR;

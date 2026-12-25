@@ -16,6 +16,7 @@ import { getDisplayName } from '@/sync/domains/profiles/profile';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
 import { useHappyAction } from '@/hooks/ui/useHappyAction';
 import { getAgentCore, resolveAgentIdFromConnectedServiceId } from '@/agents/catalog/catalog';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { HappyError } from '@/utils/errors/errors';
 import { setAccountUsername } from '@/sync/api/account/apiUsername';
 import { storage } from '@/sync/domains/state/storageStore';
@@ -128,17 +129,7 @@ export default React.memo(() => {
             const res = await setAccountUsername(auth.credentials, next);
             applyProfile({ ...profile, username: res.username });
         } catch (e) {
-            if (e instanceof HappyError) {
-                const msg =
-                    e.message === 'username-taken' ? t('friends.username.taken')
-                        : e.message === 'invalid-username' ? t('friends.username.invalid')
-                            : e.message === 'username-disabled' ? t('friends.username.disabled')
-                                : e.message === 'friends-disabled' ? t('friends.disabled')
-                                    : e.message;
-                await Modal.alert(t('common.error'), msg);
-                return;
-            }
-            throw e;
+            await Modal.alert(t('common.error'), describeFailure(t('friends.username.saveFailed'), e));
         }
     });
 
@@ -495,7 +486,7 @@ export default React.memo(() => {
                                                         return;
                                                     }
                                                 }
-                                                await Modal.alertAsync(t('common.error'), e.message);
+                                                await Modal.alertAsync(t('common.error'), describeFailure(t('settingsAccount.encryptionUpdateFailed'), e));
                                                 return;
                                             }
                                             await Modal.alertAsync(t('common.error'), t('settingsAccount.encryptionUpdateFailed'));

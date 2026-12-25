@@ -271,6 +271,31 @@ describe('repoScmBranchService', () => {
         ]);
     });
 
+    it('passes on the code and the reason of a refused branch list', async () => {
+        storageGetStateMock.mockReturnValue(createSessionBranchState() as any);
+        resolveRepoScmSessionRequestMock.mockReturnValue({
+            sessionId: 'session_1',
+            machineId: 'machine-a',
+            resolvedPath: '/Users/tester/repo',
+            repoIdentityKey: 'machine-a:/Users/tester/repo',
+        });
+        const refusal = {
+            success: false,
+            errorCode: 'COMMAND_FAILED',
+            error: 'Remote commands are off on that computer.',
+            failureReason: { code: 'shared_computer_commands_off' },
+        };
+        vi.mocked(machineScmBranchList).mockResolvedValue(refusal as any);
+        sessionScmBranchListMock.mockResolvedValue(refusal as any);
+
+        const { RepoScmBranchService } = await import('./repoScmBranchService');
+        await expect(new RepoScmBranchService().fetchBranchesForSession({ sessionId: 'session_1' })).rejects.toMatchObject({
+            message: 'Remote commands are off on that computer.',
+            scmErrorCode: 'COMMAND_FAILED',
+            failureReason: { code: 'shared_computer_commands_off' },
+        });
+    });
+
     it('does not let an invalidated in-flight request repopulate the branch cache with stale data', async () => {
         storageGetStateMock.mockReturnValue(createSessionBranchState() as any);
         resolveRepoScmSessionRequestMock.mockReturnValue({

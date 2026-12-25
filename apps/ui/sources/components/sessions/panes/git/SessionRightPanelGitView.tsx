@@ -43,7 +43,6 @@ import {
 } from '@/sync/domains/state/storage';
 import type { ScmStatusFiles } from '@/scm/scmStatusFiles';
 import { t } from '@/text';
-import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
 import { SessionRightPanelGitSubTabsBar } from './SessionRightPanelGitSubTabsBar';
 import { SessionRightPanelGitCommitTabContent } from './SessionRightPanelGitCommitTabContent';
 import { SessionRightPanelGitHistoryTab } from './SessionRightPanelGitHistoryTab';
@@ -541,16 +540,12 @@ export const SessionRightPanelGitView = React.memo((props: SessionRightPanelGitV
             );
         }
 
-        const userFacingDetails =
-            (
-                typeof (scmSnapshotError as { errorCode?: unknown }).errorCode === 'string'
-                    ? (scmSnapshotError as { errorCode: string }).errorCode
-                    : undefined
-            ) === SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED
-                ? t('deps.installNotSupported')
-                : scmSnapshotError.message;
-
-        return <SourceControlUnavailableState details={userFacingDetails} onRetry={() => void refreshScmData()} />;
+        return (
+            <SourceControlUnavailableState
+                failure={{ error: scmSnapshotError.message, errorCode: scmSnapshotError.errorCode, failureReason: scmSnapshotError.failureReason }}
+                onRetry={() => void refreshScmData()}
+            />
+        );
     }
 
     if (!effectiveScmSnapshot) {

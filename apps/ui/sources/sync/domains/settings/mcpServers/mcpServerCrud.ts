@@ -1,5 +1,7 @@
 import type { McpServerBindingV1, McpServerCatalogEntryV1, McpServersSettingsV1 } from '@piggercode/protocol';
 
+export class McpServerNameTakenError extends Error {}
+
 function hasDuplicateServerName(settings: McpServersSettingsV1, name: string): boolean {
     return settings.servers.some((s) => s.name === name);
 }
@@ -17,7 +19,7 @@ export function addMcpServerCatalogEntryV1(settings: McpServersSettingsV1, entry
         throw new Error(`Duplicate server id: ${entry.id}`);
     }
     if (hasDuplicateServerName(settings, entry.name)) {
-        throw new Error(`Duplicate server name: ${entry.name}`);
+        throw new McpServerNameTakenError(`Duplicate server name: ${entry.name}`);
     }
     return { ...settings, servers: [...settings.servers, entry] };
 }
@@ -48,7 +50,7 @@ export function upsertMcpServerWithBindingsV1(
 ): McpServersSettingsV1 {
     const collision = settings.servers.find((s) => s.id !== entry.id && s.name === entry.name);
     if (collision) {
-        throw new Error(`Duplicate server name: ${entry.name}`);
+        throw new McpServerNameTakenError(`Duplicate server name: ${entry.name}`);
     }
 
     const hasExisting = settings.servers.some((s) => s.id === entry.id);

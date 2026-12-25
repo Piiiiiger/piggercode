@@ -1,5 +1,6 @@
 import * as React from 'react';
 
+import { toLazyDirectoryLoadFailure } from '@/hooks/ui/filesystem/lazyDirectoryLoadFailure';
 import { useLazyDirectoryTree } from '@/hooks/ui/filesystem/useLazyDirectoryTree';
 import type { LazyDirectoryTreeEntry, LazyDirectoryTreeLoadResult } from '@/hooks/ui/filesystem/lazyDirectoryTreeTypes';
 import {
@@ -36,7 +37,7 @@ function toLazyEntries(directoryPath: string, entries: readonly RepositoryDirect
 
 function toLazyLoadResult(directoryPath: string, result: ListRepositoryDirectoryEntriesResult): LazyDirectoryTreeLoadResult {
     if (!result.ok) {
-        return result;
+        return toLazyDirectoryLoadFailure(result);
     }
     return {
         ok: true,

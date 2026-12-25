@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 
+import { t } from '@/text';
+
 import { refreshSessionFileDetails } from './refreshSessionFileDetails';
 import { installSessionFileDetailsCommonModuleMocks } from './sessionFileDetailsTestHelpers';
 
@@ -65,5 +67,25 @@ describe('refreshSessionFileDetails (fallback diff)', () => {
         expect(result.status).toBe('ready');
         if (result.status !== 'ready') return;
         expect(result.fileContent?.contentHash).toBe(createHash('sha256').update('hello\nworld\n').digest('hex'));
+    });
+
+    it('says that the file was not read, or the diff did not load, and below it why', async () => {
+        const refusal = {
+            success: false,
+            error: 'The computer is away.',
+            failureReason: { code: 'shared_computer_unavailable', params: { computer: 'Mac' } },
+        };
+        const open = async () => {
+            const result = await refreshSessionFileDetails({
+                sessionId: 's1', filePath: 'src/a.txt', diffMode: 'pending', sessionPath: '/repo', sessionsReady: true, fileEntryKind: 'modified',
+            });
+            return result.status === 'ready' ? result.error : null;
+        };
+
+        sessionScmDiffFileSpy.mockResolvedValueOnce(refusal as never);
+        expect(await open()).toBe(`${t('files.reviewDiffRequestFailed')}\n\n${t('failureReasons.shared_computer_unavailable', { computer: 'Mac' })}`);
+
+        sessionReadFileSpy.mockResolvedValueOnce(refusal as never);
+        expect(await open()).toBe(`${t('files.fileReadFailed')}\n\n${t('failureReasons.shared_computer_unavailable', { computer: 'Mac' })}`);
     });
 });

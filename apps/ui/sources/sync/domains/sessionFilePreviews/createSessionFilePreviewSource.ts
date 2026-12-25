@@ -1,3 +1,4 @@
+import type { FailureReasonWire } from '@piggercode/protocol';
 import { Platform } from 'react-native';
 
 import {
@@ -6,9 +7,9 @@ import {
 } from '@/sync/domains/transfers/runtime/bulkTransferPipeline';
 import { createNativeCacheFileSink } from '@/sync/runtime/files/nativeCacheFileSink';
 import { resolveWebFileBufferMaxBytes } from '@/sync/runtime/files/webFileBufferBudget';
+import { t } from '@/text';
 
 const PREVIEW_CACHE_DIRECTORY_NAME = 'happier-previews';
-const PREVIEW_SIZE_LIMIT_ERROR = 'File exceeds preview size limit';
 
 export type SessionFilePreviewSource = Readonly<{
     uri: string;
@@ -38,7 +39,7 @@ export type CreateSessionFilePreviewDestination = (input: Readonly<{
 
 export type CreateSessionFilePreviewSourceResult =
     | Readonly<{ ok: true; source: SessionFilePreviewSource }>
-    | Readonly<{ ok: false; error: string }>;
+    | Readonly<{ ok: false; error: string; failureReason?: FailureReasonWire }>;
 
 function normalizeMaxBytes(value: number | null | undefined): number | null {
     if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
@@ -186,7 +187,7 @@ export async function createSessionFilePreviewSource(input: Readonly<{
             writeBytes: async (bytes) => {
                 downloadedBytes += bytes.byteLength;
                 if (maxBytes !== null && downloadedBytes > maxBytes) {
-                    throw new Error(PREVIEW_SIZE_LIMIT_ERROR);
+                    throw new Error(t('files.fileTooLargeToPreview'));
                 }
                 await destination.writeBytes(bytes);
             },
@@ -195,7 +196,7 @@ export async function createSessionFilePreviewSource(input: Readonly<{
         },
         onInit: async (init) => {
             if (maxBytes !== null && init.sizeBytes > maxBytes) {
-                return { success: false, error: PREVIEW_SIZE_LIMIT_ERROR };
+                return { success: false, error: t('files.fileTooLargeToPreview') };
             }
         },
         signal: input.signal ?? null,
@@ -203,7 +204,7 @@ export async function createSessionFilePreviewSource(input: Readonly<{
 
     if (!download.ok) {
         await destination.cleanup();
-        return { ok: false, error: download.error };
+        return { ok: false, error: download.error, ...(download.failureReason ? { failureReason: download.failureReason } : {}) };
     }
 
     return {

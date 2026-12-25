@@ -15,7 +15,7 @@ import { installFilesContentCommonModuleMocks } from './filesContentTestHelpers'
 
 type SessionListDirectoryLikeResponse =
     | { success: true; entries: Array<{ name: string; type: 'file' | 'directory' | 'other' }> }
-    | { success: false; error: string };
+    | { success: false; error: string; failureReason?: { code: string } };
 
 const sessionListDirectorySpy = vi.fn<(_sessionId: string, _path: string) => Promise<SessionListDirectoryLikeResponse>>(
     async (_sessionId: string, _path: string) => ({
@@ -293,15 +293,20 @@ describe('RepositoryTreeList', () => {
         standardCleanup();
     });
 
-    it('renders an error state when directory listing fails', async () => {
+    it('says why the folder was not listed, and nothing else', async () => {
         sessionListDirectorySpy.mockResolvedValue({
             success: false,
-            error: 'offline',
+            error: 'EACCES: permission denied',
+            failureReason: { code: 'access_denied' },
         });
 
         const { screen } = await renderRepositoryTreeList();
 
-        expect(screen.findAllByTestId('repository-tree-error')).toHaveLength(1);
+        const panel = screen.findAllByTestId('repository-tree-error')[0];
+        const texts = panel?.findAll((node) => (node.type as unknown) === 'Text').map((node) => node.props.children);
+        expect(texts).toEqual(['common.error', expect.any(String)]);
+        expect(texts).not.toContain('errors.tryAgain');
+        expect(texts).not.toContain('EACCES: permission denied');
     });
 
     it('orders directories before files and supports expanding a directory', async () => {

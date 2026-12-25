@@ -13,6 +13,7 @@ import {
     resolveMachinePathFromSessionBase,
     shouldFallbackToSessionRpc,
 } from './sessionMachineTarget';
+import { INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 interface SessionRipgrepRequest {
     args: string[];
@@ -26,8 +27,6 @@ export interface SessionRipgrepResponse {
     stderr?: string;
     error?: string;
 }
-
-const INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR = 'Session RPC unavailable for inactive session';
 
 /**
  * Run ripgrep in the session.

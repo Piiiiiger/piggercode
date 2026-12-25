@@ -34,8 +34,6 @@ export function useChangedFilesReviewPrefetch(input: Readonly<{
     rows: readonly ChangedFilesReviewRow[];
     reviewFiles: readonly ScmFileStatus[];
     isCollapsed: (path: string) => boolean;
-    normalizeError: (input: unknown) => string;
-    fallbackError: string;
     /**
      * Used as a safe fallback during initial render before viewability callbacks fire.
      * Prevents the diff loader from trying to fetch every diff up-front.
@@ -108,10 +106,6 @@ export function useChangedFilesReviewPrefetch(input: Readonly<{
         return map;
     }, [input.reviewFiles]);
 
-    const normalizeErrorRef = React.useRef(input.normalizeError);
-    React.useEffect(() => {
-        normalizeErrorRef.current = input.normalizeError;
-    }, [input.normalizeError]);
     const fileStatusByPathRef = React.useRef(fileStatusByPath);
     React.useEffect(() => {
         fileStatusByPathRef.current = fileStatusByPath;
@@ -121,22 +115,14 @@ export function useChangedFilesReviewPrefetch(input: Readonly<{
     if (!prefetchSchedulerRef.current) {
         prefetchSchedulerRef.current = new ScmDiffPrefetchScheduler({
             cache: scmDiffCache,
-            fetchDiff: async ({ sessionId, diffArea, path, snapshotSignature }) => {
-                const file = fileStatusByPathRef.current.get(path) ?? null;
-                const response = await fetchSessionUnifiedDiffForPath({
-                    sessionId,
-                    snapshotSignature,
-                    diffCache: scmDiffCache,
-                    diffArea,
-                    path,
-                    file,
-                    normalizeError: (e) => normalizeErrorRef.current(e),
-                    fallbackError: input.fallbackError,
-                });
-                return response.success
-                    ? ({ success: true, diff: response.diff } as const)
-                    : ({ success: false, error: response.error } as const);
-            },
+            fetchDiff: ({ sessionId, diffArea, path, snapshotSignature }) => fetchSessionUnifiedDiffForPath({
+                sessionId,
+                snapshotSignature,
+                diffCache: scmDiffCache,
+                diffArea,
+                path,
+                file: fileStatusByPathRef.current.get(path) ?? null,
+            }),
             now: () => Date.now(),
             maxConcurrency: Math.max(1, prefetchConcurrency || 1),
         });

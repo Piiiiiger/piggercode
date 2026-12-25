@@ -50,8 +50,6 @@ describe('useChangedFilesReviewDiffLoading (provider diffs)', () => {
                 minRefetchMs: 0,
                 refreshToken: 0,
                 providerDiffByPath,
-                normalizeError: (value) => String(value),
-                fallbackError: 'fallback',
             });
             diffStateSource = hook.diffStateSource;
             return React.createElement('Probe');

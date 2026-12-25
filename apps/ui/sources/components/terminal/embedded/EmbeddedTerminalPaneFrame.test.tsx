@@ -184,6 +184,24 @@ describe('EmbeddedTerminalPaneFrame', () => {
         expect(screen.findByTestId('agent-terminal-overlay-body')?.props.children).toBe('terminalEmbedded.errors.machineWaiting');
         expect(screen.findByTestId('agent-terminal-retry')).toBeNull();
     });
+
+    it('says in the app\'s language why a terminal could not open, where that is known', async () => {
+        const overlayBody = async (error: string) => {
+            const screen = await renderScreen(
+                <EmbeddedTerminalPaneFrame
+                    controller={{ ...connectedController, status: 'error', error }}
+                    surface={React.createElement('TerminalSurface')}
+                    testIdPrefix="agent-terminal"
+                    platformOS="web"
+                />,
+            );
+            return screen.findByTestId('agent-terminal-overlay-body')?.props.children;
+        };
+
+        expect(await overlayBody('RPC method not available')).toBe('errors.daemonUnavailableBody');
+        expect(await overlayBody('Something of its own')).toBe('Something of its own');
+    });
+
     it('keeps the screen in sight under a small badge while it reconnects', async () => {
         const controller: EmbeddedTerminalPaneController = {
             status: 'reconnecting',

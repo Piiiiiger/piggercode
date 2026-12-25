@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import { HappyError } from '@/utils/errors/errors';
 import { tryShowDaemonUnavailableAlertForRpcError } from '@/utils/errors/daemonUnavailableAlert';
 import { useMountedRef } from '@/hooks/ui/useMountedRef';
@@ -44,7 +45,7 @@ export function useHappyAction<TResult = void>(action: () => Promise<TResult>, o
                             //     await alert('Error', e.message, [{ text: 'OK', style: 'cancel' }]);
                             //     break;
                             // }
-                            Modal.alert(t('common.error'), e.message, [{ text: t('common.ok'), style: 'cancel' }]);
+                            Modal.alert(t('common.error'), failureReasonText(e) || t('errors.unknownError'), [{ text: t('common.ok'), style: 'cancel' }]);
                             break;
                         } else {
                             const shown = tryShowDaemonUnavailableAlertForRpcError({

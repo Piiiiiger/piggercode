@@ -17,6 +17,7 @@ import { machineDirectSessionCandidateDelete, machineDirectSessionLinkEnsure } f
 import { useProfile, useSettings } from '@/sync/store/hooks';
 import type { Theme } from '@/theme';
 import { t } from '@/text';
+import { describeFailure, failureReasonText } from '@/utils/errors/describeFailure';
 
 import { readDirectBrowseCandidatePath } from './buildDirectBrowseCandidatePresentation';
 import { getPreferredDirectBrowseProviderId } from './getPreferredDirectBrowseProviderId';
@@ -288,15 +289,12 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                 ? await machineDirectSessionCandidateDelete(request, { serverId: lockScope.serverId })
                 : await machineDirectSessionCandidateDelete(request);
             if (!result.ok) {
-                Modal.alert(t('common.error'), result.error);
+                Modal.alert(t('common.error'), describeFailure(t('directSessions.deleteCandidateFailed'), result));
                 return;
             }
             removeCandidate(candidate.remoteSessionId);
         } catch (deleteError) {
-            Modal.alert(
-                t('common.error'),
-                deleteError instanceof Error ? deleteError.message : t('directSessions.deleteCandidateFailed'),
-            );
+            Modal.alert(t('common.error'), describeFailure(t('directSessions.deleteCandidateFailed'), deleteError));
         } finally {
             setDeletingSessionId(null);
         }
@@ -318,12 +316,12 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                 candidate,
             });
             if (!result.ok) {
-                Modal.alert(t('common.error'), result.error);
+                Modal.alert(t('common.error'), describeFailure(t('directSessions.browseLinkFailed'), result));
                 return;
             }
             await navigateToSession(result.sessionId);
         } catch (linkError) {
-            Modal.alert(t('common.error'), linkError instanceof Error ? linkError.message : t('directSessions.browseLinkFailed'));
+            Modal.alert(t('common.error'), describeFailure(t('directSessions.browseLinkFailed'), linkError));
         } finally {
             setLinkingSessionId(null);
         }
@@ -361,9 +359,9 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                         candidate,
                     });
                     if (result.ok) added += 1;
-                    else failures.push(result.error);
+                    else failures.push(failureReasonText(result) || t('directSessions.browseLinkFailed'));
                 } catch (linkError) {
-                    failures.push(linkError instanceof Error ? linkError.message : t('directSessions.browseLinkFailed'));
+                    failures.push(failureReasonText(linkError) || t('directSessions.browseLinkFailed'));
                 }
                 if (screenOpenRef.current) setLinkAllProgress({ done: added + failures.length, total: listed.length });
             }

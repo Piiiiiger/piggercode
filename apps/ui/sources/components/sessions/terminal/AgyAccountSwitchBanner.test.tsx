@@ -128,7 +128,9 @@ describe('AgyAccountSwitchBanner', () => {
     });
 
     it('shows the earliest reset as local HH:MM when all accounts are used up', async () => {
-        const reset = new Date(2026, 10, 27, 7, 5).getTime();
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const reset = tomorrow.setHours(7, 5, 0, 0);
         setMetadata({ agyAccountSwitchV1: { v: 1, state: 'all_exhausted', earliestResetAtMs: reset, updatedAtMs: NOW } });
         const text = (await renderBanner()).getTextContent();
         expect(text).toContain('terminalEmbedded.agyAccount.allExhaustedAt');

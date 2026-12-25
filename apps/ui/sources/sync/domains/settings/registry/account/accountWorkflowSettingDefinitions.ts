@@ -28,6 +28,13 @@ export const ACCOUNT_WORKFLOW_SETTING_DEFINITIONS = defineSettingDefinitions({
             serializeCurrent: (value: string | null): string => value ?? 'auto',
         },
     },
+    // Written by the phone itself, never chosen: no analytics and no settings row.
+    pushDeviceLanguage: {
+        schema: z.string().nullable(),
+        default: null,
+        description: 'Language of the phone that last registered for push notifications; pushes use it while preferredLanguage is null',
+        storageScope: 'account',
+    },
     notificationsSettingsV1: {
         schema: NotificationsSettingsV1Schema,
         default: DEFAULT_NOTIFICATIONS_SETTINGS_V1,

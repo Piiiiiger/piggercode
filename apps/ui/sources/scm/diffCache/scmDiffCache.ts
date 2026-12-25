@@ -1,5 +1,7 @@
 import type { ScmDiffArea } from '@piggercode/protocol';
 
+import type { ScmFailure } from '@/scm/operations/scmFailure';
+
 export type ScmDiffCacheKey = Readonly<{
     sessionId: string;
     snapshotSignature: string;
@@ -19,7 +21,7 @@ export type ScmDiffCacheOptions = Readonly<{
     now: () => number;
 }>;
 
-export type ScmDiffLoadResult = Readonly<{ success: true; diff: string }> | Readonly<{ success: false; error: string }>;
+export type ScmDiffLoadResult = Readonly<{ success: true; diff: string }> | (ScmFailure & Readonly<{ success: false }>);
 
 export class ScmDiffCache {
     private readonly inFlight = new Map<string, { key: ScmDiffCacheKey; promise: Promise<ScmDiffLoadResult> }>();

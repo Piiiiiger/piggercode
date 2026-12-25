@@ -1,3 +1,5 @@
+import type { FailureReasonWire } from '@piggercode/protocol';
+
 import { sessionListDirectory } from '@/sync/ops';
 
 import { sortDirectoryEntries } from './sortDirectoryEntries';
@@ -13,7 +15,7 @@ export type RepositoryDirectoryEntry = {
 
 export type ListRepositoryDirectoryEntriesResult =
     | { ok: true; entries: RepositoryDirectoryEntry[]; gitIgnoreAvailable?: boolean }
-    | { ok: false; error: string };
+    | { ok: false; error: string; failureReason?: FailureReasonWire };
 
 const repositoryDirectoryCache = new Map<string, { entries: RepositoryDirectoryEntry[]; gitIgnoreAvailable?: boolean }>();
 const repositoryDirectoryWarmInFlight = new Map<string, Promise<ListRepositoryDirectoryEntriesResult>>();
@@ -87,6 +89,7 @@ type SessionListDirectoryLikeResponse = {
     success?: boolean;
     gitIgnoreAvailable?: boolean;
     error?: string | null;
+    failureReason?: FailureReasonWire;
     entries?: Array<{
         name?: string;
         gitIgnored?: boolean;
@@ -110,7 +113,7 @@ export async function listRepositoryDirectoryEntries(input: {
     }
     if (response.success !== true) {
         const err = typeof response.error === 'string' ? response.error.trim() : '';
-        return { ok: false, error: err || 'unknown_error' };
+        return { ok: false, error: err || 'unknown_error', ...(response.failureReason ? { failureReason: response.failureReason } : {}) };
     }
     if (!Array.isArray(response.entries)) {
         return { ok: false, error: 'unknown_error' };

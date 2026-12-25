@@ -46,7 +46,6 @@ describe('useChangedFilesReviewDiffLoading (binary placeholders)', () => {
 
         function Probe() {
             const reviewFiles = React.useMemo(() => [file], []);
-            const normalizeError = React.useCallback((e: unknown) => String((e as any)?.message ?? e), []);
             const hook = useChangedFilesReviewDiffLoading({
                 sessionId: 's1',
                 isRepo: true,
@@ -56,8 +55,6 @@ describe('useChangedFilesReviewDiffLoading (binary placeholders)', () => {
                 selectedPath: 'src/image.png',
                 minRefetchMs: 0,
                 refreshToken: 0,
-                normalizeError,
-                fallbackError: 'fallback',
             });
             diffStateSource = hook.diffStateSource;
             return React.createElement('Probe');

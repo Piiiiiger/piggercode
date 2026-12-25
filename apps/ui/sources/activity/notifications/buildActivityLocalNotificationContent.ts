@@ -52,6 +52,7 @@ function summarizeAgentRequestBody(requestKind: AgentRequestKind, toolName: stri
         customAnswer: t('notifications.activity.requestLabels.customAnswer'),
         localMessages: t('notifications.activity.requestLabels.localMessages'),
         remoteMessages: t('notifications.activity.requestLabels.remoteMessages'),
+        labeled: (label, value) => t('common.labeled', { label, value }),
     }) : null;
     return details || t(requestKind === 'permission'
         ? 'notifications.activity.permissionFallbackBody'

@@ -13,6 +13,8 @@ import { upsertActivateAndSwitchServer } from '@/sync/domains/server/activeServe
 import { useAuth } from '@/auth/context/AuthContext';
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
+import { describeSystemTaskFailure } from '@/components/systemTasks/systemTaskStartError';
 import type { RelayDriftBanner } from './relayDriftTypes';
 import { useRelayDriftSummary } from './useRelayDriftSummary';
 
@@ -89,8 +91,7 @@ export function useRelayDriftBanner(): RelayDriftBanner | null {
                 refreshAuth: auth.refreshFromActiveServer,
             });
         } catch (error) {
-            const message = error instanceof Error ? error.message.trim() : '';
-            Modal.alert(t('common.error'), message || t('server.failedToConnectToServer'));
+            Modal.alert(t('common.error'), describeFailure(t('server.failedToConnectToServer'), error));
         }
     }, [auth]);
 
@@ -112,7 +113,7 @@ export function useRelayDriftBanner(): RelayDriftBanner | null {
                 : setupTask.startError
                     ? { actionHint: t('settings.systemTaskStartFailed') }
                 : repairTaskSnapshot?.result?.ok === false
-                    ? { actionHint: repairTaskSnapshot.result.error.message }
+                    ? { actionHint: describeSystemTaskFailure(repairTaskSnapshot.result.error) }
                 : {}),
             onPress: handleStartRepair,
             ...(daemonRelayUrl

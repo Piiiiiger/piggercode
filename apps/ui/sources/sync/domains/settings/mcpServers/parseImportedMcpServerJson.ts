@@ -1,5 +1,7 @@
 import type { McpServerCatalogEntryTransportV1 } from '@piggercode/protocol';
 
+import { t } from '@/text';
+
 import { toEnvToken } from './mcpCatalogNaming';
 
 export type ImportedMcpDraftValueV1 =
@@ -50,7 +52,7 @@ function detectUnsupportedServerFields(serverName: string, value: PlainObject): 
     return Object.keys(value)
         .filter((key) => !supported.has(key))
         .sort()
-        .map((key) => `${serverName}: unsupported field "${key}"`);
+        .map((key) => t('settings.mcpServersImportUnsupportedField', { server: serverName, field: key }));
 }
 
 function parseDraftValue(value: unknown): ImportedMcpDraftValueV1 | null {
@@ -195,7 +197,7 @@ export function parseImportedMcpServerJson(raw: string): ParseImportedMcpServerJ
             servers: [],
             inputs: [],
             warnings: [],
-            errors: ['Invalid JSON'],
+            errors: [t('settings.mcpServersImportInvalidJson')],
         };
     }
 
@@ -204,7 +206,7 @@ export function parseImportedMcpServerJson(raw: string): ParseImportedMcpServerJ
             servers: [],
             inputs: [],
             warnings: [],
-            errors: ['JSON must describe an object'],
+            errors: [t('settings.mcpServersImportNotAnObject')],
         };
     }
 
@@ -214,7 +216,7 @@ export function parseImportedMcpServerJson(raw: string): ParseImportedMcpServerJ
             servers: [],
             inputs: [],
             warnings: [],
-            errors: ['No MCP servers were found'],
+            errors: [t('settings.mcpServersImportNoServers')],
         };
     }
 
@@ -223,7 +225,7 @@ export function parseImportedMcpServerJson(raw: string): ParseImportedMcpServerJ
         .map(([serverName, value]) => {
             const parsed = parseServerDraft(serverName, value);
             if (!parsed) {
-                warnings.push(`${serverName}: unsupported server configuration`);
+                warnings.push(t('settings.mcpServersImportUnsupportedServer', { server: serverName }));
                 return null;
             }
             warnings.push(...parsed.warnings);

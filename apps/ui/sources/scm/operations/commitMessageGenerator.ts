@@ -1,9 +1,10 @@
 import { sessionEphemeralTaskRun } from '@/sync/ops/sessionEphemeralTasks';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 export type ScmCommitMessageGeneratorResult =
     | { ok: true; message: string }
-    | { ok: false; error: string; errorCode?: string };
+    | { ok: false; error: string };
 
 export async function generateScmCommitMessage(params: Readonly<{
     sessionId: string;
@@ -38,20 +39,7 @@ export async function generateScmCommitMessage(params: Readonly<{
     );
 
     if (!res.ok) {
-        const rawError: unknown = (res as any).error;
-        const message =
-            typeof rawError === 'string'
-                ? rawError
-                : rawError && typeof rawError === 'object' && typeof (rawError as any).message === 'string'
-                    ? String((rawError as any).message)
-                    : 'Commit message generation failed';
-        const errorCode =
-            typeof (res as any).errorCode === 'string'
-                ? String((res as any).errorCode)
-                : rawError && typeof rawError === 'object' && typeof (rawError as any).code === 'string'
-                    ? String((rawError as any).code)
-                    : undefined;
-        return { ok: false, error: message, ...(errorCode ? { errorCode } : {}) };
+        return { ok: false, error: describeFailure(t('files.commitMessageEditor.generateFailed'), res.error) };
     }
 
     const result: any = (res as any).result ?? null;

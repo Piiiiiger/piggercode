@@ -36,7 +36,7 @@ describe('file details independent acquisition', () => {
     it('keeps a deleted-file patch when reading the removed file fails', async () => {
         transport.read.mockResolvedValue({ success: false, error: 'ENOENT' });
         const result = await refreshSessionFileDetails({ ...input, fileEntryKind: 'deleted' });
-        expect(result).toMatchObject({ status: 'ready', diffContent: patch, error: 'ENOENT', fileWriteSupported: false });
+        expect(result).toMatchObject({ status: 'ready', diffContent: patch, error: 'files.fileReadFailed\n\nENOENT', fileWriteSupported: false });
     });
     it('retains a small patch when the full file exceeds the preview bound', async () => {
         transport.stat.mockResolvedValue({ success: true, exists: true, sizeBytes: 2000000 });

@@ -283,7 +283,6 @@ vi.mock('@/scm/registry/scmUiBackendRegistry', () => ({
                     };
                 })(),
             }),
-            errorNormalizer: (err: unknown) => (err instanceof Error ? err.message : String(err)),
         }),
     },
 }));
@@ -488,20 +487,17 @@ vi.mock('@/components/sessions/files/content/review/useChangedFilesReviewDiffLoa
                     lastFetchAtMsByPathRef.current[path] = Date.now();
                     if (cancelled) return;
                     if (!response.success) {
-                        const rawError = typeof response.error === 'string' ? response.error : '';
-                        const normalized = rawError.trim() ? input.normalizeError(rawError) : '';
                         diffStateSource.updateDiffState(path, (prev) => prev?.status === 'loaded' && prev.diff
                             ? prev
-                            : { status: 'error', diff: '', error: (typeof normalized === 'string' && normalized.trim()) ? normalized : input.fallbackError });
+                            : { status: 'error', diff: '', error: 'files.reviewDiffRequestFailed' });
                         return;
                     }
                     diffStateSource.setDiffState(path, { status: 'loaded', diff: response.diff ?? '', error: null });
-                } catch (err) {
+                } catch {
                     if (cancelled) return;
-                    const normalized = input.normalizeError(err);
                     diffStateSource.updateDiffState(path, (prev) => prev?.status === 'loaded' && prev.diff
                         ? prev
-                        : { status: 'error', diff: '', error: (typeof normalized === 'string' && normalized.trim()) ? normalized : input.fallbackError });
+                        : { status: 'error', diff: '', error: 'files.reviewDiffRequestFailed' });
                 } finally {
                     inFlightPathsRef.current.delete(path);
                 }
@@ -515,10 +511,8 @@ vi.mock('@/components/sessions/files/content/review/useChangedFilesReviewDiffLoa
             diffStateSource,
             fileStatusByPath,
             input.diffArea,
-            input.fallbackError,
             input.isRepo,
             input.minRefetchMs,
-            input.normalizeError,
             input.providerDiffByPath,
             input.refreshToken,
             input.requestedPaths,

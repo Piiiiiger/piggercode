@@ -1173,6 +1173,72 @@ describe('useCreateNewSession (worktree gating)', () => {
         expect(vi.mocked(Modal.alert)).toHaveBeenCalledWith('common.error', expect.stringContaining('cleanup failed'));
     });
 
+    it('says why the worktree could not be made, and starts nothing', async () => {
+        const { useCreateNewSession } = await import('./useCreateNewSession');
+        const { Modal } = await import('@/modal');
+        const typecheck = useCreateNewSession;
+
+        materializeNewSessionCheckoutMock.mockResolvedValueOnce({
+            success: false,
+            error: 'The selected path is not a source-control repository.',
+            errorCode: 'NOT_REPOSITORY',
+        } as never);
+
+        const params = {
+            draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
+            launchIntentSignature: 'test-launch-intent',
+            router: { push: vi.fn(), replace: vi.fn() },
+            selectedMachineId: 'machine-1',
+            selectedPath: '/repo',
+            selectedMachine: { id: 'machine-1', metadata: {} },
+            setIsCreating: vi.fn(),
+            setIsResumeSupportChecking: vi.fn(),
+            checkoutCreationDraft: {
+                kind: 'git_worktree' as const,
+                displayName: 'feature/auth',
+                baseRef: 'main',
+            },
+            settings: {
+                ...testSettingsDefaults,
+                experiments: true,
+                featureToggles: { 'sessions.direct': true },
+            },
+            useProfiles: false,
+            selectedProfileId: null,
+            profileMap: new Map(),
+            recentMachinePaths: [],
+            agentType: 'codex' as const,
+            permissionMode: 'default' as const,
+            modelMode: 'auto' as const,
+            promptStore: createNewSessionPromptStore(''),
+            resumeSessionId: '',
+            agentNewSessionOptions: null,
+            machineEnvPresence: {
+                isPreviewEnvSupported: true,
+                isLoading: false,
+                meta: {},
+            } as unknown as Parameters<typeof typecheck>[0]['machineEnvPresence'],
+            secrets: [],
+            secretBindingsByProfileId: {},
+            selectedSecretIdByProfileIdByEnvVarName: {},
+            sessionOnlySecretValueByProfileIdByEnvVarName: {},
+            selectedMachineCapabilities: null,
+            targetServerId: null,
+            allowedTargetServerIds: [],
+        } satisfies Parameters<typeof typecheck>[0];
+
+        const hook = await renderHook(() => useCreateNewSession(params));
+        await act(async () => {
+            await hook.handleCreateSession();
+        });
+
+        expect(vi.mocked(Modal.alert)).toHaveBeenCalledWith(
+            'common.error',
+            'files.branchMenu.worktrees.createFailed\n\nsourceControl.errors.notRepository',
+        );
+        expect(machineSpawnNewSessionMock).not.toHaveBeenCalled();
+    });
+
     it('ignores workspace-location persistence failures during repo-native worktree launches because no location attach is attempted', async () => {
         const { useCreateNewSession } = await import('./useCreateNewSession');
         const typecheck = useCreateNewSession;
@@ -1317,7 +1383,7 @@ describe('useCreateNewSession (worktree gating)', () => {
                 extra: expect.objectContaining({ phase: 'create_session' }),
             }),
         );
-        expect(vi.mocked(Modal.alert)).toHaveBeenCalledWith('common.error', 'spawn exploded');
+        expect(vi.mocked(Modal.alert)).toHaveBeenCalledWith('common.error', 'newSession.startFailed\n\nspawn exploded');
 
         consoleErrorSpy.mockRestore();
     });

@@ -103,7 +103,7 @@ describe('stopSessionAndMaybeArchive', () => {
         const archiveSession = vi.fn(async () => ({ success: true }));
         await expect(stopSessionAndMaybeArchive(params({
             stopSession: async () => ({ success: false, message: 'stop boom' }), archiveSession,
-        }))).rejects.toMatchObject({ message: 'stop boom' });
+        }))).rejects.toMatchObject({ message: 'stop failed\n\nstop boom' });
         expect(archiveSession).not.toHaveBeenCalled();
         expect(isPending()).toBe(false);
     });
@@ -224,7 +224,7 @@ describe('stopSessionAndMaybeArchive', () => {
         await expect(stopSessionAndMaybeArchive(params({ archiveSession: async () => {
             if (failure === 'exception') throw new Error('archive boom');
             return { success: false, message: 'archive boom' };
-        } }))).rejects.toMatchObject({ message: 'archive boom' });
+        } }))).rejects.toMatchObject({ message: failure === 'result' ? 'archive failed\n\narchive boom' : 'archive boom' });
         expect(isPending()).toBe(false);
     });
 
@@ -291,6 +291,16 @@ describe('stopSessionAndWaitUntilEnded', () => {
 
     it('says why a stop failed', async () => {
         const { stopSessionAndWaitUntilEnded } = await import('./sessionStopArchiveFlow');
+        await expect(stopSessionAndWaitUntilEnded({
+            sessionId: 's1',
+            stopSession: async () => ({ success: false, message: 'Forbidden' }),
+            stopErrorMessage: 'stop failed',
+        })).resolves.toBe('errors.permissionDenied');
+        await expect(stopSessionAndWaitUntilEnded({
+            sessionId: 's1',
+            stopSession: async () => { throw new Error('Unknown error'); },
+            stopErrorMessage: 'stop failed',
+        })).resolves.toBe('stop failed');
         await expect(stopSessionAndWaitUntilEnded({
             sessionId: 's1',
             stopSession: async () => ({ success: false, message: 'machine offline' }),

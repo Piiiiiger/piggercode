@@ -8,7 +8,9 @@ import type { FileDiffMode } from '@/components/sessions/files/file/FileActionTo
 import type { ScmEntryKind } from '@/sync/domains/state/storageTypes';
 import { decodeUtf8Base64 } from '@/scm/diff/fallbackUnifiedDiff';
 import { fetchSessionUnifiedDiffForPath, invalidateSessionUnifiedDiffPath } from '@/scm/diff/fetchSessionUnifiedDiffForPath';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { digest } from '@/platform/digest';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 export type SessionFileDetailsFileContent = Readonly<{
     content: string;
@@ -147,7 +149,13 @@ export async function refreshSessionFileDetails(input: Readonly<{
                     if (videoMime && (!stat.success || !stat.exists
                         || typeof stat.sizeBytes !== 'number' || !Number.isFinite(stat.sizeBytes) || stat.sizeBytes < 0
                         || typeof stat.modifiedMs !== 'number' || !Number.isFinite(stat.modifiedMs))) {
-                        throw new Error(!stat.success ? stat.error : t('files.fileReadFailed'));
+                        return {
+                            status: 'ready',
+                            error: describeFailure(t('files.fileReadFailed'), stat.success ? null : stat),
+                            diffContent,
+                            fileContent: null,
+                            fileWriteSupported: true,
+                        };
                     }
                     if (stat.success && stat.exists === true && typeof stat.sizeBytes === 'number') {
                         statSizeBytes = Math.max(0, Math.floor(stat.sizeBytes));
@@ -177,7 +185,7 @@ export async function refreshSessionFileDetails(input: Readonly<{
 
                 const readResponse = await sessionReadFile(input.sessionId, input.filePath, readOptions);
                 if (!readResponse.success) {
-                    failedReadError = readResponse.error || t('files.fileReadFailed');
+                    failedReadError = describeFailure(t('files.fileReadFailed'), readResponse);
                     error = failedReadError;
                     fileContent = null;
                     return {
@@ -213,8 +221,7 @@ export async function refreshSessionFileDetails(input: Readonly<{
                     fileWriteSupported: true,
                 };
             } catch (err) {
-                const message = err instanceof Error ? err.message : t('files.fileReadFailed');
-                error = message;
+                error = describeFailure(t('files.fileReadFailed'), err);
                 return {
                     status: 'ready',
                     error,
@@ -240,8 +247,6 @@ export async function refreshSessionFileDetails(input: Readonly<{
                 file: input.fileEntryKind ? { status: input.fileEntryKind, hasIncludedDelta: input.fileHasIncludedDelta } : null,
                 snapshotSignature: input.snapshotSignature,
                 forceRefresh: input.forceRefresh,
-                normalizeError: (value) => value instanceof Error ? value.message : String(value),
-                fallbackError: t('files.fileReadFailed'),
                 readFileForFallback: async () => {
                     const result = await loadFile();
                     return result.status === 'ready' && result.fileContent && !result.fileContent.isBinary
@@ -249,13 +254,13 @@ export async function refreshSessionFileDetails(input: Readonly<{
                 },
             });
             if (!response.success) {
-                diffError = response.error;
+                diffError = describeScmFailure(t('files.reviewDiffRequestFailed'), response);
                 return;
             }
             diffContent = response.diff || null;
             if (diffContent) input.onDiffContent?.(diffContent);
         } catch (err) {
-            diffError = err instanceof Error ? err.message : t('files.fileReadFailed');
+            diffError = describeFailure(t('files.reviewDiffRequestFailed'), err);
         }
     })();
     await diffTask;

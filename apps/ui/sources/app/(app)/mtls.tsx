@@ -10,7 +10,7 @@ import { buildDataKeyCredentialsForToken } from '@/auth/flows/buildDataKeyCreden
 import { serverFetch } from '@/sync/http/client';
 import { Modal } from '@/modal';
 import { t } from '@/text';
-import { formatOperationFailedDebugMessage } from '@/utils/errors/formatOperationFailedDebugMessage';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { readConfiguredServerUrlEnv } from '@/sync/domains/server/readConfiguredServerUrlEnv';
 
 const ignoreBrandHeroGetStarted = () => undefined;
@@ -95,7 +95,7 @@ export default function MtlsCallbackScreen() {
                 }
             } catch (error) {
                 const message = process.env.EXPO_PUBLIC_DEBUG
-                    ? formatOperationFailedDebugMessage(t('errors.operationFailed'), error)
+                    ? describeFailure(t('errors.operationFailed'), error)
                     : t('errors.operationFailed');
                 await Modal.alert(t('common.error'), message);
                 router.replace('/');

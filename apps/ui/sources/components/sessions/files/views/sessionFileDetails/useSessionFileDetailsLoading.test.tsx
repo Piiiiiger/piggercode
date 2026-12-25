@@ -75,7 +75,7 @@ it('retains useful content on refresh failure but never carries it into another 
     await act(async () => { await current.refreshAll(); });
     expect(current.fileContent).toBe(content);
     expect(current.diffContent).toBe(patch('new'));
-    expect(current.error).toBe('offline');
+    expect(current.error).toBe('files.fileReadFailed\n\noffline');
     await act(async () => { tree.update(<Harness {...input} filePath="other.txt" />); });
     expect(current.fileContent).toBe(null);
     expect(current.diffContent).toBe(null);
@@ -92,6 +92,6 @@ it('never presents another diff area while the new area loads or fails', async (
     expect(current.diffContent).toBe(null);
     await act(async () => { failDiff(new Error('included unavailable')); });
     expect(current.diffContent).toBe(null);
-    expect(current.error).toBe('included unavailable');
+    expect(current.error).toBe('files.reviewDiffRequestFailed\n\nincluded unavailable');
     await act(async () => { tree.unmount(); });
 });

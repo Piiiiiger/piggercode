@@ -284,7 +284,7 @@ describe('SessionScmStashDetailsView', () => {
             await advanceTimersByCount(4);
             expect(sessionScmStashListSpy).toHaveBeenCalledTimes(5);
 
-            expect(screen.getTextContent()).toContain('RPC method not available');
+            expect(screen.getTextContent()).toContain('files.stash.failedToLoad\n\nerrors.daemonUnavailableBody');
         });
     });
 
@@ -306,7 +306,7 @@ describe('SessionScmStashDetailsView', () => {
             await advanceTimersByCount(4);
             expect(sessionScmStashShowSpy).toHaveBeenCalledTimes(5);
 
-            expect(screen.getTextContent()).toContain('RPC method not available');
+            expect(screen.getTextContent()).toContain('files.stash.failedToLoadDiff\n\nerrors.daemonUnavailableBody');
         });
     });
 

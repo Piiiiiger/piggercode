@@ -38,7 +38,7 @@ function normalizeRpcError(raw: unknown): SessionAuditRpcErrorResult | null {
   if (record.ok === false || typeof record.error === 'string') {
     return {
       ok: false,
-      error: typeof record.error === 'string' ? record.error : t('auditDiscussion.errors.toggleFailed'),
+      error: typeof record.error === 'string' ? record.error : '',
       ...(typeof record.errorCode === 'string' ? { errorCode: record.errorCode } : {}),
     };
   }

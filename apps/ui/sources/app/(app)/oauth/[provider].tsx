@@ -7,6 +7,7 @@ import { UnauthenticatedSplitShell } from '@/components/onboarding/unauthShell';
 
 import { useAuth } from '@/auth/context/AuthContext';
 import { Modal } from '@/modal';
+import { describeFailure, knownFailureReasonText } from '@/utils/errors/describeFailure';
 import { HappyError } from '@/utils/errors/errors';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { t } from '@/text';
@@ -44,35 +45,9 @@ function paramString(params: Record<string, unknown>, key: string): string | nul
     }
 }
 
-function mapUsernameErrorToMessage(code: string): string {
-    switch (code) {
-        case 'username-taken':
-            return t('friends.username.taken');
-        case 'invalid-username':
-        case 'username-required':
-            return t('friends.username.invalid');
-        case 'username-disabled':
-            return t('friends.username.disabled');
-        case 'friends-disabled':
-            return t('friends.disabled');
-        default:
-            return t('errors.tokenExchangeFailed');
-    }
-}
-
 function mapFinalizeErrorToMessage(code: string): string {
-    switch (code) {
-        case 'username-taken':
-        case 'invalid-username':
-        case 'username-required':
-        case 'username-disabled':
-        case 'friends-disabled':
-            return mapUsernameErrorToMessage(code);
-        case 'invalid-pending':
-            return t('errors.oauthStateMismatch');
-        default:
-            return t('errors.tokenExchangeFailed');
-    }
+    if (code === 'invalid-pending') return t('errors.oauthStateMismatch');
+    return knownFailureReasonText(code) || t('errors.tokenExchangeFailed');
 }
 
 function tryResolveProviderIdFromWebPathname(): string | null {
@@ -441,7 +416,12 @@ export default function OAuthProviderReturn() {
                         ? t('friends.providerGate.notConfigured', { provider: providerName })
                         : error === 'invalid_state'
                             ? t('errors.oauthStateMismatch')
-                            : error;
+                            : describeFailure(
+                                flow === 'auth'
+                                    ? t('errors.authenticationFailed')
+                                    : t('errors.connectServiceFailed', { service: providerName }),
+                                error,
+                            );
                 await Modal.alert(t('common.error'), message);
                 if (flow !== 'auth') {
                     await TokenStorage.clearPendingExternalConnect();

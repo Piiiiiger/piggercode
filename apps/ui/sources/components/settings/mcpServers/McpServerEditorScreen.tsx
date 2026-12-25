@@ -20,7 +20,7 @@ import { ItemList } from '@/components/ui/lists/ItemList';
 import { Modal } from '@/modal';
 import { randomUUID } from '@/platform/randomUUID';
 import { useAllMachines, useSettingMutable } from '@/sync/domains/state/storage';
-import { deleteMcpServerCatalogEntryV1, upsertMcpServerWithBindingsV1 } from '@/sync/domains/settings/mcpServers/mcpServerCrud';
+import { deleteMcpServerCatalogEntryV1, McpServerNameTakenError, upsertMcpServerWithBindingsV1 } from '@/sync/domains/settings/mcpServers/mcpServerCrud';
 import {
     materializeImportedMcpServerDrafts,
     type ImportedMcpInputResolutionV1,
@@ -33,6 +33,7 @@ import { t } from '@/text';
 import { promptUnsavedChangesAlert } from '@/utils/ui/promptUnsavedChangesAlert';
 import { useActiveUnsavedChangesGuard } from '@/utils/navigation/useActiveUnsavedChangesGuard';
 import { useUnsavedChangesBeforeRemoveGuard } from '@/utils/navigation/useUnsavedChangesBeforeRemoveGuard';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { Icon } from '@/components/ui/icons/Icon';
 
 type NavigationLike = Readonly<{
@@ -263,7 +264,9 @@ export const McpServerEditorScreen = React.memo(function McpServerEditorScreen()
             setIsDirty(false);
             return true;
         } catch (error) {
-            Modal.alert(t('common.error'), error instanceof Error ? error.message : t('errors.unknownError'));
+            Modal.alert(t('common.error'), error instanceof McpServerNameTakenError
+                ? t('settings.mcpServersNameTaken')
+                : describeFailure(t('settings.mcpServersSaveFailed'), error));
             return false;
         }
     }, [draftBindings, draftServer, navigation, normalizedSettings, router, setMcpSettings]);

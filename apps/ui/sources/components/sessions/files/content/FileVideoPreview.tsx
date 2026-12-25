@@ -9,6 +9,7 @@ import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { useSessionVideoPreview } from './useSessionVideoPreview';
 
 export function FileVideoPreview(props: Readonly<{
@@ -77,7 +78,7 @@ function FileVideoPlayer(props: Readonly<{ uri: string; filePath: string; onRetr
     React.useEffect(() => {
         const subscription = player.addListener('statusChange', (event) => {
             setStatus(event.status);
-            setError(event.status === 'error' ? event.error?.message || t('files.fileReadFailed') : null);
+            setError(event.status === 'error' ? describeFailure(t('files.videoPlayFailed'), event.error) : null);
         });
         setStatus(player.status);
         return () => subscription.remove();
@@ -101,7 +102,7 @@ function FileVideoPlayer(props: Readonly<{ uri: string; filePath: string; onRetr
                 accessibilityLabel={t('files.videoPreview')}
             />
             {status === 'loading' || status === 'idle' ? <VideoPreviewLoading filePath={props.filePath} /> : null}
-            {status === 'error' ? <VideoPreviewError error={error ?? t('files.fileReadFailed')} onRetry={props.onRetry} /> : null}
+            {status === 'error' ? <VideoPreviewError error={error ?? t('files.videoPlayFailed')} onRetry={props.onRetry} /> : null}
         </>
     );
 }

@@ -349,6 +349,24 @@ describe('McpServerEditorScreen', () => {
         expect(navigationDispatchSpy).toHaveBeenCalledWith(action);
     });
 
+    it('says that another server already has the name, and stays on the page', async () => {
+        promptUnsavedChangesAlertSpy.mockResolvedValueOnce('save');
+        liveMcpSettings = { ...liveMcpSettings, servers: [...liveMcpSettings.servers, { ...liveMcpSettings.servers[0], id: 'server-2', name: 'taken' }] };
+        const screen = await renderEditorScreen();
+        await act(async () => {
+            screen.changeTextByTestId('mcp.server.editor.name', 'taken');
+        });
+
+        await act(async () => {
+            await navigationBeforeRemoveHandlers.at(-1)?.({ preventDefault: vi.fn(), data: { action: { type: 'GO_BACK' } } });
+            await flushHookEffects({ cycles: 1, turns: 3 });
+        });
+
+        expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'settings.mcpServersNameTaken');
+        expect(setMcpSettingsSpy).not.toHaveBeenCalled();
+        expect(navigationDispatchSpy).not.toHaveBeenCalled();
+    });
+
     it('falls back to the MCP settings screen after delete when there is no back stack entry', async () => {
         const screen = await renderEditorScreen();
 

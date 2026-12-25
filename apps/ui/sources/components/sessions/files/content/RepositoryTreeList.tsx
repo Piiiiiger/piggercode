@@ -466,7 +466,7 @@ export const RepositoryTreeList = React.memo(function RepositoryTreeList(props: 
         return (
             <View testID="repository-tree-error" style={{ flex: 1 }}>
                 <SourceControlUnavailableState
-                    details={rootError}
+                    failure={rootError}
                     onRetry={() => {
                         void retryRoot();
                     }}

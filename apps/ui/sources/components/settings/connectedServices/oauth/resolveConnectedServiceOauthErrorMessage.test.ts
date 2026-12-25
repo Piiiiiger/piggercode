@@ -39,6 +39,6 @@ describe('resolveConnectedServiceOauthErrorMessage', () => {
 
   it('keeps human-readable error messages', () => {
     const message = resolveConnectedServiceOauthErrorMessage(new Error('Token exchange failed: 400'), 'fallback');
-    expect(message).toBe('Token exchange failed: 400');
+    expect(message).toBe('fallback\n\nToken exchange failed: 400');
   });
 });

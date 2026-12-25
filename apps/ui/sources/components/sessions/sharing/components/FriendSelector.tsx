@@ -7,12 +7,12 @@ import { ShareAccessLevel } from '@/sync/domains/social/sharingTypes';
 import { UserCard } from '@/components/ui/cards/UserCard';
 import { Item } from '@/components/ui/lists/Item';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import type { CustomModalInjectedProps } from '@/modal';
 import { useModalCardChrome } from '@/modal/components/card/useModalCardChrome';
 import { Typography } from '@/constants/Typography';
 import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { Modal } from '@/modal';
-import { HappyError } from '@/utils/errors/errors';
 import { Text, TextInput } from '@/components/ui/text/Text';
 import { useScrollViewWheelScrollTo } from '@/components/ui/scroll/useScrollViewWheelScrollTo';
 import { resolveSessionShareRecipientEligibility } from '@/sync/domains/social/sessionShareRecipientEligibility';
@@ -97,11 +97,7 @@ export const FriendSelector = memo(function FriendSelector({
             ));
             onClose();
         } catch (e) {
-            const message =
-                e instanceof HappyError ? e.message :
-                e instanceof Error ? e.message :
-                t('errors.operationFailed');
-            Modal.alert(t('common.error'), message);
+            Modal.alert(t('common.error'), failureReasonText(e) || t('errors.operationFailed'));
         } finally {
             setIsSubmitting(false);
         }

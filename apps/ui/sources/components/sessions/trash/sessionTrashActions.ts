@@ -4,6 +4,7 @@ import { useSessionTrashStore } from '@/sync/domains/session/trash/sessionTrashS
 import { sync } from '@/sync/sync';
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { describeFailure, failureReasonText } from '@/utils/errors/describeFailure';
 
 /** The trash holds the active server's sessions, so its actions run against that server. */
 function actionOptions(session: Session) {
@@ -17,7 +18,7 @@ async function refreshAfterChange(): Promise<void> {
 export async function restoreTrashedSession(session: Session): Promise<boolean> {
     const result = await sessionRestoreFromTrashWithServerScope(session.id, actionOptions(session));
     if (!result.success) {
-        Modal.alert(t('common.error'), result.message || t('sessionTrash.failedToRestore'));
+        Modal.alert(t('common.error'), describeFailure(t('sessionTrash.failedToRestore'), result));
         return false;
     }
     await refreshAfterChange();
@@ -34,7 +35,7 @@ export async function deleteTrashedSessionNow(session: Session): Promise<boolean
     const result = await sessionDeleteWithServerScope(session.id, actionOptions(session));
     await refreshAfterChange();
     if (!result.success) {
-        Modal.alert(t('common.error'), result.message || t('sessionTrash.failedToDelete'));
+        Modal.alert(t('common.error'), describeFailure(t('sessionTrash.failedToDelete'), result));
         return false;
     }
     return true;
@@ -52,7 +53,7 @@ export async function emptyTrash(sessions: ReadonlyArray<Session>): Promise<bool
     const failures: string[] = [];
     for (const session of sessions) {
         const result = await sessionDeleteWithServerScope(session.id, actionOptions(session));
-        if (!result.success) failures.push(result.message || t('sessionTrash.failedToDelete'));
+        if (!result.success) failures.push(failureReasonText(result) || t('sessionTrash.failedToDelete'));
     }
     await refreshAfterChange();
     if (failures.length > 0) {

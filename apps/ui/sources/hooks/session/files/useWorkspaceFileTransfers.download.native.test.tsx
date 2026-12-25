@@ -136,7 +136,7 @@ describe('native workspace downloads through the canonical transfer pipeline', (
             if (method === RPC_METHODS.DAEMON_BULK_TRANSFER_DOWNLOAD_INIT) {
                 entered.resolve();
                 await release.promise;
-                if (!aborted) return { success: false, error: 'Download canceled' };
+                if (!aborted) return { success: false, error: 'EACCES: permission denied', failureReason: { code: 'access_denied' } };
             }
             return await rpc(machine, method);
         });
@@ -148,9 +148,13 @@ describe('native workspace downloads through the canonical transfer pipeline', (
         await act(async () => {
             if (aborted) api().cancelDownload();
             release.resolve();
-            expect(await download).toEqual({ ok: false, error: 'Download canceled', ...(aborted ? { canceled: true } : {}) });
+            expect(await download).toEqual(aborted
+                ? { ok: false, error: 'files.transferErrors.downloadCanceled', canceled: true }
+                : { ok: false, error: 'files.transferErrors.downloadFailed\n\nfailureReasons.access_denied' });
         });
-        expect(api().downloadState).toEqual(aborted ? { status: 'canceled' } : { status: 'error', error: 'Download canceled' });
+        expect(api().downloadState).toEqual(aborted
+            ? { status: 'canceled' }
+            : { status: 'error', error: 'files.transferErrors.downloadFailed\n\nfailureReasons.access_denied' });
         expect(native.files.size).toBe(0);
         expect(native.saveFile).not.toHaveBeenCalled();
     });
@@ -169,9 +173,9 @@ describe('native workspace downloads through the canonical transfer pipeline', (
         native.deleteError = new Error('Cache deletion failed');
         await act(async () => {
             expect(await api().startDownload({ path: 'recording.mp4', asZip: false }))
-                .toEqual({ ok: false, error: 'Cache deletion failed' });
+                .toEqual({ ok: false, error: 'files.fileCleanupFailed\n\nCache deletion failed' });
         });
-        expect(api().downloadState).toEqual({ status: 'error', error: 'Cache deletion failed' });
+        expect(api().downloadState).toEqual({ status: 'error', error: 'files.fileCleanupFailed\n\nCache deletion failed' });
         native.deleteError = null;
         await act(async () => {
             expect(await api().startDownload({ path: 'recording.mp4', asZip: false })).toEqual({ ok: true });
@@ -182,8 +186,8 @@ describe('native workspace downloads through the canonical transfer pipeline', (
     it('reports failed OS handoff rather than claiming the download was saved', async () => {
         const api = await mount();
         native.saveFile.mockRejectedValue(new Error('Destination is full'));
-        await act(async () => { expect(await api().startDownload({ path: 'recording.mp4', asZip: false })).toEqual({ ok: false, error: 'Destination is full' }); });
-        expect(api().downloadState).toEqual({ status: 'error', error: 'Destination is full' });
+        await act(async () => { expect(await api().startDownload({ path: 'recording.mp4', asZip: false })).toEqual({ ok: false, error: 'files.transferErrors.downloadFailed\n\nDestination is full' }); });
+        expect(api().downloadState).toEqual({ status: 'error', error: 'files.transferErrors.downloadFailed\n\nDestination is full' });
         expect(native.files.size).toBe(0);
     });
 
@@ -249,7 +253,7 @@ describe('native workspace downloads through the canonical transfer pipeline', (
         await act(async () => {
             api().cancelDownload();
             complete();
-            expect(await download).toEqual(outcome === 'success' ? { ok: true } : { ok: false, error: 'Share sheet failed' });
+            expect(await download).toEqual(outcome === 'success' ? { ok: true } : { ok: false, error: 'files.transferErrors.downloadFailed\n\nShare sheet failed' });
         });
         expect(handoffState).toMatchObject({ status: 'downloading', cancelable: false });
         expect(api().downloadState.status).toBe(outcome === 'success' ? 'done' : 'error');

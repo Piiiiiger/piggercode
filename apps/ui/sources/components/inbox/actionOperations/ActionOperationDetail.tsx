@@ -9,6 +9,7 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { ModalCardFrame } from '@/modal/components/card/ModalCardFrame';
 import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import { useNowMs } from '@/hooks/time/useNowMs';
 import { isActionOperationCancellationRequested } from '@/sync/domains/actionOperations/actionOperationSelectors';
 import { actionOperationReentry } from '@/sync/domains/actionOperations/actionOperationReentry';
@@ -133,6 +134,7 @@ export const ActionOperationDetail = React.memo(function ActionOperationDetail(p
     const presentation = resolveActionOperationPresentation(props.operation, props.observation, nowMs);
     const status = statusLabel(presentation.status);
     const detail = resolveActionOperationDetailContent(props.operation);
+    const error = failureReasonText(props.operation.error);
     const progress = [presentation.progressLabel, presentation.progressValue].filter(Boolean).join('  ');
     const liveMeta = [progress, presentation.timeValue].filter(Boolean).join('  ·  ');
 
@@ -188,9 +190,7 @@ export const ActionOperationDetail = React.memo(function ActionOperationDetail(p
             ) : null}
 
             <View style={styles.fields}>
-                {props.operation.error?.error ? (
-                    <DetailField label={t('inbox.actionOperations.detail.error')} value={props.operation.error.error} />
-                ) : null}
+                {error ? <DetailField label={t('inbox.actionOperations.detail.error')} value={error} /> : null}
                 {detail.warning ? (
                     <DetailField label={t('inbox.actionOperations.detail.warning')} value={detail.warning} />
                 ) : null}

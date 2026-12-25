@@ -312,6 +312,20 @@ describe('executeSessionAction', () => {
         });
     });
 
+    it('says a failure the relay or the app words in English in the language of the app', async () => {
+        const failed = t('sessionInfo.failedToUnarchiveSession');
+        for (const [message, shown] of [
+            ['{"error":"Session not found"}', `${failed}\n\n${t('errors.sessionNotFound')}`],
+            ['Unknown error', failed],
+        ] as const) {
+            await expect(executeSessionAction({
+                actionId: SESSION_ACTION_UNARCHIVE_ID,
+                target: createTarget({ archivedAt: 123 }),
+                context: { operations: { unarchiveSession: vi.fn(async () => ({ success: false as const, message })) } },
+            }), message).rejects.toMatchObject({ message: shown });
+        }
+    });
+
     it('uses the unarchive failure message for unarchive failures', async () => {
         await expect(executeSessionAction({
             actionId: SESSION_ACTION_UNARCHIVE_ID,
@@ -537,7 +551,7 @@ describe('executeSessionAction', () => {
                 actionId: SESSION_ACTION_ARCHIVE_ID,
                 target: createTarget({ id: sessionId }),
                 context: { operations: { archiveSession } },
-            })).rejects.toMatchObject({ message: 'archive boom' });
+            })).rejects.toMatchObject({ message: `${t('sessionInfo.failedToArchiveSession')}\n\narchive boom` });
 
             expect(observed).toEqual([true]);
             expect(readArchiving()).toBe(false);
@@ -555,7 +569,7 @@ describe('executeSessionAction', () => {
                 actionId: SESSION_ACTION_ARCHIVE_ID,
                 target: createTarget({ id: sessionId, active: true }),
                 context: { operations: { stopSession, archiveSession } },
-            })).rejects.toMatchObject({ message: 'stop boom' });
+            })).rejects.toMatchObject({ message: `${t('sessionInfo.failedToStopSession')}\n\nstop boom` });
 
             expect(observedDuringStop).toEqual([true]);
             expect(archiveSession).not.toHaveBeenCalled();

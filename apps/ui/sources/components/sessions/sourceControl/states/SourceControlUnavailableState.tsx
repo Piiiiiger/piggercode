@@ -6,16 +6,14 @@ import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
-import { RPC_ERROR_MESSAGES } from '@piggercode/protocol/rpc';
 import { Icon } from '@/components/ui/icons/Icon';
+import type { ScmFailure } from '@/scm/operations/scmFailure';
+import { knownScmFailureReasonText } from '@/scm/operations/userFacingErrors';
 
-function sanitizeDetails(details: string | null): string | null {
-    if (!details) return null;
-    const trimmed = details.trim();
+/** The words an unknown failure came with, unless they are a command's raw output. */
+function sanitizeDetails(details: string | undefined): string | null {
+    const trimmed = details?.trim();
     if (!trimmed) return null;
-    if (trimmed === RPC_ERROR_MESSAGES.METHOD_NOT_AVAILABLE || trimmed === RPC_ERROR_MESSAGES.METHOD_NOT_FOUND) {
-        return null;
-    }
     if (trimmed.includes('\n')) {
         return null;
     }
@@ -26,13 +24,14 @@ function sanitizeDetails(details: string | null): string | null {
 }
 
 export function SourceControlUnavailableState(props: {
-    details?: string | null;
+    /** What failed, or the sentence that says it where the caller has one already. */
+    failure: ScmFailure | string;
     onRetry?: () => void;
 }): React.ReactElement {
     const { theme } = useUnistyles();
-    const trimmedDetails = typeof props.details === 'string' ? props.details.trim() : '';
-    const isDaemonUnavailable = trimmedDetails === RPC_ERROR_MESSAGES.METHOD_NOT_AVAILABLE;
-    const details = sanitizeDetails(props.details ?? null);
+    const { failure } = props;
+    const reason = typeof failure === 'string' ? failure : knownScmFailureReasonText(failure);
+    const details = reason || typeof failure === 'string' ? null : sanitizeDetails(failure.error);
 
     return (
         <View
@@ -66,7 +65,7 @@ export function SourceControlUnavailableState(props: {
                     ...Typography.default(),
                 }}
             >
-                {isDaemonUnavailable ? t('errors.daemonUnavailableBody') : t('errors.tryAgain')}
+                {reason ?? t('errors.tryAgain')}
             </Text>
 
             {details && (

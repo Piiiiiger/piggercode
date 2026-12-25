@@ -528,6 +528,21 @@ describe('DirectSessionsBrowseScreen', () => {
         expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'directSessions.browseLinkAllPartial');
     });
 
+    it('says what failed, then why, when a session cannot be linked, deleted or listed', async () => {
+        linkEnsureSpy.mockRejectedValueOnce(new Error('The history file is damaged.'));
+        const { DirectSessionsBrowseScreen } = await directSessionsBrowseScreenModulePromise;
+        const screen = await renderScreen(<DirectSessionsBrowseScreen />);
+        await flushHookEffects();
+
+        await screen.pressByTestIdAsync('direct-session-candidate:codex-session-1');
+        expect(modalAlertSpy).toHaveBeenLastCalledWith('common.error', 'directSessions.browseLinkFailed\n\nThe history file is damaged.');
+
+        candidatesListSpy.mockResolvedValueOnce({ ok: false, errorCode: 'provider_unavailable', error: 'Codex is not installed.' });
+        const failedList = await renderScreen(<DirectSessionsBrowseScreen />);
+        await flushHookEffects();
+        expect(failedList.getTextContent()).toContain('directSessions.browseFailedToLoad\n\nCodex is not installed.');
+    });
+
     it('switches to the codex connected-service source before linking', async () => {
         const { DirectSessionsBrowseScreen } = await directSessionsBrowseScreenModulePromise;
         const screen = await renderScreen(<DirectSessionsBrowseScreen />);

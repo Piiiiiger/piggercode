@@ -89,13 +89,13 @@ export function useKeyboardShortcutHint(commandId: KeyboardCommandId): string | 
 function buildHelpBody(shortcutLabels: Partial<Record<string, string>>): string {
     const lines = [
         shortcutLabels['commandPalette.open']
-            ? `${t('commandPalette.shortcutsHelpCommandPalette')}: ${shortcutLabels['commandPalette.open']}`
+            ? t('common.labeled', { label: t('commandPalette.shortcutsHelpCommandPalette'), value: shortcutLabels['commandPalette.open'] })
             : null,
         shortcutLabels['shortcutsHelp.open']
-            ? `${t('commandPalette.shortcutsHelpHelp')}: ${shortcutLabels['shortcutsHelp.open']}`
+            ? t('common.labeled', { label: t('commandPalette.shortcutsHelpHelp'), value: shortcutLabels['shortcutsHelp.open'] })
             : null,
         shortcutLabels['session.new']
-            ? `${t('commandPalette.shortcutsHelpNewSession')}: ${shortcutLabels['session.new']}`
+            ? t('common.labeled', { label: t('commandPalette.shortcutsHelpNewSession'), value: shortcutLabels['session.new'] })
             : null,
     ].filter((line): line is string => Boolean(line));
     if (lines.length === 0) return t('commandPalette.shortcutsHelpEmpty');

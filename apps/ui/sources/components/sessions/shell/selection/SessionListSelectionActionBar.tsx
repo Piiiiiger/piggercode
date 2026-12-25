@@ -31,6 +31,7 @@ import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreferenc
 import { Modal } from '@/modal';
 import { t } from '@/text';
 import { useSetting } from '@/sync/domains/state/storage';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import {
     useOptionalSessionListSelectionActions,
     useOptionalSessionListSelectionState,
@@ -129,9 +130,7 @@ function buildFailureResult(params: Readonly<{
 }
 
 function reasonFromUnknown(error: unknown): string {
-    if (error instanceof Error && error.message.trim()) return error.message;
-    if (typeof error === 'string' && error.trim()) return error;
-    return t('errors.unknownError');
+    return failureReasonText(error) || t('errors.unknownError');
 }
 
 /**

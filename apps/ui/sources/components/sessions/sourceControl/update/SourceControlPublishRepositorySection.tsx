@@ -10,6 +10,7 @@ import type {
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { Modal } from '@/modal';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
 import {
@@ -194,7 +195,7 @@ export function SourceControlPublishRepositorySection(props: Readonly<{
                 if (!response.success) {
                     Modal.alert(
                         t('common.error'),
-                        response.error || t('files.sourceControlOperations.update.publishRepository.errors.publishFailed'),
+                        describeScmFailure(t('files.sourceControlOperations.update.publishRepository.errors.publishFailed'), response),
                     );
                     return;
                 }

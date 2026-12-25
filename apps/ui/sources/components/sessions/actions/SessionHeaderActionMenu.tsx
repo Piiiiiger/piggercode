@@ -15,6 +15,7 @@ import type { Session } from '@/sync/domains/state/storageTypes';
 import type { StorageState } from '@/sync/store/types';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { t } from '@/text';
+import { describeFailure, failureReasonText } from '@/utils/errors/describeFailure';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { Modal } from '@/modal';
 import { usePreferredServerIdForSession } from '@/sync/runtime/orchestration/serverScopedRpc/usePreferredServerIdForSession';
@@ -263,11 +264,11 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
             } catch (error) {
               Modal.alert(
                 t('common.error'),
-                error instanceof Error ? error.message : t(
+                describeFailure(t(
                   manualReadState === 'read'
                     ? 'sessionInfo.failedToMarkSessionRead'
                     : 'sessionInfo.failedToMarkSessionUnread',
-                ),
+                ), error),
               );
             }
           })(), { tag: 'SessionHeaderActionMenu.execute.sessionReadState' });
@@ -287,7 +288,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
             } catch (error) {
               Modal.alert(
                 t('common.error'),
-                error instanceof Error ? error.message : t('errors.unknownError'),
+                failureReasonText(error) || t('errors.operationFailed'),
               );
             }
           })(), { tag: 'SessionHeaderActionMenu.execute.sessionAttentionStanding' });
@@ -315,7 +316,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
             } catch (error) {
               Modal.alert(
                 t('common.error'),
-                error instanceof Error ? error.message : t('sessionInfo.failedToRenameSession'),
+                describeFailure(t('sessionInfo.failedToRenameSession'), error),
               );
             }
           })(), { tag: 'SessionHeaderActionMenu.execute.sessionRename' });
@@ -354,11 +355,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
             } catch (error) {
               Modal.alert(
                 t('common.error'),
-                error instanceof Error
-                  ? error.message
-                  : isArchive
-                    ? t('sessionInfo.failedToArchiveSession')
-                    : t('sessionInfo.failedToStopSession'),
+                describeFailure(t(isArchive ? 'sessionInfo.failedToArchiveSession' : 'sessionInfo.failedToStopSession'), error),
               );
             }
           })(), { tag: `SessionHeaderActionMenu.execute.${actionId}` });
@@ -374,7 +371,7 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
             } catch (error) {
               Modal.alert(
                 t('common.error'),
-                error instanceof Error ? error.message : t('sessionInfo.failedToUnarchiveSession'),
+                describeFailure(t('sessionInfo.failedToUnarchiveSession'), error),
               );
             }
           })(), { tag: 'SessionHeaderActionMenu.execute.sessionUnarchive' });

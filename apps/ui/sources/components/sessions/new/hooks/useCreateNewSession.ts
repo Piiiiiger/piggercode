@@ -44,7 +44,10 @@ import type { PreflightModelList } from '@/sync/domains/models/modelOptions';
 function getActiveNewSessionDraftScope() {
     return storage.getState().profileScope ?? null;
 }
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { showDaemonUnavailableAlert } from '@/utils/errors/daemonUnavailableAlert';
+import { failureReasonText } from '@/utils/errors/describeFailure';
+import { describeSessionStartFailure } from '@/utils/errors/describeSessionStartFailure';
 import { captureExceptionIfEnabled } from '@/utils/system/sentry';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import {
@@ -717,11 +720,7 @@ export function useCreateNewSession(params: Readonly<{
 
                 if (!checkoutResult.success) {
                     launchAttemptRef.current = null;
-                    if (checkoutResult.error === 'Not a Git repository') {
-                        Modal.alert(t('common.error'), t('newSession.worktree.notGitRepo'));
-                    } else {
-                        Modal.alert(t('common.error'), t('newSession.worktree.failed', { error: checkoutResult.error || 'Unknown error' }));
-                    }
+                    Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.worktrees.createFailed'), checkoutResult));
                     current.setIsCreating(false);
                     return;
                 }
@@ -1087,21 +1086,8 @@ export function useCreateNewSession(params: Readonly<{
                     });
                     return;
                 }
-                const extraDetail = (() => {
-                    switch (result.errorCode) {
-                        case SPAWN_SESSION_ERROR_CODES.RESUME_NOT_SUPPORTED:
-                            return t('newSession.launchErrors.resumeUnsupported');
-                        case SPAWN_SESSION_ERROR_CODES.CHILD_EXITED_BEFORE_WEBHOOK:
-                            return t('newSession.launchErrors.agentExited');
-                        case SPAWN_SESSION_ERROR_CODES.SESSION_WEBHOOK_TIMEOUT:
-                            return t('newSession.launchErrors.agentTimedOut');
-                        default:
-                            return null;
-                    }
-                })();
-                const detail = extraDetail ? `\n\n${t('common.labeled', { label: t('common.details'), value: extraDetail })}` : '';
                 const rollbackDetail = rollbackErrorMessage ? `\n\n${t('common.labeled', { label: t('common.details'), value: rollbackErrorMessage })}` : '';
-                Modal.alert(t('common.error'), `${result.errorMessage}${detail}${rollbackDetail}`);
+                Modal.alert(t('common.error'), `${describeSessionStartFailure(result)}${rollbackDetail}`);
                 current.setIsCreating(false);
             } else {
                 throw new Error('Session spawning failed - no session ID returned.');
@@ -1168,26 +1154,22 @@ export function useCreateNewSession(params: Readonly<{
                     hadRollbackPath: rollbackActualPath !== null,
                 },
             });
-            let errorMessage = error instanceof Error
-                ? error.message
-                : t('newSession.failedToStart');
-            if (error instanceof Error) {
-                if (error.message.includes('timeout')) {
-                    errorMessage = t('newSession.sessionTimeout');
-                } else if (error.message.includes('Socket not connected')) {
-                    errorMessage = t('newSession.notConnectedToServer');
-                }
-            }
+            const reason = (() => {
+                if (!(error instanceof Error)) return '';
+                if (error.message.includes('timeout')) return t('newSession.sessionTimeout');
+                if (error.message.includes('Socket not connected')) return t('newSession.notConnectedToServer');
+                return failureReasonText(error);
+            })();
             if (confirmedCreatedSessionId) {
                 operationReentryRegistration?.markSetupNeedsAttention(confirmedCreatedSessionId);
                 if (mountedRef.current) {
                     Modal.alert(
                         t('newSession.createdWithSetupIssueTitle'),
-                        `${t('newSession.createdWithSetupIssueBody')}\n\n${t('common.labeled', { label: t('common.details'), value: errorMessage })}`,
+                        reason ? `${t('newSession.createdWithSetupIssueBody')}\n\n${reason}` : t('newSession.createdWithSetupIssueBody'),
                     );
                 }
             } else if (mountedRef.current) {
-                Modal.alert(t('common.error'), errorMessage);
+                Modal.alert(t('common.error'), reason ? `${t('newSession.startFailed')}\n\n${reason}` : t('newSession.failedToStart'));
             }
             if (mountedRef.current) latestParamsRef.current.setIsCreating(false);
         } finally {

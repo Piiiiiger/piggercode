@@ -183,9 +183,11 @@ export function buildRemoteCliUpdateItem(params: Readonly<{
                 // `targetVersion: null` — no release was resolved, so nothing was activated.
                 failure: {
                     kind: 'message',
-                    message: last.targetVersion == null
-                        ? t('updates.row.couldNotStart', { message: last.message ?? t('updates.row.failedGeneric') })
-                        : last.message ?? t('updates.row.failedGeneric'),
+                    message: !last.message
+                        ? t('updates.row.failedGeneric')
+                        : last.targetVersion == null
+                            ? t('updates.row.couldNotStart', { message: last.message })
+                            : t('updates.row.failedWithReason', { message: last.message }),
                 },
                 action: params.remoteUpdateAdvertised !== false ? { kind: 'run', verb: 'retry' } : { kind: 'none' },
             };

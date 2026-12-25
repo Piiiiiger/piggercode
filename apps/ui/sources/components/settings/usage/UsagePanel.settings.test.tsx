@@ -5,6 +5,7 @@ import { flattenTestStyle, flushHookEffects, renderScreen, standardCleanup } fro
 import { getStorage } from '@/sync/domains/state/storageStore';
 import { setPreferredLanguageFromSettings } from '@/text/i18n';
 import { zhHans } from '@/text/translations/zh-Hans';
+import { HappyError } from '@/utils/errors/errors';
 
 type AuthState = {
     credentials: { token: string } | null;
@@ -126,6 +127,19 @@ describe('UsagePanel settings behavior', () => {
         const screen = await renderScreen(<UsagePanel />);
 
         expect(screen.getTextContent()).toContain(zhHans.usage.errors.notAuthenticated);
+    });
+
+    it('keeps the English words of a refusal that only says it failed to itself', async () => {
+        setPreferredLanguageFromSettings('zh-Hans');
+        authState.credentials = { token: 'token-1' };
+        usageApiState.getUsageForPeriod.mockRejectedValue(new HappyError('Failed to query usage', false, { status: 400, kind: 'config' }));
+
+        const { UsagePanel } = await import('./UsagePanel');
+        const screen = await renderScreen(<UsagePanel />);
+        await flushHookEffects();
+
+        expect(screen.getTextContent()).toContain(zhHans.usage.errors.failedToLoad);
+        expect(screen.getTextContent()).not.toContain('Failed to query usage');
     });
 
     it('shows a translated generic load error when the request fails unexpectedly', async () => {

@@ -183,6 +183,30 @@ describe('sessionWriteFile', () => {
         expect(sessionRpcWithServerScopeSpy).not.toHaveBeenCalled();
     });
 
+    it.each([
+        RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_INIT,
+        RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_CHUNK,
+        RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_FINALIZE,
+    ])('passes on why the machine refused a large file at %s', async (refusedMethod) => {
+        process.env.EXPO_PUBLIC_PIGGERCODE_SESSION_FILE_INLINE_MAX_BYTES = '8';
+        const { sessionWriteFile } = await import('./sessionFileSystem');
+        const answers: Record<string, unknown> = {
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_INIT]: {
+                success: true, uploadId: 'u1', chunkSizeBytes: 16, recipientPublicKeyBase64: Buffer.alloc(32, 9).toString('base64'),
+            },
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_CHUNK]: { success: true },
+            [RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_ABORT]: { success: true },
+            [refusedMethod]: { success: false, error: 'ENOSPC: no space left on device', failureReason: { code: 'disk_full' } },
+        };
+        machineRPCSpy.mockImplementation(async (_machineId: string, method: string) => answers[method]);
+
+        expect(await sessionWriteFile('s1', 'src/a.ts', 'hello world')).toMatchObject({
+            success: false,
+            error: 'ENOSPC: no space left on device',
+            failureReason: { code: 'disk_full' },
+        });
+    });
+
     it('returns a stable errorCode when the RPC method is unavailable', async () => {
         const { sessionWriteFile } = await import('./sessionFileSystem');
 

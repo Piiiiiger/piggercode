@@ -112,7 +112,7 @@ export const SessionRuntimeSettingsView = React.memo(function SessionRuntimeSett
                 {selectedTerminalHost === 'tmux' ? (
                     <>
                         <View style={[styles.inputContainer, { paddingTop: 0 }]}>
-                            <Text style={styles.fieldLabel}>{t('profiles.tmuxSession')} ({t('common.optional')})</Text>
+                            <Text style={styles.fieldLabel}>{t('profiles.tmuxSession')}</Text>
                             <TextInput
                                 testID="settings-session-tmux-sessionName-input"
                                 style={styles.textInput}
@@ -133,7 +133,7 @@ export const SessionRuntimeSettingsView = React.memo(function SessionRuntimeSett
                         />
                         {tmuxIsolated ? (
                             <View style={[styles.inputContainer, { paddingTop: 0, paddingBottom: 16 }]}>
-                                <Text style={styles.fieldLabel}>{t('profiles.tmuxTempDir')} ({t('common.optional')})</Text>
+                                <Text style={styles.fieldLabel}>{t('profiles.tmuxTempDir')}</Text>
                                 <TextInput
                                     testID="settings-session-tmux-tmpDir-input"
                                     style={styles.textInput}

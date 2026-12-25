@@ -591,7 +591,10 @@ describe('ConnectedServiceDetailView pools segment', () => {
         await flushAsyncHandlers();
 
         expect(authGroupApiSpies.createConnectedServiceAuthGroupV3).not.toHaveBeenCalled();
-        expect(modalSpies.alert).toHaveBeenCalledWith('common.error', 'Not authenticated');
+        expect(modalSpies.alert).toHaveBeenCalledWith(
+            'common.error',
+            'connectedServices.detail.errors.requestFailed\n\nerrors.signInRequired',
+        );
     });
 
     it('fails closed: the Pools segment is hidden when account groups are disabled', async () => {

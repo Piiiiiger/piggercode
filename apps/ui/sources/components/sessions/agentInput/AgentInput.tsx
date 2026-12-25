@@ -37,6 +37,7 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { useSetting } from '@/sync/domains/state/storage';
 import { useUserMessageHistory } from '@/hooks/session/useUserMessageHistory';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 import { Metadata } from '@/sync/domains/state/storageTypes';
 import { DEFAULT_AGENT_ID, getAgentBehavior, getAgentCore, type AgentId } from '@/agents/catalog/catalog';
@@ -1216,7 +1217,7 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
             return getProfileDisplayName(currentProfile);
         }
         const shortId = props.profileId.length > 8 ? `${props.profileId.slice(0, 8)}…` : props.profileId;
-        return `${t('status.unknown')} (${shortId})`;
+        return t('profiles.unknownProfile', { id: shortId });
         }, [props.profileId, currentProfile]);
 
             const profileIcon = React.useMemo(() => {
@@ -1691,7 +1692,7 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                     applyDefaultSelection();
                 }
             }).catch((e: unknown) => {
-                Modal.alert(t('common.error'), e instanceof Error ? e.message : t('errors.failedToSendMessage'));
+                Modal.alert(t('common.error'), describeFailure(t('errors.failedToSendMessage'), e));
             }).finally(() => {
                 hapticsLight();
             });

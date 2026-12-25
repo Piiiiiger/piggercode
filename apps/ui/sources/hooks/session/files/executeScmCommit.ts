@@ -114,11 +114,7 @@ export async function executeScmCommit(input: {
                     });
                     if (shownDaemonUnavailable) return;
 
-                    const errorMessage = buildScmCommitFailureMessage({
-                        errorCode: response.errorCode,
-                        error: response.error,
-                        commitSha: response.commitSha,
-                    });
+                    const errorMessage = buildScmCommitFailureMessage(response);
                     reportSessionScmOperation({
                         state: storage.getState(),
                         sessionId: input.sessionId,
@@ -157,10 +153,10 @@ export async function executeScmCommit(input: {
                     showRefreshFailure(error);
                     return;
                 }
-                const fallbackMessage = getScmUserFacingError({
-                    error: error instanceof Error ? error.message : String(error ?? ''),
-                    fallback: t('sourceControl.commit.failed'),
-                });
+                const fallbackMessage = getScmUserFacingError(
+                    { error: error instanceof Error ? error.message : String(error ?? '') },
+                    t('sourceControl.commit.failed'),
+                );
                 reportSessionScmOperation({
                     state: storage.getState(),
                     sessionId: input.sessionId,

@@ -1,6 +1,7 @@
 import { t } from '@/text';
 import { Modal } from '@/modal';
 import { storage } from '@/sync/domains/state/storage';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { HappyError } from '@/utils/errors/errors';
 import {
     sessionArchiveWithServerScope,
@@ -102,7 +103,7 @@ function resolveMoveToFolder(context: SessionActionExecutionContext | undefined)
 
 function throwIfFailed(result: SessionActionOperationResult | void, fallbackMessage: string): void {
     if (!result || result.success) return;
-    throw new HappyError(result.message || fallbackMessage, false);
+    throw new HappyError(describeFailure(fallbackMessage, result), false);
 }
 
 function throwUnsupportedSingleTargetAction(): never {
@@ -196,7 +197,7 @@ async function executeArchiveAction(target: SessionActionTarget, context?: Sessi
             if (!await confirmSessionStop()) return false;
             return await runStopArchiveFlow({ target, context, archiveAfterStop: 'always' });
         }
-        throw new HappyError(result.message || t('sessionInfo.failedToArchiveSession'), false);
+        throw new HappyError(describeFailure(t('sessionInfo.failedToArchiveSession'), result), false);
     }
 }
 

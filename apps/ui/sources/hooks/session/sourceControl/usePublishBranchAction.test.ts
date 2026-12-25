@@ -151,6 +151,25 @@ describe('usePublishBranchAction', () => {
         await hook.unmount();
     });
 
+    it('says why the branch is not published', async () => {
+        sessionScmRemotePublish.mockResolvedValue({
+            success: false,
+            errorCode: 'COMMAND_FAILED',
+            error: 'Read only here.',
+            failureReason: { code: 'scm_shared_read_only' },
+        });
+        const { usePublishBranchAction } = await import('./usePublishBranchAction');
+
+        const hook = await renderHook(() => usePublishBranchAction({ sessionId: 's1', snapshot: makeSnapshot(), writeEnabled: true }));
+
+        await act(async () => {
+            expect(await hook.getCurrent().publishBranch()).toBe(false);
+        });
+        expect(modalAlert).toHaveBeenCalledWith('common.error', 'files.branchMenu.publish.failed\n\nfailureReasons.scm_shared_read_only');
+
+        await hook.unmount();
+    });
+
     it('publishes to origin when several remotes are configured', async () => {
         const { usePublishBranchAction } = await import('./usePublishBranchAction');
 

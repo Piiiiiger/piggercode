@@ -25,6 +25,7 @@ import {
 import { canUseSessionRpc } from '@/sync/ops/sessionMachineTarget';
 import { useSessionServerId } from '@/sync/store/hooks';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 import { toggleSessionAuditEnabled } from './toggleSessionAuditEnabled';
 import { useSessionAuditSummary } from './useSessionAuditSummary';
@@ -224,11 +225,11 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
           setLoadError(null);
           return;
         }
-        setLoadError(res.error || t('common.unavailable'));
+        setLoadError(describeFailure(t('auditDiscussion.errors.loadFailed'), res));
       })
       .catch((err) => {
         if (cancelled || readSeq !== latestReadSeqRef.current) return;
-        setLoadError(err instanceof Error ? err.message : String(err));
+        setLoadError(describeFailure(t('auditDiscussion.errors.loadFailed'), err));
       })
       .finally(() => {
         if (!cancelled && readSeq === latestReadSeqRef.current) {

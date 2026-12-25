@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetectedMcpServerV1, McpServersSettingsV1 } from '@piggercode/protocol';
 import { createMachineFixture, flushHookEffects } from '@/dev/testkit';
 import { renderSettingsView } from '@/dev/testkit/harness/settingsViewHarness';
+import { upsertAndActivateServer } from '@/sync/domains/server/serverRuntime';
 
 import { listDetectedMcpProviderIds, listMcpPreviewAgentIds } from './mcpServerScreenHelpers';
 import {
@@ -154,6 +155,7 @@ describe('McpServersSettingsScreen', () => {
     beforeEach(async () => {
         resetMcpServersCommonModuleMockState();
         installMcpServersScreenMocks();
+        upsertAndActivateServer({ serverUrl: 'https://relay.example.test', name: 'Relay' });
         machineMcpServersDetectSpy.mockReset();
         machineMcpServersPreviewSpy.mockReset();
         routerPushSpy.mockReset();
@@ -306,5 +308,16 @@ describe('McpServersSettingsScreen', () => {
             providers: listDetectedMcpProviderIds(),
             directory: '/repo/project',
         });
+    });
+
+    it('says that the servers of a computer were not detected, and why', async () => {
+        machineMcpServersDetectSpy.mockResolvedValue({ ok: false, errorCode: 'internal_error', error: 'config is locked' } as never);
+        const { McpServersSettingsScreen } = await import('./McpServersSettingsScreen');
+        const screen = await renderSettingsView(React.createElement(McpServersSettingsScreen));
+
+        await selectHeaderTab(screen, 'detected');
+
+        const { Modal } = await import('@/modal');
+        expect(Modal.alert).toHaveBeenLastCalledWith('common.error', 'settings.mcpServersDetectFailed\n\nconfig is locked');
     });
 });

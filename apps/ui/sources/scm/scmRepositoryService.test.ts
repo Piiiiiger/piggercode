@@ -321,6 +321,7 @@ describe('ScmRepositoryService.fetchSnapshotForSession', () => {
             success: false,
             error: 'command failed',
             errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+            failureReason: { code: 'shared_computer_commands_off' },
         } as any);
 
         const service = new ScmRepositoryService();
@@ -333,11 +334,10 @@ describe('ScmRepositoryService.fetchSnapshotForSession', () => {
 
         expect(thrown).toBeInstanceOf(Error);
         expect((thrown as Error).message).toBe('command failed');
-        expect(
-            typeof thrown === 'object' && thrown !== null && 'scmErrorCode' in thrown
-                ? (thrown as { scmErrorCode?: unknown }).scmErrorCode
-                : undefined
-        ).toBe(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED);
+        expect(thrown).toMatchObject({
+            scmErrorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+            failureReason: { code: 'shared_computer_commands_off' },
+        });
     });
 
     it('throws a descriptive error when rpc snapshot payload is null', async () => {

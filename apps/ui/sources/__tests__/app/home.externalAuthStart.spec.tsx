@@ -141,10 +141,6 @@ vi.mock('@/utils/system/fireAndForget', () => ({
     },
 }));
 
-vi.mock('@/utils/errors/formatOperationFailedDebugMessage', () => ({
-    formatOperationFailedDebugMessage: (fallback: string) => fallback,
-}));
-
 vi.mock('@/platform/cryptoRandom', () => ({
     getRandomBytesAsync: async (size: number) => new Uint8Array(size).fill(1),
 }));

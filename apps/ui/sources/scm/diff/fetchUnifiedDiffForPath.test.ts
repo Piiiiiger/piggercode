@@ -7,7 +7,6 @@ const patch = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-b
 function input(): UnifiedDiffInput {
     return {
         path: 'a.ts', diffArea: 'pending', file: { status: 'modified' },
-        normalizeError: String, fallbackError: 'failed',
         cacheKey: { sessionId: 's', snapshotSignature: 'fresh', diffArea: 'pending', path: 'a.ts' },
         diffCache: new ScmDiffCache({ maxEntries: 10, maxTotalBytes: 10_000, now: () => 1 }),
         loadDiff: async () => ({ success: true, diff: patch }),

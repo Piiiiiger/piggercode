@@ -6,6 +6,7 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
 import { Modal } from '@/modal';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import { sessionScmRepositoryInit } from '@/sync/ops/sessions';
 import { SourceControlUpdateButton } from '@/components/sessions/sourceControl/update/SourceControlUpdateControls';
@@ -45,7 +46,7 @@ export function NotSourceControlRepositoryState(props: Readonly<{
                 if (!response.success) {
                     Modal.alert(
                         t('common.error'),
-                        response.error || t('files.repositoryInit.errors.failed'),
+                        describeScmFailure(t('files.repositoryInit.errors.failed'), response),
                     );
                     return;
                 }

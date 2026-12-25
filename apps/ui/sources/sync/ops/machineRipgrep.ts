@@ -1,5 +1,6 @@
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
 import { z } from 'zod';
+import { UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 interface MachineRipgrepRequest {
     args: string[];
@@ -25,7 +26,7 @@ const MachineRipgrepResponseSchema = z.object({
 function normalizeMachineRipgrepResponse(raw: unknown): MachineRipgrepResponse {
     const parsed = MachineRipgrepResponseSchema.safeParse(raw);
     if (!parsed.success) {
-        return { success: false, error: 'Unsupported response from machine RPC' };
+        return { success: false, error: UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR };
     }
     return parsed.data;
 }

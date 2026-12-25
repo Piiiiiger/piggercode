@@ -1,4 +1,6 @@
 import type { NewSessionCheckoutCreationDraft } from '@/sync/domains/state/newSessionCheckoutDraft';
+import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 export interface RollbackNewSessionArtifactsParams {
     machineId: string;
@@ -28,7 +30,7 @@ export async function rollbackNewSessionArtifacts(
             requestOptions,
         );
         if (!result.success) {
-            errors.push(result.stderr || 'Failed to remove created worktree');
+            errors.push(describeFailure(t('files.branchMenu.worktrees.removeFailed'), result.stderr));
         }
     }
 

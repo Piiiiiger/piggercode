@@ -4,11 +4,10 @@ import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { useSettingMutable } from '@/sync/domains/state/storage';
 import { useUnistyles } from 'react-native-unistyles';
-import { t, getLanguageNativeName, SUPPORTED_LANGUAGES, SUPPORTED_LANGUAGE_CODES, type SupportedLanguage } from '@/text';
+import { t, getLanguageNativeName, resolveDeviceLanguage, SUPPORTED_LANGUAGE_CODES, type SupportedLanguage } from '@/text';
 import { Modal } from '@/modal';
 import { sync } from '@/sync/sync';
 import { useUpdates } from '@/hooks/inbox/useUpdates';
-import * as Localization from 'expo-localization';
 import { Icon } from '@/components/ui/icons/Icon';
 
 type LanguageOption = 'auto' | SupportedLanguage;
@@ -24,13 +23,6 @@ export default function LanguageSettingsScreen() {
     const [preferredLanguage, setPreferredLanguage] = useSettingMutable('preferredLanguage');
     const { reloadApp } = useUpdates();
 
-    // Get device locale for automatic detection
-    const deviceLocale = Localization.getLocales()?.[0]?.languageTag ?? 'en-US';
-    const deviceLanguage = deviceLocale.split('-')[0].toLowerCase();
-    const detectedLanguageName = deviceLanguage in SUPPORTED_LANGUAGES ? 
-                                 getLanguageNativeName(deviceLanguage as keyof typeof SUPPORTED_LANGUAGES) : 
-                                 getLanguageNativeName('en');
-
     // Current selection
     const currentSelection: LanguageOption = preferredLanguage === null ? 'auto' : 
                                            SUPPORTED_LANGUAGE_CODES.includes(preferredLanguage as SupportedLanguage) ? 
@@ -41,7 +33,7 @@ export default function LanguageSettingsScreen() {
         {
             key: 'auto',
             title: t('settingsLanguage.automatic'),
-            subtitle: `${t('settingsLanguage.automaticSubtitle')} (${detectedLanguageName})`
+            subtitle: t('settingsLanguage.automaticSubtitle', { language: getLanguageNativeName(resolveDeviceLanguage()) }),
         },
         ...SUPPORTED_LANGUAGE_CODES.map(code => ({
             key: code,
@@ -57,7 +49,8 @@ export default function LanguageSettingsScreen() {
         // Show confirmation modal
         const confirmed = await Modal.confirm(
             t('settingsLanguage.needsRestart'),
-            t('settingsLanguage.needsRestartMessage')
+            t('settingsLanguage.needsRestartMessage'),
+            { confirmText: t('settingsLanguage.restartNow') },
         );
 
         if (confirmed) {

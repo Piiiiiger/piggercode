@@ -6,6 +6,7 @@ import { createRpcCallError, createSocketIoAckTimeoutError } from '@piggercode/p
 
 import { resolveTerminalAutoRetryDelayMs, TERMINAL_AUTO_RETRY_MAX_ATTEMPTS } from '@/components/sessions/terminal/terminalRpcRecovery';
 import { flushHookEffects, renderHook } from '@/dev/testkit';
+import { t } from '@/text';
 
 import { useMachineTerminalSession } from './useMachineTerminalSession';
 
@@ -1141,6 +1142,7 @@ describe('useMachineTerminalSession', () => {
             ok: false,
             errorCode: 'terminal_cwd_denied',
             error: '~/code is a folder the computer laptop shares here, and that computer is not answering now.',
+            failureReason: { code: 'shared_folder_unavailable', params: { path: '~/code', computer: 'laptop' } },
         });
 
         const specific = await renderHook(() => useMachineTerminalSession({
@@ -1155,7 +1157,7 @@ describe('useMachineTerminalSession', () => {
             await flushHookEffects();
             expect(specific.getCurrent().status).toBe('error');
             expect(specific.getCurrent().error).toBe(
-                '~/code is a folder the computer laptop shares here, and that computer is not answering now.',
+                t('failureReasons.shared_folder_unavailable', { path: '~/code', computer: 'laptop' }),
             );
         } finally {
             await specific.unmount();

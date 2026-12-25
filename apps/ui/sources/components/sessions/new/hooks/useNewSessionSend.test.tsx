@@ -2,6 +2,7 @@ import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderHook, standardCleanup } from '@/dev/testkit';
+import { t } from '@/text';
 
 import type { NewSessionSendTarget } from './useNewSessionSend';
 
@@ -267,7 +268,7 @@ describe('useNewSessionSend images', () => {
     });
 
     it('starts no session when an image cannot be put on the computer, keeps the image and says why', async () => {
-        uploadToMachineSpy.mockResolvedValue({ success: false, error: 'File exceeds maximum allowed size' });
+        uploadToMachineSpy.mockResolvedValue({ success: false, error: 'No space left on device', failureReason: { code: 'disk_full' } });
         const { hook, handleCreateSession } = await renderNewSessionSend('');
 
         await act(async () => {
@@ -276,11 +277,11 @@ describe('useNewSessionSend images', () => {
         await act(async () => {
             hook.getCurrent().onSend();
         });
-        await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledWith(expect.any(String), 'File exceeds maximum allowed size'));
+        await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledWith(expect.any(String), t('failureReasons.disk_full')));
 
         expect(handleCreateSession).not.toHaveBeenCalled();
         expect(hook.getCurrent().attachments).toEqual([
-            expect.objectContaining({ status: 'error', error: 'File exceeds maximum allowed size' }),
+            expect.objectContaining({ status: 'error', error: t('failureReasons.disk_full') }),
         ]);
     });
 

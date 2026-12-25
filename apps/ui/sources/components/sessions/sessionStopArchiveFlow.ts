@@ -1,3 +1,4 @@
+import { describeFailure, failureReasonText } from '@/utils/errors/describeFailure';
 import { HappyError } from '@/utils/errors/errors';
 import { storage } from '@/sync/domains/state/storage';
 import { AsyncTimeoutError, delay } from '@/utils/timing/time';
@@ -37,6 +38,7 @@ export function isSessionActiveArchiveResult(result: SessionMutationResult): boo
     return result.success === false && result.code === 'session_active';
 }
 
+/** Why a session could not be stopped, for a text that itself says that it was not. */
 export function resolveSessionStopFailureMessage(
     result: SessionMutationResult,
     fallbackMessage: string,
@@ -44,7 +46,15 @@ export function resolveSessionStopFailureMessage(
     if (result.recovery === 'retry_when_runtime_available') {
         return t('sessionInfo.stopSessionControlUnavailable');
     }
-    return result.message || fallbackMessage;
+    return failureReasonText(result) || fallbackMessage;
+}
+
+function createStopFailure(result: SessionMutationResult, stopErrorMessage: string): HappyError {
+    const reason = resolveSessionStopFailureMessage(result, stopErrorMessage);
+    return new HappyError(
+        result.recovery === 'retry_when_runtime_available' ? reason : describeFailure(stopErrorMessage, reason),
+        false,
+    );
 }
 
 async function archiveAfterStopWithRetry(params: Readonly<{
@@ -64,10 +74,9 @@ async function archiveAfterStopWithRetry(params: Readonly<{
             }
 
             if (!archiveResult.success) {
-                const message = isSessionActiveArchiveResult(archiveResult)
+                throw new HappyError(isSessionActiveArchiveResult(archiveResult)
                     ? params.archiveErrorMessage
-                    : archiveResult.message || params.archiveErrorMessage;
-                throw new HappyError(message, false);
+                    : describeFailure(params.archiveErrorMessage, archiveResult), false);
             }
         });
     } catch (error) {
@@ -109,7 +118,7 @@ function isStopTargetMissing(result: SessionMutationResult): boolean {
 async function stopSessionOnly(params: StopSessionAndMaybeArchiveParams): Promise<void> {
     const stopResult = await params.stopSession();
     if (stopResult.success || isStopAcceptedAndPending(stopResult)) return;
-    throw new HappyError(resolveSessionStopFailureMessage(stopResult, params.stopErrorMessage), false);
+    throw createStopFailure(stopResult, params.stopErrorMessage);
 }
 
 /** Whether the session runs, as this device's list of the current server has it; null when it is not there. */
@@ -141,7 +150,7 @@ export async function stopSessionAndWaitUntilEnded(params: Readonly<{
     try {
         stopResult = await params.stopSession();
     } catch (error) {
-        return error instanceof Error && error.message ? error.message : params.stopErrorMessage;
+        return failureReasonText(error) || params.stopErrorMessage;
     }
     if (stopResult.success || isStopTargetMissing(stopResult)) return null;
     if (!isStopAcceptedAndPending(stopResult)) {
@@ -168,7 +177,7 @@ export async function stopSessionAndMaybeArchive(params: StopSessionAndMaybeArch
             || isStopAcceptedAndPending(stopResult)
             || isStopTargetMissing(stopResult);
         if (!canArchive) {
-            throw new HappyError(resolveSessionStopFailureMessage(stopResult, params.stopErrorMessage), false);
+            throw createStopFailure(stopResult, params.stopErrorMessage);
         }
         await archiveAfterStopWithRetry({
             archiveSession: params.archiveSession,

@@ -83,6 +83,21 @@ describe('ActionOperationLedger', () => {
         expect(screen.findByTestId('action-operation-stop')).toBeNull();
     });
 
+    it('says in the app\'s language why an operation failed, where that is known', async () => {
+        const failed = (error: string): ActionOperationSnapshotV1 => ({
+            ...runningOperation(),
+            state: 'failed',
+            settledAt: 1_700_000_060_000,
+            error: { errorCode: 'failed', error },
+        });
+        const known = await renderScreen(<ActionOperationDetail operation={failed('RPC method not available')} observation="available" onClose={() => {}} />);
+        expect(known.getTextContent()).toContain('errors.daemonUnavailableBody');
+        expect(known.getTextContent()).not.toContain('RPC method not available');
+
+        const own = await renderScreen(<ActionOperationDetail operation={failed('Something of its own')} observation="available" onClose={() => {}} />);
+        expect(own.getTextContent()).toContain('Something of its own');
+    });
+
     it('distributes a parent ItemGroup row across every rendered operation row', async () => {
         const { ActionOperationRows } = await import('./ActionOperationLedger');
         const secondOperation = { ...runningOperation(), operationId: 'operation-2' };

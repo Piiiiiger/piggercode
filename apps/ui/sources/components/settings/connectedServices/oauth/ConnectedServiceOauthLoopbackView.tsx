@@ -18,6 +18,7 @@ import { ItemList } from '@/components/ui/lists/ItemList';
 import { Text, TextInput } from '@/components/ui/text/Text';
 import { getConnectedServiceOauthAdapter } from '@/sync/domains/connectedServices/oauth/connectedServiceOauthAdapters';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { generateOauthState, generatePkceCodes } from '@/utils/auth/oauthCore';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
@@ -254,7 +255,7 @@ export const ConnectedServiceOauthLoopbackView = React.memo(function ConnectedSe
         }
         if (phase.reason === 'timeout') return t('connectedServices.oauthLoopback.timedOut');
         if (phase.reason === 'declined') return t('connectedServices.oauthLoopback.declined');
-        return phase.message ?? t('connectedServices.oauthPaste.alerts.failedToConnect');
+        return describeFailure(t('connectedServices.oauthPaste.alerts.failedToConnect'), phase.message);
     }
   })();
 

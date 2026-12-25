@@ -3,7 +3,7 @@ import type { SystemTaskResult } from '@piggercode/protocol';
 
 import { getDefaultSystemTaskRunner, useSystemTaskSnapshot } from '@/components/systemTasks';
 import type { SystemTaskRunState, SystemTaskRunner } from '@/components/systemTasks/types';
-import { isSystemTaskBridgeUnavailableError, readSystemTaskStartErrorMessage } from '@/components/systemTasks/systemTaskStartError';
+import { describeSystemTaskFailure, describeSystemTaskStartFailure, isSystemTaskBridgeUnavailableError } from '@/components/systemTasks/systemTaskStartError';
 import { useThisComputerSetupTask } from '@/components/systemTasks/useThisComputerSetupTask';
 import { getActiveServerAccountScope } from '@/sync/domains/scope/activeServerAccountScope';
 import { getActiveServerSnapshot } from '@/sync/domains/server/serverProfiles';
@@ -13,6 +13,7 @@ import { resolveThisComputerServiceForActiveRelay } from '@/setup/desktopSetupCo
 import { listThisComputerRelayRows } from '@/setup/thisComputerRelayRows';
 import { useDesktopLocalInspection } from '@/setup/useDesktopLocalInspection';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 import { buildLocalDaemonServiceSystemTaskSpec } from './buildLocalDaemonServiceSystemTaskSpec';
 import { decorateLocalControlSnapshot } from '@/components/settings/server/localControl/decorateLocalControlSnapshot';
@@ -21,8 +22,7 @@ function readErrorMessage(result: SystemTaskResult | null): string | null {
     if (!result || result.ok) {
         return null;
     }
-    const message = typeof result.error?.message === 'string' ? result.error.message.trim() : '';
-    return message || null;
+    return describeSystemTaskFailure(result.error);
 }
 
 /** The named reasons of `daemon.service.start.v1`'s per-service outcomes that failed, or `null`. */
@@ -78,7 +78,9 @@ export function useLocalDaemonControl(options: Readonly<{
         inspection,
         activeRelayUrl ? { relayUrl: activeRelayUrl, localRelayUrl: activeLocalRelayUrl, accountId: expectedAccountId } : null,
     ), [activeLocalRelayUrl, activeRelayUrl, expectedAccountId, inspection]);
-    const inspectionErrorMessage = inspection.status === 'failed' ? (inspection.error.message || inspection.error.code) : null;
+    const inspectionErrorMessage = inspection.status === 'failed'
+        ? describeFailure(t('settingsDesktop.trayReadFailed'), inspection.error)
+        : null;
     const setupTask = useThisComputerSetupTask({
         runner,
         ...(expectedAccountId
@@ -107,12 +109,8 @@ export function useLocalDaemonControl(options: Readonly<{
             handledStartResultTaskIdRef.current = null;
             return taskId;
         } catch (error) {
-            const message = readSystemTaskStartErrorMessage(error);
-            const unavailable = isSystemTaskBridgeUnavailableError(error);
-            setBridgeUnavailable(unavailable);
-            setLastErrorMessage(unavailable
-                ? t('settings.systemTaskBridgeUnavailable')
-                : (message ?? t('settings.systemTaskStartFailed')));
+            setBridgeUnavailable(isSystemTaskBridgeUnavailableError(error));
+            setLastErrorMessage(describeSystemTaskStartFailure(error));
             return null;
         }
     }, [isUnavailable, runner]);
@@ -134,12 +132,8 @@ export function useLocalDaemonControl(options: Readonly<{
             setLastErrorMessage(null);
             return taskId;
         } catch (error) {
-            const message = readSystemTaskStartErrorMessage(error);
-            const unavailable = isSystemTaskBridgeUnavailableError(error);
-            setBridgeUnavailable(unavailable);
-            setLastErrorMessage(unavailable
-                ? t('settings.systemTaskBridgeUnavailable')
-                : (message ?? t('settings.systemTaskStartFailed')));
+            setBridgeUnavailable(isSystemTaskBridgeUnavailableError(error));
+            setLastErrorMessage(describeSystemTaskStartFailure(error));
             return null;
         }
     }, [activeServerSnapshot.serverUrl, isUnavailable, startSetupTask]);

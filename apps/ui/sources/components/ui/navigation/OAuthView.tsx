@@ -11,6 +11,7 @@ import Animated, {
 import { runOnJS } from 'react-native-worklets';
 import WebView from 'react-native-webview';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { Modal } from '@/modal';
 import { Text } from '@/components/ui/text/Text';
 
@@ -283,8 +284,7 @@ export const OAuthViewRender = React.memo((props: {
                     // eslint-disable-next-line no-console
                     console.error('Token exchange failed');
                 }
-                const errorMessage =
-                    err instanceof Error && err.message ? err.message : t('errors.tokenExchangeFailed');
+                const errorMessage = describeFailure(t('errors.tokenExchangeFailed'), err);
                 setError(errorMessage);
                 props.config.onError?.(errorMessage);
 

@@ -3,6 +3,7 @@ import type { DirectSessionActivityV1, DirectSessionsProviderId, DirectSessionsS
 
 import { machineDirectSessionsCandidatesList } from '@/sync/ops/machineDirectSessions';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 export type DirectBrowseCandidate = Readonly<{
     remoteSessionId: string;
@@ -117,7 +118,7 @@ export function useDirectBrowseCandidates(params: Readonly<{
                 if (mode === 'merge') {
                     return false;
                 }
-                setError(result.error);
+                setError(describeFailure(t('directSessions.browseFailedToLoad'), result));
                 if (!append) {
                     setCandidates([]);
                     setNextCursor(null);
@@ -177,8 +178,7 @@ export function useDirectBrowseCandidates(params: Readonly<{
             if (loadGenerationRef.current !== currentGeneration) {
                 return;
             }
-            const message = loadError instanceof Error ? loadError.message : t('directSessions.browseFailedToLoad');
-            setError(message);
+            setError(describeFailure(t('directSessions.browseFailedToLoad'), loadError));
             if (!append) {
                 setCandidates([]);
                 setNextCursor(null);

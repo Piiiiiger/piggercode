@@ -21,7 +21,7 @@ import { t } from '@/text';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import { canRevertFromSnapshot } from '@/scm/operations/safety';
 import { evaluateScmOperationPreflight } from '@/scm/core/operationPolicy';
-import { getScmUserFacingError } from '@/scm/operations/userFacingErrors';
+import { describeScmFailure, getScmUserFacingError } from '@/scm/operations/userFacingErrors';
 import { buildRevertConfirmBody } from '@/scm/operations/revertFeedback';
 import { withSessionProjectScmOperationLock } from '@/scm/operations/withOperationLock';
 import { reportSessionScmOperation, trackBlockedScmOperation } from '@/scm/operations/reporting';
@@ -40,6 +40,7 @@ import { useScmReviewViewabilityConfig } from '@/scm/review/useScmReviewViewabil
 import { useViewableItemIndices } from '@/components/ui/scroll/useViewableItemIndices';
 import { useScmDiffExpandedKeys } from '@/components/sessions/files/content/review/useScmDiffExpandedKeys';
 import { useWorkspaceScopeForSession } from '@/sync/domains/session/resolveWorkspaceScopeForSession';
+import { describeFailure } from '@/utils/errors/describeFailure';
 
 export type SessionCommitDetailsViewProps = Readonly<{
     sessionId: string;
@@ -168,7 +169,7 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
             });
 
             if (!response.success) {
-                setError(response.error || t('files.commitDetails.failedToLoadDiff'));
+                setError(describeScmFailure(t('files.commitDetails.failedToLoadDiff'), response));
                 setDiff('');
                 return;
             }
@@ -178,8 +179,7 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
             loadedKeyRef.current = requestKey;
             setDiff(nextDiff);
         } catch (err) {
-            const message = err instanceof Error ? err.message : t('files.commitDetails.failedToLoadDiff');
-            setError(message);
+            setError(describeFailure(t('files.commitDetails.failedToLoadDiff'), err));
             setDiff('');
         } finally {
             setIsLoading(false);
@@ -234,11 +234,7 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
                     });
 
                     if (!response.success) {
-                        const errorMessage = getScmUserFacingError({
-                            errorCode: response.errorCode,
-                            error: response.error,
-                            fallback: response.error || t('files.commitDetails.revert.failed'),
-                        });
+                        const errorMessage = getScmUserFacingError(response, t('files.commitDetails.revert.failed'));
                         reportSessionScmOperation({
                             state: storage.getState(),
                             sessionId,
@@ -265,7 +261,7 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
                     await scmStatusSync.invalidateFromMutationAndAwait(sessionId);
                     Modal.alert(t('common.success'), t('files.commitDetails.revert.success'));
                 } catch (err) {
-                    const errorMessage = err instanceof Error ? err.message : t('files.commitDetails.revert.failed');
+                    const errorMessage = describeFailure(t('files.commitDetails.revert.failed'), err);
                     reportSessionScmOperation({
                         state: storage.getState(),
                         sessionId,

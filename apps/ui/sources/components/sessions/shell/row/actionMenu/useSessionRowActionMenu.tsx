@@ -3,7 +3,7 @@ import * as React from 'react';
 import { Modal } from '@/modal';
 import { t } from '@/text';
 import { useHappyAction } from '@/hooks/ui/useHappyAction';
-import { HappyError } from '@/utils/errors/errors';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import type { DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { confirmSessionDelete, confirmSessionStop, executeSessionAction } from '@/components/sessions/actions/sessionActionExecution';
 import {
@@ -47,11 +47,7 @@ import {
 import { showSessionReminderDateTimeModal, showSessionReminderPresetManagerModal } from './sessionReminderModals';
 
 function showActionError(error: unknown) {
-    if (error instanceof HappyError) {
-        Modal.alert(t('common.error'), error.message);
-        return;
-    }
-    Modal.alert(t('common.error'), t('errors.unknownError'));
+    Modal.alert(t('common.error'), failureReasonText(error) || t('errors.operationFailed'));
 }
 
 async function executeLocalSessionAction(params: Readonly<{
@@ -300,7 +296,7 @@ export function useSessionRowActionMenu(params: Readonly<{
             if (selection?.kind === 'current') return;
             if (selection?.kind === 'remove') {
                 const result = await sessionClearAttentionReminderWithServerScope(target.sessionId, { serverId: target.serverId });
-                if (!result.success) Modal.alert(t('common.error'), result.message ?? t('errors.unknownError'));
+                if (!result.success) showActionError(result);
                 return;
             }
             let remindAt = selection?.kind === 'timestamp' ? selection.remindAt : null;
@@ -319,7 +315,7 @@ export function useSessionRowActionMenu(params: Readonly<{
             if (remindAt !== null) {
                 const result = await sessionSetAttentionReminderWithServerScope(target.sessionId, remindAt, { serverId: target.serverId });
                 if (!result.success) {
-                    Modal.alert(t('common.error'), result.message ?? t('errors.unknownError'));
+                    showActionError(result);
                 } else if (pendingPreset) {
                     setReminderPresets(upsertSessionReminderPreset(reminderPresets, pendingPreset));
                 }

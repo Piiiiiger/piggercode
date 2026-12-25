@@ -21,6 +21,7 @@ import {
     MACHINE_RPC_TIMEOUT_ERROR_CODE,
     isMachineRpcTimeoutError,
 } from './machineRpcTimeoutError';
+import { SOCKET_NOT_CONNECTED_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 const SCOPED_MACHINE_RPC_SESSION_WRITE_METHODS = new Set<string>([
     RPC_METHODS.SPAWN_HAPPY_SESSION,
@@ -91,7 +92,7 @@ function shouldFallbackToScopedMachineRpc(error: unknown): boolean {
     if (isMachineRpcTimeoutError(error)) return true;
     if (!(error instanceof Error)) return false;
     return error.message.includes('Machine encryption not found')
-        || error.message.includes('Socket not connected');
+        || error.message.includes(SOCKET_NOT_CONNECTED_ERROR);
 }
 
 export async function machineRpcWithServerScope<R, A>(params: ServerScopedMachineRpcParams<A>): Promise<R> {
@@ -194,7 +195,7 @@ export async function machineRpcWithServerScope<R, A>(params: ServerScopedMachin
                 async () => await machineEncryption.encodeRpcPayload(params.payload),
             );
             if (onIssued && socket.connected === false) {
-                throw new Error('Socket not connected');
+                throw new Error(SOCKET_NOT_CONNECTED_ERROR);
             }
             const socketEmission = socket.timeout(context.timeoutMs);
             onIssued?.();

@@ -7,6 +7,7 @@ import { isGuardedWriteConflictError } from '@/sync/ops/guardedFileWrite';
 import { t } from '@/text';
 import { Modal } from '@/modal';
 import { showDaemonUnavailableAlert, tryShowDaemonUnavailableAlertForRpcError } from '@/utils/errors/daemonUnavailableAlert';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import type { CodeEditorHandle } from '@/components/ui/code/editor/codeEditorTypes';
 import { createAdvancedDebounce } from '@/utils/timing/debounce';
 import { sessionFileEditorDraftCache } from './sessionFileEditorDraftCache';
@@ -366,7 +367,7 @@ export function useSessionFileEditorState(input: Readonly<{
                         Modal.alert(t('common.error'), t('files.fileEditingUnsupported'));
                         return;
                     }
-                    Modal.alert(t('common.error'), response.error || t('files.fileWriteFailed'));
+                    Modal.alert(t('common.error'), describeFailure(t('files.fileWriteFailed'), response));
                     return;
                 }
 
@@ -404,8 +405,7 @@ export function useSessionFileEditorState(input: Readonly<{
                     shouldContinue: () => latestInputRef.current.mountedRef.current,
                 });
                 if (!shown) {
-                    const message = err instanceof Error ? err.message : t('files.fileWriteFailed');
-                    Modal.alert(t('common.error'), message);
+                    Modal.alert(t('common.error'), describeFailure(t('files.fileWriteFailed'), err));
                 }
             } finally {
                 setIsSavingEdits(false);

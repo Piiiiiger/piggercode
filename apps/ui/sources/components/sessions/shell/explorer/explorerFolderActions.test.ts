@@ -73,9 +73,9 @@ describe('createExplorerFolder', () => {
         expect(rpcCalls(RPC_METHODS.CREATE_DIRECTORY)).toEqual([]);
 
         Modal.prompt.mockResolvedValueOnce('notes');
-        machineRpc.mockResolvedValueOnce({ success: false, error: 'EACCES: permission denied' });
+        machineRpc.mockResolvedValueOnce({ success: false, error: 'EACCES: permission denied', failureReason: { code: 'access_denied' } });
         await expect(createExplorerFolder(code)).resolves.toBeNull();
-        expect(Modal.alert).toHaveBeenLastCalledWith('common.error', 'EACCES: permission denied');
+        expect(Modal.alert).toHaveBeenLastCalledWith('common.error', 'files.createFolderFailed\n\nfailureReasons.access_denied');
     });
 });
 
@@ -284,7 +284,7 @@ describe('deleteExplorerFolder', () => {
         Modal.confirm.mockResolvedValueOnce(true);
         machineRpc.mockResolvedValueOnce({ success: false, error: 'permission denied' });
         await expect(deleteExplorerFolder(code, world.read, { ops: world.ops })).resolves.toBe(false);
-        expect(Modal.alert).toHaveBeenLastCalledWith('common.error', 'permission denied');
+        expect(Modal.alert).toHaveBeenLastCalledWith('common.error', 'files.repositoryTree.delete.failed\n\npermission denied');
         expect(world.calls).toEqual([]);
 
         Modal.confirm.mockResolvedValueOnce(true);
@@ -435,9 +435,9 @@ describe('file actions', () => {
 
     it('says why a download failed instead of saving anything', async () => {
         const { Modal, downloadExplorerFile } = await load();
-        machineRpc.mockResolvedValueOnce({ success: false, error: 'File is too large to read' });
+        machineRpc.mockResolvedValueOnce({ success: false, error: 'File is too large to read', failureReason: { code: 'file_too_large' } });
         await expect(downloadExplorerFile(readme)).resolves.toBe(false);
-        expect(Modal.alert).toHaveBeenLastCalledWith('common.error', 'File is too large to read');
+        expect(Modal.alert).toHaveBeenLastCalledWith('common.error', 'files.transferErrors.downloadFailed\n\nfailureReasons.file_too_large');
         expect(rpcCalls(RPC_METHODS.READ_FILE)).toEqual([expect.objectContaining({ payload: { path: '/home/u/code/README.md' } })]);
     });
 });

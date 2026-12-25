@@ -1,6 +1,6 @@
 import { SPAWN_SESSION_ERROR_CODES } from '@piggercode/protocol';
 import { RPC_ERROR_CODES } from '@piggercode/protocol/rpc';
-import { isRpcMethodNotAvailableError, readRpcErrorCode } from '@piggercode/protocol/rpcErrors';
+import { readRpcErrorCode } from '@piggercode/protocol/rpcErrors';
 
 import { Modal } from '@/modal';
 import { t, type TranslationKey } from '@/text';
@@ -11,6 +11,7 @@ import {
     INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR,
     SESSION_MACHINE_TARGET_UNAVAILABLE_ERROR,
     SESSION_MACHINE_TARGET_UNAVAILABLE_ERROR_CODE,
+    isMachineUnreachableErrorCode,
 } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 
 export type MachineStatusLineInput =
@@ -169,11 +170,6 @@ export function tryShowDaemonUnavailableAlertForRpcFailure(params: Readonly<{
 }
 
 export const DAEMON_UNAVAILABLE_RPC_ERROR_CODE = RPC_ERROR_CODES.METHOD_NOT_AVAILABLE;
-
-const DAEMON_UNAVAILABLE_ALERT_ERROR_CODES = new Set<string>([
-    DAEMON_UNAVAILABLE_RPC_ERROR_CODE,
-    SESSION_MACHINE_TARGET_UNAVAILABLE_ERROR_CODE,
-]);
 
 const DOMAIN_FATAL_ERROR_CODES = new Set<string>([
     SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
@@ -340,9 +336,5 @@ export function classifyLaunchRetryFailure(params: Readonly<{
 }
 
 export function isDaemonUnavailableAlertError(error: unknown): boolean {
-    const rpcErrorCode = readRpcErrorCode(error);
-    if (typeof rpcErrorCode === 'string' && rpcErrorCode.trim()) {
-        return DAEMON_UNAVAILABLE_ALERT_ERROR_CODES.has(rpcErrorCode.trim());
-    }
-    return isRpcMethodNotAvailableError(error);
+    return isMachineUnreachableErrorCode(readRpcErrorCode(error)?.trim());
 }

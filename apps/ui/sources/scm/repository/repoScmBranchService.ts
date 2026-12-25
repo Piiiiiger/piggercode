@@ -2,6 +2,7 @@ import type { ScmBranchListEntry } from '@piggercode/protocol';
 
 import { machineScmBranchList } from '@/sync/ops/scm/machineScm';
 import { sessionScmBranchList } from '@/sync/ops';
+import { toScmFailureError } from '@/scm/operations/scmFailure';
 import { resolveRepoScmMachinePathRequest } from './resolveRepoScmMachinePathRequest';
 import { resolveRepoScmSessionRequest } from './resolveRepoScmSessionRequest';
 
@@ -64,7 +65,7 @@ export class RepoScmBranchService {
                 includeRemotes,
             });
             if (!response.success) {
-                throw new Error(response.error || 'Failed to fetch source-control branches');
+                throw toScmFailureError(response, 'Failed to fetch source-control branches');
             }
 
             return response.branches ?? [];
@@ -95,7 +96,7 @@ export class RepoScmBranchService {
 
             const response = await sessionScmBranchList(input.sessionId, { includeRemotes });
             if (!response.success) {
-                throw new Error(response.error || 'Failed to fetch source-control branches');
+                throw toScmFailureError(response, 'Failed to fetch source-control branches');
             }
             return response.branches ?? [];
         });

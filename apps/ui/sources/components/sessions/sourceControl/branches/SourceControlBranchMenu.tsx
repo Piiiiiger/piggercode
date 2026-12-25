@@ -25,6 +25,8 @@ import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
 import { useSessionMachineTarget } from '@/components/sessions/model/useSessionMachineTarget';
 import { showSwitchBranchWithChangesDialog } from './SwitchBranchWithChangesDialog';
 import { t } from '@/text';
+import { readScmFailure } from '@/scm/operations/scmFailure';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import { buildSourceControlBranchMenuItems } from './buildSourceControlBranchMenuItems';
 import {
@@ -111,8 +113,7 @@ export function SourceControlBranchMenu(props: SourceControlBranchMenuProps): Re
     }, [includeRemotes, props.sessionId]);
 
     const handleBranchLoadError = React.useCallback((error: unknown) => {
-        const message = error instanceof Error ? error.message : t('files.branchMenu.failedToLoad');
-        Modal.alert(t('common.error'), message);
+        Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.failedToLoad'), readScmFailure(error)));
     }, []);
 
     const { branches, phase, refresh } = useRepoScmBranchList({
@@ -164,7 +165,7 @@ export function SourceControlBranchMenu(props: SourceControlBranchMenuProps): Re
         if (!trimmed) return;
         const response = await sessionScmBranchCreate(props.sessionId, { name: trimmed, checkout: true });
         if (!response.success) {
-            Modal.alert(t('common.error'), response.error || t('files.branchMenu.create.failed'));
+            Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.create.failed'), response));
             return;
         }
         repoScmBranchService.invalidateBranchesForSession({ sessionId: props.sessionId });
@@ -242,14 +243,14 @@ export function SourceControlBranchMenu(props: SourceControlBranchMenuProps): Re
             if (!shouldRecover) return;
             const recovery = await sessionScmRepositoryRemoveIndexLock(props.sessionId, {});
             if (!recovery.success) {
-                Modal.alert(t('common.error'), recovery.error || t('files.branchMenu.indexLock.recoveryFailed'));
+                Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.indexLock.recoveryFailed'), recovery));
                 return;
             }
             response = await attemptCheckout(false);
         }
 
         if (!response.success) {
-            Modal.alert(t('common.error'), response.error || t('files.branchMenu.switch.failed'));
+            Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.switch.failed'), response));
             return;
         }
 
@@ -297,7 +298,7 @@ export function SourceControlBranchMenu(props: SourceControlBranchMenuProps): Re
             prReference,
         });
         if (!response.success) {
-            Modal.alert(t('common.error'), response.error || t('files.branchMenu.pullRequests.checkoutFailed'));
+            Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.pullRequests.checkoutFailed'), response));
             return;
         }
 
@@ -317,7 +318,7 @@ export function SourceControlBranchMenu(props: SourceControlBranchMenuProps): Re
             prReference,
         });
         if (!response.success) {
-            Modal.alert(t('common.error'), response.error || t('files.branchMenu.pullRequests.worktreeFailed'));
+            Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.pullRequests.worktreeFailed'), response));
             return;
         }
 
@@ -345,7 +346,7 @@ export function SourceControlBranchMenu(props: SourceControlBranchMenuProps): Re
             baseRef: null,
         });
         if (!response.success) {
-            Modal.alert(t('common.error'), response.error || t('files.branchMenu.worktrees.createFailed'));
+            Modal.alert(t('common.error'), describeScmFailure(t('files.branchMenu.worktrees.createFailed'), response));
             return;
         }
 
@@ -367,7 +368,10 @@ export function SourceControlBranchMenu(props: SourceControlBranchMenuProps): Re
             path: machineTarget.basePath,
         });
         if (!response.success) {
-            Modal.alert(t('common.error'), response.stderr || t('files.branchMenu.worktrees.pruneFailed'));
+            Modal.alert(t('common.error'), describeScmFailure(
+                t('files.branchMenu.worktrees.pruneFailed'),
+                { ...response, error: response.error || response.stderr },
+            ));
             return;
         }
 
@@ -399,7 +403,10 @@ export function SourceControlBranchMenu(props: SourceControlBranchMenuProps): Re
             worktreePath,
         });
         if (!response.success) {
-            Modal.alert(t('common.error'), response.stderr || t('files.branchMenu.worktrees.removeFailed'));
+            Modal.alert(t('common.error'), describeScmFailure(
+                t('files.branchMenu.worktrees.removeFailed'),
+                { ...response, error: response.error || response.stderr },
+            ));
             return;
         }
 

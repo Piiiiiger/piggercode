@@ -2,6 +2,7 @@ import * as React from 'react';
 
 import { Modal } from '@/modal';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { TokenStorage } from '@/auth/storage/tokenStorage';
 import {
     removeServerProfile,
@@ -120,12 +121,13 @@ export function useServerSettingsServerProfileActions(params: Readonly<{
             t('server.renameServerPrompt'),
             { defaultValue: profile.name, placeholder: t('server.serverNamePlaceholder') }
         );
-        if (!next) return;
+        const name = next?.trim();
+        if (!name) return;
         try {
-            renameServerProfile(profile.id, next);
+            renameServerProfile(profile.id, name);
             params.setRevision((r) => r + 1);
         } catch (err) {
-            Modal.alert(t('common.error'), String((err as any)?.message ?? err));
+            Modal.alert(t('common.error'), describeFailure(t('server.renameServerFailed'), err));
         }
     }, [params]);
 
@@ -156,7 +158,7 @@ export function useServerSettingsServerProfileActions(params: Readonly<{
                 const unknown = err instanceof BackgroundServiceTaskError && err.code === 'pinned_services_unknown';
                 const knownManaged = thisComputerService !== null && thisComputerAppManagesService(thisComputerService);
                 if (!unknown || knownManaged) {
-                    Modal.alert(t('common.error'), `${t('server.removeServerDisconnectFailed')}\n${String((err as Error)?.message ?? err)}`);
+                    Modal.alert(t('common.error'), describeFailure(t('server.removeServerDisconnectFailed'), err));
                     return;
                 }
                 const removeAnyway = await Modal.confirm(
@@ -180,7 +182,7 @@ export function useServerSettingsServerProfileActions(params: Readonly<{
         try {
             removeServerProfile(profile.id);
         } catch (err) {
-            Modal.alert(t('common.error'), String((err as any)?.message ?? err));
+            Modal.alert(t('common.error'), describeFailure(t('server.removeServerFailed'), err));
             return;
         }
 

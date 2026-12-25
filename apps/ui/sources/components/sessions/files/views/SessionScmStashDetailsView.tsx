@@ -16,10 +16,12 @@ import { useViewableItemIndices } from '@/components/ui/scroll/useViewableItemIn
 import { Typography } from '@/constants/Typography';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { Modal } from '@/modal';
+import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import { useSetting } from '@/sync/domains/state/storage';
 import { sessionScmStashDrop, sessionScmStashList, sessionScmStashPop, sessionScmStashShow } from '@/sync/ops';
 import { t } from '@/text';
+import { describeFailure } from '@/utils/errors/describeFailure';
 import { toTestIdSafeValue } from '@/utils/ui/toTestIdSafeValue';
 import { useScmReviewViewabilityConfig } from '@/scm/review/useScmReviewViewabilityConfig';
 
@@ -139,7 +141,7 @@ export const SessionScmStashDetailsView = React.memo((props: SessionScmStashDeta
                         stashListRetryStartedAtRef.current = null;
                         setManagedStashes([]);
                         setSelectedStashRef(null);
-                        setStashesError(response.error || t('files.stash.failedToLoad'));
+                        setStashesError(describeScmFailure(t('files.stash.failedToLoad'), response));
                         return;
                     }
                     stashListRetryAttemptRef.current += 1;
@@ -152,7 +154,7 @@ export const SessionScmStashDetailsView = React.memo((props: SessionScmStashDeta
                 stashListRetryStartedAtRef.current = null;
                 setManagedStashes([]);
                 setSelectedStashRef(null);
-                setStashesError(response.error || t('files.stash.failedToLoad'));
+                setStashesError(describeScmFailure(t('files.stash.failedToLoad'), response));
                 return;
             }
             stashListRetryAttemptRef.current = 0;
@@ -167,10 +169,9 @@ export const SessionScmStashDetailsView = React.memo((props: SessionScmStashDeta
         } catch (err) {
             stashListRetryAttemptRef.current = 0;
             stashListRetryStartedAtRef.current = null;
-            const message = err instanceof Error ? err.message : t('files.stash.failedToLoad');
             setManagedStashes([]);
             setSelectedStashRef(null);
-            setStashesError(message);
+            setStashesError(describeFailure(t('files.stash.failedToLoad'), err));
         } finally {
             if (!shouldKeepLoading) {
                 setIsLoadingStashes(false);
@@ -230,7 +231,7 @@ export const SessionScmStashDetailsView = React.memo((props: SessionScmStashDeta
                                 loading: false,
                                 diff: '',
                                 truncated: false,
-                                error: response.error || t('files.stash.failedToLoadDiff'),
+                                error: describeScmFailure(t('files.stash.failedToLoadDiff'), response),
                             });
                             return;
                         }
@@ -249,7 +250,7 @@ export const SessionScmStashDetailsView = React.memo((props: SessionScmStashDeta
                         loading: false,
                         diff: '',
                         truncated: false,
-                        error: response.error || t('files.stash.failedToLoadDiff'),
+                        error: describeScmFailure(t('files.stash.failedToLoadDiff'), response),
                     });
                     return;
                 }
@@ -266,13 +267,12 @@ export const SessionScmStashDetailsView = React.memo((props: SessionScmStashDeta
                 if (!active) return;
                 stashDiffRetryAttemptRef.current = 0;
                 stashDiffRetryStartedAtRef.current = null;
-                const message = err instanceof Error ? err.message : t('files.stash.failedToLoadDiff');
                 setDiffState({
                     stashRef: selectedStashRef,
                     loading: false,
                     diff: '',
                     truncated: false,
-                    error: message,
+                    error: describeFailure(t('files.stash.failedToLoadDiff'), err),
                 });
             }
         };
@@ -356,15 +356,14 @@ export const SessionScmStashDetailsView = React.memo((props: SessionScmStashDeta
         try {
             const response = await sessionScmStashPop(props.sessionId, { stashRef });
             if (!response.success) {
-                Modal.alert(t('common.error'), response.error || t('files.stash.restoreFailed'));
+                Modal.alert(t('common.error'), describeScmFailure(t('files.stash.restoreFailed'), response));
                 return;
             }
             await scmStatusSync.invalidateFromMutationAndAwait(props.sessionId);
             refreshTokenRef.current += 1;
             await loadStashes();
         } catch (err) {
-            const message = err instanceof Error ? err.message : t('files.stash.restoreFailed');
-            Modal.alert(t('common.error'), message);
+            Modal.alert(t('common.error'), describeFailure(t('files.stash.restoreFailed'), err));
         } finally {
             setOperationBusy(null);
         }
@@ -385,15 +384,14 @@ export const SessionScmStashDetailsView = React.memo((props: SessionScmStashDeta
         try {
             const response = await sessionScmStashDrop(props.sessionId, { stashRef });
             if (!response.success) {
-                Modal.alert(t('common.error'), response.error || t('files.stash.discardFailed'));
+                Modal.alert(t('common.error'), describeScmFailure(t('files.stash.discardFailed'), response));
                 return;
             }
             await scmStatusSync.invalidateFromMutationAndAwait(props.sessionId);
             refreshTokenRef.current += 1;
             await loadStashes();
         } catch (err) {
-            const message = err instanceof Error ? err.message : t('files.stash.discardFailed');
-            Modal.alert(t('common.error'), message);
+            Modal.alert(t('common.error'), describeFailure(t('files.stash.discardFailed'), err));
         } finally {
             setOperationBusy(null);
         }
