@@ -163,7 +163,11 @@ describe('attachments upload (chunked)', () => {
         vcsIgnoreWritesEnabled: false,
       });
 
-      expect(initRes).toEqual({ success: false, error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR });
+      expect(initRes).toEqual({
+        success: false,
+        error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR,
+        failureReason: { code: 'file_too_large' },
+      });
       expect(readAllowedDirs.current).toEqual([]);
       expect(writeAllowedDirs.current).toEqual([]);
       await expect(readFile(join(workingDirectory, '.gitignore'), 'utf8')).resolves.toBe('# existing\n');
@@ -213,7 +217,11 @@ describe('attachments upload (chunked)', () => {
         vcsIgnoreWritesEnabled: false,
       });
 
-      expect(initRes).toEqual({ success: false, error: 'File exceeds upload size limit' });
+      expect(initRes).toEqual({
+        success: false,
+        error: 'File exceeds upload size limit',
+        failureReason: { code: 'file_too_large' },
+      });
       expect(readAllowedDirs.current).toEqual([]);
       expect(writeAllowedDirs.current).toEqual([]);
       await expect(readFile(join(workingDirectory, '.gitignore'), 'utf8')).resolves.toBe('# existing\n');

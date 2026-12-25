@@ -1,6 +1,7 @@
+import { readFailureReason } from '@piggercode/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { ConnectedServiceManagementAuthority } from './connectedServiceManagement';
+import { ConnectedServiceManagementAuthority, connectedServiceManagementDeniedError } from './connectedServiceManagement';
 import type { ManagementMachines } from './readManagementMachines';
 
 function settingsManagedBy(managingMachineId: string | null, poolsPaused = false) {
@@ -192,8 +193,14 @@ describe('ConnectedServiceManagementAuthority', () => {
 
     expect(authority.decide('openai-codex', 'refresh')).toEqual({ allowed: true });
     expect(authority.decide('openai-codex', 'usage')).toEqual({ allowed: true });
-    expect(authority.decide('openai-codex', 'launch')).toEqual({
+    const refusal = authority.decide('openai-codex', 'launch');
+    expect(refusal).toEqual({
       allowed: false, reason: 'outdated_machines', managingMachineId: 'vm', outdatedMachines: ['old-laptop'],
+    });
+    // The app says it in its own language, with the machines to update.
+    if (refusal.allowed) throw new Error('expected a refusal');
+    expect(readFailureReason(connectedServiceManagementDeniedError('openai-codex', refusal))).toEqual({
+      code: 'subscription_machines_outdated', params: { machines: 'old-laptop' },
     });
 
     // Once that machine is updated, the next read (after the backoff) lets launches through.

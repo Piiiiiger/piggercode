@@ -770,7 +770,10 @@ On macOS the app builds its own menu rather than using tauri's default, because 
 muda's *predefined* Quit whose action is the native `terminate:` — it emits no menu event and offers
 no `prevent_exit`, so it would skip the handoff entirely. The app menu mirrors tauri's default item
 for item (About, Services, Hide, Edit, View, Window, Help, keeping tauri's own Window/Help submenu ids
-so macOS still gets the window list and Help search) and replaces only Quit. Windows and Linux get no
+so macOS still gets the window list and Help search), replaces only Quit, and takes its words from the
+web UI like the tray (below), since macOS translates none of them. What macOS writes there itself (Enter /
+Exit Full Screen, Emoji & Symbols) follows the Mac's language, among those of `CFBundleLocalizations`
+(`src-tauri/Info.plist`). Windows and Linux get no
 app menu from tauri at all, which is why the tray is not optional there: it is both their only Quit
 and their only way to reopen a window that close merely hid. The tray itself is only the Happier
 mark, with no title and no status colour: a template image on macOS, and on Windows and Linux the
@@ -793,9 +796,10 @@ platform opens its menu, built by one native builder (`src-tauri/src/tray/model.
   (⌘Q) and **Stop background services and quit**.
   Tray Quit, service mutations and the login toggle are disabled while a native service action runs.
 
-The web UI pushes its localized labels (U14), its rows, the setting and the status task's params
-(`desktop_set_tray_state`); the native side persists labels, params, the Updates item and relay names
-in `tray-state.json` under the app data dir, so menu-bar mode — including a login start that never ran a
+The web UI pushes its localized labels (U14) for the tray and the macOS app menu (`labels.appMenu`), its
+rows, the setting and the status task's params (`desktop_set_tray_state`), and again when the language
+changes; the app menu is replaced when its words did. The native side persists labels, params, the Updates
+item and relay names in `tray-state.json` under the app data dir, so menu-bar mode — including a login start that never ran a
 web UI this session — speaks the app's language (English where a label is missing) and can read
 `daemon.service.status.v1` through hsetup itself. It reads only while tray-only: on the pointer
 reaching or pressing the icon (macOS, Windows; throttled to one read per 15 s) and on a 60 s timer on

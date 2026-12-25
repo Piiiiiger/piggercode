@@ -574,6 +574,7 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
         message: connectedServiceManagementDeniedError('openai-codex', {
           allowed: false, reason: 'not_managing_machine', managingMachineId: 'machine-2',
         }).message,
+        failureReason: { code: 'subscription_other_machine' },
       },
     });
     expect(existsSync(daemon.captureFile)).toBe(false);
@@ -595,12 +596,12 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
 
   it.each(['claude', 'codex'] as const)('says why when no account can run a %s launch, without asking the provider', async (agentId) => {
     const daemon = await startAutomaticDaemon({ accountStatus: 'needs_reauth' });
-    const { describeTerminalLaunchRefusal } = await import('@/daemon/connectedServices/terminalSwitch/terminalConnectedAccountBroker');
     expect(await daemon.probeModels(agentId)).toEqual({
       ok: false,
       error: {
         code: 'connected-service-preflight-failed',
-        message: describeTerminalLaunchRefusal({ kind: 'none', reason: 'no_usable_account' }),
+        message: expect.stringContaining('No PiggerCode subscription account'),
+        failureReason: { code: 'subscription_account_unavailable' },
       },
     });
     expect(daemon.providerRequests).toEqual([]);

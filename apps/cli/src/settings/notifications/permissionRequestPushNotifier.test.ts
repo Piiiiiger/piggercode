@@ -161,6 +161,35 @@ describe('PermissionRequestPushNotifier', () => {
     notifier.dispose();
   });
 
+  it('writes the details in the language of the account, also when it has to send again', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const sendToAllDevicesAsync = vi
+      .fn<PermissionRequestPushSender['sendToAllDevicesAsync']>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(undefined);
+    const notifier = new PermissionRequestPushNotifier({
+      pushSender: { sendToAllDevicesAsync },
+      getSettings: () => accountSettingsParse({ preferredLanguage: 'zh-Hans' }),
+      getAgentDisplayName: () => 'Claude',
+      sessionId: 's1',
+      logPrefix: '[test]',
+      retryDelaysMs: [100],
+      maxRetryMs: 10_000,
+      maxEntries: 10,
+    });
+
+    notifier.notify({ permissionId: 'p1', toolName: 'Bash', toolInput: { command: 'git status' }, createdAtMs: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(sendToAllDevicesAsync.mock.calls.map(([, body]) => body)).toEqual([
+      'Claude 请求使用 Bash\n命令：git status',
+      'Claude 请求使用 Bash\n命令：git status',
+    ]);
+    notifier.dispose();
+  });
+
   it('still sends when maxEntries is configured to 0 (clamped to 1)', async () => {
     const sendToAllDevicesAsync = vi.fn(async () => {});
     const notifier = new PermissionRequestPushNotifier({

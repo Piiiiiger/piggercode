@@ -3,6 +3,8 @@ import { homedir, userInfo } from 'node:os';
 
 import {
   FolderShareAcceptRequestSchema,
+  readFailureReason,
+  type FailureReason,
   type FolderShareAcceptErrorCode,
   type FolderShareAcceptResponse,
 } from '@piggercode/protocol';
@@ -67,7 +69,11 @@ export async function answerFolderShareAccept(
       serveCommand: system.serveCommand,
     }));
   } catch (error) {
-    return refused('invalid_request', error instanceof Error ? error.message : 'Invalid shared-folders request.');
+    return refused(
+      'invalid_request',
+      error instanceof Error ? error.message : 'Invalid shared-folders request.',
+      readFailureReason(error) ?? undefined,
+    );
   }
   return {
     ok: true,
@@ -100,8 +106,8 @@ export function parseSshAddress(text: string | undefined): Readonly<{ host: stri
   return { host, port };
 }
 
-function refused(errorCode: FolderShareAcceptErrorCode, error: string): FolderShareAcceptResponse {
-  return { ok: false, errorCode, error };
+function refused(errorCode: FolderShareAcceptErrorCode, error: string, failureReason?: FailureReason): FolderShareAcceptResponse {
+  return { ok: false, errorCode, error, ...(failureReason ? { failureReason } : {}) };
 }
 
 function osAcceptSystem(): FolderShareAcceptSystem {

@@ -11,8 +11,15 @@ describe('where a shared folder shows on the server', () => {
   });
 
   it('stays inside the home, out of hidden folders and off the command path', () => {
-    for (const refused of ['', '~', '/srv/code', '../etc', 'a/../b', '.ssh', 'work/.config', '-x', 'bin', 'bin/tools', 'a\tb', 'a\\b', "it's", 'say"hi', 'local', 'local/laptop/code']) {
-      expect(parseServerLocation(refused).ok).toBe(false);
+    for (const [code, refused] of Object.entries({
+      share_place_required: ['', '~'],
+      share_place_outside_home: ['/srv/code'],
+      share_place_parts: ['../etc', 'a/../b'],
+      share_place_hidden: ['.ssh', 'work/.config', '-x'],
+      share_place_reserved: ['bin', 'bin/tools', 'local', 'local/laptop/code'],
+      share_place_characters: ['a\tb', 'a\\b', "it's", 'say"hi'],
+    })) {
+      for (const raw of refused) expect(parseServerLocation(raw), raw).toMatchObject({ ok: false, failureReason: { code } });
     }
     expect(parseServerLocation('binaries').ok).toBe(true);
   });

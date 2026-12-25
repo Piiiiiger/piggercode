@@ -112,9 +112,9 @@ export async function runSharedFoldersServe(params: Readonly<{
   const notCleared = await endDeadMountsOnTheWay({ system, label: params.label, mounts, mountPoint });
   if (notCleared !== null) return notCleared;
   // The place as it is on disk, now that no mount of this computer hangs on the way.
-  const problem = serverPlaceProblem(params.homeDir, place);
-  if (problem) {
-    system.reportError(`piggercode shared folders: ${problem} on the server, so nothing is mounted there`);
+  const refusal = serverPlaceProblem(params.homeDir, place);
+  if (refusal) {
+    system.reportError(`piggercode shared folders: ${refusal.problem} on the server, so nothing is mounted there`);
     return 3;
   }
   if (at !== undefined) removeEmptyLegacyFolders(params.homeDir, params.label, folder, mounts);

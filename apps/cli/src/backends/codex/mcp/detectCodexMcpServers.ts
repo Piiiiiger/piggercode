@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 import type { DaemonMcpServersDetectWarningV1, DetectedMcpServerV1 } from '@piggercode/protocol';
+import { unreadMcpConfigWarning } from '@/mcp/providerDetection/unreadMcpConfigWarning';
 import { resolveConfiguredCodexConfigTomlPath } from '../utils/resolveConfiguredCodexHome';
 
 export type DetectCodexMcpServersResult = Readonly<{
@@ -102,8 +103,8 @@ export async function detectCodexMcpServers(params: Readonly<{ env?: NodeJS.Proc
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
-  } catch {
-    return { servers: [], warnings: [{ provider: 'codex', code: 'read_failed', path }] };
+  } catch (error) {
+    return { servers: [], warnings: [unreadMcpConfigWarning('codex', path, error)] };
   }
 
   const servers: DetectedMcpServerV1[] = [];

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from './failureReason.js';
 import { ScmOperationErrorCodeSchema, ScmRequestBaseSchema } from './scm.js';
 
 export const ScmStashKindSchema = z.enum(['branch', 'transient']);
@@ -26,6 +27,7 @@ export const ScmStashListResponseSchema = z.object({
   totalCount: z.number().int().nonnegative().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmStashListResponse = z.infer<typeof ScmStashListResponseSchema>;
 
@@ -40,6 +42,7 @@ export const ScmStashDropResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmStashDropResponse = z.infer<typeof ScmStashDropResponseSchema>;
 
@@ -54,6 +57,7 @@ export const ScmStashPopResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmStashPopResponse = z.infer<typeof ScmStashPopResponseSchema>;
 
@@ -68,6 +72,7 @@ export const ScmStashApplyResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmStashApplyResponse = z.infer<typeof ScmStashApplyResponseSchema>;
 
@@ -83,6 +88,7 @@ export const ScmStashShowResponseSchema = z.object({
   truncated: z.boolean().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmStashShowResponse = z.infer<typeof ScmStashShowResponseSchema>;
 

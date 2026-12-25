@@ -9,6 +9,7 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import type { FilesystemAccessPolicy } from './accessPolicy/filesystemAccessPolicy';
 import { authorizeFilesystemPath } from './accessPolicy/filesystemPathAuthorization';
+import { failedFileOperation, refusedFileOperation, type FileOperationFailure } from './fileOperationFailure';
 
 type WriteFileRequest = Readonly<{
   path: string;
@@ -18,7 +19,7 @@ type WriteFileRequest = Readonly<{
 
 type WriteFileResponse =
   | Readonly<{ success: true; hash: string }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 export function registerWriteFileHandler(
   rpcHandlerManager: RpcHandlerRegistrar,
@@ -39,7 +40,7 @@ export function registerWriteFileHandler(
       additionalAllowedDirs: deps.getAdditionalAllowedWriteDirs(),
     });
     if (!validation.valid) {
-      return { success: false, error: validation.error };
+      return refusedFileOperation(validation.error, validation.failureReason);
     }
 
     const resolvedPath = validation.resolvedPath;
@@ -48,7 +49,7 @@ export function registerWriteFileHandler(
       const decodedByteLength = Buffer.byteLength(contentBase64, 'base64');
       const maxInlineWriteBytes = Math.min(configuration.filesReadMaxBytes, configuration.filesTransferChunkBytes);
       if (decodedByteLength > maxInlineWriteBytes) {
-        return { success: false, error: 'File content is too large to write' };
+        return refusedFileOperation('File content is too large to write', { code: 'file_too_large' });
       }
 
       if (data.expectedHash === undefined) {
@@ -57,7 +58,7 @@ export function registerWriteFileHandler(
         try {
           const existingStat = await stat(resolvedPath);
           if (existingStat.size > maxInlineWriteBytes) {
-            return { success: false, error: 'File is too large to verify hash' };
+            return refusedFileOperation('File is too large to verify hash', { code: 'file_too_large' });
           }
 
           const existingBuffer = await readFile(resolvedPath);
@@ -91,7 +92,7 @@ export function registerWriteFileHandler(
       return { success: true, hash };
     } catch (error) {
       logger.debug('Failed to write file:', error);
-      return { success: false, error: error instanceof Error ? error.message : 'Failed to write file' };
+      return failedFileOperation(error, 'Failed to write file');
     }
   });
 }

@@ -1,3 +1,5 @@
+import type { FileOperationFailure } from '@/rpc/handlers/fileSystem/fileOperationFailure';
+
 export type FinalizeUploadTransferInput = Readonly<{
   tempPath: string;
   sizeBytes: number;
@@ -11,11 +13,7 @@ export type UploadTransferFinalizeResult<TResult = undefined> =
       sizeBytes: number;
       result?: TResult;
     }>
-  | Readonly<{
-      success: false;
-      error: string;
-      keepSession?: boolean;
-    }>;
+  | (FileOperationFailure & Readonly<{ keepSession?: boolean }>);
 
 export type UploadTransferTarget<TResult = undefined> = Readonly<{
   destDisplayPath: string;

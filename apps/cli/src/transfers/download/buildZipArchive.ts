@@ -4,6 +4,7 @@ import { mkdir, readdir, stat, lstat } from 'fs/promises';
 import { basename, dirname, join } from 'path';
 
 import { readSharedFolders } from '@/integrations/folderShare/sharedFolderHealth';
+import { FailureReasonError } from '@/utils/errors/failureReasonError';
 
 function toZipEntryPath(parts: string[]): string {
   return parts.filter(Boolean).join('/').replace(/\\/g, '/');
@@ -48,11 +49,11 @@ export async function buildZipArchive(input: Readonly<{
     const fileStats = await stat(filePath);
     totalBytes += fileStats.size;
     if (totalBytes > input.maxTotalBytes) {
-      throw new Error('Zip exceeds total input size limit');
+      throw new FailureReasonError('Zip exceeds total input size limit', { code: 'archive_too_large' });
     }
     entryCount += 1;
     if (entryCount > input.maxEntryCount) {
-      throw new Error('Zip exceeds entry count limit');
+      throw new FailureReasonError('Zip exceeds entry count limit', { code: 'archive_too_large' });
     }
     archive.file(filePath, { name: entryPath });
   };
@@ -73,8 +74,8 @@ export async function buildZipArchive(input: Readonly<{
       const entryPath = toZipEntryPath([rootName, relPath]);
 
       // An archive that left out a folder another computer shares here, because that computer is away, would look complete.
-      const { problem } = await sharedFolders.check(fullPath);
-      if (problem) throw new Error(problem);
+      const shared = await sharedFolders.check(fullPath);
+      if (shared.problem) throw new FailureReasonError(shared.problem, shared.failureReason);
 
       const linkStats = await lstat(fullPath);
       if (linkStats.isSymbolicLink()) continue;
@@ -110,6 +111,6 @@ export async function buildZipArchive(input: Readonly<{
 
   const zipStats = await stat(input.zipPath);
   if (zipStats.size > input.maxOutputBytes) {
-    throw new Error('Zip exceeds output size limit');
+    throw new FailureReasonError('Zip exceeds output size limit', { code: 'archive_too_large' });
   }
 }

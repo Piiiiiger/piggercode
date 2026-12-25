@@ -1,7 +1,12 @@
 import { lstatSync, rmdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import type { FailureReason } from '@piggercode/protocol';
+
 import { isWithin } from './sharedFolderMounts';
+
+/** Why a place cannot take a mount, in English for the server's log and, when the app has words for it, as a code. */
+export type ServerPlaceProblem = Readonly<{ problem: string; failureReason?: FailureReason }>;
 
 /**
  * Whether a place in this server's home (`serverLocation.ts`) can take a mount as it is on disk: every
@@ -9,7 +14,7 @@ import { isWithin } from './sharedFolderMounts';
  * folders made for it, somewhere else. Null when it can; otherwise why not. Checked when the server
  * agrees to the place and again right before mounting there.
  */
-export function serverPlaceProblem(homeDir: string, at: string): string | null {
+export function serverPlaceProblem(homeDir: string, at: string): ServerPlaceProblem | null {
   let path = homeDir;
   let shown = '~';
   for (const segment of at.split('/')) {
@@ -21,10 +26,11 @@ export function serverPlaceProblem(homeDir: string, at: string): string | null {
     } catch (error) {
       // What does not exist yet is made as a plain folder; nothing below it exists either.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      return `${shown} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+      return { problem: `${shown} cannot be read: ${error instanceof Error ? error.message : String(error)}` };
     }
-    if (stats.isSymbolicLink()) return `${shown} is a symbolic link`;
-    if (!stats.isDirectory()) return `${shown} is not a folder`;
+    const failureReason = { code: 'share_place_not_folder', params: { place: shown } } as const;
+    if (stats.isSymbolicLink()) return { problem: `${shown} is a symbolic link`, failureReason };
+    if (!stats.isDirectory()) return { problem: `${shown} is not a folder`, failureReason };
   }
   return null;
 }

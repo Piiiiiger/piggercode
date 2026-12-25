@@ -1,3 +1,5 @@
+import type { FailureReasonWire } from '@piggercode/protocol';
+
 import type { CatalogAgentId } from '@/backends/catalog';
 import type { ChecklistId } from './checklistIds';
 
@@ -56,4 +58,4 @@ export type CapabilitiesInvokeRequest = {
 
 export type CapabilitiesInvokeResponse =
     | { ok: true; result: unknown }
-    | { ok: false; error: { message: string; code?: string }; logPath?: string };
+    | { ok: false; error: { message: string; code?: string; failureReason?: FailureReasonWire }; logPath?: string };

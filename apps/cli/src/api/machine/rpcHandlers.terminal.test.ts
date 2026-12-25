@@ -623,6 +623,7 @@ describe('registerMachineTerminalRpcHandlers', () => {
       ok: false,
       errorCode: "terminal_cwd_denied",
       error: expect.stringContaining("the computer laptop shares here"),
+      failureReason: { code: "shared_folder_unavailable", params: { path: "~/code", computer: "laptop" } },
     });
     expect(provider.spawned).toHaveLength(1);
   });

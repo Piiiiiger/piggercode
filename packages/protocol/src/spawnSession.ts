@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { FailureReasonWireSchema } from './failureReason.js';
 import { SessionAuthoringTerminalV1Schema } from './sessionAuthoring/fieldCatalog.js';
 
 import {
@@ -89,6 +90,8 @@ export const SPAWN_SESSION_ERROR_DETAIL_KINDS = {
    * materialization identity during existing-session attach.
    */
   CONNECTED_SERVICE_UX_DIAGNOSTIC: 'connected_service_ux_diagnostic',
+  /** Why the machine did not start the session, for the app to say in its own language (`failureReason.ts`). */
+  FAILURE_REASON: 'failure_reason',
 } as const;
 
 export type SpawnSessionErrorDetailKind =
@@ -127,8 +130,15 @@ export const TerminalHostUnavailableSpawnErrorDetailSchema = z.object({
 }).strict();
 export type TerminalHostUnavailableSpawnErrorDetail = z.infer<typeof TerminalHostUnavailableSpawnErrorDetailSchema>;
 
+const FailureReasonSpawnErrorDetailSchema = z.object({
+  kind: z.literal(SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON),
+  failureReason: FailureReasonWireSchema,
+});
+export type FailureReasonSpawnErrorDetail = z.infer<typeof FailureReasonSpawnErrorDetailSchema>;
+
 export type SpawnSessionErrorDetail =
   | TerminalHostUnavailableSpawnErrorDetail
+  | FailureReasonSpawnErrorDetail
   | ConnectedServiceResumeUnreachableSpawnErrorDetail
   | ConnectedServiceUxDiagnosticSpawnErrorDetail;
 
@@ -342,6 +352,7 @@ export function isConnectedServiceUxDiagnosticSpawnErrorDetail(
 
 export function isSpawnSessionErrorDetail(value: unknown): value is SpawnSessionErrorDetail {
   return TerminalHostUnavailableSpawnErrorDetailSchema.safeParse(value).success
+    || FailureReasonSpawnErrorDetailSchema.safeParse(value).success
     || isConnectedServiceResumeUnreachableSpawnErrorDetail(value)
     || isConnectedServiceUxDiagnosticSpawnErrorDetail(value);
 }
@@ -350,7 +361,9 @@ export function normalizeSpawnSessionErrorDetail(value: unknown): SpawnSessionEr
   const detail = asRecord(value);
   if (!detail) return undefined;
   const terminalHost = TerminalHostUnavailableSpawnErrorDetailSchema.safeParse(detail);
+  const failureReason = FailureReasonSpawnErrorDetailSchema.safeParse(detail);
   return (terminalHost.success ? terminalHost.data : undefined)
+    ?? (failureReason.success ? failureReason.data : undefined)
     ?? normalizeConnectedServiceResumeUnreachableDetail(detail)
     ?? normalizeConnectedServiceUxDiagnosticDetail(detail);
 }

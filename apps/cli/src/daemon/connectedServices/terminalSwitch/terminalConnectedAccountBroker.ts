@@ -6,6 +6,7 @@ import {
   type ConnectedServiceId,
   type ConnectedServiceMaterializationIdentityV1,
   type ConnectedServiceQuotaSnapshotV1,
+  type FailureReason,
   type ProviderAccountUsageSnapshotV1,
   type TerminalAccountAssignmentV1,
   type TerminalAccountDecisionV1,
@@ -117,12 +118,16 @@ const NO_USABLE_ACCOUNT_MESSAGE =
   + 'not be read. Add or reconnect one under Accounts & usage, or choose an API-key account for the session, then try '
   + 'again.';
 
-/** Why a launch cannot start, in the words the person starting it sees; null when it can. */
-export function describeTerminalLaunchRefusal(choice: TerminalLaunchSelectionChoice): string | null {
+/** Why a launch cannot start, in English and as the reason the app says in its own language; null when it can. */
+export function describeTerminalLaunchRefusal(
+  choice: TerminalLaunchSelectionChoice,
+): Readonly<{ message: string; failureReason: FailureReason }> | null {
   if (choice.kind === 'management_denied') {
-    return connectedServiceManagementDeniedError(choice.serviceId, choice.decision).message;
+    return connectedServiceManagementDeniedError(choice.serviceId, choice.decision);
   }
-  return choice.kind === 'none' ? NO_USABLE_ACCOUNT_MESSAGE : null;
+  return choice.kind === 'none'
+    ? { message: NO_USABLE_ACCOUNT_MESSAGE, failureReason: { code: 'subscription_account_unavailable' } }
+    : null;
 }
 
 /** Whether bindings name a connected account (profile or pool) of one of the agent's own services. */

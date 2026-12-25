@@ -30,7 +30,6 @@ export type ActivityNotificationEvent =
     requestId: string;
     toolName: string;
     toolInput?: unknown;
-    toolDetails?: string | null;
   }>
   | Readonly<{
     topic: 'user_action_request';
@@ -40,7 +39,6 @@ export type ActivityNotificationEvent =
     requestId: string;
     toolName: string;
     toolInput?: unknown;
-    toolDetails?: string | null;
   }>
   | Readonly<{
     topic: 'connected_service_account_switch';

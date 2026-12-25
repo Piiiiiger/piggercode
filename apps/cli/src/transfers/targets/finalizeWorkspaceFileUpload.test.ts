@@ -74,8 +74,11 @@ describe('finalizeWorkspaceFileUpload', () => {
                 sizeBytes: 6,
             });
 
-            expect(result).toMatchObject({ success: false });
-            expect(String((result as { error?: string }).error)).toContain('laptop');
+            expect(result).toMatchObject({
+                success: false,
+                error: expect.stringContaining('laptop'),
+                failureReason: { code: 'shared_folder_unavailable', params: { path: '~/code', computer: 'laptop' } },
+            });
             await expect(stat(join(home, 'code'))).rejects.toMatchObject({ code: 'ENOENT' });
         } finally {
             process.env.HOME = previousHome;

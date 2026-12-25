@@ -145,6 +145,7 @@ describe('file transfers (download)', () => {
       })).resolves.toEqual({
         success: false,
         error: 'Zip exceeds entry count limit',
+        failureReason: { code: 'archive_too_large' },
       });
 
       const afterEntries = readdirSync(zipDir).filter((entry) => !beforeEntries.has(entry));
@@ -217,6 +218,7 @@ describe('file transfers (download)', () => {
     })).resolves.toEqual({
       success: false,
       error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR,
+      failureReason: { code: 'file_too_large' },
     });
   });
 
@@ -264,6 +266,7 @@ describe('file transfers (download)', () => {
     })).resolves.toEqual({
       success: false,
       error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR,
+      failureReason: { code: 'file_too_large' },
     });
   });
 

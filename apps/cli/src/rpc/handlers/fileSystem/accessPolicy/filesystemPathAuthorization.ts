@@ -1,6 +1,8 @@
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, posix, win32 } from 'node:path';
 
+import type { FailureReason } from '@piggercode/protocol';
+
 import { readSharedFolders, type SharedFolders } from '@/integrations/folderShare/sharedFolderHealth';
 
 import {
@@ -14,7 +16,7 @@ export type FilesystemPathAuthorizationResult =
   /** `realPath`: the path the policy was held against, where it limits the folders. */
   | Readonly<{ valid: true; resolvedPath: string; realPath?: string }>
   /** `awayPath`: the policy allows this path, but it lies in a folder another computer shares here, and that computer is away. */
-  | Readonly<{ valid: false; error: string; awayPath?: string }>;
+  | Readonly<{ valid: false; error: string; failureReason?: FailureReason; awayPath?: string }>;
 
 export type AuthorizeFilesystemPathInput = Readonly<{
   targetPath: unknown;
@@ -96,10 +98,10 @@ export function resolveFilesystemTargetPath(input: Readonly<{
   const api = pathApi(platform);
   const targetPath = typeof input.targetPath === 'string' ? input.targetPath : '';
   if (targetPath.length === 0) {
-    return { valid: false, error: 'Path is required' };
+    return { valid: false, error: 'Path is required', failureReason: { code: 'path_invalid' } };
   }
   if (targetPath.includes('\0')) {
-    return { valid: false, error: 'Path contains invalid characters' };
+    return { valid: false, error: 'Path contains invalid characters', failureReason: { code: 'path_invalid' } };
   }
   if (!input.defaultDirectory || typeof input.defaultDirectory !== 'string') {
     return { valid: false, error: 'Access denied: Invalid default directory' };
@@ -156,11 +158,11 @@ export async function prepareFilesystemPathAuthorizer(
     });
     if (!resolved.valid) return resolved;
 
-    const problem = (await sharedFolders?.check(resolved.resolvedPath))?.problem;
-    if (problem) {
+    const shared = await sharedFolders?.check(resolved.resolvedPath);
+    if (shared?.problem) {
       // Judged as written, and named only to who may use it: the real path is that computer's to tell.
       if (!allowedRoots || isAllowed(resolved.resolvedPath, allowedRoots)) {
-        return { valid: false, error: problem, awayPath: resolved.resolvedPath };
+        return { valid: false, error: shared.problem, failureReason: shared.failureReason, awayPath: resolved.resolvedPath };
       }
     } else if (!allowedRoots) {
       return resolved;
@@ -172,6 +174,7 @@ export async function prepareFilesystemPathAuthorizer(
     return {
       valid: false,
       error: `Access denied: Path '${String(targetPath ?? '')}' is outside the allowed directories`,
+      failureReason: { code: 'path_outside_allowed' },
     };
   };
 }

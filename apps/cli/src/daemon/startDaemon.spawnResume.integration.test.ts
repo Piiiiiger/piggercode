@@ -28,7 +28,11 @@ import { ConnectedServiceManagementDeniedError } from './connectedServices/manag
 import { readPendingFirstInputFromEnv } from './spawn/pendingFirstInput';
 import type { ConnectedServicesMaterializationDiagnostic } from './connectedServices/materialize/providerMaterializerTypes';
 import { ConnectedServiceAuthGroupQuotaProbeIncompleteError } from './connectedServices/accountGroups/switching/ConnectedServiceAuthGroupSwitchCoordinator';
-import { accountSettingsParse, isConnectedServiceUxDiagnosticSpawnErrorDetail } from '@piggercode/protocol';
+import {
+  SPAWN_SESSION_ERROR_DETAIL_KINDS,
+  accountSettingsParse,
+  isConnectedServiceUxDiagnosticSpawnErrorDetail,
+} from '@piggercode/protocol';
 import { UsageLimitRecoveryScheduler } from './connectedServices/usageLimitRecovery/UsageLimitRecoveryScheduler';
 import { RuntimeAuthRecoveryScheduler } from './connectedServices/runtimeAuth/RuntimeAuthRecoveryScheduler';
 import { TemporaryThrottleRecoveryScheduler } from './connectedServices/temporaryThrottle/TemporaryThrottleRecoveryScheduler';
@@ -1764,6 +1768,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         type: 'error',
         errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
         errorMessage: 'Terminal sessions need tmux on this machine. Install tmux, then try again.',
+        errorDetail: { kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON, failureReason: { code: 'tmux_missing' } },
       });
       expect(launchRunner).not.toHaveBeenCalled();
     });
@@ -2506,7 +2511,10 @@ describe('startDaemon spawn resume wiring (integration)', () => {
 
       const accepted = await accepting;
       if (contract === 'window_unconfirmed' || contract === 'window_not_started') {
-        expect(accepted).toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED });
+        expect(accepted).toMatchObject({
+          type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
+          errorDetail: { failureReason: { code: contract === 'window_unconfirmed' ? 'tmux_window_unconfirmed' : 'tmux_window_failed' } },
+        });
         expect(start.owners().tracked.size).toBe(0);
         expect(start.owners().awaiters.size).toBe(0);
         // The window may still open and read its launch handoff when tmux's answer was lost.
@@ -2695,6 +2703,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
       + 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAJVPx8qobM6cn2cdoT1VJ30fi/QBW/E9V0nQAWskEj9 piggercode-shared-folders:machine-1\n');
     const homeOriginal = process.env.HOME;
     const terminal = { mode: 'tmux', tmux: { sessionName: 'happy', isolated: true, tmpDir: join(home, 'code', 'tmux') } } as const;
+    const laptopAway = { code: 'shared_folder_unavailable', params: { path: '~/code', computer: 'laptop' } };
     let run: Promise<void> | null = null;
     try {
       const catalog = await import('@/backends/catalog');
@@ -2719,6 +2728,15 @@ describe('startDaemon spawn resume wiring (integration)', () => {
           type: 'error',
           errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
           errorMessage: expect.stringContaining('laptop'),
+          errorDetail: { kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON, failureReason: laptopAway },
+        });
+      // And a session in a folder of that computer.
+      expect(await spawnSession({ directory: join(home, 'code', 'app'), backendTarget: { kind: 'builtInAgent', agentId: 'codex' }, token: 't' }))
+        .toEqual({
+          type: 'error',
+          errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
+          errorMessage: expect.stringContaining('laptop'),
+          errorDetail: { kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON, failureReason: laptopAway },
         });
       await expect(access(join(home, 'code'))).rejects.toThrow();
       expect(launchRunner).not.toHaveBeenCalled();
@@ -2780,6 +2798,10 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         type: 'error',
         errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
         errorMessage: expect.stringMatching(/^The terminal session could not open a tmux window: .*EEXIST/),
+        errorDetail: {
+          kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON,
+          failureReason: { code: 'tmux_window_failed', params: { detail: expect.stringContaining('EEXIST') } },
+        },
       });
     } finally {
       if (run) {
@@ -2914,6 +2936,63 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
+  it('gives the reason when the account of a launch may not be used on this machine', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
+    let run: Promise<unknown> | null = null;
+    let shutdownRequested = false;
+    try {
+      const refusal = new ConnectedServiceManagementDeniedError({
+        serviceId: 'openai-codex',
+        reason: 'outdated_machines',
+        managingMachineId: 'machine-1',
+        outdatedMachines: ['mini', 'tower'],
+      });
+      resolveConnectedServiceAuthForSpawnMock.mockRejectedValueOnce(refusal);
+      const { startDaemon } = await import('./startDaemon');
+      run = startDaemon();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const spawnSession = await waitForSpawnSessionRegistration();
+
+      await expect(spawnSession({
+        directory: '/tmp',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        connectedServices: {
+          v: 1,
+          bindingsByServiceId: {
+            'openai-codex': { source: 'connected', selection: 'group', groupId: 'happier', profileId: 'primary' },
+          },
+        },
+        token: 't',
+      })).resolves.toEqual({
+        type: 'error',
+        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
+        errorMessage: refusal.message,
+        errorDetail: {
+          kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON,
+          failureReason: { code: 'subscription_machines_outdated', params: { machines: 'mini, tower' } },
+        },
+      });
+      expect(launchRunner).not.toHaveBeenCalled();
+
+      shutdownRequested = true;
+      harness.requestShutdown('happier-cli');
+      await run;
+    } finally {
+      if (!shutdownRequested) {
+        harness.requestShutdown('happier-cli');
+        await run?.catch(() => {});
+      }
+      if (refreshEnvOriginal === undefined) {
+        delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+      } else {
+        process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
+      }
+      await restoreDaemonExitBoundary(exitSpy);
+    }
+  });
+
   it('fails closed with a stable validation result when hard-limit quota evidence is incomplete', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
@@ -2948,6 +3027,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         type: 'error',
         errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
         errorMessage: 'Connected service account availability could not be verified before launch. Please retry.',
+        errorDetail: { kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON, failureReason: { code: 'subscription_quota_unknown' } },
       });
       expect(launchRunner).not.toHaveBeenCalled();
 
@@ -5492,6 +5572,65 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
+  it.each([
+    ['still closes', { ok: false, error: 'pending_materialization_wake_unavailable', errorCode: 'runtime_terminating' }, 'session_still_closing'],
+    ['does not answer', { ok: true, unexpected: true }, 'session_state_unknown'],
+  ] as const)('says why it opens no second runner while the first one %s', async (_state, answer, code) => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+    process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
+    const configuration: { daemonSpawnExistingSessionWaitForExitMs: number } = (await import('@/configuration')).configuration;
+    const waitForExitMs = configuration.daemonSpawnExistingSessionWaitForExitMs;
+    configuration.daemonSpawnExistingSessionWaitForExitMs = 5;
+    sessionRunnerActivityBoundaryMocks.readProcessRunState.mockImplementation(async () => 'servable');
+    vi.mocked(callSessionRpc).mockImplementation(async () => answer);
+    pendingMaterializationRpcMocks.resolveSessionTransportContext.mockResolvedValue({
+      ok: true,
+      sessionId: 'sess_busy_predecessor',
+      rawSession: { id: 'sess_busy_predecessor', active: true, encryptionMode: 'plain' },
+      mode: 'plain',
+      ctx: pendingMaterializationRpcMocks.ctx,
+    });
+    let run: Promise<void> | null = null;
+    try {
+      const onHappySessionWebhookModule = await import('./sessions/onHappySessionWebhook');
+      const tracked: { current: Map<number, any> | null } = { current: null };
+      vi.mocked(onHappySessionWebhookModule.createOnHappySessionWebhook).mockImplementation(({ pidToTrackedSession }) => {
+        tracked.current = pidToTrackedSession;
+        return vi.fn();
+      });
+      const { startDaemon } = await import('./startDaemon');
+      run = startDaemon();
+      const spawnSession = await waitForSpawnSessionRegistration();
+      await vi.waitFor(() => expect(tracked.current).toBeTruthy());
+      tracked.current!.set(8123, { pid: 8123, startedBy: 'daemon', happySessionId: 'sess_busy_predecessor' });
+
+      expect(await spawnSession({
+        directory: '/tmp',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        existingSessionId: 'sess_busy_predecessor',
+        token: 'token-from-spawn-options',
+        codexBackendMode: 'appServer',
+      })).toMatchObject({
+        type: 'error',
+        errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
+        errorDetail: { kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON, failureReason: { code } },
+      });
+      expect(launchRunner).not.toHaveBeenCalled();
+    } finally {
+      if (run) {
+        harness.requestShutdown('happier-cli');
+        await run;
+      }
+      configuration.daemonSpawnExistingSessionWaitForExitMs = waitForExitMs;
+      const onHappySessionWebhookModule = await import('./sessions/onHappySessionWebhook');
+      vi.mocked(onHappySessionWebhookModule.createOnHappySessionWebhook).mockImplementation(() => vi.fn());
+      if (refreshEnvOriginal === undefined) delete process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
+      else process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = refreshEnvOriginal;
+      await restoreDaemonExitBoundary(exitSpy);
+    }
+  });
+
   it('waits for a terminating predecessor to exit before spawning the explicit resume successor', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
@@ -5788,6 +5927,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
           reason: 'refresh_owner_unavailable',
           managingMachineId: null,
         }).message,
+        errorDetail: { kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON, failureReason: { code: 'subscription_refresh_off' } },
       });
       expect(launchRunner).not.toHaveBeenCalled();
       expect(resolveConnectedServiceAuthForSpawnMock.mock.calls.length).toBe(materializationsBefore);

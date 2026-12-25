@@ -7,6 +7,7 @@ import type { ActivityNotificationEvent } from './activityNotificationEvent';
 import {
   buildAgentRequestNotificationContent,
 } from './buildAgentRequestNotificationContent';
+import type { AccountSwitchCause, NotificationTexts } from './notificationTexts';
 
 const RAW_JSON_SECRET_KEY_PATTERN = /(["']?)(access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|api[_-]?key|authorization|openai_api_key|anthropic_api_key)(\1)\s*:\s*(["'])[^"']*\4/gi;
 const EMBEDDED_OAUTH_ERROR_CODE_PATTERN = /["'](?:error|code|type)["']\s*:\s*["']([A-Za-z0-9_.:-]{1,120})["']/i;
@@ -33,7 +34,7 @@ function redactNotificationText(value: string | null | undefined): string | null
   return redacted || null;
 }
 
-function sanitizeProviderDiagnostic(value: string | null | undefined): Readonly<{
+function sanitizeProviderDiagnostic(value: string | null | undefined, texts: NotificationTexts): Readonly<{
   data: string | null;
   display: string | null;
 }> {
@@ -51,7 +52,7 @@ function sanitizeProviderDiagnostic(value: string | null | undefined): Readonly<
     const data = parts.join(' ');
     return {
       data,
-      display: data.replace(/\bprovider_runtime_error\b/g, 'provider runtime error'),
+      display: data.replace(/\bprovider_runtime_error\b/g, texts.providerRuntimeError),
     };
   }
   const redacted = redactNotificationText(normalized);
@@ -68,26 +69,27 @@ function sanitizeNotificationAction(
   };
 }
 
-function buildSwitchReasonSentence(reason: string, serviceDisplayName: string): string {
-  if (reason === 'soft_threshold') {
-    return `PiggerCode switched ${serviceDisplayName} accounts preventively because the previous account was near the configured soft limit.`;
-  }
-  if (reason === 'usage_limit' || reason === 'rate_limit') {
-    return `The provider reported a usage or quota issue, so PiggerCode switched ${serviceDisplayName} accounts.`;
-  }
+function resolveAccountSwitchCause(reason: string): AccountSwitchCause {
+  if (reason === 'soft_threshold') return 'near_limit';
+  if (reason === 'usage_limit' || reason === 'rate_limit') return 'limit_reached';
   if (reason === 'auth_invalid' || reason === 'auth_expired' || reason === 'refresh_failure' || reason === 'refresh_failed') {
-    return `The ${serviceDisplayName} credential stopped working, so PiggerCode switched accounts.`;
+    return 'sign_in_expired';
   }
-  if (reason === 'manual') {
-    return `The session ${serviceDisplayName} account changed.`;
-  }
-  return `PiggerCode switched ${serviceDisplayName} accounts.`;
+  return reason === 'manual' ? 'manual' : 'other';
 }
 
-function formatUsageSide(label: string, usage: Readonly<{ label: string | null; remainingPercent: number }>): string {
-  const meterLabel = resolveDisplayText(usage.label);
-  const pct = Math.round(Math.max(0, Math.min(100, usage.remainingPercent)));
-  return `${label}: ${meterLabel ? `${meterLabel} ` : ''}${pct}% remaining`;
+function describeUsage(
+  account: 'previous' | 'new',
+  usage: Readonly<{ label: string | null; remainingPercent: number }> | null | undefined,
+  texts: NotificationTexts,
+): string | null {
+  if (!usage) return null;
+  const percent = Math.round(Math.max(0, Math.min(100, usage.remainingPercent)));
+  return texts.accountSwitched.usage(account, resolveDisplayText(usage.label), percent);
+}
+
+function joinSentences(sentences: ReadonlyArray<string | null>, texts: NotificationTexts): string {
+  return sentences.filter((sentence) => sentence !== null).join(texts.sentenceGap);
 }
 
 export function buildActivityNotificationContent(
@@ -95,6 +97,7 @@ export function buildActivityNotificationContent(
   options: Readonly<{
     readyIncludeMessageText: boolean;
     requestIncludeMessageText?: boolean;
+    texts: NotificationTexts;
   }>,
 ): Readonly<{
   title: string;
@@ -102,12 +105,13 @@ export function buildActivityNotificationContent(
   data: Record<string, unknown>;
   toolDetails?: string | null;
 }> {
+  const { texts } = options;
   if (event.topic === 'ready') {
     const content = buildReadyNotificationContent({
       sessionTitle: event.sessionTitle,
       defaultTitle: event.waitingForCommandLabel,
       waitingForCommandLabel: event.waitingForCommandLabel,
-      fallbackBody: `${event.waitingForCommandLabel} is waiting for your command`,
+      fallbackBody: texts.ready(event.waitingForCommandLabel),
       includeMessageText: options.readyIncludeMessageText,
       messageText: event.assistantPreviewText,
     });
@@ -127,20 +131,14 @@ export function buildActivityNotificationContent(
     const fromProfile = fromProfileLabel ?? event.fromProfileId;
     const toProfile = toProfileLabel ?? event.toProfileId;
     const action = sanitizeNotificationAction(event.action);
-    const accountClause = fromProfile && toProfile
-      ? ` from ${fromProfile} to ${toProfile}`
-      : toProfile
-      ? ` to ${toProfile}`
-      : '';
-    const usageParts = [
-      event.fromUsage ? formatUsageSide('Previous account', event.fromUsage) : null,
-      event.toUsage ? formatUsageSide('New account', event.toUsage) : null,
-    ].filter((part): part is string => part !== null);
-    const usageClause = usageParts.length > 0 ? ` ${usageParts.join('. ')}.` : '';
-    const reasonSentence = buildSwitchReasonSentence(event.reason, serviceDisplayName);
     return {
-      title: event.sessionTitle ?? `${serviceDisplayName} account switched`,
-      body: `${reasonSentence}${accountClause ? ` Account changed${accountClause}.` : ''}${usageClause}`,
+      title: event.sessionTitle ?? texts.accountSwitched.title(serviceDisplayName),
+      body: joinSentences([
+        texts.accountSwitched.cause[resolveAccountSwitchCause(event.reason)](serviceDisplayName),
+        toProfile ? texts.accountSwitched.accounts(fromProfile || null, toProfile) : null,
+        describeUsage('previous', event.fromUsage, texts),
+        describeUsage('new', event.toUsage, texts),
+      ], texts),
       data: {
         topic: event.topic,
         sessionId: event.sessionId,
@@ -168,14 +166,13 @@ export function buildActivityNotificationContent(
   if (event.topic === 'connected_service_quota_blocked' || event.topic === 'connected_service_quota_recovered') {
     const serviceDisplayName = resolveConnectedServiceDisplayName(event.serviceId, event.serviceDisplayName);
     const automaticReset = event.topic === 'connected_service_quota_recovered' && event.recoveryReason === 'automatic_quota_reset';
-    const resetAccount = redactNotificationText(event.profileId) ?? 'selected account';
-    const resetPool = redactNotificationText(event.groupId) ?? 'account pool';
+    const quotaTexts = event.topic === 'connected_service_quota_recovered' ? texts.quotaRecovered : texts.quotaBlocked;
     const action = sanitizeNotificationAction(event.action);
     return {
-      title: automaticReset ? `${serviceDisplayName} reset credit used` : event.sessionTitle ?? (event.topic === 'connected_service_quota_recovered' ? `${serviceDisplayName} quota recovered` : `${serviceDisplayName} quota blocked`),
-      body: automaticReset ? `PiggerCode automatically used a reset credit for ${resetAccount} in pool ${resetPool}.` : event.topic === 'connected_service_quota_recovered'
-        ? `Quota is available again for ${serviceDisplayName}.`
-        : `Waiting for quota availability for ${serviceDisplayName}.`,
+      title: automaticReset ? texts.quotaReset.title(serviceDisplayName) : event.sessionTitle ?? quotaTexts.title(serviceDisplayName),
+      body: automaticReset
+        ? texts.quotaReset.body(redactNotificationText(event.profileId), redactNotificationText(event.groupId))
+        : quotaTexts.body(serviceDisplayName),
       data: {
         topic: event.topic,
         ...(automaticReset ? { recoveryReason: 'automatic_quota_reset' } : {}),
@@ -198,17 +195,17 @@ export function buildActivityNotificationContent(
   if (event.topic === 'connected_service_credential_health') {
     const serviceDisplayName = resolveConnectedServiceDisplayName(event.serviceId, event.serviceDisplayName);
     const profileLabel = redactNotificationText(event.profileLabel) ?? event.profileId;
-    const providerErrorCode = sanitizeProviderDiagnostic(event.providerErrorCode);
-    const reason = sanitizeProviderDiagnostic(event.reason);
+    const providerErrorCode = sanitizeProviderDiagnostic(event.providerErrorCode, texts);
+    const reason = sanitizeProviderDiagnostic(event.reason, texts);
     const safeReason = providerErrorCode.display ?? reason.display;
-    const reasonClause = safeReason ? ` Provider code: ${safeReason}.` : '';
-    const body = event.status === 'reconnect_required'
-      ? `${serviceDisplayName} account ${profileLabel} needs to be reconnected before PiggerCode can use it again.${reasonClause}`
-      : `${serviceDisplayName} account ${profileLabel} could not be refreshed. PiggerCode will retry automatically.${reasonClause}`;
+    const signInTexts = event.status === 'reconnect_required' ? texts.signInExpired : texts.signInRefreshFailed;
     const action = sanitizeNotificationAction(event.action);
     return {
-      title: event.sessionTitle ?? (event.status === 'reconnect_required' ? `${serviceDisplayName} account needs reconnect` : `${serviceDisplayName} account refresh failed`),
-      body,
+      title: event.sessionTitle ?? signInTexts.title(serviceDisplayName),
+      body: joinSentences([
+        signInTexts.body(serviceDisplayName, profileLabel),
+        safeReason ? texts.errorCode(safeReason) : null,
+      ], texts),
       data: {
         topic: event.topic,
         sessionId: event.sessionId,
@@ -231,8 +228,8 @@ export function buildActivityNotificationContent(
     return {
       title: event.sessionTitle ?? event.agentDisplayName,
       body: event.on === 'permission'
-        ? `${event.agentDisplayName} is waiting for your approval in the terminal`
-        : `${event.agentDisplayName} is waiting for your answer in the terminal`,
+        ? texts.terminalWaitingPermission(event.agentDisplayName)
+        : texts.terminalWaitingQuestion(event.agentDisplayName),
       data: { sessionId: event.sessionId },
     };
   }
@@ -240,18 +237,16 @@ export function buildActivityNotificationContent(
   if (event.topic === 'session_ended') {
     return {
       title: event.sessionTitle ?? event.agentDisplayName,
-      body: event.exitCode === 0
-        ? `${event.agentDisplayName} exited`
-        : `${event.agentDisplayName} exited with code ${event.exitCode}`,
+      body: texts.sessionEnded(event.agentDisplayName, event.exitCode),
       data: { sessionId: event.sessionId },
     };
   }
 
   if (event.topic === 'permission_request' || event.topic === 'user_action_request') {
     const kind = event.topic === 'user_action_request' ? 'user_action' : 'permission';
-    const toolDetails = options.requestIncludeMessageText === false ? null : typeof event.toolDetails === 'string' && event.toolDetails.trim()
-      ? event.toolDetails.trim()
-      : summarizeToolInputForNotification(event.toolName, event.toolInput);
+    const toolDetails = options.requestIncludeMessageText === false
+      ? null
+      : summarizeToolInputForNotification(event.toolName, event.toolInput, texts.requestLabels);
     const built = buildAgentRequestNotificationContent({
       kind,
       sessionId: event.sessionId,
@@ -260,6 +255,7 @@ export function buildActivityNotificationContent(
       requestId: event.requestId,
       toolName: event.toolName,
       toolDetails,
+      texts,
     });
     return {
       title: built.title,

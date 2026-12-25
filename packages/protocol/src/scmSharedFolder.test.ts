@@ -8,6 +8,7 @@ import {
   isScmSharedFolderReadMethod,
   mapScmSharedFolderRequestPaths,
   mapScmSharedFolderResponsePaths,
+  parseScmSharedFolderResponse,
   restrictScmSharedFolderResponse,
 } from './scmSharedFolder.js';
 
@@ -137,6 +138,23 @@ describe('source control in a shared folder', () => {
       worktrees: [{ path: 'app', changeCount: 2 }, { path: '/abs', changeCount: 1 }],
     }, async (path) => (path.startsWith('/') ? null : `/srv/code/${path}`));
     expect(response).toEqual({ success: true, worktrees: [{ path: '/srv/code/app', changeCount: 2 }] });
+  });
+
+  it('passes on why a read was refused, also a reason only a newer app knows', () => {
+    const refusal = {
+      success: false,
+      errorCode: 'COMMAND_FAILED',
+      error: 'Remote commands are turned off on this computer.',
+    };
+    for (const failureReason of [
+      { code: 'shared_computer_commands_off' },
+      { code: 'added_by_a_newer_version', params: { folder: '~/code' } },
+    ]) {
+      expect(parseScmSharedFolderResponse(RPC_METHODS.SCM_STATUS_SNAPSHOT, { ...refusal, failureReason }))
+        .toEqual({ ...refusal, failureReason });
+    }
+    // An unreadable reason does not make the answer unreadable.
+    expect(parseScmSharedFolderResponse(RPC_METHODS.SCM_LOG_LIST, { ...refusal, failureReason: 'off' })).toMatchObject(refusal);
   });
 
   it('names only reads as methods a server may ask a computer for', () => {

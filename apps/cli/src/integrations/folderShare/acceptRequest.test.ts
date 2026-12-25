@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +8,7 @@ import { answerFolderShareAccept, parseSshAddress, type FolderShareAcceptSystem 
 import { listAcceptedComputers } from './acceptedComputers';
 
 const COMPUTER_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAJVPx8qobM6cn2cdoT1VJ30fi/QBW/E9V0nQAWskEj9';
+const OTHER_COMPUTER_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAJVPx8qobM6cn2cdoT1VJ30fi/QBW/E9V0nQAWskEj0';
 const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINQKK0TckxnFot3LMp0B+2WElapYHkD6E8fo78SadK/n';
 
 const homes: string[] = [];
@@ -51,7 +52,25 @@ describe('a server asked to accept a computer’s shared folders', () => {
     const system = createSystem();
 
     expect(await answerFolderShareAccept({ ...request, places: ['code'] }, system)).toMatchObject({ ok: true, places: ['code'] });
-    expect(await answerFolderShareAccept({ ...request, places: ['.ssh'] }, system)).toMatchObject({ ok: false, errorCode: 'invalid_request' });
+    expect(await answerFolderShareAccept({ ...request, places: ['.ssh'] }, system))
+      .toMatchObject({ ok: false, errorCode: 'invalid_request', failureReason: { code: 'share_place_hidden' } });
+
+    // `code` is the first computer's place; the others are taken by what this home already has.
+    mkdirSync(join(system.homeDir, 'notes'));
+    writeFileSync(join(system.homeDir, 'notes', 'todo.txt'), 'x');
+    symlinkSync('/tmp', join(system.homeDir, 'link'));
+    const other = { ...request, computerMachineId: 'machine-tower', computerName: 'tower', publicKey: OTHER_COMPUTER_KEY };
+    for (const [place, code] of [
+      ['code/app', 'share_place_other_computer'],
+      ['notes', 'share_place_not_empty'],
+      ['link/app', 'share_place_not_folder'],
+    ] as const) {
+      expect(await answerFolderShareAccept({ ...other, places: [place] }, system), place).toMatchObject({
+        ok: false,
+        errorCode: 'invalid_request',
+        failureReason: { code, params: { place: place === 'link/app' ? '~/link' : `~/${place}` } },
+      });
+    }
   });
 
   it('declines, with what to do about it, when it cannot mount or cannot be reached', async () => {

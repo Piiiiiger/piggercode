@@ -4,7 +4,7 @@ import { isAbsolute, relative, sep } from 'path';
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
 
-import { createScmCapabilities, type ScmWorkingSnapshot } from '@piggercode/protocol';
+import { createScmCapabilities, type FailureReason, type ScmWorkingSnapshot } from '@piggercode/protocol';
 
 import { killProcessTree } from '@/agent/runtime/process/killProcessTree';
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
@@ -31,18 +31,20 @@ const DEFAULT_SCM_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 export type ScmFilesystemAccessPolicy = FilesystemAccessPolicy;
 
+type ScmCwd = Readonly<{ ok: true; cwd: string }> | Readonly<{ ok: false; error: string; failureReason?: FailureReason }>;
+
 async function authorizeScmCwd(
     rawCwd: string,
     defaultDirectory: string,
     accessPolicy: ScmFilesystemAccessPolicy
-): Promise<{ ok: true; cwd: string } | { ok: false; error: string }> {
+): Promise<ScmCwd> {
     const validation = await authorizeFilesystemPath({
         targetPath: rawCwd,
         defaultDirectory,
         accessPolicy,
     });
     if (!validation.valid) {
-        return { ok: false, error: validation.error || `Invalid path: ${rawCwd}` };
+        return { ok: false, error: validation.error || `Invalid path: ${rawCwd}`, failureReason: validation.failureReason };
     }
     return { ok: true, cwd: validation.resolvedPath };
 }
@@ -238,7 +240,7 @@ export async function resolveCwd(
     rawCwd: string | undefined,
     workingDirectory: string,
     accessPolicy: ScmFilesystemAccessPolicy = { kind: 'osUser' }
-): Promise<{ ok: true; cwd: string } | { ok: false; error: string }> {
+): Promise<ScmCwd> {
     const normalizedWorkingDirectory = resolveTildePath(workingDirectory);
     return authorizeScmCwd(scmPlaceOf(rawCwd, normalizedWorkingDirectory), normalizedWorkingDirectory, accessPolicy);
 }

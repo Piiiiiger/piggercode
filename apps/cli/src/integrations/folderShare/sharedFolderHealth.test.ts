@@ -76,8 +76,11 @@ describe('whether a path in a shared folder can be used now', () => {
     now = 60_000;
     const later = await health.check('/home/u/code');
 
-    expect(first.problem).toMatch(/~\/code is a folder the computer laptop shares here/);
-    expect(later.problem).toBe(first.problem);
+    expect(first).toMatchObject({
+      problem: expect.stringMatching(/~\/code is a folder the computer laptop shares here/),
+      failureReason: { code: 'shared_folder_unavailable', params: { path: '~/code', computer: 'laptop' } },
+    });
+    expect(later).toEqual(first);
     expect(asked).toHaveLength(1);
     release();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -128,11 +131,13 @@ describe('whether a path in a shared folder can be used now', () => {
     }
     expect(health.covers('/home/u/codex')).toBe(false);
     expect(health.covers('/home/u/work/buff')).toBe(false);
-    const { inSharedFolder, problem } = await health.check('/home/u/code/app');
+    const refused = await health.check('/home/u/code/app');
     // Refused, naming the place and the computer; nothing touched, since nothing is mounted there to ask.
-    expect(inSharedFolder).toBe(true);
-    expect(problem).toContain('~/code');
-    expect(problem).toContain('laptop');
+    expect(refused).toMatchObject({
+      inSharedFolder: true,
+      problem: expect.stringMatching(/~\/code.*laptop/),
+      failureReason: { code: 'shared_folder_unavailable', params: { path: '~/code', computer: 'laptop' } },
+    });
     expect(asked).toEqual([]);
     expect(await health.check('/home/u/work/buff')).toEqual({ inSharedFolder: false, problem: null });
   });
@@ -185,8 +190,9 @@ describe('whether a path in a shared folder can be used now', () => {
     });
 
     const located = health.locate('/home/u/code/app');
-    expect(located).toEqual({ kind: 'notConnected', problem: (await health.check('/home/u/code/app')).problem });
-    expect(located?.kind === 'notConnected' && located.problem).toContain('laptop');
+    const { problem, failureReason } = await health.check('/home/u/code/app') as { problem: string; failureReason: unknown };
+    expect(located).toEqual({ kind: 'notConnected', problem, failureReason });
+    expect(problem).toContain('laptop');
   });
 
   it('reads the mount table and authorized_keys once for all the paths of one request', async () => {

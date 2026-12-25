@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from './failureReason.js';
 import {
   ScmOperationErrorCodeSchema,
   ScmRemoteInfoSchema,
@@ -15,6 +16,7 @@ const ScmRepositoryProvisioningErrorResponseSchema = z.object({
   success: z.literal(false),
   error: z.string().min(1),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
   stdout: z.string().optional(),
   stderr: z.string().optional(),
 });

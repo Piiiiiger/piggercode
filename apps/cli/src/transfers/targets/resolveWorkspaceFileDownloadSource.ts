@@ -6,6 +6,7 @@ import { basename, join } from 'path';
 import { configuration } from '@/configuration';
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
 import { authorizeFilesystemPath } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemPathAuthorization';
+import { refusedFileOperation, type FileOperationFailure } from '@/rpc/handlers/fileSystem/fileOperationFailure';
 
 import type { DownloadTransferSource } from './downloadTransferSource';
 import { buildZipArchive } from '../download/buildZipArchive';
@@ -18,7 +19,7 @@ export type WorkspaceFileDownloadSource = DownloadTransferSource;
 
 type WorkspaceFileDownloadSourceResult =
     | Readonly<{ success: true; source: WorkspaceFileDownloadSource }>
-    | Readonly<{ success: false; error: string }>;
+    | FileOperationFailure;
 
 function createTempDownloadZipPath(): string {
     return join(tmpdir(), 'piggercode', 'file-zips', `${randomUUID()}.zip`);
@@ -35,7 +36,7 @@ export async function resolveWorkspaceFileDownloadSource(input: Readonly<{
     const path = typeof input.path === 'string' ? input.path : '';
     const asZip = Boolean(input.asZip);
     if (!path) {
-        return { success: false, error: 'Missing path' };
+        return refusedFileOperation('Missing path');
     }
 
     const validation = await authorizeFilesystemPath({
@@ -45,19 +46,19 @@ export async function resolveWorkspaceFileDownloadSource(input: Readonly<{
         additionalAllowedDirs: input.additionalAllowedReadDirs,
     });
     if (!validation.valid) {
-        return { success: false, error: validation.error };
+        return refusedFileOperation(validation.error, validation.failureReason);
     }
 
     if (!asZip) {
         const sourceStats = await stat(validation.resolvedPath);
         if (!sourceStats.isFile()) {
-            return { success: false, error: 'Download is only supported for files' };
+            return refusedFileOperation('Download is only supported for files');
         }
         if (isServerRoutedTransferOverSizeLimit(sourceStats.size, input.sessionRpcTransferMaxBytes ?? null)) {
-            return { success: false, error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR };
+            return refusedFileOperation(SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR, { code: 'file_too_large' });
         }
         if (sourceStats.size > configuration.filesDownloadMaxFileBytes) {
-            return { success: false, error: 'File exceeds download size limit' };
+            return refusedFileOperation('File exceeds download size limit', { code: 'file_too_large' });
         }
 
         return {
@@ -85,11 +86,11 @@ export async function resolveWorkspaceFileDownloadSource(input: Readonly<{
         const zipStats = await stat(zipPath);
         if (isServerRoutedTransferOverSizeLimit(zipStats.size, input.sessionRpcTransferMaxBytes ?? null)) {
             await rm(zipPath, { force: true });
-            return { success: false, error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR };
+            return refusedFileOperation(SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR, { code: 'archive_too_large' });
         }
         if (zipStats.size > configuration.filesDownloadMaxFileBytes) {
             await rm(zipPath, { force: true });
-            return { success: false, error: 'Zip exceeds download size limit' };
+            return refusedFileOperation('Zip exceeds download size limit', { code: 'archive_too_large' });
         }
 
         return {

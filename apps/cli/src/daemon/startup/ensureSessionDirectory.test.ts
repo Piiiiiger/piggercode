@@ -86,6 +86,7 @@ describe('ensureSessionDirectory', () => {
     if (result.response.type === 'error') {
       expect(result.response.errorCode).toBe('DIRECTORY_CREATE_FAILED');
       expect(result.response.errorMessage).toContain('Cannot create a directory here');
+      expect(result.response.errorDetail).toEqual({ kind: 'failure_reason', failureReason: { code: 'path_not_folder' } });
     }
   });
 });

@@ -46,6 +46,84 @@ describe('dispatchActivityNotificationAsync', () => {
     expect(payloads[2].content.body).toContain('git diff -- apps/cli/src/main.ts');
   });
 
+  it('speaks the language of the account, else that of the phone that gets the pushes, else English', async () => {
+    const bodyWith = async (settings: Record<string, unknown>) => {
+      const sendToAllDevicesAsync = vi.fn(async (_title: string, _body: string) => {});
+      await dispatchActivityNotificationAsync({
+        settings: accountSettingsParse(settings),
+        expoPushSender: { sendToAllDevicesAsync },
+        event: { topic: 'terminal_waiting', sessionId: 's1', agentDisplayName: 'Claude', on: 'permission' },
+      });
+      return sendToAllDevicesAsync.mock.calls[0]?.[1];
+    };
+    const english = 'Claude is waiting for your approval in the terminal';
+    const chinese = 'Claude 在终端中等待批准。';
+
+    expect(await bodyWith({})).toBe(english);
+    expect(await bodyWith({ preferredLanguage: null, pushDeviceLanguage: 'zh-Hans' })).toBe(chinese);
+    expect(await bodyWith({ preferredLanguage: 'zh-Hans', pushDeviceLanguage: 'en' })).toBe(chinese);
+    expect(await bodyWith({ preferredLanguage: 'en', pushDeviceLanguage: 'zh-Hans' })).toBe(english);
+    // An older app's name for the same language, and languages these texts do not have.
+    expect(await bodyWith({ preferredLanguage: 'zh' })).toBe(chinese);
+    expect(await bodyWith({ preferredLanguage: 'fr', pushDeviceLanguage: 'zh-Hans' })).toBe(chinese);
+    expect(await bodyWith({ pushDeviceLanguage: 'fr' })).toBe(english);
+  });
+
+  it('says every event in Chinese, with its names and numbers', async () => {
+    const session = { sessionId: 's1', sessionTitle: null };
+    const service = { ...session, serviceId: 'openai-codex', serviceDisplayName: 'OpenAI' };
+    const accountSwitch = {
+      ...service, topic: 'connected_service_account_switch', groupId: 'main',
+      fromProfileId: 'a', toProfileId: 'b', fromProfileLabel: 'old@example.test', toProfileLabel: 'new@example.test',
+      fromUsage: { label: 'Weekly (Opus)', remainingPercent: 3 }, toUsage: { label: '5-hour', remainingPercent: 80 },
+    } as const;
+    const quota = { ...service, issueFingerprint: 'f1', groupId: 'main', profileId: 'work' } as const;
+    const credential = {
+      ...service, topic: 'connected_service_credential_health', profileId: 'work', providerErrorCode: 'invalid_grant',
+    } as const;
+    const request = { sessionId: 's1', requestId: 'r1', agentDisplayName: 'Claude', toolName: 'Bash' } as const;
+    const events: ReadonlyArray<readonly [ActivityNotificationEvent, readonly string[]]> = [
+      [{ ...session, topic: 'ready', waitingForCommandLabel: 'Codex' }, []],
+      [{ ...accountSwitch, reason: 'usage_limit' }, ['OpenAI', 'old@example.test', 'new@example.test', '每周 (Opus)', '3%', '5 小时', '80%']],
+      [{ ...accountSwitch, reason: 'soft_threshold' }, ['OpenAI']],
+      [{ ...accountSwitch, reason: 'auth_invalid' }, ['OpenAI']],
+      [{ ...accountSwitch, reason: 'manual' }, ['OpenAI']],
+      [{ ...accountSwitch, reason: 'account_changed', fromProfileId: null, fromProfileLabel: null, fromUsage: null }, ['OpenAI', 'new@example.test']],
+      [{ ...quota, topic: 'connected_service_quota_blocked' }, ['OpenAI']],
+      [{ ...quota, topic: 'connected_service_quota_recovered' }, ['OpenAI']],
+      [{ ...quota, topic: 'connected_service_quota_recovered', recoveryReason: 'automatic_quota_reset' }, ['work', 'main']],
+      [{ ...credential, status: 'reconnect_required' }, ['OpenAI', 'work', 'invalid_grant']],
+      [{ ...credential, status: 'refresh_failed_retryable' }, ['OpenAI', 'work', 'invalid_grant']],
+      [{ ...session, topic: 'terminal_waiting', agentDisplayName: 'Claude', on: 'question' }, ['Claude']],
+      [{ ...session, topic: 'session_ended', agentDisplayName: 'Claude', exitCode: 0 }, ['Claude']],
+      [{ ...session, topic: 'session_ended', agentDisplayName: 'Claude', exitCode: 3 }, ['Claude', '3']],
+      [{ ...request, topic: 'permission_request', toolInput: { command: 'git status' } }, ['Claude', 'Bash', '命令：git status']],
+      [{ ...request, topic: 'user_action_request', toolName: 'AskUserQuestion' }, ['Claude', 'AskUserQuestion']],
+    ];
+    const settings = accountSettingsParse({
+      preferredLanguage: 'zh-Hans',
+      notificationChannelsV1: [{
+        v: 1, id: 'hook', kind: 'webhook', enabled: true, url: 'https://hooks.example.test/happier',
+        topics: {
+          ready: true, permissionRequest: true, userActionRequest: true, connectedServiceAccountSwitch: true,
+          connectedServiceQuotaBlocked: true, connectedServiceQuotaRecovered: true,
+        },
+      }],
+    });
+
+    for (const [event, names] of events) {
+      fetchSpy.mockClear();
+      await dispatchActivityNotificationAsync({ settings, event, dedupeWindowMs: 0 });
+      const { content, request: sentRequest } = JSON.parse(fetchSpy.mock.calls[0][1].body);
+      // No English sentence is left: without its names, a text has at most two Latin words in a row.
+      const prose = names.reduce((text: string, name) => text.split(name).join(''), content.body);
+      expect(prose, event.topic).toMatch(/\p{Script=Han}/u);
+      expect(prose, event.topic).not.toMatch(/[a-z]+ [a-z]+/iu);
+      for (const name of names) expect(content.body, event.topic).toContain(name);
+      if (event.topic === 'permission_request') expect(sentRequest.toolDetails).toBe('命令：git status');
+    }
+  });
+
   it('falls back to the builtin expo push channel when explicit channels are missing', async () => {
     const sendToAllDevicesAsync = vi.fn(async () => {});
     const settings = accountSettingsParse({

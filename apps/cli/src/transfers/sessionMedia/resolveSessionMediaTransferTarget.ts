@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 
+import type { FailureReason } from '@piggercode/protocol';
+
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
 import { authorizeFilesystemPath } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemPathAuthorization';
 
@@ -30,6 +32,7 @@ export type ConfiguredSessionMediaTransferTargetResult =
         success: false;
         target: SessionMediaTransferTarget;
         error: string;
+        failureReason?: FailureReason;
     }>;
 
 export function resolveSessionMediaTransferTarget(input: Readonly<{
@@ -117,6 +120,7 @@ export async function resolveConfiguredSessionMediaTransferTarget(input: Readonl
             success: false,
             target,
             error: authorization.error,
+            failureReason: authorization.failureReason,
         };
     }
 

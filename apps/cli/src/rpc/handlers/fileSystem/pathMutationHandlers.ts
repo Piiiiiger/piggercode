@@ -21,6 +21,7 @@ import {
   resolveRealPathForAuthorization,
   type FilesystemPathAuthorizationResult,
 } from './accessPolicy/filesystemPathAuthorization';
+import { failedFileOperation, refusedFileOperation, type FileOperationFailure } from './fileOperationFailure';
 
 type StatFileRequest = Readonly<{ path: string }>;
 type StatFileResponse =
@@ -31,25 +32,36 @@ type StatFileResponse =
       sizeBytes?: number;
       modifiedMs?: number;
     }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 type RenamePathRequest = Readonly<{ from: string; to: string; overwrite?: boolean }>;
-type RenamePathResponse = Readonly<{ success: true } | { success: false; error: string }>;
+type RenamePathResponse = Readonly<{ success: true }> | FileOperationFailure;
 
 type DeletePathRequest = Readonly<{ path: string; recursive?: boolean }>;
-type DeletePathResponse = Readonly<{ success: true } | { success: false; error: string }>;
+type DeletePathResponse = Readonly<{ success: true }> | FileOperationFailure;
+
+type RefusedPath = Extract<FilesystemPathAuthorizationResult, { valid: false }>;
 
 /**
  * Why deleting, renaming or replacing `path` would act on another computer's files: it is a folder that
  * computer shares here (`listSharedFolderMounts`), or it holds one, and the change would reach through
  * the mount. Null when neither.
  */
-function sharedFolderProblem(path: string, mounts: readonly SharedFolderMount[]): string | null {
+function sharedFolderRefusal(path: string, mounts: readonly SharedFolderMount[]): RefusedPath | null {
   const shared = mounts.find((mount) => isWithin(mount.path, path));
   if (!shared) return null;
+  const computer = shared.label;
   return shared.path === path
-    ? `${path} is a folder the computer ${shared.label} shares here; stop sharing it from that computer first`
-    : `${path} holds ${shared.path}, a folder the computer ${shared.label} shares here; stop sharing it from that computer first`;
+    ? {
+        valid: false,
+        error: `${path} is a folder the computer ${computer} shares here; stop sharing it from that computer first`,
+        failureReason: { code: 'path_is_shared', params: { path, computer } },
+      }
+    : {
+        valid: false,
+        error: `${path} holds ${shared.path}, a folder the computer ${computer} shares here; stop sharing it from that computer first`,
+        failureReason: { code: 'path_holds_shared', params: { path, shared: shared.path, computer } },
+      };
 }
 
 async function isRootPath(resolvedPath: string, protectedRoots: readonly string[]): Promise<boolean> {
@@ -75,7 +87,7 @@ export function registerPathMutationHandlers(
   // Checked before anything resolves or stats the path, which through a dropped connection's mount
   // would wait until that connection ends: as given first, then as it resolves, against the mounts as
   // the mount table names them, and only while something is shared here.
-  const sharedFolderProblemAt = async (resolvedPath: string): Promise<string | null> => {
+  const sharedFolderRefusalAt = async (resolvedPath: string): Promise<RefusedPath | null> => {
     const mounts = listSharedFolderMounts(sharedFolders.homeDir, sharedFolders.readMountinfo());
     if (mounts.length === 0) return null;
     const realHome = realHomeOf(sharedFolders.homeDir);
@@ -83,10 +95,10 @@ export function registerPathMutationHandlers(
       ? mounts
       : mounts.map((mount) => ({ ...mount, path: join(realHome, relative(sharedFolders.homeDir, mount.path)) }));
     // As given, spelled through the home or as the mount table names it, before anything resolves it.
-    const asGiven = sharedFolderProblem(resolvedPath, mounts) ?? sharedFolderProblem(resolvedPath, asMounted);
+    const asGiven = sharedFolderRefusal(resolvedPath, mounts) ?? sharedFolderRefusal(resolvedPath, asMounted);
     // Inside a shared folder nothing here is at stake (shared folders never nest).
     if (asGiven || [...mounts, ...asMounted].some((mount) => isWithin(resolvedPath, mount.path))) return asGiven;
-    return sharedFolderProblem(await resolveRealPathForAuthorization(resolvedPath, process.platform), asMounted);
+    return sharedFolderRefusal(await resolveRealPathForAuthorization(resolvedPath, process.platform), asMounted);
   };
   /**
    * The path a change may act on. A shared folder itself is refused for what it is, also while its computer is away:
@@ -100,8 +112,7 @@ export function registerPathMutationHandlers(
       additionalAllowedDirs: deps.getAdditionalAllowedWriteDirs(),
     });
     const target = authorized.valid ? authorized.resolvedPath : authorized.awayPath;
-    const shared = target === undefined ? null : await sharedFolderProblemAt(target);
-    return shared ? { valid: false, error: shared } : authorized;
+    return (target === undefined ? null : await sharedFolderRefusalAt(target)) ?? authorized;
   };
   const protectedRoots = resolveFilesystemPolicyProtectedRoots({
     defaultDirectory: deps.defaultDirectory,
@@ -119,7 +130,7 @@ export function registerPathMutationHandlers(
       additionalAllowedDirs: deps.getAdditionalAllowedReadDirs(),
     });
     if (!validation.valid) {
-      return { success: false, error: validation.error };
+      return refusedFileOperation(validation.error, validation.failureReason);
     }
 
     try {
@@ -137,7 +148,7 @@ export function registerPathMutationHandlers(
       if (nodeError.code === 'ENOENT') {
         return { success: true, exists: false };
       }
-      return { success: false, error: error instanceof Error ? error.message : 'Failed to stat path' };
+      return failedFileOperation(error, 'Failed to stat path');
     }
   });
 
@@ -150,24 +161,24 @@ export function registerPathMutationHandlers(
     const fromValidation = await authorizeChange(from);
     const toValidation = await authorizeChange(to);
     if (!fromValidation.valid) {
-      return { success: false, error: fromValidation.error };
+      return refusedFileOperation(fromValidation.error, fromValidation.failureReason);
     }
     if (!toValidation.valid) {
-      return { success: false, error: toValidation.error };
+      return refusedFileOperation(toValidation.error, toValidation.failureReason);
     }
 
     if (await isRootPath(fromValidation.resolvedPath, protectedRoots)) {
-      return { success: false, error: 'Cannot rename the working directory root' };
+      return refusedFileOperation('Cannot rename the working directory root', { code: 'path_is_working_folder' });
     }
     if (await isRootPath(toValidation.resolvedPath, protectedRoots)) {
-      return { success: false, error: 'Cannot rename into the working directory root' };
+      return refusedFileOperation('Cannot rename into the working directory root', { code: 'path_is_working_folder' });
     }
 
     try {
       const destExists = await stat(toValidation.resolvedPath).then(() => true).catch((e: any) => e?.code !== 'ENOENT');
       if (destExists) {
         if (!overwrite) {
-          return { success: false, error: 'Destination already exists' };
+          return refusedFileOperation('Destination already exists', { code: 'path_exists' });
         }
         await rm(toValidation.resolvedPath, { recursive: true, force: true });
       }
@@ -176,7 +187,7 @@ export function registerPathMutationHandlers(
       await rename(fromValidation.resolvedPath, toValidation.resolvedPath);
       return { success: true };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Failed to rename path' };
+      return failedFileOperation(error, 'Failed to rename path');
     }
   });
 
@@ -187,17 +198,17 @@ export function registerPathMutationHandlers(
 
     const validation = await authorizeChange(path);
     if (!validation.valid) {
-      return { success: false, error: validation.error };
+      return refusedFileOperation(validation.error, validation.failureReason);
     }
 
     if (await isRootPath(validation.resolvedPath, protectedRoots)) {
-      return { success: false, error: 'Cannot delete the working directory root' };
+      return refusedFileOperation('Cannot delete the working directory root', { code: 'path_is_working_folder' });
     }
 
     try {
       const stats = await stat(validation.resolvedPath);
       if (stats.isDirectory() && !recursive) {
-        return { success: false, error: 'Refusing to delete a directory without recursive=true' };
+        return refusedFileOperation('Refusing to delete a directory without recursive=true', { code: 'path_is_folder' });
       }
 
       await rm(validation.resolvedPath, { recursive: true, force: true });
@@ -207,7 +218,7 @@ export function registerPathMutationHandlers(
       if (nodeError.code === 'ENOENT') {
         return { success: true };
       }
-      return { success: false, error: error instanceof Error ? error.message : 'Failed to delete path' };
+      return failedFileOperation(error, 'Failed to delete path');
     }
   });
 }

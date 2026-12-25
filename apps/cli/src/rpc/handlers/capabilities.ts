@@ -507,7 +507,10 @@ async function prepareAndInvokeCliProbeMethod(
         const choice = await previewLaunchAccount(agentId);
         if (lifecycle) remainingCatalogProbeMs(lifecycle);
         const refusal = describeTerminalLaunchRefusal(choice);
-        if (refusal) return { ok: false, error: { code: 'connected-service-preflight-failed', message: refusal } };
+        if (refusal) {
+            const { message, failureReason } = refusal;
+            return { ok: false, error: { code: 'connected-service-preflight-failed', message, failureReason } };
+        }
         if (choice.kind === 'profile') {
             connectedServices = choice.bindings;
             hasSelectedConnectedAccount = true;
@@ -534,9 +537,9 @@ async function prepareAndInvokeCliProbeMethod(
                 ok: false,
                 error: {
                     code: 'connected-service-preflight-failed',
-                    message: error instanceof ConnectedServiceManagementDeniedError
-                        ? error.message
-                        : 'Could not prepare the selected connected-service account for this probe.',
+                    ...(error instanceof ConnectedServiceManagementDeniedError
+                        ? { message: error.message, failureReason: error.failureReason }
+                        : { message: 'Could not prepare the selected connected-service account for this probe.' }),
                 },
             };
         }

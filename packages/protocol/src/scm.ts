@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FailureReasonFieldSchema } from './failureReason.js';
 import {
   ScmBackendIdSchema,
   ScmBackendPreferenceSchema,
@@ -232,6 +233,7 @@ export const ScmBackendDescribeResponseSchema = z.object({
   capabilities: ScmCapabilitiesSchema.optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmBackendDescribeResponse = z.infer<typeof ScmBackendDescribeResponseSchema>;
 
@@ -319,6 +321,7 @@ export const ScmWorktreesEnrichmentResponseSchema = z.object({
   worktrees: z.array(ScmWorktreeEnrichmentEntrySchema).optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmWorktreesEnrichmentResponse = z.infer<typeof ScmWorktreesEnrichmentResponseSchema>;
 
@@ -327,6 +330,7 @@ export const ScmStatusSnapshotResponseSchema = z.object({
   snapshot: ScmWorkingSnapshotSchema.optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmStatusSnapshotResponse = z.infer<typeof ScmStatusSnapshotResponseSchema>;
 
@@ -341,6 +345,7 @@ export const ScmDiffFileResponseSchema = z.object({
   diff: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmDiffFileResponse = z.infer<typeof ScmDiffFileResponseSchema>;
 
@@ -354,6 +359,7 @@ export const ScmDiffCommitResponseSchema = z.object({
   diff: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmDiffCommitResponse = z.infer<typeof ScmDiffCommitResponseSchema>;
 
@@ -369,6 +375,7 @@ export const ScmChangeApplyResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmChangeApplyResponse = z.infer<typeof ScmChangeApplyResponseSchema>;
 
@@ -389,6 +396,7 @@ export const ScmChangeDiscardResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmChangeDiscardResponse = z.infer<typeof ScmChangeDiscardResponseSchema>;
 
@@ -421,6 +429,7 @@ export const ScmCommitCreateResponseSchema = z.object({
   commitSha: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmCommitCreateResponse = z.infer<typeof ScmCommitCreateResponseSchema>;
 
@@ -551,6 +560,7 @@ export const ScmLogListResponseSchema = z.object({
   changes: ScmChangesSinceSchema.optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmLogListResponse = z.infer<typeof ScmLogListResponseSchema>;
 
@@ -565,6 +575,7 @@ export const ScmCommitBackoutResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmCommitBackoutResponse = z.infer<typeof ScmCommitBackoutResponseSchema>;
 
@@ -580,6 +591,7 @@ export const ScmRemoteResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmRemoteResponse = z.infer<typeof ScmRemoteResponseSchema>;
 
@@ -851,6 +863,7 @@ export const ScmRemoteManagementResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmRemoteManagementResponse = z.infer<typeof ScmRemoteManagementResponseSchema>;
 

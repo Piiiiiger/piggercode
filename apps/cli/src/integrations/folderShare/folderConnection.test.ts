@@ -51,13 +51,14 @@ const TARGET: FolderConnectionTarget = {
 
 function open(target: FolderConnectionTarget = TARGET) {
   const processes: FakeProcess[] = [];
-  const events = { connected: 0, closed: [] as string[] };
+  const events = { connected: 0, closed: [] as string[], closedCodes: [] as Array<string | null> };
   const connection = openFolderConnection(target, {
     onConnected: () => {
       events.connected += 1;
     },
-    onClosed: (reason) => {
+    onClosed: (reason, failureReason) => {
       events.closed.push(reason);
+      events.closedCodes.push(failureReason?.code ?? null);
     },
   }, {
     spawnPiped: (command, args, extraFds) => {
@@ -134,6 +135,7 @@ describe('one shared folder’s connection', () => {
     ssh.exit(3);
 
     expect(events.closed).toEqual(['piggercode shared folders: /home/pigger/local/laptop/code on the server is not empty, so nothing is mounted over it']);
+    expect(events.closedCodes).toEqual([null]);
     expect(sftp.killed).toEqual(['SIGTERM']);
     expect(events.connected).toBe(0);
   });
@@ -144,6 +146,7 @@ describe('one shared folder’s connection', () => {
     await settle();
     dropped.ssh.exit(255);
     expect(dropped.events.closed).toEqual(['The connection to the server was lost.']);
+    expect(dropped.events.closedCodes).toEqual(['share_connection_lost']);
 
     const closed = open();
     closed.connection.close();

@@ -307,6 +307,19 @@ describe('spawn-session error detail contract (D2 structured continuity)', () =>
     })).toBe(false);
   });
 
+  it('carries a reason the app says in its own language, and drops one it cannot read', () => {
+    const detail = {
+      kind: 'failure_reason',
+      failureReason: { code: 'subscription_machines_outdated', params: { machines: 'laptop, server' } },
+    };
+    expect(isSpawnSessionErrorDetail(detail)).toBe(true);
+    expect(normalizeSpawnSessionErrorDetail({ ...detail, cwd: '/home/me/project' })).toEqual(detail);
+    for (const failureReason of [undefined, 'subscription_machines_outdated', { params: {} }]) {
+      expect(isSpawnSessionErrorDetail({ kind: 'failure_reason', failureReason })).toBe(false);
+      expect(normalizeSpawnSessionErrorDetail({ kind: 'failure_reason', failureReason })).toBeUndefined();
+    }
+  });
+
   it('rejects unsafe nested diagnostics in public generic UX diagnostic details', () => {
     expect(isConnectedServiceUxDiagnosticSpawnErrorDetail({
       kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.CONNECTED_SERVICE_UX_DIAGNOSTIC,

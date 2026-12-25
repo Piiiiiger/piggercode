@@ -1,4 +1,4 @@
-import { summarizeToolInputForNotification, type AccountSettings } from '@piggercode/protocol';
+import type { AccountSettings } from '@piggercode/protocol';
 
 import { configuration } from '@/configuration';
 import { resolveAgentRequestKind, type AgentRequestKind } from '@/agent/permissions/requestKind';
@@ -15,7 +15,8 @@ type Entry = {
   state: 'idle' | 'sending' | 'retrying' | 'sent';
   kind: AgentRequestKind;
   toolName: string;
-  toolDetails: string | null;
+  /** What the notification describes; let go once it is sent. */
+  toolInput: unknown;
   createdAtMs: number;
   attempts: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -85,8 +86,8 @@ export class PermissionRequestPushNotifier {
     const now = this.nowMs();
     const existing = this.entries.get(permissionId) ?? null;
     const next: Entry = existing
-      ? { ...existing, state: 'sent', attempts: Math.max(existing.attempts, 1), timer: null }
-      : { state: 'sent', kind: 'permission', toolName: 'unknown_tool', toolDetails: null, createdAtMs: now, attempts: 1, timer: null };
+      ? { ...existing, state: 'sent', toolInput: null, attempts: Math.max(existing.attempts, 1), timer: null }
+      : { state: 'sent', kind: 'permission', toolName: 'unknown_tool', toolInput: null, createdAtMs: now, attempts: 1, timer: null };
     setBoundedMap(this.entries, permissionId, next, this.maxEntries);
   }
 
@@ -94,38 +95,15 @@ export class PermissionRequestPushNotifier {
     const now = this.nowMs();
     const createdAtMs = typeof params.createdAtMs === 'number' ? params.createdAtMs : now;
     const kind = params.requestKind ?? resolveAgentRequestKind(params.toolName);
-    const toolDetails = summarizeToolInputForNotification(params.toolName, params.toolInput);
 
     const existing = this.entries.get(params.permissionId) ?? null;
-    if (existing) {
-      // Keep the latest tool name for logging/payload readability.
-      if (existing.toolName !== params.toolName || existing.kind !== kind || existing.toolDetails !== toolDetails) {
-        setBoundedMap(
-          this.entries,
-          params.permissionId,
-          { ...existing, toolName: params.toolName, kind, toolDetails },
-          this.maxEntries,
-        );
-      } else if (this.maxEntries > 0) {
-        // Refresh insertion order to avoid stale eviction.
-        setBoundedMap(this.entries, params.permissionId, existing, this.maxEntries);
-      }
-
-      if (existing.state === 'sent' || existing.state === 'sending' || existing.state === 'retrying') {
-        return;
-      }
-    }
-
-    const base: Entry = existing ?? {
-      state: 'idle',
-      kind,
-      toolName: params.toolName,
-      toolDetails,
-      createdAtMs,
-      attempts: 0,
-      timer: null,
-    };
-    setBoundedMap(this.entries, params.permissionId, base, this.maxEntries);
+    const entry: Entry = existing
+      // The latest tool and input describe the request best.
+      ? { ...existing, toolName: params.toolName, kind, toolInput: existing.state === 'sent' ? null : params.toolInput }
+      : { state: 'idle', kind, toolName: params.toolName, toolInput: params.toolInput, createdAtMs, attempts: 0, timer: null };
+    // Also moves the entry to the end, so that a request still asked about is not the first to be dropped.
+    setBoundedMap(this.entries, params.permissionId, entry, this.maxEntries);
+    if (entry.state !== 'idle') return;
     void this.trySendNow(params.permissionId).catch(() => {});
   }
 
@@ -172,17 +150,17 @@ export class PermissionRequestPushNotifier {
       agentDisplayName: this.readAgentDisplayName(),
       requestId: permissionId,
       toolName: entry.toolName,
+      toolInput: entry.toolInput,
       kind: entry.kind,
       settings,
       settingsSecretsReadKeys: this.getSettingsSecretsReadKeys(),
-      toolDetails: entry.toolDetails,
     });
 
     const after = this.entries.get(permissionId) ?? null;
     if (!after) return;
 
     if (ok) {
-      setBoundedMap(this.entries, permissionId, { ...after, state: 'sent', timer: null }, this.maxEntries);
+      setBoundedMap(this.entries, permissionId, { ...after, state: 'sent', toolInput: null, timer: null }, this.maxEntries);
       try {
         this.onNotifiedAt(permissionId, now);
       } catch {

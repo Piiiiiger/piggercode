@@ -69,6 +69,7 @@ import { resolveWorkspaceFileDownloadSource } from '@/transfers/targets/resolveW
 type Handler = (data: unknown) => Promise<unknown>;
 
 const AWAY = /a folder the computer laptop shares here, and that computer is not answering now/;
+const AWAY_REASON = { code: 'shared_folder_unavailable', params: { path: '~/code', computer: 'laptop' } };
 
 describe('requests about a folder another computer shares here, while that computer does not answer', () => {
   let home: string;
@@ -139,6 +140,20 @@ describe('requests about a folder another computer shares here, while that compu
     expect(result).toMatchObject({ success: false, error: expect.stringMatching(AWAY) });
   });
 
+  it.each([
+    [RPC_METHODS.READ_FILE, () => ({ path: 'code/app/notes.md' })],
+    [RPC_METHODS.STAT_FILE, () => ({ path: 'code/app/notes.md' })],
+    [RPC_METHODS.WRITE_FILE, () => ({ path: 'code/app/notes.md', content: '' })],
+    [RPC_METHODS.LIST_DIRECTORY, () => ({ path: 'code/app' })],
+    [RPC_METHODS.GET_DIRECTORY_TREE, () => ({ path: 'code/app', maxDepth: 1 })],
+    [RPC_METHODS.CREATE_DIRECTORY, () => ({ path: 'code/app/new' })],
+    [RPC_METHODS.DELETE_PATH, () => ({ path: 'code/app/notes.md' })],
+    [RPC_METHODS.RENAME_PATH, () => ({ from: 'code/app/notes.md', to: 'plain/notes.md' })],
+    [RPC_METHODS.DAEMON_FILESYSTEM_LIST_DIRECTORY, () => ({ path: join(home, 'code', 'app') })],
+  ])('%s gives the app the reason to say in its own language', async (method, request) => {
+    expect(await handlersFor(home)(method, request())).toMatchObject({ failureReason: AWAY_REASON });
+  });
+
   it('lists the folder that holds it, the shared folder by its name only', async () => {
     const call = handlersFor(home);
     execFileSync('ln', ['-s', share.path, join(home, 'link')]);
@@ -157,8 +172,10 @@ describe('requests about a folder another computer shares here, while that compu
   it('downloads nothing from it, and no archive of a folder that holds it', async () => {
     const source = { workingDirectory: home, asZip: false };
 
-    expect(await resolveWorkspaceFileDownloadSource({ ...source, path: 'code/app/notes.md' })).toMatchObject({ success: false, error: expect.stringMatching(AWAY) });
-    await expect(resolveWorkspaceFileDownloadSource({ ...source, path: home, asZip: true })).rejects.toThrow(AWAY);
+    expect(await resolveWorkspaceFileDownloadSource({ ...source, path: 'code/app/notes.md' }))
+      .toMatchObject({ success: false, error: expect.stringMatching(AWAY), failureReason: AWAY_REASON });
+    await expect(resolveWorkspaceFileDownloadSource({ ...source, path: home, asZip: true }))
+      .rejects.toMatchObject({ message: expect.stringMatching(AWAY), failureReason: AWAY_REASON });
     expect(share.written).toEqual([expect.objectContaining({ destroyed: true })]);
     expect(share.touched).toEqual([]);
   });
@@ -186,7 +203,7 @@ describe('requests about a folder another computer shares here, while that compu
     expect(result).toEqual({
       ok: true,
       servers: [expect.objectContaining({ name: 'mine' })],
-      warnings: [{ provider: 'claude', code: 'read_failed', path: directory, detail: expect.stringMatching(AWAY) }],
+      warnings: [{ provider: 'claude', code: 'read_failed', path: directory, detail: expect.stringMatching(AWAY), failureReason: AWAY_REASON }],
     });
     expect(share.touched).toEqual([]);
   });
@@ -237,7 +254,8 @@ describe('requests about a folder another computer shares here, while that compu
       for (const method of [RPC_METHODS.READ_FILE, RPC_METHODS.WRITE_FILE, RPC_METHODS.CREATE_DIRECTORY, RPC_METHODS.DAEMON_FILESYSTEM_LIST_DIRECTORY]) {
         const refused = await call(method, { path: join(home, 'code', 'other'), content: '' }) as { error: string };
         expect(refused.error).toMatch(/outside the allowed/);
-        expect(refused.error).not.toContain('laptop');
+        expect(refused).toMatchObject({ failureReason: { code: 'path_outside_allowed' } });
+        expect(JSON.stringify(refused)).not.toContain('laptop');
       }
       expect(share.touched).toEqual([]);
     });

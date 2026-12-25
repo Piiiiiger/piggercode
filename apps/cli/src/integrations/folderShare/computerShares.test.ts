@@ -130,12 +130,22 @@ describe('folders this computer shares with a server', () => {
       await shares.add({ folder: 'code', serverMachineId: 'machine-server' });
       connections[0]!.events.onConnected();
 
-      connections[0]!.events.onClosed('Connection reset by peer');
+      connections[0]!.events.onClosed('The connection to the server was lost.', { code: 'share_connection_lost' });
 
-      expect((await shares.list()).shares[0]).toMatchObject({ state: 'retrying', error: 'Connection reset by peer' });
+      expect((await shares.list()).shares[0]).toMatchObject({
+        state: 'retrying',
+        error: 'The connection to the server was lost.',
+        failureReason: { code: 'share_connection_lost' },
+      });
       await vi.waitFor(() => expect(connections).toHaveLength(2));
-      expect((await shares.list()).shares[0]).toMatchObject({ state: 'connecting' });
-      expect((await shares.list()).shares[0]!.error).toBeUndefined();
+      expect((await shares.list()).shares[0]).toEqual({
+        folder: 'code', serverMachineId: 'machine-server', serverPath: '~/code', state: 'connecting',
+      });
+
+      // What only ssh can say has no code; an earlier reason does not stay beside it.
+      connections[1]!.events.onClosed('Connection reset by peer');
+      expect((await shares.list()).shares[0]).toMatchObject({ state: 'retrying', error: 'Connection reset by peer' });
+      expect((await shares.list()).shares[0]!.failureReason).toBeUndefined();
       shares.stop();
     });
   });
@@ -201,11 +211,16 @@ describe('folders this computer shares with a server', () => {
       const { shares } = createComputer();
       await shares.add({ folder: 'code', serverMachineId: 'machine-server' });
 
-      for (const at of ['.config/code', '/srv/code', 'bin']) {
-        expect(await shares.add({ folder: 'notes', serverMachineId: 'machine-server', at })).toMatchObject({ ok: false, errorCode: 'folder_not_allowed' });
+      for (const [at, failureReason] of [
+        ['.config/code', { code: 'share_place_hidden' }],
+        ['/srv/code', { code: 'share_place_outside_home' }],
+        ['bin', { code: 'share_place_reserved', params: { place: '~/bin' } }],
+        ['code', { code: 'share_place_taken', params: { place: '~/code', folder: '~/code' } }],
+        ['code/notes', { code: 'share_place_taken', params: { place: '~/code/notes', folder: '~/code' } }],
+      ] as const) {
+        expect(await shares.add({ folder: 'notes', serverMachineId: 'machine-server', at }))
+          .toMatchObject({ ok: false, errorCode: 'folder_not_allowed', failureReason });
       }
-      expect(await shares.add({ folder: 'notes', serverMachineId: 'machine-server', at: 'code' })).toMatchObject({ ok: false, errorCode: 'folder_not_allowed' });
-      expect(await shares.add({ folder: 'notes', serverMachineId: 'machine-server', at: 'code/notes' })).toMatchObject({ ok: false, errorCode: 'folder_not_allowed' });
       expect((await shares.list()).shares.map((share) => share.folder)).toEqual(['code']);
       shares.stop();
     });
@@ -286,7 +301,7 @@ describe('folders this computer shares with a server', () => {
       expect(connections[0]!.target.at).toBeUndefined();
 
       expect(await shares.add({ folder: 'code', serverMachineId: 'machine-server', at: 'work/code' }))
-        .toMatchObject({ ok: false, errorCode: 'server_refused' });
+        .toMatchObject({ ok: false, errorCode: 'server_refused', failureReason: { code: 'share_machine_outdated' } });
       shares.stop();
     });
   });
@@ -371,12 +386,21 @@ describe('folders this computer shares with a server', () => {
   it('shares only folders inside the home, and nothing that overlaps a folder already shared there', async () => {
     await withConfiguredDaemonTestHome({ prefix: 'piggercode-shared-folders-' }, async () => {
       const { home, shares, acceptCalls } = createComputer();
-      for (const folder of [home, '/', join(home, '..'), join(home, 'missing'), join(home, 'notes', 'todo.txt')]) {
+      for (const [folder, code] of [
+        [home, 'share_outside_home'],
+        ['/', 'share_outside_home'],
+        [join(home, '..'), 'share_outside_home'],
+        [join(home, 'missing'), 'path_missing'],
+        [join(home, 'notes', 'todo.txt'), 'path_not_folder'],
+      ] as const) {
         expect(await shares.add({ folder, serverMachineId: 'machine-server' }), folder).toMatchObject({
           ok: false,
           errorCode: 'folder_not_allowed',
+          failureReason: { code },
         });
       }
+      expect(await shares.add({ folder: 'code', serverMachineId: 'machine-laptop' }))
+        .toMatchObject({ ok: false, failureReason: { code: 'share_same_computer' } });
       expect(acceptCalls).toEqual([]);
 
       await shares.add({ folder: 'code', serverMachineId: 'machine-server' });
@@ -384,6 +408,7 @@ describe('folders this computer shares with a server', () => {
         ok: false,
         errorCode: 'folder_not_allowed',
         error: expect.stringContaining('~/code'),
+        failureReason: { code: 'share_overlaps', params: { folder: '~/code/app', other: '~/code' } },
       });
       expect(await shares.add({ folder: '~/code', serverMachineId: 'machine-server' })).toMatchObject({ ok: true });
       expect((await shares.list()).shares.map((share) => share.folder)).toEqual(['code']);
@@ -397,6 +422,7 @@ describe('folders this computer shares with a server', () => {
       expect(await away.shares.add({ folder: 'code', serverMachineId: 'machine-server' })).toMatchObject({
         ok: false,
         errorCode: 'server_unavailable',
+        failureReason: { code: 'share_machine_unavailable' },
       });
 
       const declined = createComputer({ accept: { ok: false, errorCode: 'sshfs_missing', error: 'sshfs is not installed there.' } });
@@ -404,20 +430,29 @@ describe('folders this computer shares with a server', () => {
         ok: false,
         errorCode: 'server_refused',
         error: 'sshfs is not installed there.',
+        failureReason: { code: 'share_needs_sshfs' },
       });
 
-      const odd = createComputer({ accept: { ...ACCEPTED, ssh: { ...ACCEPTED.ssh, hostKeys: [`${HOST_KEY}\n@revoked * ssh-ed25519 AAAA`] } } as FolderShareAcceptResponse });
-      expect(await odd.shares.add({ folder: 'code', serverMachineId: 'machine-server' })).toMatchObject({ ok: false, errorCode: 'server_refused' });
+      const occupied = { code: 'share_place_not_empty', params: { place: '~/code' } } as const;
+      const refusing = createComputer({ accept: { ok: false, errorCode: 'invalid_request', error: '~/code has files.', failureReason: occupied } });
+      expect(await refusing.shares.add({ folder: 'code', serverMachineId: 'machine-server' }))
+        .toMatchObject({ ok: false, errorCode: 'server_refused', failureReason: occupied });
 
-      const unsupported = createComputer({ tools: { ok: false, reason: 'Install bubblewrap on this computer to share folders.' } });
+      const odd = createComputer({ accept: { ...ACCEPTED, ssh: { ...ACCEPTED.ssh, hostKeys: [`${HOST_KEY}\n@revoked * ssh-ed25519 AAAA`] } } as FolderShareAcceptResponse });
+      expect(await odd.shares.add({ folder: 'code', serverMachineId: 'machine-server' }))
+        .toMatchObject({ ok: false, errorCode: 'server_refused', failureReason: { code: 'share_machine_address_unusable' } });
+
+      const missing = { ok: false, reason: 'Install bubblewrap on this computer to share folders.', failureReason: { code: 'sharing_needs_bubblewrap' } } as const;
+      const unsupported = createComputer({ tools: missing });
       expect(await unsupported.shares.add({ folder: 'code', serverMachineId: 'machine-server' })).toMatchObject({
         ok: false,
         errorCode: 'unsupported',
+        failureReason: missing.failureReason,
       });
-      expect(await unsupported.shares.list()).toEqual({ shares: [], unsupported: 'Install bubblewrap on this computer to share folders.' });
+      expect(await unsupported.shares.list()).toEqual({ shares: [], unsupported: missing.reason, failureReason: missing.failureReason });
       expect(unsupported.acceptCalls).toEqual([]);
 
-      for (const computer of [away, declined, odd, unsupported]) expect(computer.connections).toEqual([]);
+      for (const computer of [away, declined, refusing, odd, unsupported]) expect(computer.connections).toEqual([]);
       expect((await readSettings()).sharedFolders ?? []).toEqual([]);
     });
   });

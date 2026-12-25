@@ -2,16 +2,19 @@ import { mkdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
-import type {
-  FolderShare,
-  FolderShareAcceptRequest,
-  FolderShareAcceptResponse,
-  FolderShareAddRequest,
-  FolderShareErrorCode,
-  FolderShareListResponse,
-  FolderShareMutationResponse,
-  FolderShareRemoveRequest,
-  FolderShareState,
+import {
+  readFailureReason,
+  type FailureReason,
+  type FolderShare,
+  type FolderShareAcceptErrorCode,
+  type FolderShareAcceptRequest,
+  type FolderShareAcceptResponse,
+  type FolderShareAddRequest,
+  type FolderShareErrorCode,
+  type FolderShareListResponse,
+  type FolderShareMutationResponse,
+  type FolderShareRemoveRequest,
+  type FolderShareState,
 } from '@piggercode/protocol';
 
 import { readSettings, updateSettings, type SharedFolderServer, type SharedFolderSetting } from '@/persistence'
@@ -72,6 +75,7 @@ type Runtime = {
   at: string | undefined;
   state: FolderShareState;
   error?: string;
+  failureReason?: FailureReason;
   connection: FolderConnection | null;
   retryTimer: ReturnType<typeof setTimeout> | null;
   /** When the current connection was mounted on the server (`deps.now()`); unset until then. */
@@ -139,10 +143,11 @@ export function createComputerShares(deps: Readonly<{
     return run;
   };
 
-  const fail = (key: string, runtime: Runtime, reason: string, delayMs: number = retryDelayMs) => {
+  const fail = (key: string, runtime: Runtime, reason: string, failureReason?: FailureReason, delayMs: number = retryDelayMs) => {
     if (stopped || runtimes.get(key) !== runtime) return;
     runtime.state = 'retrying';
     runtime.error = reason;
+    runtime.failureReason = failureReason;
     logger.debug('[SHARED FOLDERS] A share is not connected; trying again', { reason, delayMs });
     runtime.retryTimer = setTimeout(() => {
       runtime.retryTimer = null;
@@ -159,7 +164,7 @@ export function createComputerShares(deps: Readonly<{
     if (!share || !server) return;
     const tools = resolveTools();
     if (!tools.ok) {
-      fail(key, runtime, tools.reason);
+      fail(key, runtime, tools.reason, tools.failureReason);
       return;
     }
     let keyPath: string;
@@ -171,6 +176,7 @@ export function createComputerShares(deps: Readonly<{
     }
     runtime.state = 'connecting';
     delete runtime.error;
+    delete runtime.failureReason;
     runtime.connection = openConnection({
       folder: share.folder,
       ...(runtime.at !== undefined ? { at: runtime.at } : {}),
@@ -186,12 +192,13 @@ export function createComputerShares(deps: Readonly<{
         runtime.state = 'connected';
         runtime.connectedAt = now();
         delete runtime.error;
+        delete runtime.failureReason;
       },
-      onClosed: (reason) => {
+      onClosed: (reason, failureReason) => {
         const wasWorking = runtime.connectedAt !== undefined && now() - runtime.connectedAt >= retryDelayMs;
         runtime.connection = null;
         delete runtime.connectedAt;
-        fail(key, runtime, reason, wasWorking ? 0 : retryDelayMs);
+        fail(key, runtime, reason, failureReason, wasWorking ? 0 : retryDelayMs);
       },
     });
   };
@@ -331,9 +338,10 @@ export function createComputerShares(deps: Readonly<{
         serverPath: share.at !== undefined ? `~/${share.at}` : `${server.root}/${share.folder}`,
         state: runtime?.state ?? 'connecting',
         ...(runtime?.error ? { error: runtime.error } : {}),
+        ...(runtime?.failureReason ? { failureReason: runtime.failureReason } : {}),
       });
     }
-    return { shares: listed, ...(tools.ok ? {} : { unsupported: tools.reason }) };
+    return { shares: listed, ...(tools.ok ? {} : { unsupported: tools.reason, failureReason: tools.failureReason }) };
   };
 
   const changed = async (): Promise<FolderShareMutationResponse> => ({ ok: true, shares: (await list()).shares });
@@ -352,9 +360,15 @@ export function createComputerShares(deps: Readonly<{
       places: [...places],
     });
     if (accepted === 'unavailable') {
-      return refused('server_unavailable', 'That machine did not answer. It may be offline, or its PiggerCode may be too old for shared folders.');
+      return refused(
+        'server_unavailable',
+        'That machine did not answer. It may be offline, or its PiggerCode may be too old for shared folders.',
+        { code: 'share_machine_unavailable' },
+      );
     }
-    if (!accepted.ok) return refused('server_refused', accepted.error);
+    if (!accepted.ok) {
+      return refused('server_refused', accepted.error, readFailureReason(accepted) ?? ACCEPT_REFUSAL_REASONS[accepted.errorCode]);
+    }
     const server: SharedFolderServer = {
       user: accepted.ssh.user,
       host: accepted.ssh.host,
@@ -362,7 +376,13 @@ export function createComputerShares(deps: Readonly<{
       hostKeys: accepted.ssh.hostKeys,
       root: accepted.root,
     };
-    if (!isUsableServer(server)) return refused('server_refused', 'That machine answered with an address or host keys that cannot be used.');
+    if (!isUsableServer(server)) {
+      return refused(
+        'server_refused',
+        'That machine answered with an address or host keys that cannot be used.',
+        { code: 'share_machine_address_unusable' },
+      );
+    }
     await updateSettings((current) => ({
       ...current,
       sharedFolderServers: { ...(current.sharedFolderServers ?? {}), [serverMachineId]: server },
@@ -374,15 +394,17 @@ export function createComputerShares(deps: Readonly<{
 
   const add = async (request: FolderShareAddRequest): Promise<FolderShareMutationResponse> => {
     const tools = resolveTools();
-    if (!tools.ok) return refused('unsupported', tools.reason);
+    if (!tools.ok) return refused('unsupported', tools.reason, tools.failureReason);
     const resolved = await resolveFolder(deps.homeDir, request.folder);
-    if (!resolved.ok) return refused('folder_not_allowed', resolved.error);
+    if (!resolved.ok) return refused('folder_not_allowed', resolved.error, resolved.failureReason);
     const folder = resolved.folder;
     const serverMachineId = request.serverMachineId;
-    if (serverMachineId === deps.machineId) return refused('folder_not_allowed', 'Choose another machine to share this folder with.');
+    if (serverMachineId === deps.machineId) {
+      return refused('folder_not_allowed', 'Choose another machine to share this folder with.', { code: 'share_same_computer' });
+    }
 
     const location = parseServerLocation(request.at ?? defaultServerLocation(folder));
-    if (!location.ok) return refused('folder_not_allowed', location.error);
+    if (!location.ok) return refused('folder_not_allowed', location.error, location.failureReason);
     const at = location.at;
 
     const { shares } = await readShared();
@@ -392,17 +414,29 @@ export function createComputerShares(deps: Readonly<{
     if (existing?.at === at) return await changed();
     const overlapping = existing ? undefined : others.find((share) => folder.startsWith(`${share.folder}/`) || share.folder.startsWith(`${folder}/`));
     if (overlapping) {
-      return refused('folder_not_allowed', `~/${folder} overlaps ~/${overlapping.folder}, which is already shared with that machine.`);
+      return refused(
+        'folder_not_allowed',
+        `~/${folder} overlaps ~/${overlapping.folder}, which is already shared with that machine.`,
+        { code: 'share_overlaps', params: { folder: `~/${folder}`, other: `~/${overlapping.folder}` } },
+      );
     }
     const taken = others.find((share) => share.at !== undefined && (share.at === at || at.startsWith(`${share.at}/`) || share.at.startsWith(`${at}/`)));
     if (taken) {
-      return refused('folder_not_allowed', `~/${at} on that machine is where ~/${taken.folder} is shared; choose another place.`);
+      return refused(
+        'folder_not_allowed',
+        `~/${at} on that machine is where ~/${taken.folder} is shared; choose another place.`,
+        { code: 'share_place_taken', params: { place: `~/${at}`, folder: `~/${taken.folder}` } },
+      );
     }
 
     const agreed = await agreeWithServer(serverMachineId, [...placesOf(others), at]);
     if (!agreed.ok) return agreed;
     if (agreed.places === undefined && existing) {
-      return refused('server_refused', 'That machine\'s PiggerCode is too old to place shared folders; update it, then move the folder.');
+      return refused(
+        'server_refused',
+        'That machine\'s PiggerCode is too old to place shared folders; update it, then move the folder.',
+        { code: 'share_machine_outdated' },
+      );
     }
     // Moving it: its connection ends (the server unmounts it) and a new one mounts it at the new place.
     // A server from before places takes a new folder under `~/local`, where it can mount it.
@@ -503,15 +537,23 @@ async function readShared(): Promise<Readonly<{ shares: SharedFolderSetting[]; s
   return { shares: settings.sharedFolders ?? [], servers: settings.sharedFolderServers ?? {} };
 }
 
-function refused(errorCode: FolderShareErrorCode, error: string): FolderShareMutationResponse {
-  return { ok: false, errorCode, error };
+function refused(errorCode: FolderShareErrorCode, error: string, failureReason?: FailureReason): FolderShareMutationResponse {
+  return { ok: false, errorCode, error, ...(failureReason ? { failureReason } : {}) };
 }
+
+/** What a server that accepts no computer is missing; it gives the reason of an `invalid_request` itself. */
+const ACCEPT_REFUSAL_REASONS: Readonly<Record<FolderShareAcceptErrorCode, FailureReason | undefined>> = {
+  invalid_request: undefined,
+  sshfs_missing: { code: 'share_needs_sshfs' },
+  ssh_address_missing: { code: 'share_needs_ssh_address' },
+  host_keys_missing: { code: 'share_needs_host_keys' },
+};
 
 /** A folder inside the home (not the home itself), as a path relative to it with `/` separators. */
 async function resolveFolder(
   homeDir: string,
   input: string,
-): Promise<Readonly<{ ok: true; folder: string }> | Readonly<{ ok: false; error: string }>> {
+): Promise<Readonly<{ ok: true; folder: string }> | Readonly<{ ok: false; error: string; failureReason: FailureReason }>> {
   const trimmed = input.trim();
   const candidate = trimmed === '~'
     ? homeDir
@@ -522,15 +564,21 @@ async function resolveFolder(
   try {
     path = await realpath(candidate);
   } catch {
-    return { ok: false, error: 'That folder does not exist on this computer.' };
+    return { ok: false, error: 'That folder does not exist on this computer.', failureReason: { code: 'path_missing' } };
   }
-  if (!(await stat(path)).isDirectory()) return { ok: false, error: 'Choose a folder, not a file.' };
+  if (!(await stat(path)).isDirectory()) {
+    return { ok: false, error: 'Choose a folder, not a file.', failureReason: { code: 'path_not_folder' } };
+  }
   const folder = relative(homeDir, path).split(sep).join('/');
   if (!folder || folder === '..' || folder.startsWith('../') || isAbsolute(folder)) {
-    return { ok: false, error: 'Share a folder inside your home folder: not the home folder itself, and nothing outside it.' };
+    return {
+      ok: false,
+      error: 'Share a folder inside your home folder: not the home folder itself, and nothing outside it.',
+      failureReason: { code: 'share_outside_home' },
+    };
   }
   if (folder.split('/').some((segment) => segment.startsWith('-')) || /[\x00-\x1f\x7f]/.test(folder)) {
-    return { ok: false, error: 'A folder with this name cannot be shared.' };
+    return { ok: false, error: 'A folder with this name cannot be shared.', failureReason: { code: 'share_name_unsupported' } };
   }
   return { ok: true, folder };
 }

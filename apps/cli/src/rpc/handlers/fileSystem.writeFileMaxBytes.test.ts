@@ -53,7 +53,7 @@ describe('filesystem WRITE_FILE handler max-bytes', () => {
         expectedHash: null,
       });
 
-      expect(result).toMatchObject({ success: false });
+      expect(result).toMatchObject({ success: false, failureReason: { code: 'file_too_large' } });
       await expect(stat(join(workingDirectory, 'big.bin'))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       await rm(workingDirectory, { recursive: true, force: true }).catch(() => undefined);
@@ -82,7 +82,7 @@ describe('filesystem WRITE_FILE handler max-bytes', () => {
         expectedHash: null,
       });
 
-      expect(result).toMatchObject({ success: false });
+      expect(result).toMatchObject({ success: false, failureReason: { code: 'file_too_large' } });
       await expect(stat(join(workingDirectory, 'big.bin'))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       await rm(workingDirectory, { recursive: true, force: true }).catch(() => undefined);
@@ -116,7 +116,7 @@ describe('filesystem WRITE_FILE handler max-bytes', () => {
         expectedHash,
       });
 
-      expect(result).toMatchObject({ success: false });
+      expect(result).toMatchObject({ success: false, failureReason: { code: 'file_too_large' } });
       expect((await stat(path)).size).toBe(2048);
       expect(await readFile(path)).toEqual(existingPayload);
     } finally {

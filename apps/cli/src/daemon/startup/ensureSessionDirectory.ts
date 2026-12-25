@@ -1,5 +1,7 @@
 import fs from 'fs/promises';
 
+import { failureReasonDetail } from '@/daemon/spawn/spawnValidationRefusal';
+import { failedFileOperation } from '@/rpc/handlers/fileSystem/fileOperationFailure';
 import type { SpawnSessionResult } from '@/rpc/handlers/registerSessionHandlers';
 import { SPAWN_SESSION_ERROR_CODES } from '@/rpc/handlers/registerSessionHandlers';
 
@@ -47,12 +49,14 @@ export async function ensureSessionDirectory(opts: {
         errorMessage += `System error: ${error.message || String(mkdirError)}. Please verify the path is valid and you have the necessary permissions.`;
       }
 
+      const { failureReason } = failedFileOperation(mkdirError, errorMessage);
       return {
         ok: false,
         response: {
           type: 'error',
           errorCode: SPAWN_SESSION_ERROR_CODES.DIRECTORY_CREATE_FAILED,
           errorMessage,
+          ...(failureReason ? { errorDetail: failureReasonDetail(failureReason) } : {}),
         },
       };
     }

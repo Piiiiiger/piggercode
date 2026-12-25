@@ -26,7 +26,10 @@ describe('tmuxTmpDirSharedFolderProblem', () => {
   });
 
   it('names the computer when the tmux socket folder lies in its shared folder while it is away', async () => {
-    expect(await tmuxTmpDirSharedFolderProblem(join(home, 'code', 'tmux'))).toContain('laptop');
+    expect(await tmuxTmpDirSharedFolderProblem(join(home, 'code', 'tmux'))).toMatchObject({
+      problem: expect.stringContaining('laptop'),
+      failureReason: { code: 'shared_folder_unavailable', params: { path: '~/code', computer: 'laptop' } },
+    });
   });
 
   it('lets a socket folder elsewhere, or none at all, go ahead', async () => {

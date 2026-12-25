@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from './failureReason.js';
 import {
   ScmBranchIntegrationOperationSchema,
   ScmBranchSourceRefSchema,
@@ -30,6 +31,7 @@ export const ScmBranchListResponseSchema = z.object({
   branches: z.array(ScmBranchListEntrySchema).optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmBranchListResponse = z.infer<typeof ScmBranchListResponseSchema>;
 
@@ -46,6 +48,7 @@ export const ScmBranchCreateResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmBranchCreateResponse = z.infer<typeof ScmBranchCreateResponseSchema>;
 
@@ -68,6 +71,7 @@ export const ScmBranchCheckoutResponseSchema = z.object({
   stashRef: z.string().nullable().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmBranchCheckoutResponse = z.infer<typeof ScmBranchCheckoutResponseSchema>;
 
@@ -96,5 +100,6 @@ export const ScmBranchIntegrationResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmBranchIntegrationResponse = z.infer<typeof ScmBranchIntegrationResponseSchema>;

@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import type { DaemonMcpServersDetectWarningV1, DetectedMcpServerV1 } from '@piggercode/protocol';
 
+import { unreadMcpConfigWarning } from '@/mcp/providerDetection/unreadMcpConfigWarning';
+
 import { resolveConfiguredClaudeConfigDir } from '../utils/resolveConfiguredClaudeConfigDir';
 
 export type DetectClaudeMcpServersResult = Readonly<{
@@ -11,8 +13,13 @@ export type DetectClaudeMcpServersResult = Readonly<{
 }>;
 
 function safeReadJson(path: string): { ok: true; value: unknown } | { ok: false; warning: DaemonMcpServersDetectWarningV1 } {
+  let raw: string;
   try {
-    const raw = readFileSync(path, 'utf8');
+    raw = readFileSync(path, 'utf8');
+  } catch (error) {
+    return { ok: false, warning: unreadMcpConfigWarning('claude', path, error) };
+  }
+  try {
     return { ok: true, value: JSON.parse(raw) };
   } catch {
     return { ok: false, warning: { provider: 'claude', code: 'parse_failed', path } };

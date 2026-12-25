@@ -19,12 +19,15 @@ export type RequestNotificationLabels = Readonly<{
   customAnswer: string;
   localMessages: string;
   remoteMessages: string;
+  /** Joins a label and its value: `Command: git status`. */
+  labeled: (label: string, value: string) => string;
 }>;
 
 const defaultLabels: RequestNotificationLabels = {
   command: 'Command', file: 'File', selectOne: 'Select one',
   selectMultiple: 'Select multiple', customAnswer: 'Custom answer allowed',
   localMessages: 'Local messages', remoteMessages: 'Remote messages',
+  labeled: (label, value) => `${label}: ${value}`,
 };
 
 /** Human-readable request context shared by device, push, and webhook notifications. */
@@ -51,8 +54,8 @@ export function summarizeToolInputForNotification(toolName: string, toolInput: u
     actionDetails.push(text(record?.name), text(record?.overview), text(record?.plan));
   } else if (tool === 'acphistoryimport') {
     actionDetails.push(text(record?.note));
-    if (typeof record?.localCount === 'number') actionDetails.push(`${display.localMessages}: ${record.localCount}`);
-    if (typeof record?.remoteCount === 'number') actionDetails.push(`${display.remoteMessages}: ${record.remoteCount}`);
+    if (typeof record?.localCount === 'number') actionDetails.push(display.labeled(display.localMessages, String(record.localCount)));
+    if (typeof record?.remoteCount === 'number') actionDetails.push(display.labeled(display.remoteMessages, String(record.remoteCount)));
   } else if (tool === 'webfetch' || tool === 'web_fetch') {
     actionDetails.push(text(record?.url));
   } else if (tool === 'websearch' || tool === 'web_search') {
@@ -64,8 +67,8 @@ export function summarizeToolInputForNotification(toolName: string, toolInput: u
   const details = [
     ...actionDetails,
     text(permission?.title) ?? text(record?.title),
-    command ? `${display.command}: ${command}` : null,
-    path ? `${display.file}: ${path}` : null,
+    command ? display.labeled(display.command, command) : null,
+    path ? display.labeled(display.file, path) : null,
     text(permission?.description) ?? text(record?.description),
     text(permission?.justification) ?? text(record?.justification),
     text(permission?.reason) ?? text(record?.reason),

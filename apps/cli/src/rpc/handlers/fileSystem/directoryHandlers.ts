@@ -9,12 +9,13 @@ import { readSharedFolders } from '@/integrations/folderShare/sharedFolderHealth
 import { listDirectoryEntries } from './directoryListing/listDirectoryEntries';
 import type { FilesystemAccessPolicy } from './accessPolicy/filesystemAccessPolicy';
 import { authorizeFilesystemPath } from './accessPolicy/filesystemPathAuthorization';
+import { failedFileOperation, refusedFileOperation, type FileOperationFailure } from './fileOperationFailure';
 
 type CreateDirectoryRequest = Readonly<{ path: string }>;
 
 type CreateDirectoryResponse =
   | Readonly<{ success: true }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 type ListDirectoryRequest = Readonly<{ path: string; includeGitIgnore?: boolean }>;
 
@@ -28,7 +29,7 @@ type DirectoryEntry = Readonly<{
 
 type ListDirectoryResponse =
   | Readonly<{ success: true; entries: DirectoryEntry[]; gitIgnoreAvailable?: boolean }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 type GetDirectoryTreeRequest = Readonly<{ path: string; maxDepth: number }>;
 
@@ -43,7 +44,7 @@ type TreeNode = {
 
 type GetDirectoryTreeResponse =
   | Readonly<{ success: true; tree: TreeNode }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 export function registerDirectoryHandlers(
   rpcHandlerManager: RpcHandlerRegistrar,
@@ -67,7 +68,7 @@ export function registerDirectoryHandlers(
         additionalAllowedDirs: deps.getAdditionalAllowedWriteDirs(),
       });
       if (!validation.valid) {
-        return { success: false, error: validation.error };
+        return refusedFileOperation(validation.error, validation.failureReason);
       }
 
       try {
@@ -75,7 +76,7 @@ export function registerDirectoryHandlers(
         return { success: true };
       } catch (error) {
         logger.debug('Failed to create directory:', error);
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to create directory' };
+        return failedFileOperation(error, 'Failed to create directory');
       }
     },
   );
@@ -93,7 +94,7 @@ export function registerDirectoryHandlers(
         additionalAllowedDirs: deps.getAdditionalAllowedReadDirs(),
       });
       if (!validation.valid) {
-        return { success: false, error: validation.error };
+        return refusedFileOperation(validation.error, validation.failureReason);
       }
 
       try {
@@ -115,7 +116,7 @@ export function registerDirectoryHandlers(
         return { success: true, entries: directoryEntries, ...(listed.gitIgnoreAvailable !== undefined ? { gitIgnoreAvailable: listed.gitIgnoreAvailable } : {}) };
       } catch (error) {
         logger.debug('Failed to list directory:', error);
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to list directory' };
+        return failedFileOperation(error, 'Failed to list directory');
       }
     },
   );
@@ -134,11 +135,11 @@ export function registerDirectoryHandlers(
         additionalAllowedDirs: deps.getAdditionalAllowedReadDirs(),
       });
       if (!validation.valid) {
-        return { success: false, error: validation.error };
+        return refusedFileOperation(validation.error, validation.failureReason);
       }
 
       if (!Number.isFinite(maxDepth) || maxDepth < 0) {
-        return { success: false, error: 'maxDepth must be non-negative' };
+        return refusedFileOperation('maxDepth must be non-negative');
       }
 
       const sharedFolders = readSharedFolders();
@@ -194,11 +195,11 @@ export function registerDirectoryHandlers(
         const resolvedPath = validation.resolvedPath;
         const baseName = resolvedPath === '/' ? '/' : basename(resolvedPath);
         const tree = await buildTree(resolvedPath, baseName, 0);
-        if (!tree) return { success: false, error: 'Failed to access the specified path' };
+        if (!tree) return refusedFileOperation('Failed to access the specified path');
         return { success: true, tree };
       } catch (error) {
         logger.debug('Failed to get directory tree:', error);
-        return { success: false, error: error instanceof Error ? error.message : 'Failed to get directory tree' };
+        return failedFileOperation(error, 'Failed to get directory tree');
       }
     },
   );

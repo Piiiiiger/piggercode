@@ -86,7 +86,9 @@ describe('in folders other computers share here', () => {
     let mostAtOnce = 0;
     const mountOf = (path: string) => ['/work', '/laptop'].find((mount) => path.startsWith(mount));
     const access: ProjectFolderAccess = {
-      check: async (path) => ({ inSharedFolder: true, problem: away.has(mountOf(path)!) ? 'not answering' : null }),
+      check: async (path) => (away.has(mountOf(path)!)
+        ? { inSharedFolder: true, problem: 'not answering', failureReason: { code: 'shared_folder_unavailable', params: { path, computer: 'computer' } } }
+        : { inSharedFolder: true, problem: null }),
       locate: (path) => ({
         kind: 'mounted', path, machineId: null,
         mount: { path: mountOf(path)!, label: 'computer', folder: 'code', device: '0:1' },

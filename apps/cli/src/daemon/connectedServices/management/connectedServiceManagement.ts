@@ -4,6 +4,7 @@ import {
   isConnectedServiceSubscriptionLogin,
   type ConnectedServiceId,
   type ConnectedServicesManagementV1,
+  type FailureReason,
 } from '@piggercode/protocol';
 
 import type { ManagementMachines } from './readManagementMachines';
@@ -144,10 +145,23 @@ const DENIAL_MESSAGES: Readonly<Record<ConnectedServiceManagementDenialReason, s
   refresh_owner_unavailable: 'Connected-service refresh is not running on this machine (turned off, or still starting), so it does not use subscription accounts now.',
 };
 
+/** The same as the app says it, in its own language. */
+const DENIAL_FAILURE_REASONS = {
+  settings_unconfirmed: { code: 'subscription_settings_loading' },
+  no_managing_machine: { code: 'subscription_machine_not_set' },
+  not_managing_machine: { code: 'subscription_other_machine' },
+  pools_paused: { code: 'subscription_pools_paused' },
+  requires_daemon: { code: 'subscription_needs_daemon' },
+  relay_without_revisions: { code: 'subscription_relay_outdated' },
+  shared_pool_home: { code: 'subscription_pool_unsupported' },
+  refresh_owner_unavailable: { code: 'subscription_refresh_off' },
+} as const satisfies Readonly<Record<Exclude<ConnectedServiceManagementDenialReason, 'outdated_machines'>, FailureReason>>;
+
 /** A launch with a subscription login that this machine or process may not perform. */
 export class ConnectedServiceManagementDeniedError extends Error {
   readonly serviceId: ConnectedServiceId;
   readonly reason: ConnectedServiceManagementDenialReason;
+  readonly failureReason: FailureReason;
   readonly managingMachineId: string | null;
 
   constructor(params: Readonly<{
@@ -156,12 +170,14 @@ export class ConnectedServiceManagementDeniedError extends Error {
     managingMachineId: string | null;
     outdatedMachines?: ReadonlyArray<string>;
   }>) {
-    super(params.outdatedMachines && params.outdatedMachines.length > 0
-      ? `${DENIAL_MESSAGES[params.reason]} (${params.outdatedMachines.join(', ')})`
-      : DENIAL_MESSAGES[params.reason]);
+    const machines = params.outdatedMachines?.join(', ') ?? '';
+    super(machines ? `${DENIAL_MESSAGES[params.reason]} (${machines})` : DENIAL_MESSAGES[params.reason]);
     this.name = 'ConnectedServiceManagementDeniedError';
     this.serviceId = params.serviceId;
     this.reason = params.reason;
+    this.failureReason = params.reason === 'outdated_machines'
+      ? { code: 'subscription_machines_outdated', params: { machines } }
+      : DENIAL_FAILURE_REASONS[params.reason];
     this.managingMachineId = params.managingMachineId;
   }
 }

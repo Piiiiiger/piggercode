@@ -173,6 +173,7 @@ describe('file transfers (upload)', () => {
 
     expect(done).toMatchObject({ success: false });
     expect(done.error).toMatch(/directory/i);
+    expect(done.failureReason).toEqual({ code: 'path_is_folder' });
 
     // Verify directory and its contents are preserved
     expect(statSync(join(workspace, 'existingdir')).isDirectory()).toBe(true);
@@ -299,6 +300,7 @@ describe('file transfers (upload)', () => {
     const firstFinalize = await finalize({ uploadId });
     expect(firstFinalize).toMatchObject({ success: false });
     expect(firstFinalize.error).toMatch(/exists/i);
+    expect(firstFinalize.failureReason).toEqual({ code: 'path_exists' });
     expect(readFileSync(join(workspace, 'file.txt'), 'utf8')).toBe('old\n');
     const pending = store.getUploadSession(uploadId) as UploadSessionHandle | null;
     expect(pending).not.toBeNull();
@@ -335,6 +337,7 @@ describe('file transfers (upload)', () => {
     ).resolves.toEqual({
       success: false,
       error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR,
+      failureReason: { code: 'file_too_large' },
     });
   });
 
@@ -358,6 +361,7 @@ describe('file transfers (upload)', () => {
     ).resolves.toEqual({
       success: false,
       error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR,
+      failureReason: { code: 'file_too_large' },
     });
   });
 });

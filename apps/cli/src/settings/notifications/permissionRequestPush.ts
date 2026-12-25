@@ -1,11 +1,7 @@
-import { summarizeToolInputForNotification } from '@piggercode/protocol';
 import type { AccountSettings } from '@piggercode/protocol';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
 import type { AgentRequestKind } from '@/agent/permissions/requestKind';
 import { dispatchActivityNotificationAsync } from '@/activity/notifications/dispatchActivityNotification';
-import {
-  buildAgentRequestNotificationContent,
-} from '@/activity/notifications/buildAgentRequestNotificationContent';
 import { logger } from '@/ui/logger';
 
 import { shouldSendPermissionRequestPushNotification, shouldSendUserActionRequestPushNotification } from './notificationsPolicy';
@@ -13,35 +9,6 @@ import { shouldSendPermissionRequestPushNotification, shouldSendUserActionReques
 export type PermissionRequestPushSender = Readonly<{
   sendToAllDevicesAsync: (title: string, body: string, data: Record<string, unknown>) => Promise<void>;
 }>;
-
-export function buildAgentRequestPushNotification(params: Readonly<{
-  kind: AgentRequestKind;
-  sessionId: string;
-  sessionTitle?: string | null;
-  agentDisplayName?: string | null;
-  requestId: string;
-  toolName: string;
-  toolDetails?: string | null;
-}>): Readonly<{ title: string; body: string; data: Record<string, unknown> }> {
-  return buildAgentRequestNotificationContent(params);
-}
-
-export function buildPermissionRequestPushNotification(params: Readonly<{
-  sessionId: string;
-  sessionTitle?: string | null;
-  agentDisplayName?: string | null;
-  permissionId: string;
-  toolName: string;
-}>): Readonly<{ title: string; body: string; data: Record<string, unknown> }> {
-  return buildAgentRequestPushNotification({
-    kind: 'permission',
-    sessionId: params.sessionId,
-    sessionTitle: params.sessionTitle,
-    agentDisplayName: params.agentDisplayName,
-    requestId: params.permissionId,
-    toolName: params.toolName,
-  });
-}
 
 export async function sendAgentRequestPushNotificationAsync(params: Readonly<{
   pushSender: PermissionRequestPushSender;
@@ -54,16 +21,12 @@ export async function sendAgentRequestPushNotificationAsync(params: Readonly<{
   settings: AccountSettings | null;
   settingsSecretsReadKeys?: ReadonlyArray<Uint8Array | null | undefined>;
   toolInput?: unknown;
-  toolDetails?: string | null;
 }>): Promise<boolean> {
   const shouldSend = params.kind === 'user_action'
     ? shouldSendUserActionRequestPushNotification(params.settings)
     : shouldSendPermissionRequestPushNotification(params.settings);
   if (!shouldSend) return false;
 
-  const details = typeof params.toolDetails === 'string' && params.toolDetails.trim()
-    ? params.toolDetails.trim()
-    : summarizeToolInputForNotification(params.toolName, params.toolInput);
   try {
     const result = await dispatchActivityNotificationAsync({
       settings: params.settings,
@@ -77,7 +40,6 @@ export async function sendAgentRequestPushNotificationAsync(params: Readonly<{
         requestId: params.requestId,
         toolName: params.toolName,
         toolInput: params.toolInput,
-        toolDetails: details,
       },
     });
     return result.deliveredChannels > 0;

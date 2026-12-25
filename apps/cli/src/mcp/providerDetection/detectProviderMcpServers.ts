@@ -35,9 +35,9 @@ export async function detectProviderMcpServers(params: Readonly<{
   if (include('claude')) {
     // The project's settings are read synchronously: in a folder of a computer that is away, that would hold the daemon.
     let projectDirectory = directory;
-    const problem = directory ? (await checkSharedFolderPath(directory)).problem : null;
-    if (directory && problem) {
-      warnings.push({ provider: 'claude', code: 'read_failed', path: directory, detail: problem });
+    const shared = directory ? await checkSharedFolderPath(directory) : null;
+    if (directory && shared?.problem) {
+      warnings.push({ provider: 'claude', code: 'read_failed', path: directory, detail: shared.problem, failureReason: shared.failureReason });
       projectDirectory = null;
     }
     const out = await detectClaudeMcpServers({ directory: projectDirectory, env });

@@ -1,3 +1,5 @@
+import type { FailureReasonWire } from './failureReason.js';
+
 export type CapabilityKind = 'cli' | 'tool' | 'dep';
 
 // Capability IDs are namespaced strings returned by the daemon.
@@ -46,4 +48,4 @@ export type CapabilitiesInvokeRequest = {
 
 export type CapabilitiesInvokeResponse =
   | { ok: true; result: unknown }
-  | { ok: false; error: { message: string; code?: string }; logPath?: string };
+  | { ok: false; error: { message: string; code?: string; failureReason?: FailureReasonWire }; logPath?: string };

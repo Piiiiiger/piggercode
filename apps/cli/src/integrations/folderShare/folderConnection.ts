@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 
+import type { FailureReason } from '@piggercode/protocol';
+
 import { buildSandboxedSftpServer, type SharingTools } from './sharingTools';
 
 /**
@@ -28,8 +30,8 @@ export type FolderConnectionTarget = Readonly<{
 
 export type FolderConnectionEvents = Readonly<{
   onConnected: () => void;
-  /** Called once when the connection ends by itself; not after `close()`. */
-  onClosed: (reason: string) => void;
+  /** Called once when the connection ends by itself; not after `close()`. What ssh or the server wrote has no code. */
+  onClosed: (reason: string, failureReason?: FailureReason) => void;
 }>;
 
 export type FolderConnection = Readonly<{ close: () => void }>;
@@ -91,16 +93,19 @@ export function openFolderConnection(
   const sftp = spawnPiped(server.command, server.args, server.extraInputs.length);
   const ssh = spawnPiped(target.tools.ssh, buildFolderConnectionSshArgs(target), 0);
 
-  const finish = (reason: string | null) => {
+  const finish = (reason: string | null, failureReason?: FailureReason) => {
     if (finished) return;
     finished = true;
     for (const child of [sftp, ssh]) {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
     }
-    if (reason !== null) events.onClosed(reason);
+    if (reason !== null) events.onClosed(reason, failureReason);
   };
-  const closedReason = () => lastError
-    || (connected ? 'The connection to the server was lost.' : 'The server closed the connection.');
+  const finishAsClosed = () => {
+    if (lastError) finish(lastError);
+    else if (connected) finish('The connection to the server was lost.', { code: 'share_connection_lost' });
+    else finish('The server closed the connection.', { code: 'share_connection_closed' });
+  };
 
   for (const child of [sftp, ssh]) {
     child.stderr?.on('data', (chunk: Buffer) => {
@@ -113,7 +118,7 @@ export function openFolderConnection(
     });
     // `close`, not `exit`: it comes after the child's output is read, so the server's last word (why it
     // did not mount) is in `lastError` by then.
-    child.once('close', () => finish(closedReason()));
+    child.once('close', finishAsClosed);
     // A side that ends first leaves the other writing into a closed pipe; that is the end, not a crash.
     child.stdin?.on('error', () => undefined);
   }

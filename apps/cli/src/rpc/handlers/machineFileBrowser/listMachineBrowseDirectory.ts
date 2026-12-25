@@ -2,6 +2,7 @@ import type { DaemonFilesystemListDirectoryResponse } from '@piggercode/protocol
 import { DaemonFilesystemListDirectoryRequestSchema } from '@piggercode/protocol'
 
 import { listDirectoryEntries } from '@/rpc/handlers/fileSystem/directoryListing/listDirectoryEntries'
+import { failedFileOperation } from '@/rpc/handlers/fileSystem/fileOperationFailure'
 
 import { validateMachineBrowsePath } from './machineBrowsePathPolicy'
 
@@ -23,7 +24,7 @@ export async function listMachineBrowseDirectory(input: Readonly<{
     platform: input.platform,
   })
   if (!validation.valid) {
-    return { ok: false, error: validation.error, errorCode: 'invalid_path' }
+    return { ok: false, error: validation.error, errorCode: 'invalid_path', failureReason: validation.failureReason }
   }
 
   try {
@@ -47,9 +48,7 @@ export async function listMachineBrowseDirectory(input: Readonly<{
       truncated: result.truncated,
     }
   } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : 'Failed to list directory',
-    }
+    const failed = failedFileOperation(error, 'Failed to list directory')
+    return { ok: false, error: failed.error, failureReason: failed.failureReason }
   }
 }

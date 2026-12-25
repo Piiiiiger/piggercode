@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from './failureReason.js';
 import {
   ScmOperationErrorCodeSchema,
   ScmRequestBaseSchema,
@@ -11,6 +12,7 @@ export const ScmWorktreeCommandResponseSchema = z.object({
   stderr: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmWorktreeCommandResponse = z.infer<typeof ScmWorktreeCommandResponseSchema>;
 
@@ -29,6 +31,7 @@ export const ScmWorktreeCreateResponseSchema = z.object({
   repositoryRootPath: z.string().optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 export type ScmWorktreeCreateResponse = z.infer<typeof ScmWorktreeCreateResponseSchema>;
 

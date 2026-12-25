@@ -287,7 +287,11 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
 
             const response = await server.call(method, { cwd: '/srv/vm/code/app', message: 'm', paths: ['changed.txt'] });
 
-            expect(response).toMatchObject({ success: false, errorCode: SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED });
+            expect(response).toMatchObject({
+                success: false,
+                errorCode: SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED,
+                failureReason: { code: 'scm_shared_read_only' },
+            });
             expect(server.calls).toEqual([]);
         });
     });
@@ -306,7 +310,11 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
                 worktreePath: mounted,
             });
 
-            expect(response).toMatchObject({ success: false, errorCode: SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED });
+            expect(response).toMatchObject({
+                success: false,
+                errorCode: SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED,
+                failureReason: { code: 'scm_shared_change_blocked' },
+            });
             expect(existsSync(join(mounted, 'changed.txt'))).toBe(true);
             expect(server.calls).toEqual([]);
         });
@@ -352,7 +360,11 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
 
                 const response = await server.call(method, { cwd: '/srv/vm/code/app', message: 'm' });
 
-                expect(response).toMatchObject({ success: false, errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED });
+                expect(response).toMatchObject({
+                    success: false,
+                    errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+                    failureReason: { code: 'scm_shared_restricted' },
+                });
                 expect(server.calls).toEqual([]);
             });
         },
@@ -365,7 +377,11 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
 
             const response = await server.call(RPC_METHODS.SCM_STATUS_SNAPSHOT, { cwd: '/srv/vm/away/project' });
 
-            expect(response).toMatchObject({ success: false, errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED });
+            expect(response).toMatchObject({
+                success: false,
+                errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+                failureReason: { code: 'shared_folder_unavailable', params: { path: '~/away', computer: 'mac2' } },
+            });
             expect(response.error).toContain('mac2');
             expect(response.error).toContain('~/away');
             expect(server.calls).toEqual([]);
@@ -377,18 +393,21 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
             relay: 'has no handler for it there (asleep, offline or older)',
             error: new RpcError(RPC_ERROR_MESSAGES.METHOD_NOT_AVAILABLE, RPC_ERROR_CODES.METHOD_NOT_AVAILABLE),
             says: 'cannot answer now',
+            reason: 'shared_computer_unavailable',
         },
         {
             relay: 'finds the computer without the method (older)',
             error: new RpcError(RPC_ERROR_MESSAGES.METHOD_NOT_FOUND, RPC_ERROR_CODES.METHOD_NOT_FOUND),
             says: 'cannot answer now',
+            reason: 'shared_computer_unavailable',
         },
         {
             relay: 'gets no answer in time',
             error: Object.assign(new Error('Machine RPC call timeout'), { code: 'MACHINE_RPC_TIMEOUT' }),
             says: 'did not answer in time',
+            reason: 'shared_computer_timeout',
         },
-    ])('says in one line why the computer cannot be asked when the relay $relay', async ({ error, says }) => {
+    ])('says in one line why the computer cannot be asked when the relay $relay', async ({ error, says, reason }) => {
         await withConfiguredDaemonTestHome({ prefix: 'piggercode-scm-shared-' }, async () => {
             const computer = await setUpComputer();
             const server = setUpServer(computer.call, { relayError: error });
@@ -399,6 +418,7 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
             expect(response.error).toContain('mac');
             expect(response.error).toContain(says);
             expect(response.error).not.toContain('\n');
+            expect(response.failureReason).toEqual({ code: reason, params: { computer: 'mac' } });
         });
     });
 
@@ -411,6 +431,7 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
 
             expect(response).toMatchObject({ success: false, errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED });
             expect(response.error).toContain('Remote commands are turned off');
+            expect(response.failureReason).toEqual({ code: 'shared_computer_commands_off' });
             expect(response).not.toHaveProperty('snapshot');
         });
     });
@@ -582,6 +603,7 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
             },
             ask: { folder: 'code/app/sub', path: '.' },
             errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+            reason: 'shared_repository_outside',
         },
         {
             refusal: 'in a worktree whose repository is outside the folder',
@@ -592,6 +614,7 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
             },
             ask: { folder: 'code', path: 'wt' },
             errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+            reason: 'shared_repository_outside',
         },
         {
             refusal: 'in a checkout whose .git is a link out of the folder',
@@ -610,7 +633,7 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
             ask: { folder: 'code', path: 'app', method: RPC_METHODS.SCM_COMMIT_CREATE, request: { message: 'm' } },
             errorCode: SCM_OPERATION_ERROR_CODES.INVALID_REQUEST,
         },
-    ])('refuses on the computer $refusal', async ({ setUp, ask, errorCode }) => {
+    ])('refuses on the computer $refusal', async ({ setUp, ask, errorCode, reason }) => {
         await withConfiguredDaemonTestHome({ prefix: 'piggercode-scm-shared-' }, async () => {
             const computer = await setUp();
 
@@ -620,7 +643,7 @@ describe.skipIf(process.platform === 'win32')('source control in a folder a comp
                 ...ask,
             });
 
-            expect(response).toMatchObject({ success: false, errorCode });
+            expect(response).toMatchObject({ success: false, errorCode, ...(reason ? { failureReason: { code: reason } } : {}) });
             expect(response).not.toHaveProperty('entries');
             expect(response.error).not.toContain('\n');
         });

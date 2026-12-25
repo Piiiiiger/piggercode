@@ -1,5 +1,6 @@
 import type { RpcHandlerRegistrar } from '@/api/rpc/types';
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
+import { failedFileOperation, type FileOperationFailure } from '@/rpc/handlers/fileSystem/fileOperationFailure';
 import { parseTransferRecipientPublicKeyBase64 } from '@/machines/transfer/transferChunkEncryption';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
@@ -16,7 +17,7 @@ type BulkTransferDownloadInitRequest = Readonly<{
 
 type BulkTransferDownloadInitResponse =
   | Readonly<{ success: true; downloadId: string; chunkSizeBytes: number; sizeBytes: number; name: string }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 export function registerBulkTransferDownloadRpcHandlers(
   rpcHandlerManager: RpcHandlerRegistrar,
@@ -101,6 +102,6 @@ export function registerBulkTransferDownloadRpcHandlers(
       sizeBytes: source.sizeBytes,
       name: source.name,
     }),
-    buildInitErrorResponse: (error) => ({ success: false, error: error instanceof Error ? error.message : 'Download init failed' }),
+    buildInitErrorResponse: (error) => failedFileOperation(error, 'Download init failed'),
   });
 }

@@ -9,6 +9,8 @@ import {
     mapScmSharedFolderRequestPaths,
     mapScmSharedFolderResponsePaths,
     parseScmSharedFolderInnerRequest,
+    readFailureReason,
+    type FailureReason,
     type ScmSharedFolderReadInnerRequest,
     type ScmSharedFolderReadMethod,
     type ScmSharedFolderReadResponse,
@@ -45,9 +47,15 @@ const REMOTE_COMMANDS_OFF_MESSAGE =
 const OUTSIDE_FOLDER_MESSAGE =
     'This repository reaches outside the shared folder (its root or where it keeps its history is elsewhere), so it is not read from here.';
 
-function refused(errorCode: string, error: string) {
-    return { success: false, errorCode, error };
+function refused(errorCode: string, error: string, failureReason?: FailureReason) {
+    return { success: false, errorCode, error, ...(failureReason ? { failureReason } : {}) };
 }
+
+const outsideFolder = () => refused(
+    SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+    OUTSIDE_FOLDER_MESSAGE,
+    { code: 'shared_repository_outside' },
+);
 
 async function realpathOrNull(path: string): Promise<string | null> {
     try {
@@ -94,7 +102,7 @@ async function saplingStoresOf(rootPath: string): Promise<string[]> {
  * Asked once the repository is found, before the read runs; what it reads to decide stays on this computer.
  */
 export function createSharedFolderRepositoryGuard(folderReal: string): ScmRepositoryGuard {
-    const outside = refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, OUTSIDE_FOLDER_MESSAGE);
+    const outside = outsideFolder();
     const allInFolder = async (paths: readonly string[]) =>
         (await Promise.all(paths.map((path) => existingInFolder(path, folderReal)))).every((real) => real !== null);
     return async ({ cwd, detection }) => {
@@ -113,19 +121,31 @@ function escapeRegExp(value: string): string {
 }
 
 /**
- * A refusal this computer passes on, with its own paths as the server knows them (an error can quote a path): each
- * path in `shownAs` written as its name there, the longest first, each place in the text once.
+ * A refusal this computer passes on, with its own paths as the server knows them (an error and the names in its
+ * reason can quote a path): each path in `shownAs` written as its name there, the longest first, each place in the
+ * text once.
  */
 function withoutOwnPaths(response: unknown, shownAs: ReadonlyMap<string, string>): unknown {
     if (typeof response !== 'object' || response === null) return response;
     const { error } = response as { error?: unknown };
     if (typeof error !== 'string') return response;
+    const reason = readFailureReason(response);
     const paths = [...shownAs.keys()]
         .filter((path) => path !== '' && path !== '/')
         .sort((left, right) => right.length - left.length);
     if (paths.length === 0) return response;
     const pattern = new RegExp(paths.map(escapeRegExp).join('|'), 'g');
-    return { ...response, error: error.replace(pattern, (path) => shownAs.get(path) ?? path) };
+    const asShown = (text: string) => text.replace(pattern, (path) => shownAs.get(path) ?? path);
+    return {
+        ...response,
+        error: asShown(error),
+        ...(reason?.params ? {
+            failureReason: {
+                code: reason.code,
+                params: Object.fromEntries(Object.entries(reason.params).map(([name, value]) => [name, asShown(value)])),
+            },
+        } : {}),
+    };
 }
 
 /**
@@ -147,7 +167,11 @@ export async function serveScmSharedFolderRead(
     }
     const { folder, path, method } = parsed.data;
     if (!(await readRemoteCommandsEnabled())) {
-        return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, REMOTE_COMMANDS_OFF_MESSAGE);
+        return refused(
+            SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
+            REMOTE_COMMANDS_OFF_MESSAGE,
+            { code: 'shared_computer_commands_off' },
+        );
     }
     if (!((await readSettings()).sharedFolders ?? []).some((share) => share.folder === folder)) {
         return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, 'This computer does not share that folder.');
@@ -186,7 +210,7 @@ export async function serveScmSharedFolderRead(
     });
     // The folder may be a link to a place outside the home: its real place is shown as the folder.
     return withoutOwnPaths(
-        mapped ?? refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, OUTSIDE_FOLDER_MESSAGE),
+        mapped ?? outsideFolder(),
         new Map([[home, '~'], [homedir(), '~'], [folderReal, `~/${folder}`]]),
     );
 }

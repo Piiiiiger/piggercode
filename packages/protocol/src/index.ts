@@ -720,6 +720,12 @@ export {
   resolveConnectedServiceQuotaMeterLimitIdentity,
   selectConnectedServiceQuotaMetersForLimitSelection,
 } from './connect/connectedServiceQuotaLimitSelection.js';
+export {
+  localizeConnectedServiceQuotaMeterLabel,
+  readConnectedServiceQuotaMeterNameTokens,
+  resolveConnectedServiceQuotaMeterWindow,
+  type ConnectedServiceQuotaWindowNamer,
+} from './connect/connectedServiceQuotaWindow.js';
 
 export {
   openConnectedServiceCredentialCiphertext,
@@ -1523,6 +1529,7 @@ export {
   type PendingFirstInputV1,
   type ConnectedServiceResumeUnreachableSpawnErrorDetail,
   type ConnectedServiceUxDiagnosticSpawnErrorDetail,
+  type FailureReasonSpawnErrorDetail,
   type SpawnSessionErrorCode,
   type SpawnSessionErrorDetail,
   type TerminalHostUnavailableSpawnErrorDetail,
@@ -3831,6 +3838,14 @@ export {
 
 export { formatPermissionRequestSummary } from './activity/agentRequestSummary.js';
 export { summarizeToolInputForNotification, type RequestNotificationLabels } from './activity/agentRequestNotificationContent.js';
+export {
+  FAILURE_REASON_PARAMS,
+  readFailureReason,
+  type FailureReason,
+  type FailureReasonCode,
+  type FailureReasonParams,
+  type FailureReasonWire,
+} from './failureReason.js';
 export { extractShellCommand, stripShellCommandPreludeForDisplay } from './activity/shellCommand.js';
 export { maybeParseJson } from './activity/parseJson.js';
 export {

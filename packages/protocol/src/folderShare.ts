@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from './failureReason.js';
+
 /**
  * Shared folders: a folder of one machine of the account (the computer) mounted on another one (the
  * server), so that agents running on the server work on the computer's files.
@@ -31,13 +33,17 @@ export const FolderShareSchema = z.object({
   serverPath: z.string().min(1),
   state: FolderShareStateSchema,
   error: z.string().optional(),
+  /** Why the last connection ended, when the app has its own words for it. */
+  failureReason: FailureReasonFieldSchema,
 }).passthrough();
 export type FolderShare = z.infer<typeof FolderShareSchema>;
 
 export const FolderShareListResponseSchema = z.object({
   shares: z.array(FolderShareSchema),
-  /** Set when this machine cannot share folders: why, in words the app shows as they are. */
+  /** Set when this machine cannot share folders: why, in English. */
   unsupported: z.string().optional(),
+  /** The same as a code. */
+  failureReason: FailureReasonFieldSchema,
 }).passthrough();
 export type FolderShareListResponse = z.infer<typeof FolderShareListResponseSchema>;
 
@@ -75,7 +81,12 @@ export type FolderShareErrorCode = z.infer<typeof FolderShareErrorCodeSchema>;
 /** The answer to `_ADD` and `_REMOVE`: the machine's shares after the change, or why nothing changed. */
 export const FolderShareMutationResponseSchema = z.union([
   z.object({ ok: z.literal(true), shares: z.array(FolderShareSchema) }).passthrough(),
-  z.object({ ok: z.literal(false), errorCode: FolderShareErrorCodeSchema, error: z.string() }).passthrough(),
+  z.object({
+    ok: z.literal(false),
+    errorCode: FolderShareErrorCodeSchema,
+    error: z.string(),
+    failureReason: FailureReasonFieldSchema,
+  }).passthrough(),
 ]);
 export type FolderShareMutationResponse = z.infer<typeof FolderShareMutationResponseSchema>;
 
@@ -123,6 +134,11 @@ export const FolderShareAcceptResponseSchema = z.union([
     /** The places the server agreed to (`places` of the request); absent from a server before places. */
     places: z.array(z.string()).optional(),
   }).passthrough(),
-  z.object({ ok: z.literal(false), errorCode: FolderShareAcceptErrorCodeSchema, error: z.string() }).passthrough(),
+  z.object({
+    ok: z.literal(false),
+    errorCode: FolderShareAcceptErrorCodeSchema,
+    error: z.string(),
+    failureReason: FailureReasonFieldSchema,
+  }).passthrough(),
 ]);
 export type FolderShareAcceptResponse = z.infer<typeof FolderShareAcceptResponseSchema>;

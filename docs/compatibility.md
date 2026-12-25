@@ -218,6 +218,21 @@ Before adding dual writers, parallel persisted formats, rollout modes, operator 
 - Going back to 0.3.82 or 0.3.83 needs nothing: what the newer version starts is what those versions know as a
   terminal session.
 
+### Reasons and pushes in the reader's language (after CLI 0.3.84, app 0.3.99)
+
+- An answer of the daemon that refuses something can carry `failureReason` (`{ code, params? }`,
+  `packages/protocol/src/failureReason.ts`): files, source control, shared folders, terminals, MCP detection,
+  capabilities and session starts, which keep it in `errorDetail` as the new kind `failure_reason`. The English
+  sentence beside it stays: an older app reads that and ignores the rest, and the command line prints it.
+- The app says a code it knows in its own language. For one it does not know, and for an older CLI, which sends none,
+  it shows the sentence below its own “what failed”.
+- A fork and the prompt files have answers that refuse unknown fields (`.strict()`), so theirs carry no code.
+- The daemon writes pushes and webhook texts in the account's `preferredLanguage`. While that follows the device, it
+  takes `pushDeviceLanguage`, a new account setting the phone writes when it registers for pushes; the phone that
+  registered last decides. An older app keeps the setting as an unknown key; an older CLI writes English as before.
+  Without either setting (only older apps) the pushes are English.
+- `desktop_set_tray_state` takes `labels.appMenu`. The desktop app ships both sides; a missing word is English.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.

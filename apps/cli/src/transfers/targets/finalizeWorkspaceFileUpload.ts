@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'path';
 import { withKeepBothSuffix } from '@piggercode/transfers';
 
 import { checkSharedFolderPath } from '@/integrations/folderShare/sharedFolderHealth';
+import { refusedFileOperation } from '@/rpc/handlers/fileSystem/fileOperationFailure';
 
 import { moveFileWithCrossDeviceFallback } from '../../utils/fs/moveFileWithCrossDeviceFallback';
 import type { UploadTransferFinalizeResult } from './uploadTransferTarget';
@@ -47,7 +48,7 @@ export async function finalizeWorkspaceFileUpload(input: Readonly<{
 }>): Promise<UploadTransferFinalizeResult> {
   // The upload may have taken a while: a shared folder's computer can have left since it began.
   const shared = await checkSharedFolderPath(input.destPath);
-  if (shared.problem) return { success: false, error: shared.problem };
+  if (shared.problem) return refusedFileOperation(shared.problem, shared.failureReason);
 
   await mkdir(dirname(input.destPath), { recursive: true });
 
@@ -75,10 +76,10 @@ export async function finalizeWorkspaceFileUpload(input: Readonly<{
 
   if (destStats) {
     if (destStats.isDirectory()) {
-      return { success: false, error: 'Cannot overwrite a directory with a file', keepSession: true };
+      return { ...refusedFileOperation('Cannot overwrite a directory with a file', { code: 'path_is_folder' }), keepSession: true };
     }
     if (!input.overwrite) {
-      return { success: false, error: 'Destination already exists', keepSession: true };
+      return { ...refusedFileOperation('Destination already exists', { code: 'path_exists' }), keepSession: true };
     }
     await rm(input.destPath, { force: true });
   }

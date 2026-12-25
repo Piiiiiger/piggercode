@@ -2,7 +2,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { serverPlaceProblem } from './serverPlace';
+import { FailureReasonError } from '@/utils/errors/failureReasonError';
+
+import { serverPlaceProblem, type ServerPlaceProblem } from './serverPlace';
 import { isWithin, listSharedFolderMounts, type SharedFolderMount } from './sharedFolderMounts';
 import { parseServerLocation } from './serverLocation';
 
@@ -185,26 +187,35 @@ function checkPlaces(params: Readonly<{
   const places: string[] = [];
   for (const raw of params.requested) {
     const location = parseServerLocation(raw);
-    if (!location.ok) throw new Error(location.error);
+    if (!location.ok) throw new FailureReasonError(location.error, location.failureReason);
     if (places.some((place) => placesOverlap(place, location.at))) throw new Error(`~/${location.at} overlaps another place of this computer.`);
     if (params.others.some((computer) => computer.places.some((place) => placesOverlap(place, location.at)))) {
-      throw new Error(`~/${location.at} on this machine is where another computer's folder is shared.`);
+      throw new FailureReasonError(
+        `~/${location.at} on this machine is where another computer's folder is shared.`,
+        { code: 'share_place_other_computer', params: { place: `~/${location.at}` } },
+      );
     }
     places.push(location.at);
   }
   for (const at of places) {
     const mountPoint = join(params.homeDir, at);
     if (params.own.includes(at) || params.mounts.some((mount) => isWithin(mountPoint, mount.path))) continue;
-    const problem = serverPlaceProblem(params.homeDir, at) ?? filesIn(mountPoint, at);
-    if (problem) throw new Error(`${problem}, so no folder is shared there.`);
+    const refusal = serverPlaceProblem(params.homeDir, at) ?? filesIn(mountPoint, at);
+    if (!refusal) continue;
+    const message = `${refusal.problem}, so no folder is shared there.`;
+    throw refusal.failureReason ? new FailureReasonError(message, refusal.failureReason) : new Error(message);
   }
   return places;
 }
 
 /** Why a folder that is already there cannot take a mount: it holds files, which the mount would hide. */
-function filesIn(path: string, at: string): string | null {
+function filesIn(path: string, at: string): ServerPlaceProblem | null {
   try {
-    return readdirSync(path).length > 0 ? `~/${at} on this machine already has files in it` : null;
+    if (readdirSync(path).length === 0) return null;
+    return {
+      problem: `~/${at} on this machine already has files in it`,
+      failureReason: { code: 'share_place_not_empty', params: { place: `~/${at}` } },
+    };
   } catch {
     return null;
   }

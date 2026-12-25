@@ -140,6 +140,7 @@ describe('resolveWorkspaceFileDownloadSource', () => {
         ).resolves.toEqual({
             success: false,
             error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR,
+            failureReason: { code: 'file_too_large' },
         });
     });
 });

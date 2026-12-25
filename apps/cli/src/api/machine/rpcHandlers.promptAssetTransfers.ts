@@ -117,7 +117,7 @@ export function registerMachinePromptAssetTransferRpcHandlers(params: Readonly<{
       success: false,
       error: error instanceof Error ? error.message : 'Prompt asset upload finalize failed',
     }),
-    buildFinalizeFailureResponse: (error) => ({ success: false, error }),
+    buildFinalizeFailureResponse: ({ error }) => ({ success: false, error }),
     buildFinalizeSuccessResponse: ({ finalized }) => ({
       success: true,
       response: PromptAssetMutationResponseV1Schema.parse(finalized.result),

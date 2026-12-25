@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
+import type { FailureReason } from '@piggercode/protocol';
+
 import { listAcceptedComputers } from './acceptedComputers';
 import {
   isWithin,
@@ -16,7 +18,12 @@ import {
 /** How long one answer of a shared folder stands before the folder is asked again. */
 const SHARED_FOLDER_ANSWER_FRESH_MS = 10_000;
 
-export type SharedFolderPathCheck = Readonly<{ inSharedFolder: boolean; problem: string | null }>;
+/** Why a shared folder cannot be used now: in English, and as the reason the app says in its own language. */
+export type SharedFolderProblem = Readonly<{ problem: string; failureReason: FailureReason }>;
+
+export type SharedFolderPathCheck =
+  | Readonly<{ inSharedFolder: boolean; problem: null }>
+  | (Readonly<{ inSharedFolder: true }> & SharedFolderProblem);
 
 /**
  * Where a path in a shared folder is: in a mounted folder (`path` as the home names it, and the machine of the
@@ -24,7 +31,7 @@ export type SharedFolderPathCheck = Readonly<{ inSharedFolder: boolean; problem:
  */
 export type SharedFolderLocation =
   | Readonly<{ kind: 'mounted'; mount: SharedFolderMount; path: string; machineId: string | null }>
-  | Readonly<{ kind: 'notConnected'; problem: string }>;
+  | (Readonly<{ kind: 'notConnected' }> & SharedFolderProblem);
 
 /**
  * The shared folders at one moment: the mount table, and authorized_keys once something needs it, are read a single
@@ -84,8 +91,13 @@ export function createSharedFolderHealth(deps: Readonly<{
 
   const shown = (homeDir: string, folder: string) => isWithin(folder, homeDir) ? `~/${relative(homeDir, folder)}` : folder;
 
+  const unavailable = (path: string, computer: string, how: string): SharedFolderProblem => ({
+    problem: `${path} is a folder the computer ${computer} shares here, and that computer is ${how}. Try again once it is back.`,
+    failureReason: { code: 'shared_folder_unavailable', params: { path, computer } },
+  });
+
   const notConnected = (homeDir: string, place: Readonly<{ label: string; path: string }>) =>
-    `${shown(homeDir, place.path)} is a folder the computer ${place.label} shares here, and that computer is not connected now (asleep or offline), so the folder is not here. Try again once it is back.`;
+    unavailable(shown(homeDir, place.path), place.label, 'not connected now (asleep or offline), so the folder is not here');
 
   const read = (): SharedFolders => {
     const homeDir = homeDirOf();
@@ -129,7 +141,7 @@ export function createSharedFolderHealth(deps: Readonly<{
           return { kind: 'mounted', mount, path: normalized, machineId: computer?.machineId ?? null };
         }
         const place = placeOf(normalized);
-        return place ? { kind: 'notConnected', problem: notConnected(homeDir, place) } : null;
+        return place ? { kind: 'notConnected', ...notConnected(homeDir, place) } : null;
       },
       async check(path) {
         const normalized = asNamedUnderHome(resolve(path));
@@ -137,7 +149,7 @@ export function createSharedFolderHealth(deps: Readonly<{
         if (!mount) {
           const place = placeOf(normalized);
           if (!place) return { inSharedFolder: false, problem: null };
-          return { inSharedFolder: true, problem: notConnected(homeDir, place) };
+          return { inSharedFolder: true, ...notConnected(homeDir, place) };
         }
         const key = `${mount.device} ${mount.path}`;
         let entry = asked.get(key);
@@ -156,10 +168,7 @@ export function createSharedFolderHealth(deps: Readonly<{
           entry = fresh;
         }
         if (await entry.answers) return { inSharedFolder: true, problem: null };
-        return {
-          inSharedFolder: true,
-          problem: `${shown(homeDir, mount.path)} is a folder the computer ${mount.label} shares here, and that computer is not answering now (asleep or offline). Try again once it is back.`,
-        };
+        return { inSharedFolder: true, ...unavailable(shown(homeDir, mount.path), mount.label, 'not answering now (asleep or offline)') };
       },
     };
   };

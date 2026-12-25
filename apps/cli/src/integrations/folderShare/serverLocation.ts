@@ -1,3 +1,5 @@
+import type { FailureReason } from '@piggercode/protocol';
+
 /**
  * Where a shared folder shows on the server: a folder in the server user's home, chosen when sharing.
  * By default it is the shared folder's own name beside the home's other folders (`~/code` for the
@@ -11,7 +13,9 @@
  * (the forced command quotes it). Whether it
  * is free (empty, no link on the way, no other computer's place) is the server's to check.
  */
-export type ServerLocation = Readonly<{ ok: true; at: string }> | Readonly<{ ok: false; error: string }>;
+export type ServerLocation =
+  | Readonly<{ ok: true; at: string }>
+  | Readonly<{ ok: false; error: string; failureReason: FailureReason }>;
 
 /** The location a share takes when none was chosen: the folder's own name, in the server's home. */
 export function defaultServerLocation(folder: string): string {
@@ -23,18 +27,30 @@ export function defaultServerLocation(folder: string): string {
 export function parseServerLocation(raw: string): ServerLocation {
   const trimmed = raw.trim().replace(/\/+$/, '');
   const relative = trimmed === '~' ? '' : trimmed.startsWith('~/') ? trimmed.slice(2) : trimmed;
-  if (!relative) return { ok: false, error: 'Choose a folder inside the server\'s home, such as code.' };
-  if (relative.startsWith('/')) return { ok: false, error: 'Give the location inside the server\'s home, such as code or projects/app.' };
-  if (/[\x00-\x1f\x7f\\'"]/.test(relative)) return { ok: false, error: 'The location cannot contain control characters, quotes or backslashes.' };
+  if (!relative) return refused('Choose a folder inside the server\'s home, such as code.', { code: 'share_place_required' });
+  if (relative.startsWith('/')) {
+    return refused('Give the location inside the server\'s home, such as code or projects/app.', { code: 'share_place_outside_home' });
+  }
+  if (/[\x00-\x1f\x7f\\'"]/.test(relative)) {
+    return refused('The location cannot contain control characters, quotes or backslashes.', { code: 'share_place_characters' });
+  }
   const segments = relative.split('/');
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
-    return { ok: false, error: 'The location cannot contain empty, . or .. parts.' };
+    return refused('The location cannot contain empty, . or .. parts.', { code: 'share_place_parts' });
   }
   if (segments.some((segment) => segment.startsWith('.') || segment.startsWith('-'))) {
-    return { ok: false, error: 'The location cannot be a hidden folder or start with -.' };
+    return refused('The location cannot be a hidden folder or start with -.', { code: 'share_place_hidden' });
   }
-  if (segments[0] === 'bin') return { ok: false, error: '~/bin is where the server looks for commands; choose another name.' };
+  if (segments[0] === 'bin') {
+    return refused('~/bin is where the server looks for commands; choose another name.', { code: 'share_place_reserved', params: { place: '~/bin' } });
+  }
   // Where shares from before places sit (`~/local/<computer>/<folder>`), so no place may take it.
-  if (segments[0] === 'local') return { ok: false, error: '~/local is where older shares sit; choose another place.' };
+  if (segments[0] === 'local') {
+    return refused('~/local is where older shares sit; choose another place.', { code: 'share_place_reserved', params: { place: '~/local' } });
+  }
   return { ok: true, at: segments.join('/') };
+}
+
+function refused(error: string, failureReason: FailureReason): ServerLocation {
+  return { ok: false, error, failureReason };
 }

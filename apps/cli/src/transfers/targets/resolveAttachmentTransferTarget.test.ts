@@ -51,6 +51,7 @@ describe('resolveAttachmentTransferTarget', () => {
         vcsIgnoreWritesEnabled: true,
       }, '/tmp/happier/uploads/session-1'),
       error: expect.stringContaining('Access denied'),
+      failureReason: { code: 'path_outside_allowed' },
     });
   });
 

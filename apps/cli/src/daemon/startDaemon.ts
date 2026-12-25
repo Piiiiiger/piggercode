@@ -234,6 +234,7 @@ import { resolveStackProcessKindOverrideForSessionSpawn } from './spawn/resolveS
 import { createSpawnConcurrencyGate } from './spawn/createSpawnConcurrencyGate';
 import { computeDaemonSpawnRequestKey, createSpawnRequestCoalescer } from './spawn/spawnRequestCoalescer';
 import { createDaemonSpawnAttemptRegistry } from './spawn/daemonSpawnAttemptRegistry';
+import { failureReasonDetail, spawnValidationRefusal } from './spawn/spawnValidationRefusal';
 import { normalizeSpawnSessionDirectory } from '@/rpc/handlers/spawnSessionOptionsContract';
 import { startAutomationWorker, type AutomationWorkerHandle } from './automation/automationWorker';
 import { startMemoryWorker, type MemoryWorkerHandle } from './memory/memoryWorker';
@@ -2366,6 +2367,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               type: 'error',
               errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
               errorMessage: 'The existing session runtime could not be verified. Retry resume after its startup completes.',
+              errorDetail: failureReasonDetail({ code: 'session_state_unknown' }),
             };
           }
           if (!processInstanceFingerprintMatches(expectedFingerprint, currentFingerprint)) return null;
@@ -3390,6 +3392,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   type: 'error',
                   errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
                   errorMessage: 'The existing session runtime could not be verified. Retry resume after connectivity recovers.',
+                  errorDetail: failureReasonDetail({ code: 'session_state_unknown' }),
                 };
               }
               if (initialResumeDecision.action === 'wait_for_exit') {
@@ -3398,6 +3401,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   type: 'error',
                   errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
                   errorMessage: 'The previous session runtime is still shutting down. Retry resume after it exits.',
+                  errorDetail: failureReasonDetail({ code: 'session_still_closing' }),
                 };
               }
               if (initialResumeDecision.action === 'adopt') {
@@ -3422,6 +3426,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                     type: 'error',
                     errorCode: SPAWN_SESSION_ERROR_CODES.UNEXPECTED,
                     errorMessage: 'The existing session runtime could not be verified. Retry resume after connectivity recovers.',
+                    errorDetail: failureReasonDetail({ code: 'session_state_unknown' }),
                   };
                 }
                 if (resumeDecisionAfterWait.action === 'adopt') {
@@ -3505,9 +3510,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               // waits on its dead connection, and so would every other request (`checkSharedFolderPath`).
               if (typeof resolvedDirectory === 'string' && isInSharedFolder(resolvedDirectory)) {
                 const sharedFolder = await checkSharedFolderPath(resolvedDirectory);
-                if (sharedFolder.problem) {
-                  return { type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED, errorMessage: sharedFolder.problem };
-                }
+                if (sharedFolder.problem) return spawnValidationRefusal(sharedFolder.problem, sharedFolder.failureReason);
               }
               let {
                 directory,
@@ -3610,6 +3613,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   return {
                     type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST,
                     errorMessage: 'This conversation already has another session runner. Open its existing session, or stop that runner before resuming.',
+                    errorDetail: failureReasonDetail({ code: 'session_open_elsewhere' }),
                   };
                 }
               }
@@ -3775,13 +3779,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                     explicitBindings,
                   });
                   const launchRefusal = describeTerminalLaunchRefusal(launchChoice);
-                  if (launchRefusal) {
-                    return {
-                      type: 'error',
-                      errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-                      errorMessage: launchRefusal,
-                    };
-                  }
+                  if (launchRefusal) return spawnValidationRefusal(launchRefusal.message, launchRefusal.failureReason);
                   if (launchChoice.kind === 'profile') {
                     const prevUpdatedAt =
                       typeof normalizedOptions.connectedServicesUpdatedAt === 'number'
@@ -3996,22 +3994,17 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                         reason: error.reason,
                         managingMachineId: error.managingMachineId,
                       });
-                      return {
-                        type: 'error',
-                        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-                        errorMessage: error.message,
-                      };
+                      return spawnValidationRefusal(error.message, error.failureReason);
                     }
                     if (error instanceof ConnectedServiceAuthGroupQuotaProbeIncompleteError) {
                       logger.warn('[DAEMON RUN] Connected-service quota evidence refresh did not complete before spawn; failing closed', {
                         agentId: catalogAgentId,
                         reason: error.reason ?? 'unknown',
                       });
-                      return {
-                        type: 'error',
-                        errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED,
-                        errorMessage: 'Connected service account availability could not be verified before launch. Please retry.',
-                      };
+                      return spawnValidationRefusal(
+                        'Connected service account availability could not be verified before launch. Please retry.',
+                        { code: 'subscription_quota_unknown' },
+                      );
                     }
                     if (error instanceof ConnectedServiceSpawnMaterializationError) {
                       logger.warn('[DAEMON RUN] Connected services materialization failed; failing closed before spawn', {
@@ -4135,6 +4128,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
                 errorMessage: 'Terminal sessions need tmux on this machine. Install tmux, then try again.',
+                errorDetail: failureReasonDetail({ code: 'tmux_missing' }),
               };
             }
             const { sessionName: tmuxSessionName, tmpDir: tmuxTmpDir } = tmuxPlacement;
@@ -4144,8 +4138,8 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
             const tmuxTmpDirProblem = await tmuxTmpDirSharedFolderProblem(tmuxTmpDir);
             if (tmuxTmpDirProblem) {
               cleanupSpawnResources();
-              await cleanupSessionAttachResources(new Error(tmuxTmpDirProblem));
-              return { type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_VALIDATION_FAILED, errorMessage: tmuxTmpDirProblem };
+              await cleanupSessionAttachResources(new Error(tmuxTmpDirProblem.problem));
+              return spawnValidationRefusal(tmuxTmpDirProblem.problem, tmuxTmpDirProblem.failureReason);
             }
 
             if (acceptanceHooks) {
@@ -4408,14 +4402,17 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                   type: 'error',
                   errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
                   errorMessage: 'tmux did not confirm whether the session\'s window opened. Look at tmux on this machine before trying again.',
+                  errorDetail: failureReasonDetail({ code: 'tmux_window_unconfirmed' }),
                 };
               }
               cleanupSpawnResources();
               await cleanupSessionAttachResources(new Error('tmux window for a terminal session failed'));
+              const detail = tmuxResult.error ?? 'tmux failed';
               return {
                 type: 'error',
                 errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED,
-                errorMessage: `The terminal session could not open a tmux window: ${tmuxResult.error ?? 'tmux failed'}`,
+                errorMessage: `The terminal session could not open a tmux window: ${detail}`,
+                errorDetail: failureReasonDetail({ code: 'tmux_window_failed', params: { detail } }),
               };
             }
 

@@ -9,6 +9,7 @@ import {
 
 import type { ActivityNotificationEvent } from './activityNotificationEvent';
 import { buildActivityNotificationContent } from './buildActivityNotificationContent';
+import type { NotificationTexts } from './notificationTexts';
 
 function readSigningSecret(
   secret: WebhookNotificationChannelV1['signingSecret'],
@@ -22,12 +23,14 @@ function readSigningSecret(
 export async function sendWebhookActivityNotificationAsync(params: Readonly<{
   channel: WebhookNotificationChannelV1;
   event: ActivityNotificationEvent;
+  texts: NotificationTexts;
   settingsSecretsReadKeys?: ReadonlyArray<Uint8Array | null | undefined>;
   nowMs?: () => number;
 }>): Promise<void> {
   const built = buildActivityNotificationContent(params.event, {
     readyIncludeMessageText: params.channel.readyIncludeMessageText !== false,
     requestIncludeMessageText: params.channel.requestIncludeMessageText !== false,
+    texts: params.texts,
   });
   const payload = buildActivityWebhookPayload({
     channelId: params.channel.id,

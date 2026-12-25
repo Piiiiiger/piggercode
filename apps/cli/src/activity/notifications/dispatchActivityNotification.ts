@@ -5,6 +5,7 @@ import {
 
 import { logger } from '@/ui/logger';
 import type { ActivityNotificationEvent } from './activityNotificationEvent';
+import { resolveNotificationTexts } from './notificationTexts';
 import {
   sendExpoPushActivityNotificationAsync,
   type ExpoPushActivityNotificationSender,
@@ -153,6 +154,7 @@ export async function dispatchActivityNotificationAsync(params: Readonly<{
   dedupeMaxEntries?: number;
 }>): Promise<Readonly<{ attemptedChannels: number; deliveredChannels: number; suppressedChannels: number }>> {
   const channels = resolveNotificationChannelsV1FromAccountSettings(params.settings ?? null);
+  const texts = resolveNotificationTexts(params.settings);
   const nowMs = (params.nowMs ?? (() => Date.now()))();
   const dedupeWindowMs = params.dedupeWindowMs ?? DEFAULT_NOTIFICATION_DEDUPE_WINDOW_MS;
   const dedupeMaxEntries = normalizeDedupeMaxEntries(params.dedupeMaxEntries);
@@ -182,6 +184,7 @@ export async function dispatchActivityNotificationAsync(params: Readonly<{
         await sendExpoPushActivityNotificationAsync({
           channel,
           event: params.event,
+          texts,
           sender: params.expoPushSender,
           suppressIfComputerFocused: params.settings?.notificationsSettingsV1?.mutePhoneWhenComputerFocused === true
             && (params.event.topic === 'ready'
@@ -197,6 +200,7 @@ export async function dispatchActivityNotificationAsync(params: Readonly<{
       await sendWebhookActivityNotificationAsync({
         channel,
         event: params.event,
+        texts,
         settingsSecretsReadKeys: params.settingsSecretsReadKeys,
         nowMs: () => nowMs,
       });

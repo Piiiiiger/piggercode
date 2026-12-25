@@ -6,6 +6,7 @@ import {
   createTransferRecipientKeyPair,
   decryptEncryptedTransferChunkEnvelope,
 } from '@/machines/transfer/transferChunkEncryption';
+import type { FileOperationFailure } from '@/rpc/handlers/fileSystem/fileOperationFailure';
 import { logger } from '@/ui/logger';
 
 import { decodeUploadChunkBase64 } from '../core/decodeUploadChunkBase64';
@@ -72,7 +73,7 @@ export function registerUploadTransferLifecycleHandlers<TInitResponse, TFinalize
   buildFinalizeSizeMismatchResponse: () => TFinalizeResponse;
   buildFinalizeHashMismatchResponse: () => TFinalizeResponse;
   buildFinalizeErrorResponse: (error: unknown) => TFinalizeResponse;
-  buildFinalizeFailureResponse: (error: string) => TFinalizeResponse;
+  buildFinalizeFailureResponse: (failure: FileOperationFailure) => TFinalizeResponse;
   buildFinalizeSuccessResponse: (input: Readonly<{
     finalized: Readonly<{ path: string; sizeBytes: number; result?: unknown }>;
     sha256: string;
@@ -231,7 +232,7 @@ export function registerUploadTransferLifecycleHandlers<TInitResponse, TFinalize
         sha256,
       });
       if (!finalized.success) {
-        return params.buildFinalizeFailureResponse(finalized.error);
+        return params.buildFinalizeFailureResponse(finalized);
       }
 
       await params.store.finalizeUploadSession(uploadId);

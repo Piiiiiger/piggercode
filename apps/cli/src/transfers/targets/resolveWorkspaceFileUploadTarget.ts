@@ -1,6 +1,7 @@
 import { configuration } from '@/configuration';
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
 import { authorizeFilesystemPath } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemPathAuthorization';
+import { refusedFileOperation, type FileOperationFailure } from '@/rpc/handlers/fileSystem/fileOperationFailure';
 
 import {
     isServerRoutedTransferOverSizeLimit,
@@ -15,7 +16,7 @@ export type WorkspaceFileUploadTarget = UploadTransferTarget & Readonly<{
 
 type WorkspaceFileUploadTargetResult =
     | Readonly<{ success: true; target: WorkspaceFileUploadTarget }>
-    | Readonly<{ success: false; error: string }>;
+    | FileOperationFailure;
 
 function normalizeSizeBytes(value: unknown): number | null {
     const raw = typeof value === 'number' ? value : Number(value);
@@ -41,16 +42,16 @@ export async function resolveWorkspaceFileUploadTarget(input: Readonly<{
     const overwrite = Boolean(input.overwrite);
 
     if (!path) {
-        return { success: false, error: 'Missing path' };
+        return refusedFileOperation('Missing path');
     }
     if (sizeBytes === null) {
-        return { success: false, error: 'Invalid sizeBytes' };
+        return refusedFileOperation('Invalid sizeBytes');
     }
     if (isServerRoutedTransferOverSizeLimit(sizeBytes, input.sessionRpcTransferMaxBytes ?? null)) {
-        return { success: false, error: SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR };
+        return refusedFileOperation(SESSION_RPC_FILE_TRANSFER_SIZE_LIMIT_ERROR, { code: 'file_too_large' });
     }
     if (sizeBytes > configuration.filesUploadMaxFileBytes) {
-        return { success: false, error: 'File exceeds upload size limit' };
+        return refusedFileOperation('File exceeds upload size limit', { code: 'file_too_large' });
     }
 
     const validation = await authorizeFilesystemPath({
@@ -60,7 +61,7 @@ export async function resolveWorkspaceFileUploadTarget(input: Readonly<{
         additionalAllowedDirs: input.additionalAllowedWriteDirs,
     });
     if (!validation.valid) {
-        return { success: false, error: validation.error };
+        return refusedFileOperation(validation.error, validation.failureReason);
     }
     const destPath = validation.resolvedPath;
 

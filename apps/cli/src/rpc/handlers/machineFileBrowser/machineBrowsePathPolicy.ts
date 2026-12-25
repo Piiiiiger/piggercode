@@ -1,11 +1,11 @@
-import type { MachineFileBrowserRoot } from '@piggercode/protocol'
+import type { FailureReason, MachineFileBrowserRoot } from '@piggercode/protocol'
 
 import { isFilesystemPathAbsolute } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy'
 import { authorizeFilesystemPath } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemPathAuthorization'
 
 type MachineBrowsePathValidationResult =
   | Readonly<{ valid: true; resolvedPath: string }>
-  | Readonly<{ valid: false; error: string }>
+  | Readonly<{ valid: false; error: string; failureReason?: FailureReason }>
 
 type ValidateMachineBrowsePathInput = Readonly<{
   targetPath: string
@@ -20,10 +20,10 @@ export async function validateMachineBrowsePath(
   const platform = input.platform ?? process.platform
   const targetPath = String(input.targetPath ?? '').trim()
   if (!targetPath) {
-    return { valid: false, error: 'Path is required' }
+    return { valid: false, error: 'Path is required', failureReason: { code: 'path_invalid' } }
   }
   if (!isFilesystemPathAbsolute(targetPath, platform)) {
-    return { valid: false, error: 'Path must be absolute' }
+    return { valid: false, error: 'Path must be absolute', failureReason: { code: 'path_invalid' } }
   }
 
   const authorized = await authorizeFilesystemPath({
@@ -33,7 +33,11 @@ export async function validateMachineBrowsePath(
     platform,
   })
   if (!authorized.valid) {
-    return { valid: false, error: authorized.awayPath ? authorized.error : 'Path is outside the allowed machine browse roots' }
+    return {
+      valid: false,
+      error: authorized.awayPath ? authorized.error : 'Path is outside the allowed machine browse roots',
+      failureReason: authorized.failureReason,
+    }
   }
 
   return { valid: true, resolvedPath: authorized.realPath ?? authorized.resolvedPath }

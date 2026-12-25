@@ -1,4 +1,5 @@
 import type { AgentRequestKind } from '../../agent/permissions/requestKind';
+import type { NotificationTexts } from './notificationTexts';
 
 function firstString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -14,19 +15,17 @@ export function buildAgentRequestNotificationContent(params: Readonly<{
   requestId: string;
   toolName: string;
   toolDetails?: string | null;
+  texts: NotificationTexts;
 }>): Readonly<{ title: string; body: string; data: Record<string, unknown> }> {
   const type = params.kind === 'user_action' ? 'user_action_request' : 'permission_request';
-  const title = firstString(params.sessionTitle) ?? firstString(params.sessionId) ?? 'Session';
-  const agentDisplayName = firstString(params.agentDisplayName) ?? 'Agent';
-  const toolName = firstString(params.toolName) ?? 'tool';
+  const title = firstString(params.sessionTitle) ?? firstString(params.sessionId) ?? params.texts.defaultSessionTitle;
+  const agentDisplayName = firstString(params.agentDisplayName) ?? params.texts.defaultAgent;
+  const toolName = firstString(params.toolName) ?? params.texts.defaultTool;
   const details = typeof params.toolDetails === 'string' && params.toolDetails.trim() ? params.toolDetails.trim() : null;
-  const body = params.kind === 'user_action'
-    ? details
-      ? `${agentDisplayName} needs your input for ${toolName}\n${details}`
-      : `${agentDisplayName} needs your input for ${toolName}`
-    : details
-      ? `${agentDisplayName} asks permission to use ${toolName}\n${details}`
-      : `${agentDisplayName} asks permission to use ${toolName}`;
+  const request = params.kind === 'user_action'
+    ? params.texts.userActionRequest(agentDisplayName, toolName)
+    : params.texts.permissionRequest(agentDisplayName, toolName);
+  const body = details ? `${request}\n${details}` : request;
 
   return {
     title,

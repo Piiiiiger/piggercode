@@ -1,4 +1,4 @@
-import type { ScmBackendPreference } from '@piggercode/protocol';
+import type { FailureReason, FailureReasonWire, ScmBackendPreference } from '@piggercode/protocol';
 import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
 
 import { resolveFilesystemPolicyDefaultDirectory } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
@@ -26,6 +26,7 @@ type ScmErrorResponse = {
     success: boolean;
     error?: string;
     errorCode?: string;
+    failureReason?: FailureReasonWire;
 };
 
 /** Asked once a call's repository is known, before the call runs in it: a refusal to answer with, or null to go on. */
@@ -43,11 +44,15 @@ function fallbackError<TResponse extends ScmErrorResponse>(error: unknown): TRes
     } as TResponse;
 }
 
-function invalidPathResponse<TResponse extends ScmErrorResponse>(error: string): TResponse {
+function invalidPathResponse<TResponse extends ScmErrorResponse>(refusal: Readonly<{
+    error: string;
+    failureReason?: FailureReason;
+}>): TResponse {
     return {
         success: false,
         errorCode: SCM_OPERATION_ERROR_CODES.INVALID_PATH,
-        error,
+        error: refusal.error,
+        ...(refusal.failureReason ? { failureReason: refusal.failureReason } : {}),
     } as TResponse;
 }
 
@@ -109,7 +114,7 @@ export async function runScmRoute<TRequest extends ScmRequestBase, TResponse ext
         if (routed) return routed;
         const cwdResult = await resolveCwd(input.request.cwd, normalizedWorkingDirectory, accessPolicy);
         if (!cwdResult.ok) {
-            return invalidPathResponse<TResponse>(cwdResult.error);
+            return invalidPathResponse<TResponse>(cwdResult);
         }
 
         const resolved = await resolveScmSelection({
@@ -182,7 +187,7 @@ export async function runScmProvisioningRoute<TRequest extends ScmRequestBase, T
         if (routed) return routed;
         const cwdResult = await resolveCwd(input.request.cwd, normalizedWorkingDirectory, accessPolicy);
         if (!cwdResult.ok) {
-            return invalidPathResponse<TResponse>(cwdResult.error);
+            return invalidPathResponse<TResponse>(cwdResult);
         }
 
         const registry = input.registry ?? defaultScmBackendRegistry;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from '../failureReason.js';
 import { AgentProviderIdV1Schema } from '../providers/agentProviderIdsV1.js';
 import { McpServerBindingV1Schema, McpServerCatalogEntryTransportV1Schema, McpServerCatalogEntryV1Schema } from './settingsV1.js';
 
@@ -56,6 +57,7 @@ export const DaemonMcpServersDetectWarningV1Schema = z.object({
   code: z.enum(['read_failed', 'parse_failed', 'unsupported']),
   path: z.string().min(1).optional(),
   detail: z.string().min(1).optional(),
+  failureReason: FailureReasonFieldSchema,
 }).passthrough();
 export type DaemonMcpServersDetectWarningV1 = z.infer<typeof DaemonMcpServersDetectWarningV1Schema>;
 

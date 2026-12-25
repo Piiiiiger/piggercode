@@ -47,4 +47,28 @@ describe('detectClaudeMcpServers', () => {
       },
     ]);
   });
+
+  it('tells a file that cannot be read from one whose contents are wrong, and says why', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'happier-claude-mcp-home-'));
+    const projectFile = join(root, 'project', '.claude', 'settings.json');
+    await mkdir(join(root, '.claude', 'settings.json'), { recursive: true });
+    await mkdir(join(root, 'project', '.claude'), { recursive: true });
+    await writeFile(projectFile, '{ "mcpServers": ', 'utf8');
+
+    const result = await detectClaudeMcpServers({ directory: join(root, 'project'), env: { HOME: root } });
+
+    expect(result).toEqual({
+      servers: [],
+      warnings: [
+        {
+          provider: 'claude',
+          code: 'read_failed',
+          path: join(root, '.claude', 'settings.json'),
+          detail: expect.stringContaining('EISDIR'),
+          failureReason: { code: 'path_is_folder' },
+        },
+        { provider: 'claude', code: 'parse_failed', path: projectFile },
+      ],
+    });
+  });
 });

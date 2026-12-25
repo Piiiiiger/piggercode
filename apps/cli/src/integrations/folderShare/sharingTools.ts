@@ -1,6 +1,8 @@
 import { accessSync, constants, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { userInfo } from 'node:os';
 
+import type { FailureReason } from '@piggercode/protocol';
+
 import { commandExistsInPath } from '@/daemon/service/commandExistsInPath';
 
 import { buildSeatbeltProfile } from './seatbeltProfile';
@@ -24,7 +26,7 @@ export type SharingTools = Readonly<{
 
 export type SharingToolsResult =
   | Readonly<{ ok: true; tools: SharingTools }>
-  | Readonly<{ ok: false; reason: string }>;
+  | Readonly<{ ok: false; reason: string; failureReason: FailureReason }>;
 
 /** How the tools are looked for on this computer. */
 export type SharingToolsProbe = Readonly<{
@@ -57,17 +59,26 @@ export function resolveSharingTools(
   probe: SharingToolsProbe = SYSTEM_PROBE,
 ): SharingToolsResult {
   if (platform !== 'linux' && platform !== 'darwin') {
-    return { ok: false, reason: 'Sharing folders works on Linux and macOS computers.' };
+    return {
+      ok: false,
+      reason: 'Sharing folders works on Linux and macOS computers.',
+      failureReason: { code: 'sharing_system_unsupported' },
+    };
   }
   const sftpServer = SFTP_SERVER_PATHS.find(probe.isExecutable);
   if (!probe.commandExists('ssh', env, platform) || !sftpServer) {
-    return { ok: false, reason: 'Install OpenSSH (the ssh client and sftp-server) on this computer to share folders.' };
+    return {
+      ok: false,
+      reason: 'Install OpenSSH (the ssh client and sftp-server) on this computer to share folders.',
+      failureReason: { code: 'sharing_needs_openssh' },
+    };
   }
   if (platform === 'darwin') {
     if (!probe.isExecutable(SANDBOX_EXEC)) {
       return {
         ok: false,
         reason: `This Mac has no ${SANDBOX_EXEC}, which keeps the server inside the folders you share.`,
+        failureReason: { code: 'sharing_needs_sandbox_exec' },
       };
     }
     return { ok: true, tools: { ssh: 'ssh', sftpServer, sandbox: { kind: 'seatbelt', command: SANDBOX_EXEC }, ...sshdOf(probe) } };
@@ -76,6 +87,7 @@ export function resolveSharingTools(
     return {
       ok: false,
       reason: 'Install bubblewrap on this computer to share folders. It keeps the server inside the folders you share.',
+      failureReason: { code: 'sharing_needs_bubblewrap' },
     };
   }
   return { ok: true, tools: { ssh: 'ssh', sftpServer, sandbox: { kind: 'bubblewrap', command: 'bwrap' }, ...sshdOf(probe) } };

@@ -7,12 +7,13 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import type { FilesystemAccessPolicy } from './accessPolicy/filesystemAccessPolicy';
 import { authorizeFilesystemPath } from './accessPolicy/filesystemPathAuthorization';
+import { failedFileOperation, refusedFileOperation, type FileOperationFailure } from './fileOperationFailure';
 
 type ReadFileRequest = Readonly<{ path: string }>;
 
 type ReadFileResponse =
   | Readonly<{ success: true; content: string }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 export function registerReadFileHandler(
   rpcHandlerManager: RpcHandlerRegistrar,
@@ -33,23 +34,23 @@ export function registerReadFileHandler(
       additionalAllowedDirs: deps.getAdditionalAllowedReadDirs(),
     });
     if (!validation.valid) {
-      return { success: false, error: validation.error };
+      return refusedFileOperation(validation.error, validation.failureReason);
     }
 
     try {
       const stats = await stat(validation.resolvedPath);
       if (stats.isDirectory()) {
-        return { success: false, error: 'Path is a directory' };
+        return refusedFileOperation('Path is a directory', { code: 'path_is_folder' });
       }
       if (stats.size > configuration.filesReadMaxBytes) {
-        return { success: false, error: 'File is too large to read' };
+        return refusedFileOperation('File is too large to read', { code: 'file_too_large' });
       }
 
       const buffer = await readFile(validation.resolvedPath);
       return { success: true, content: buffer.toString('base64') };
     } catch (error) {
       logger.debug('Failed to read file:', error);
-      return { success: false, error: error instanceof Error ? error.message : 'Failed to read file' };
+      return failedFileOperation(error, 'Failed to read file');
     }
   });
 }

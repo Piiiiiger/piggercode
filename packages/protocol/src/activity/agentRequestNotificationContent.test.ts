@@ -20,6 +20,11 @@ describe('request notification details', () => {
     expect(summarizeToolInputForNotification('Bash', { command: 'git diff --stat' }, {
       command: 'Commande',
     })).toBe('Commande: git diff --stat');
+    // A language can join a label and its value in its own way.
+    expect(summarizeToolInputForNotification('Edit', { file_path: 'src/main.ts' }, {
+      file: '文件',
+      labeled: (label, value) => `${label}：${value}`,
+    })).toBe('文件：src/main.ts');
   });
 
   it('retains complete Windows paths and rationale without dumping unknown input fields', () => {

@@ -2,6 +2,7 @@ import type { ExpoPushNotificationChannelV1 } from '@piggercode/protocol';
 
 import type { ActivityNotificationEvent } from './activityNotificationEvent';
 import { buildActivityNotificationContent } from './buildActivityNotificationContent';
+import type { NotificationTexts } from './notificationTexts';
 
 export type ExpoPushActivityNotificationOptions = Readonly<{ suppressIfComputerFocused?: boolean }>;
 
@@ -12,12 +13,14 @@ export type ExpoPushActivityNotificationSender = Readonly<{
 export async function sendExpoPushActivityNotificationAsync(params: Readonly<{
   channel: ExpoPushNotificationChannelV1;
   event: ActivityNotificationEvent;
+  texts: NotificationTexts;
   sender: ExpoPushActivityNotificationSender;
   suppressIfComputerFocused?: boolean;
 }>): Promise<void> {
   const built = buildActivityNotificationContent(params.event, {
     readyIncludeMessageText: params.channel.readyIncludeMessageText !== false,
     requestIncludeMessageText: params.channel.requestIncludeMessageText !== false,
+    texts: params.texts,
   });
   if (params.suppressIfComputerFocused === true) {
     await params.sender.sendToAllDevicesAsync(built.title, built.body, built.data, { suppressIfComputerFocused: true });

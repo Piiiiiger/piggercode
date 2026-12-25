@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from './failureReason.js';
 import { ScmOperationErrorCodeSchema } from './scmErrorCodes.js';
 import { ScmRequestBaseSchema } from './scmRequestBase.js';
 
@@ -61,6 +62,7 @@ const ScmPullRequestErrorResponseSchema = z.object({
   success: z.literal(false),
   error: z.string().min(1),
   errorCode: ScmOperationErrorCodeSchema.optional(),
+  failureReason: FailureReasonFieldSchema,
 });
 
 export const ScmPullRequestListRequestSchema = ScmPullRequestRequestBaseSchema.extend({

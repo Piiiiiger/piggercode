@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from './failureReason.js';
+
 export const DaemonTerminalErrorCodeSchema = z.enum([
   'terminal_disabled',
   'terminal_not_found',
@@ -16,6 +18,7 @@ export const DaemonTerminalErrorSchema = z.object({
   ok: z.literal(false),
   errorCode: DaemonTerminalErrorCodeSchema,
   error: z.string().min(1),
+  failureReason: FailureReasonFieldSchema,
 }).passthrough();
 export type DaemonTerminalError = z.infer<typeof DaemonTerminalErrorSchema>;
 

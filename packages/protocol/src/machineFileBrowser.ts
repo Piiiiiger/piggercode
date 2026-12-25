@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { FailureReasonFieldSchema } from './failureReason.js';
+
 export const MachineFileBrowserRootSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
@@ -37,6 +39,7 @@ export const DaemonFilesystemListRootsResponseSchema = z.discriminatedUnion('ok'
     ok: z.literal(false),
     error: z.string().min(1),
     errorCode: z.string().min(1).optional(),
+    failureReason: FailureReasonFieldSchema,
   }).passthrough(),
 ]);
 export type DaemonFilesystemListRootsResponse = z.infer<typeof DaemonFilesystemListRootsResponseSchema>;
@@ -59,6 +62,7 @@ export const DaemonFilesystemListDirectoryResponseSchema = z.discriminatedUnion(
     ok: z.literal(false),
     error: z.string().min(1),
     errorCode: z.string().min(1).optional(),
+    failureReason: FailureReasonFieldSchema,
   }).passthrough(),
 ]);
 export type DaemonFilesystemListDirectoryResponse = z.infer<typeof DaemonFilesystemListDirectoryResponseSchema>;

@@ -4,6 +4,11 @@ import { join } from 'path';
 
 import type { RpcHandlerRegistrar } from '@/api/rpc/types';
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
+import {
+  failedFileOperation,
+  refusedFileOperation,
+  type FileOperationFailure,
+} from '@/rpc/handlers/fileSystem/fileOperationFailure';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import { TransferSessionStore } from '../core/transferSessionStore';
@@ -49,11 +54,11 @@ type BulkTransferUploadInitRequest =
 
 type BulkTransferUploadInitResponse =
   | Readonly<{ success: true; uploadId: string; chunkSizeBytes: number; recipientPublicKeyBase64: string }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 type BulkTransferUploadFinalizeResponse =
   | Readonly<{ success: true; path: string; sizeBytes: number; sha256: string }>
-  | Readonly<{ success: false; error: string }>;
+  | FileOperationFailure;
 
 function resolveAttachmentTransferConfig(request: Extract<BulkTransferUploadInitRequest, { t: 'session_attachment_upload_v1' }> | null): AttachmentTransferConfig | null {
   const uploadLocation = normalizeAttachmentUploadLocation(request?.uploadLocation) ?? DEFAULT_ATTACHMENT_TRANSFER_CONFIG.uploadLocation;
@@ -200,7 +205,7 @@ export function registerBulkTransferUploadRpcHandlers(
       if (!resolvedTarget.success) {
         return {
           kind: 'rejected',
-          response: { success: false, error: resolvedTarget.error },
+          response: refusedFileOperation(resolvedTarget.error, resolvedTarget.failureReason),
         };
       }
 
@@ -242,10 +247,7 @@ export function registerBulkTransferUploadRpcHandlers(
         sessionRpcTransferMaxBytes: deps.sessionRpcTransferMaxBytes ?? null,
       });
       if (!target.success) {
-        return {
-          kind: 'rejected',
-          response: { success: false, error: target.error },
-        };
+        return { kind: 'rejected', response: target };
       }
 
       deps.attachmentUpload.pathAllowanceRegistry.setAdditionalAllowedReadDirs(resolvedTarget.target.additionalAllowedReadDirs);
@@ -279,8 +281,8 @@ export function registerBulkTransferUploadRpcHandlers(
     buildFinalizeMissingSessionResponse: () => ({ success: false, error: 'Upload session not found' }),
     buildFinalizeSizeMismatchResponse: () => ({ success: false, error: 'Upload size mismatch' }),
     buildFinalizeHashMismatchResponse: () => ({ success: false, error: 'Upload hash mismatch' }),
-    buildFinalizeErrorResponse: (error) => ({ success: false, error: error instanceof Error ? error.message : 'Upload finalize failed' }),
-    buildFinalizeFailureResponse: (error) => ({ success: false, error }),
+    buildFinalizeErrorResponse: (error) => failedFileOperation(error, 'Upload finalize failed'),
+    buildFinalizeFailureResponse: ({ error, failureReason }) => refusedFileOperation(error, failureReason),
     buildFinalizeSuccessResponse: ({ finalized, sha256 }) => ({
       success: true,
       path: finalized.path,

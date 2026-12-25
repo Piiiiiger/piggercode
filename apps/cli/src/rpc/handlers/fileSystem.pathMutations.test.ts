@@ -72,7 +72,10 @@ describe('filesystem path mutations', () => {
       if (!renamePath) throw new Error('expected renamePath handler');
 
       const noOverwrite = await renamePath({ from: 'from.txt', to: 'to.txt', overwrite: false });
-      expect(noOverwrite).toMatchObject({ success: false });
+      expect(noOverwrite).toMatchObject({ success: false, failureReason: { code: 'path_exists' } });
+
+      const missing = await renamePath({ from: 'missing.txt', to: 'elsewhere.txt', overwrite: false });
+      expect(missing).toMatchObject({ success: false, failureReason: { code: 'path_missing' } });
 
       const overwrite = await renamePath({ from: 'from.txt', to: 'to.txt', overwrite: true });
       expect(overwrite).toMatchObject({ success: true });
@@ -121,9 +124,13 @@ describe('filesystem path mutations', () => {
       const deletePath = mgr.handlers.get(RPC_METHODS.DELETE_PATH)!;
       const renamePath = mgr.handlers.get(RPC_METHODS.RENAME_PATH)!;
 
-      for (const path of ['projects/app', 'projects']) {
-        expect(await deletePath({ path, recursive: true })).toMatchObject({ success: false });
-        expect(await renamePath({ from: path, to: 'moved' })).toMatchObject({ success: false });
+      const shared = join(workspace, 'projects', 'app');
+      for (const [path, failureReason] of [
+        ['projects/app', { code: 'path_is_shared', params: { path: shared, computer: 'laptop' } }],
+        ['projects', { code: 'path_holds_shared', params: { path: join(workspace, 'projects'), shared, computer: 'laptop' } }],
+      ] as const) {
+        expect(await deletePath({ path, recursive: true })).toMatchObject({ success: false, failureReason });
+        expect(await renamePath({ from: path, to: 'moved' })).toMatchObject({ success: false, failureReason });
       }
       expect(await renamePath({ from: 'other', to: 'projects', overwrite: true })).toMatchObject({ success: false });
       expect(statSync(join(workspace, 'projects', 'app')).isDirectory()).toBe(true);
@@ -172,6 +179,7 @@ describe('filesystem path mutations', () => {
       const result = await deletePath({ path: '.', recursive: true });
       expect(result).toMatchObject({ success: false });
       expect(String(result.error ?? '')).toContain('working directory root');
+      expect(result.failureReason).toEqual({ code: 'path_is_working_folder' });
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }
@@ -210,6 +218,7 @@ describe('filesystem path mutations', () => {
       });
       expect(renameResult).toMatchObject({ success: false });
       expect(String(renameResult.error ?? '')).toContain('working directory root');
+      expect(renameResult.failureReason).toEqual({ code: 'path_is_working_folder' });
     } finally {
       rmSync(suiteDir, { recursive: true, force: true });
     }

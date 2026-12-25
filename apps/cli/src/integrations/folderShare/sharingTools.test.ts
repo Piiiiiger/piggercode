@@ -45,9 +45,23 @@ describe('the sandbox a shared folder is served from', () => {
     expect(resolveSharingTools({ PATH: '/usr/bin' }, 'darwin', mac(['/usr/libexec/sftp-server']))).toMatchObject({
       ok: false,
       reason: expect.stringContaining('sandbox-exec'),
+      failureReason: { code: 'sharing_needs_sandbox_exec' },
     });
-    expect(resolveSharingTools({ PATH: '' }, 'linux')).toMatchObject({ ok: false, reason: expect.stringMatching(/OpenSSH|bubblewrap/) });
-    expect(resolveSharingTools(process.env, 'win32')).toEqual({ ok: false, reason: 'Sharing folders works on Linux and macOS computers.' });
+    expect(resolveSharingTools({ PATH: '/usr/bin' }, 'darwin', mac([]))).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('OpenSSH'),
+      failureReason: { code: 'sharing_needs_openssh' },
+    });
+    expect(resolveSharingTools({ PATH: '/usr/bin' }, 'linux', mac(['/usr/lib/ssh/sftp-server']))).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('bubblewrap'),
+      failureReason: { code: 'sharing_needs_bubblewrap' },
+    });
+    expect(resolveSharingTools(process.env, 'win32')).toEqual({
+      ok: false,
+      reason: 'Sharing folders works on Linux and macOS computers.',
+      failureReason: { code: 'sharing_system_unsupported' },
+    });
   });
 
   it('runs sftp-server on a Mac inside the shared folder’s own sandbox profile, with no identity files', () => {

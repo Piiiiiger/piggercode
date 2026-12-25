@@ -7,8 +7,10 @@ import {
   DaemonTerminalResizeRequestSchema,
   DaemonTerminalRestartRequestSchema,
   DaemonTerminalStreamReadRequestSchema,
+  type DaemonTerminalError,
   type DaemonTerminalErrorCode,
   type DaemonTerminalLaunchIntent,
+  type FailureReason,
 } from '@piggercode/protocol';
 import { tmpdir } from 'node:os';
 
@@ -33,9 +35,9 @@ import { readTerminalAttachmentInfo } from '@/terminal/attachment/terminalAttach
 
 function err(
   errorCode: DaemonTerminalErrorCode,
-  message?: string,
-): { ok: false; errorCode: DaemonTerminalErrorCode; error: string } {
-  return { ok: false, errorCode, error: message ?? errorCode };
+  detail?: Readonly<{ error: string; failureReason?: FailureReason }>,
+): DaemonTerminalError {
+  return { ok: false, errorCode, error: detail?.error ?? errorCode, failureReason: detail?.failureReason };
 }
 
 export function registerMachineTerminalRpcHandlers(params: Readonly<{
@@ -149,7 +151,7 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
       platform,
     });
     if (!validation.valid) {
-      return err('terminal_cwd_denied', validation.awayPath ? validation.error : undefined);
+      return err('terminal_cwd_denied', validation.awayPath ? validation : undefined);
     }
     return { ok: true, cwd: validation.resolvedPath };
   };
