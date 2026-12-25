@@ -4,9 +4,16 @@ import type { ProjectMapGenerationV1 } from '@piggercode/protocol';
 import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import { vi } from 'vitest';
 
-const { DAEMON_PROJECT_MAP_GENERATION_START: START, DAEMON_PROJECT_MAP_GENERATION_GET: GET, DAEMON_PROJECT_MAP_GENERATION_STOP: STOP } = RPC_METHODS;
+const {
+    DAEMON_PROJECT_MAP_GENERATION_START: START,
+    DAEMON_PROJECT_MAP_GENERATION_GET: GET,
+    DAEMON_PROJECT_MAP_GENERATION_STOP: STOP,
+    DAEMON_PROJECT_MAP_UPDATE_GET: UPDATE,
+    DAEMON_PROJECT_MAP_UPDATE_TAKEN: TAKEN,
+} = RPC_METHODS;
 
 type GenerationRequest = Readonly<{ directory: string; agentId?: ProjectMapGenerationV1['agentId']; language?: string; generationId?: string }>;
+type UpdateRequest = Readonly<{ directory: string; text?: string; updateId?: string }>;
 
 type Call = Readonly<{ method: string; path: string; serverId: string | null | undefined; machineId: string }>;
 
@@ -39,10 +46,28 @@ export function createProjectMapTestMachine(initial: Readonly<{ folders?: readon
         /** `old`: its PiggerCode has no such request yet; `away`: it does not answer; `slow`: it has not answered so far. */
         computer: 'ready' as 'ready' | 'old' | 'away' | 'slow',
     };
+    /** What has changed in the project since its map was last right: the map as it should be, or why that cannot be told. */
+    const updates = {
+        answer: null as string | Readonly<{ errorCode: string }> | null,
+        /** What the map said each time it was compared. */
+        asked: [] as string[],
+        taken: [] as string[],
+    };
+    const answerAboutUpdates = (method: string, { text = '', updateId = '' }: UpdateRequest): unknown => {
+        const { answer: should } = updates;
+        if (method === TAKEN) {
+            updates.taken.push(updateId);
+            updates.answer = null;
+            return { ok: true, update: null };
+        }
+        if (typeof should === 'object' && should !== null) return { ok: false, ...should };
+        return { ok: true, update: should === null || should === text ? null : { updateId: `u${updates.asked.length}`, text: should } };
+    };
     const answerAboutMaps = (method: string, request: GenerationRequest): unknown => {
         if (maps.computer === 'old') throw Object.assign(new Error('RPC method not available'), { rpcErrorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE });
         if (maps.computer === 'away') throw new Error('timeout');
         if (maps.computer === 'slow') return new Promise(() => {});
+        if (method === UPDATE || method === TAKEN) return answerAboutUpdates(method, request);
         const isUnderWay = maps.generation?.state === 'running';
         if (method === START && !isUnderWay) {
             maps.generation = { generationId: `g${maps.asked.length}`, agentId: request.agentId!, state: 'running', elapsedMs: 0 };
@@ -82,22 +107,22 @@ export function createProjectMapTestMachine(initial: Readonly<{ folders?: readon
         throw new Error(`Unexpected request ${method}`);
     };
 
-    const rpc = vi.fn(async (request: { machineId: string; method: string; payload: { path: string } | GenerationRequest; serverId?: string | null }) => {
-        if ('directory' in request.payload) {
-            maps.asked.push({ ...request.payload, method: request.method, serverId: request.serverId });
-            await Promise.resolve();
-            return answerAboutMaps(request.method, request.payload);
-        }
-        calls.push({ method: request.method, path: request.payload.path, serverId: request.serverId, machineId: request.machineId });
+    const rpc = vi.fn(async (request: { machineId: string; method: string; payload: { path: string } | GenerationRequest | UpdateRequest; serverId?: string | null }) => {
+        const { method, payload, machineId, serverId } = request;
+        if (method === UPDATE) updates.asked.push((payload as UpdateRequest).text!);
+        else if ('path' in payload) calls.push({ method, path: payload.path, serverId, machineId });
+        else if (method !== TAKEN) maps.asked.push({ ...payload, method, serverId });
         await Promise.resolve();
-        const planned = next.get(request.method)?.shift()?.();
-        return planned === undefined ? answer(request.method, request.payload) : planned;
+        const planned = next.get(method)?.shift()?.();
+        if (planned !== undefined) return planned;
+        return 'path' in payload ? answer(method, payload) : answerAboutMaps(method, payload);
     });
 
     return {
         rpc,
         calls,
         maps,
+        updates,
         readText: (path: string) => files.get(path)?.toString('utf8') ?? null,
         setFile,
         hasFolder: (path: string) => folders.has(path),

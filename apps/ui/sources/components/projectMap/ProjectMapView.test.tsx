@@ -6,6 +6,7 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import { createExpoRouterMock, createModalModuleMock, renderScreen, standardCleanup, type RenderScreenResult } from '@/dev/testkit';
 import { getPersistenceStorage } from '@/sync/domains/state/persistence';
+import { storage } from '@/sync/domains/state/storage';
 import { clearTempData, peekTempData } from '@/utils/sessions/tempDataStore';
 
 import { createProjectMapTestMachine } from './projectMapTestHelpers';
@@ -41,6 +42,11 @@ vi.mock('expo-clipboard', () => ({
 vi.mock('@/modal', () => createModalModuleMock().module);
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', () => ({
     machineRpcWithServerScope: (request: unknown) => boundary.rpc!(request),
+}));
+// What the user sets here is sent to the account through the connection to the relay; the page sees it at once.
+vi.mock('@/sync/store/settingsWriters', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@/sync/store/settingsWriters')>(),
+    useApplySettings: () => (delta: object) => storage.getState().applySettingsLocal(delta),
 }));
 vi.mock('@/sync/domains/state/storage', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/sync/domains/state/storage')>(),
@@ -451,6 +457,137 @@ describe('the page with a map', () => {
         await press(narrow, 'project-map-item:Pages');
         expect(has(narrow, 'project-map-add-below')).toBe(false);
         expect(has(narrow, 'project-map-add-todo-below')).toBe(true);
+    });
+});
+
+describe('a map that follows its project', () => {
+    const SHOULD = MAP.replace('what people see', 'what customers see') + '- Phone app\n';
+    const status = (screen: RenderScreenResult) => String(screen.findByTestId('project-map-status')?.props.children ?? '');
+    const looks = () => computer.updates.asked.length;
+
+    beforeEach(() => use({ files: { [FILE]: MAP } }));
+    afterEach(() => act(() => storage.getState().applySettingsLocal({ projectMapAutoUpdate: true })));
+
+    it('is brought up to date when the page is opened, with a mark on each part that changed until that is undone', async () => {
+        computer.updates.answer = SHOULD;
+        const screen = await openPage();
+        await settled();
+        expect(computer.readText(FILE)).toBe(SHOULD);
+        for (const [name, marked] of [['Pages', true], ['Phone app', true], ['Server', false], ['Shop', false]] as const) {
+            expect(has(screen, `project-map-updated:${name}`), name).toBe(marked);
+            const { accessibilityLabel } = screen.findByTestId(`project-map-item:${name}`)!.props;
+            expect(accessibilityLabel === name, name).toBe(!marked);
+        }
+        expect(status(screen)).toContain('2');
+
+        await press(screen, 'project-map-undo');
+        expect(has(screen, 'project-map-updated:Pages')).toBe(false);
+        expect(computer.readText(FILE)).toBe(MAP);
+    });
+
+    it('is compared when it is come back to and when the agent beside it has finished, and not in between', async () => {
+        const screen = await openPage();
+        await settled();
+        expect(looks()).toBe(1);
+
+        await change(screen, { isAgentWorking: true });
+        expect(looks()).toBe(1);
+        await change(screen, { isAgentWorking: false });
+        expect(looks()).toBe(2);
+        await change(screen, { isActive: false });
+        await change(screen, { isActive: false, isAgentWorking: true });
+        await change(screen, { isActive: false });
+        expect(looks()).toBe(2);
+        await change(screen, { isActive: true });
+        expect(looks()).toBe(3);
+
+        // Another window is looked at for a moment.
+        for (const state of ['background', 'active'] as const) act(() => boundary.app!.emit(state));
+        await settled();
+        expect(looks()).toBe(3);
+    });
+
+    it('waits until its window can be seen', async () => {
+        act(() => boundary.app!.emit('background'));
+        const screen = await openPage();
+        await change(screen, { isAgentWorking: true });
+        await change(screen, { isAgentWorking: false });
+        expect(looks()).toBe(0);
+        act(() => boundary.app!.emit('active'));
+        await settled();
+        expect(looks()).toBe(1);
+    });
+
+    it('is left alone while that is switched off', async () => {
+        act(() => storage.getState().applySettingsLocal({ projectMapAutoUpdate: false }));
+        const screen = await openPage();
+        expect(looks()).toBe(0);
+        expect(status(screen)).toBe('');
+        // Whatever there was to say of a look, nothing is said of it once that is switched off again.
+        const said = new Set<string>();
+        for (const comes of [
+            () => { computer.updates.answer = null; },
+            () => { computer.updates.answer = { errorCode: 'usage_limit' }; },
+            () => { computer.maps.computer = 'slow'; },
+        ]) {
+            comes();
+            await press(screen, 'project-map-auto-update');
+            await settled();
+            expect(status(screen)).not.toBe('');
+            said.add(status(screen));
+            await press(screen, 'project-map-auto-update');
+            expect(status(screen)).toBe('');
+        }
+        expect(looks()).toBe(3);
+        expect(said.size).toBe(3);
+    });
+
+    it('is left as it is when the page is closed before the answer is there', async () => {
+        const screen = await openPage();
+        await settled();
+        computer.updates.answer = SHOULD;
+        await change(screen, { isActive: false });
+        computer.beforeNext(RPC_METHODS.DAEMON_PROJECT_MAP_UPDATE_GET, () => { void screen.unmount(); });
+        await screen.update(page({ isActive: true }));
+        await settled();
+        expect(looks()).toBe(2);
+        expect(computer.readText(FILE)).toBe(MAP);
+    });
+
+    it('says why it could not be compared, in words of its own for every reason, and tries again on request', async () => {
+        const screen = await openPage();
+        await settled();
+        const said = new Set<string>();
+        const reasons = ['no_account', 'usage_limit', 'changes_unreadable', 'folder_unavailable', 'failed'];
+        for (const errorCode of [...reasons, 'something_newer']) {
+            computer.updates.answer = { errorCode };
+            await change(screen, { isActive: false });
+            await change(screen, { isActive: true });
+            if (errorCode.includes('_')) expect(status(screen)).not.toContain(errorCode);
+            said.add(status(screen));
+        }
+        expect(said.size).toBe(reasons.length); // one only a newer computer knows reads like `failed`
+        const why = status(screen);
+        computer.updates.answer = SHOULD;
+        await press(screen, 'project-map-update-retry');
+        await settled();
+        expect(has(screen, 'project-map-item:Phone app')).toBe(true);
+        expect(has(screen, 'project-map-update-retry')).toBe(false);
+        expect(status(screen)).not.toBe(why);
+
+        // There is nothing to try again on a computer that runs no AI.
+        computer.updates.answer = { errorCode: 'agents_not_hosted' };
+        await change(screen, { isActive: false });
+        await change(screen, { isActive: true });
+        expect(status(screen)).not.toBe('');
+        expect(has(screen, 'project-map-update-retry')).toBe(false);
+    });
+
+    it('has one switch for all maps, which is there while nothing is chosen', async () => {
+        const screen = await openPage();
+        expect(screen.findByTestId('project-map-auto-update')!.props['aria-checked']).toBe(true);
+        await press(screen, 'project-map-item:Pages');
+        expect(has(screen, 'project-map-auto-update')).toBe(false);
     });
 });
 

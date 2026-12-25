@@ -87,7 +87,8 @@ describe('the project map beside a session', () => {
         const screen = await openMap();
         expect(has(screen, 'project-map-item:Server')).toBe(true);
         const reads = computer.calls.filter((call) => call.method === RPC_METHODS.READ_FILE);
-        expect(reads).toEqual([expect.objectContaining({ serverId: 's1', machineId: 'm1', path: fileIn('/w/app') })]);
+        expect(reads).not.toEqual([]);
+        for (const read of reads) expect(read).toMatchObject({ serverId: 's1', machineId: 'm1', path: fileIn('/w/app') });
 
         await know({ path: '/w/other' });
         await layOut(screen);

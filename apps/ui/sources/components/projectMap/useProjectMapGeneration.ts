@@ -2,18 +2,15 @@ import * as React from 'react';
 
 import type { ProjectMapAgentId, ProjectMapGenerationV1 } from '@piggercode/protocol';
 
-import { askForProjectMapGeneration, type ProjectMapGenerationRequest } from '@/sync/ops/projectMapGeneration';
+import { askForProjectMapGeneration, type ProjectMapGenerationRequest, type ProjectMapNoAnswer } from '@/sync/ops/projectMap';
 import { resolveActiveLanguage } from '@/text';
 
 import { useProjectMapController } from './projectMapContext';
 
 const LOOK_AGAIN_AFTER_MS = 2_000;
 
-/**
- * Why nothing can be said, or nothing happened: one that was under way is not known there any more, the computer
- * does not take the request (see `askForProjectMapGeneration`), or it does not answer.
- */
-export type ProjectMapGenerationTrouble = 'interrupted' | 'notTaken' | 'unanswered';
+/** Why nothing can be said, or nothing happened: one that was under way is not known there any more, or there is no answer. */
+export type ProjectMapGenerationTrouble = 'interrupted' | ProjectMapNoAnswer;
 
 type Heard = Readonly<{
     generation: ProjectMapGenerationV1 | null;

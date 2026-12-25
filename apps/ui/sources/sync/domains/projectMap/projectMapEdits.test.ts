@@ -6,6 +6,7 @@ import {
     findProjectMapItem,
     insertProjectMapItem,
     placeProjectMapBranches,
+    projectMapChanges,
     projectMapItemsInside,
     projectMapTrail,
     removeProjectMapItem,
@@ -67,6 +68,21 @@ describe('editing the project map', () => {
             .toBe('# A\n\n说明\n\n- 甲\n\n第一段\n\n第二段\n\n- 丙\n');
         expect(write(removeProjectMapItem(root, byName(root, '甲').id)))
             .toBe('# A\n\n说明\n\n第一段\n\n- 乙\n\n第二段\n\n- 丙\n');
+    });
+
+    it('tells what differs on a changed map: every new or reworded item, and how many with those that are gone', () => {
+        const root = read(FILE);
+        const changed = (now: ProjectMapNode) => {
+            const { ids, count } = projectMapChanges(root, now);
+            return { items: [...ids].map((id) => findProjectMapItem(now, id)?.node.name), count };
+        };
+        expect(changed(root)).toEqual({ items: [], count: 0 });
+
+        const reworded = updateProjectMapItem(root, byName(root, '甲一一').id, { desc: '新的说明' });
+        expect(changed(reworded)).toEqual({ items: ['甲一一'], count: 1 });
+        expect(changed(insertProjectMapItem(root, root.id, 0, createProjectMapItem({ name: '丙' })))).toEqual({ items: ['丙'], count: 1 });
+        // An item that is gone is counted with what was inside it, and cannot be marked.
+        expect(changed(removeProjectMapItem(reworded, byName(root, '甲一').id))).toEqual({ items: [], count: 2 });
     });
 
     it('counts items by kind and inside one item', () => {

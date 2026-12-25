@@ -5,6 +5,7 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { getPersistenceStorage } from '@/sync/domains/state/persistence';
 import type { ProjectMapNode } from '@piggercode/protocol';
 
+import { readProjectMapDeviceRecord } from './file/projectMapDeviceRecord';
 import { createProjectMapTestMachine } from './projectMapTestHelpers';
 
 const machine = vi.hoisted(() => ({ rpc: null as null | ((request: unknown) => Promise<unknown>) }));
@@ -1037,5 +1038,248 @@ describe('an edit that did not get into the file', () => {
         await controller.keepMine();
         expect(state(controller).save).toEqual({ kind: 'folderGone' });
         expect(computer.hasFolder('/w/app')).toBe(false);
+    });
+});
+
+describe('a map that is compared with its project', () => {
+    const { DAEMON_PROJECT_MAP_UPDATE_GET: LOOK, WRITE_FILE: WRITE } = RPC_METHODS;
+    /** What the map should say since the project changed: one item is somewhere else, one is new, one is gone. */
+    const MAP = '# A\n\n- 甲 `src/a`：管甲\n  - [ ] 甲一\n- 乙 `src/b`：管乙\n- 丙 `src/c`：管丙\n';
+    const SHOULD = '# A\n\n- 甲 `lib/a`：管甲\n  - [ ] 甲一\n- 丙 `src/c`：管丙\n- 丁 `src/d`：管丁\n';
+    const MOVED = MAP.replace('`src/a`', '`lib/a`');
+
+    beforeEach(() => {
+        use({ files: { [FILE]: MAP } });
+        computer.updates.answer = SHOULD;
+    });
+    /** Nothing is on its way, unsaved, to be chosen or left on the device: the page and the file say the same. */
+    const isSettled = async (controller: Controller, text: string) => {
+        await idle();
+        expect(computer.readText(FILE)).toBe(text);
+        expect(state(controller).text).toBe(text);
+        expect(state(controller).save.kind).toMatch(/idle|saved/);
+        await controller.close();
+        const again = createProjectMapController(target);
+        await again.open();
+        await idle();
+        expect(state(again)).toMatchObject({ text, save: { kind: 'idle' }, draft: null });
+        expect(computer.readText(FILE)).toBe(text);
+    };
+
+    it('is changed where it does not fit any more, marked there, and back again with one undo', async () => {
+        const controller = await open();
+        const looking = controller.update();
+        expect(state(controller).fit).toEqual({ kind: 'looking' });
+        await looking;
+        expect(computer.updates.asked).toEqual([MAP]);
+        expect(computer.readText(FILE)).toBe(SHOULD);
+        expect(state(controller)).toMatchObject({ text: SHOULD, fit: { kind: 'right' }, save: { kind: 'idle' }, canUndo: true, canRedo: false });
+        expect(state(controller).updated).toEqual({ ids: new Set([item(controller, '甲').id, item(controller, '丁').id]), count: 3 });
+        expect(computer.updates.taken).toHaveLength(1);
+        expect(readProjectMapDeviceRecord(target)).toMatchObject({ seen: { text: SHOULD }, unsaved: null });
+
+        controller.undo();
+        await saved(controller);
+        expect(state(controller)).toMatchObject({ text: MAP, updated: null, canUndo: false });
+        await controller.update();
+        expect(computer.updates.asked).toEqual([MAP, MAP]); // the project's computer says now that it is right
+        expect(state(controller)).toMatchObject({ fit: { kind: 'right' }, save: { kind: 'idle' } }); // the last thing there is to say
+        await isSettled(controller, MAP);
+    });
+
+    it('is not marked any more once another version came in', async () => {
+        const controller = await open();
+        await controller.update();
+        computer.setFile(FILE, MOVED);
+        await controller.reread();
+        expect(state(controller)).toMatchObject({ text: MOVED, updated: null });
+    });
+
+    it('stays as it is while it fits, or while that cannot be told', async () => {
+        const controller = await open();
+        computer.updates.answer = null;
+        await controller.update();
+        expect(state(controller)).toMatchObject({ fit: { kind: 'right' }, updated: null });
+        computer.updates.answer = { errorCode: 'usage_limit' };
+        await controller.update();
+        expect(state(controller).fit).toEqual({ kind: 'failed', errorCode: 'usage_limit' });
+        computer.maps.computer = 'old';
+        await controller.update();
+        expect(state(controller).fit).toEqual({ kind: 'failed', errorCode: 'notTaken' });
+        computer.maps.computer = 'away';
+        await controller.update();
+        expect(state(controller).fit).toEqual({ kind: 'failed', errorCode: 'unanswered' });
+        expect(computer.writes()).toEqual([]);
+        await isSettled(controller, MAP);
+    });
+
+    it('offers nothing to look back for: what the update did is marked and can be undone', async () => {
+        const controller = await open();
+        await controller.update();
+        expect(state(controller)).toMatchObject({ text: SHOULD, canUndo: true, earlier: null });
+        await controller.close();
+        expect(state(await open()).earlier).toBeNull();
+    });
+
+    it('goes on offering the version before a change from elsewhere, until the map says all of it again', async () => {
+        const controller = await open();
+        const others = MAP.replace('- 丙 `src/c`：管丙\n', '');
+        computer.setFile(FILE, others);
+        await controller.reread();
+        computer.updates.answer = others.replace('`src/a`', '`lib/a`');
+        await controller.update();
+        expect(state(controller).earlier).toBe(MAP);
+        computer.updates.answer = MOVED;
+        await controller.update();
+        expect(state(controller).earlier).toBeNull();
+    });
+
+    it('is compared as its file says it by now', async () => {
+        const controller = await open();
+        computer.setFile(FILE, MOVED);
+        await controller.update();
+        expect(computer.updates.asked).toEqual([MOVED]);
+        await isSettled(controller, SHOULD);
+    });
+
+    it('is looked at once more when that was asked for while it was under way', async () => {
+        const controller = await open();
+        computer.updates.answer = null;
+        computer.beforeNext(LOOK, () => { void controller.update(); void controller.update(); });
+        await controller.update();
+        expect(computer.updates.asked).toHaveLength(2);
+        expect(state(controller).fit).toEqual({ kind: 'right' });
+    });
+
+    it('is not compared while its text is open, something is typed, or the user has to choose', async () => {
+        const controller = await open();
+        await controller.openText();
+        await controller.update();
+        controller.closeText();
+        controller.type(item(controller, '甲').id, 'desc', '管');
+        await controller.update();
+        expect(computer.updates.asked).toEqual([]);
+
+        computer.setFile(FILE, MOVED);
+        await controller.settleAndSave();
+        expect(state(controller).save.kind).toBe('conflict');
+        await controller.update();
+        expect(computer.updates.asked).toEqual([]);
+        expect(state(controller).fit).toEqual({ kind: 'unknown' });
+    });
+
+    it('is not compared while its file cannot be read', async () => {
+        const controller = await open();
+        noAnswer();
+        await controller.update();
+        expect(computer.updates.asked).toEqual([]);
+        expect(state(controller).rereadFailure).not.toBeNull();
+        await controller.update();
+        await isSettled(controller, SHOULD);
+    });
+
+    it('keeps what the user changes while it is compared, and says nothing of the update', async () => {
+        const controller = await open();
+        const kinds = ['done', 'todo'] as const;
+        // Before the answer is there, and while the update is being written.
+        for (const [at, method] of [LOOK, WRITE].entries()) {
+            const mine = MAP.replace('- 乙', at === 0 ? '- [x] 乙' : '- [ ] 乙');
+            computer.updates.answer = SHOULD;
+            computer.beforeNext(method, () => { controller.setKind(item(controller, '乙').id, kinds[at]!); });
+            await controller.update();
+            await saved(controller);
+            expect(state(controller), method).toMatchObject({ text: mine, updated: null, fit: { kind: 'unknown' } });
+            expect(computer.readText(FILE), method).toBe(mine);
+            // The update is not even written once something was changed.
+            expect(computer.writes(), method).toHaveLength(at === 0 ? 1 : 3);
+        }
+        expect(computer.updates.taken).toEqual([]);
+        controller.undo();
+        controller.undo();
+        await saved(controller);
+        await isSettled(controller, MAP);
+    });
+
+    it('is as it was when the user was typing while it was written, and gave that up', async () => {
+        const controller = await open();
+        computer.beforeNext(WRITE, () => { controller.startNaming(item(controller, '乙').id); controller.typeName('不要'); });
+        await controller.update();
+        controller.finishNaming(false);
+        expect(state(controller).updated).toBeNull();
+        expect(computer.updates.taken).toEqual([]);
+        await isSettled(controller, MAP);
+    });
+
+    it('takes in what somebody else has written meanwhile, before or right after the update', async () => {
+        const theirs = MAP.replace('管乙', '他们改的');
+        for (const written of [
+            () => { computer.beforeNext(WRITE, () => computer.setFile(FILE, theirs)); },
+            // The write got there, and right after it theirs did.
+            () => { computer.beforeNext(WRITE, () => { computer.setFile(FILE, theirs); return { success: true, hash: 'of the update' }; }); },
+        ]) {
+            use({ files: { [FILE]: MAP } });
+            getPersistenceStorage().clearAll();
+            computer.updates.answer = SHOULD;
+            const controller = await open();
+            written();
+            await controller.update();
+            expect(state(controller)).toMatchObject({ updated: null });
+            expect(computer.updates.taken).toEqual([]);
+            await isSettled(controller, theirs);
+        }
+    });
+
+    it('is as it was when the update could not be written, and says so', async () => {
+        const controller = await open();
+        computer.beforeNext(WRITE, () => ({ success: false, error: 'disk full' }));
+        await controller.update();
+        expect(state(controller)).toMatchObject({ text: MAP, updated: null, fit: { kind: 'failed', errorCode: 'write_failed' } });
+        expect(computer.updates.taken).toEqual([]);
+        await isSettled(controller, MAP);
+    });
+
+    it('is shown as the file says it when the update got there and only the answer was lost', async () => {
+        const controller = await open();
+        computer.beforeNext(WRITE, () => { computer.setFile(FILE, SHOULD); return { success: false, error: 'timeout' }; });
+        await controller.update();
+        await isSettled(controller, SHOULD);
+    });
+
+    it('is whole again once the user says so when only the beginning of the update got there', async () => {
+        const controller = await open();
+        const beginning = SHOULD.slice(0, 20);
+        computer.beforeNext(WRITE, () => { computer.setFile(FILE, beginning); return { success: true, hash: 'of all of it' }; });
+        await controller.update();
+        expect(state(controller)).toMatchObject({ text: MAP, updated: null, save: { kind: 'conflict', theirs: { text: beginning } } });
+        expect(computer.updates.taken).toEqual([]);
+        expect(computer.writes()).toHaveLength(1); // nothing more without the user
+        await controller.keepMine();
+        await isSettled(controller, MAP);
+    });
+
+    it('is not put back when its file was deleted right after the update', async () => {
+        const controller = await open();
+        computer.beforeNext(WRITE, () => { computer.removeFile(FILE); return { success: true, hash: 'of the update' }; });
+        await controller.update();
+        await idle();
+        expect(state(controller)).toMatchObject({ phase: 'nothing', updated: null, earlier: MAP });
+        expect(computer.readText(FILE)).toBeNull();
+    });
+
+    it('is not compared with the project any more once the page is closed', async () => {
+        const controller = await open();
+        computer.beforeNext(RPC_METHODS.READ_FILE, () => { void controller.close(); });
+        await controller.update();
+        expect(computer.updates.asked).toEqual([]);
+    });
+
+    it('is not changed any more once the page is closed', async () => {
+        const controller = await open();
+        computer.beforeNext(LOOK, () => { void controller.close(); });
+        await controller.update();
+        expect(computer.writes()).toEqual([]);
+        await controller.update();
+        expect(computer.updates.asked).toHaveLength(1);
+        await isSettled(controller, MAP);
     });
 });

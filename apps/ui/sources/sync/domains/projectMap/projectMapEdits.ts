@@ -73,6 +73,31 @@ export function countProjectMapKinds(root: ProjectMapNode): Readonly<Record<Proj
     return counts;
 }
 
+const ITEM_SAYS = ['kind', 'name', 'path', 'desc', 'note', 'after'] as const satisfies ReadonlyArray<keyof ProjectMapNode>;
+
+function itemsById(root: ProjectMapNode): ReadonlyMap<string, ProjectMapNode> {
+    const items = new Map<string, ProjectMapNode>();
+    const walk = (node: ProjectMapNode) => {
+        for (const child of node.children) {
+            items.set(child.id, child);
+            walk(child);
+        }
+    };
+    walk(root);
+    return items;
+}
+
+/** Which items are new on a map or say something else than before, and how many changed, with those that are gone. */
+export function projectMapChanges(before: ProjectMapNode, after: ProjectMapNode): Readonly<{ ids: ReadonlySet<string>; count: number }> {
+    const was = itemsById(before);
+    const is = itemsById(after);
+    const ids = new Set([...is].filter(([id, item]) => {
+        const old = was.get(id);
+        return !old || ITEM_SAYS.some((part) => item[part] !== old[part]);
+    }).map(([id]) => id));
+    return { ids, count: ids.size + [...was.keys()].filter((id) => !is.has(id)).length };
+}
+
 /** How many items there are inside this one, at any depth. */
 export function projectMapItemsInside(node: ProjectMapNode): number {
     return node.children.reduce((sum, child) => sum + 1 + projectMapItemsInside(child), 0);

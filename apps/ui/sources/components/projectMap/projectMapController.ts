@@ -3,11 +3,14 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import {
     findProjectMapItem,
     insertProjectMapItem,
+    projectMapChanges,
     projectMapTrail,
     removeProjectMapItem,
     updateProjectMapItem,
 } from '@/sync/domains/projectMap/projectMapEdits';
+import { askForProjectMapUpdate, reportProjectMapUpdateTaken } from '@/sync/ops/projectMap';
 import {
+    PROJECT_MAP_GENERATION_ERROR_CODES,
     asProjectMapFileSays,
     createProjectMapItem,
     keepProjectMapIds,
@@ -41,6 +44,12 @@ export type ProjectMapSave =
     /** The file is not what the edit here was made on, or is gone (`theirs` null): the user chooses which one stays. */
     | Readonly<{ kind: 'conflict'; theirs: ProjectMapVersion | null }>;
 
+/** Whether the map still fits its project. `right`: it did when that was looked at last. */
+export type ProjectMapFit =
+    | Readonly<{ kind: 'unknown' | 'looking' | 'right' }>
+    /** One of `PROJECT_MAP_GENERATION_ERROR_CODES` or a `ProjectMapNoAnswer`. */
+    | Readonly<{ kind: 'failed'; errorCode: string }>;
+
 export type ProjectMapState = Readonly<{
     /** `nothing`: the computer looked and there is no map. `notText`: something else is in its place. */
     phase: 'loading' | 'nothing' | 'notText' | 'failed' | 'ready';
@@ -57,6 +66,9 @@ export type ProjectMapState = Readonly<{
     earlier: string | null;
     /** Why the file could not be read again; the map keeps showing what was read last. */
     rereadFailure: string | null;
+    fit: ProjectMapFit;
+    /** What the last update changed, until it is undone or another version is shown. */
+    updated: Readonly<{ ids: ReadonlySet<string>; count: number }> | null;
     selectedId: string | null;
     /** The item whose name is being typed on its card. */
     namingId: string | null;
@@ -80,12 +92,17 @@ const INITIAL: ProjectMapState = {
     draft: null,
     earlier: null,
     rereadFailure: null,
+    fit: { kind: 'unknown' },
+    updated: null,
     selectedId: null,
     namingId: null,
     foldedIds: new Set(),
     canUndo: false,
     canRedo: false,
 };
+
+const UNKNOWN: ProjectMapFit = { kind: 'unknown' };
+const RIGHT: ProjectMapFit = { kind: 'right' };
 
 const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' ').trim();
 
@@ -112,8 +129,15 @@ export type ProjectMapController = Readonly<{
     store: StoreApi<ProjectMapState>;
     /** Reads the file and shows it. Also the way to try again after a failure. */
     open: () => Promise<void>;
+    /** The page is gone: finishes and saves what is being typed, and brings in no update any more. */
+    close: () => Promise<void>;
     /** Reads the file again, because it may be another one by now. While something is changed or saved here, that waits until it is over. */
     reread: () => Promise<void>;
+    /**
+     * Has the project's computer look whether the map still fits the project, and changes it where it does not. That is
+     * one step to undo; what the user does here meanwhile goes first, and the update waits for the next look.
+     */
+    update: () => Promise<void>;
     select: (id: string | null) => void;
     toggleFold: (id: string) => void;
     /**
@@ -166,6 +190,10 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
     const past: Moment[] = [];
     const future: Moment[] = [];
     let saving: Promise<boolean> | null = null;
+    let isOpen = false;
+    let isUpdating = false;
+    /** Another look was asked for while one was under way: the project may have changed since that began. */
+    let owesUpdate = false;
 
     const moment = (): Moment => {
         const { doc, text, editable, selectedId } = get();
@@ -249,7 +277,15 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         base = version;
         forgetHistory();
         set({
-            ...readText(text), phase: 'ready', failure: null, rereadFailure: null, namingId: null, save: { kind: 'idle' }, canUndo: false, canRedo: false,
+            ...readText(text),
+            phase: 'ready',
+            failure: null,
+            rereadFailure: null,
+            updated: null,
+            namingId: null,
+            save: { kind: 'idle' },
+            canUndo: false,
+            canRedo: false,
         });
     };
 
@@ -259,12 +295,17 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         return text !== get().text && !(projectMapCanBeEdited(text, said) && projectMapStillSays(get().doc, said));
     };
 
-    /** Shows a version from elsewhere. The one before it can still be read while something it said is missed. */
+    /** After another version came in for the one that said `text`: that can still be read while something it said is missed. */
+    const offerWhatIsMissed = (text: string | null) => {
+        offerEarlier(earlier.filter((one) => one.isOwn || isMissed(one.text)));
+        if (text !== null && isMissed(text)) setAside(text, false);
+    };
+
+    /** Shows a version from elsewhere. */
     const takeIn = (version: ProjectMapVersion) => {
         const { phase, text } = get();
         show(version, version.text);
-        offerEarlier(earlier.filter((one) => one.isOwn || isMissed(one.text)));
-        if (phase === 'ready' && isMissed(text)) setAside(text, false);
+        offerWhatIsMissed(phase === 'ready' ? text : null);
     };
 
     const showNoMap = (phase: 'nothing' | 'notText') => {
@@ -275,8 +316,22 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
 
     /* ---- saving ---- */
 
+    /** The file is `write`'s alone until it has ended; then comes what had to wait for that. */
+    const whileSaving = (write: () => Promise<boolean>): Promise<boolean> => {
+        const written = async () => {
+            try {
+                return await write();
+            } finally {
+                saving = null;
+                catchUp();
+            }
+        };
+        saving = written();
+        return saving;
+    };
+
     /** True when the newest text is in the file; false when it is not, also because the file turned out to be another one. */
-    async function writeUntilSaved(): Promise<boolean> {
+    const writeUntilSaved = async (): Promise<boolean> => {
         try {
             while (isUnsaved()) {
                 set({ save: { kind: 'saving' } });
@@ -296,11 +351,8 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         } catch (error) {
             set({ save: { kind: 'failed', message: error instanceof Error ? error.message : String(error) } });
             return false;
-        } finally {
-            saving = null;
-            catchUp();
         }
-    }
+    };
 
     /** Gets the newest text into the file. After a save that failed, and with nothing to save any more, the file is looked at again. */
     const save = (): Promise<boolean> => {
@@ -308,8 +360,7 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         const { save: saved } = get();
         if (saved.kind === 'conflict') return Promise.resolve(false);
         if (!isUnsaved()) return saved.kind === 'failed' ? reread() : Promise.resolve(true);
-        saving = writeUntilSaved();
-        return saving;
+        return whileSaving(writeUntilSaved);
     };
 
     /** The file is gone, or no map any more. All there was of it here can still be read. */
@@ -417,7 +468,7 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         const back = from.pop();
         if (!back) return;
         to.push(moment());
-        set({ ...back, selectedId: onMap(back.doc, back.selectedId), canUndo: past.length > 0, canRedo: future.length > 0 });
+        set({ ...back, updated: null, selectedId: onMap(back.doc, back.selectedId), canUndo: past.length > 0, canRedo: future.length > 0 });
         remember();
         void save();
     };
@@ -464,6 +515,7 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
     };
 
     const open = async () => {
+        isOpen = true;
         set({ phase: 'loading', failure: null });
         const found = await read();
         if (found.kind === 'failed') set({ phase: 'failed', failure: found.message });
@@ -517,6 +569,79 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         if (owesReread && mayReread()) void lookAgain();
     }
 
+    /* ---- the project, compared ---- */
+
+    /** The page is there, the map is what its file says, and nobody is changing it. */
+    const isAtRest = () => isOpen && mayReread() && canEdit() && !isUnsaved() && get().rereadFailure === null;
+
+    /**
+     * Writes what the map should say instead of `asked`, and shows it once the file says it. It is no edit of the user's: when
+     * it does not get there, nothing is left to be saved or asked about, unless the write itself has damaged the file.
+     */
+    const writeUpdate = async (asked: ProjectMapVersion, text: string): Promise<ProjectMapFit> => {
+        const result = await writeProjectMapFile(target, text, asked.hash)
+            .catch((error: unknown) => ({ kind: 'failed' as const, message: String(error) }));
+        if (result.kind === 'differs' && (result.there.kind !== 'file' || text.startsWith(result.there.version.text))) {
+            base = null; // only the beginning got there, over the version this page knew
+            meetOther(result.there);
+            return UNKNOWN;
+        }
+        if (result.kind !== 'written') {
+            owesReread = true;
+            return result.kind === 'failed' ? { kind: 'failed', errorCode: PROJECT_MAP_GENERATION_ERROR_CODES.writeFailed } : UNKNOWN;
+        }
+        base = result.version;
+        if (before || get().text !== asked.text) return UNKNOWN; // changed here meanwhile: that is saved over it
+        const was = moment();
+        past.push(was);
+        future.length = 0;
+        const now = readText(text);
+        set({ ...now, updated: projectMapChanges(was.doc.root, now.doc.root), canUndo: true, canRedo: false });
+        offerWhatIsMissed(null); // what the update did is marked and can be undone
+        rememberAnswer();
+        return RIGHT;
+    };
+
+    const compareWithProject = async (): Promise<ProjectMapFit> => {
+        await lookAgain();
+        const asked = base;
+        if (!asked || !isAtRest()) return UNKNOWN;
+        const answer = await askForProjectMapUpdate(target, asked.text);
+        if (!answer.ok) return { kind: 'failed', errorCode: answer.errorCode };
+        if (!answer.update) return RIGHT;
+        if (base !== asked || !isAtRest()) return UNKNOWN;
+        const { text, updateId } = answer.update;
+        let fit: ProjectMapFit = UNKNOWN;
+        await whileSaving(async () => {
+            fit = await writeUpdate(asked, text);
+            return get().save.kind !== 'conflict' && (!isUnsaved() || writeUntilSaved());
+        });
+        if (fit === RIGHT) await reportProjectMapUpdateTaken(target, updateId);
+        return fit;
+    };
+
+    const update = async () => {
+        owesUpdate = true;
+        if (isUpdating) return;
+        isUpdating = true;
+        try {
+            while (owesUpdate && isOpen) {
+                owesUpdate = false;
+                set({ fit: { kind: 'looking' }, ...(get().save.kind === 'saved' ? { save: { kind: 'idle' } } : null) });
+                set({ fit: await compareWithProject() });
+            }
+        } finally {
+            isUpdating = false;
+        }
+    };
+
+    const settleAndSave = async () => {
+        finishTyping();
+        if (isLeftBehind()) return;
+        if (get().draft !== null) remember();
+        await save();
+    };
+
     const closeText = () => {
         if (get().draft === null) return;
         set({ draft: null });
@@ -528,7 +653,12 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
         target,
         store,
         open,
+        close: async () => {
+            isOpen = false;
+            await settleAndSave();
+        },
         reread: lookAgain,
+        update,
         select: (id) => {
             finishTyping();
             set({ selectedId: onMap(get().doc, id) });
@@ -600,12 +730,7 @@ export function createProjectMapController(target: ProjectMapTarget): ProjectMap
             remember();
             void save();
         },
-        settleAndSave: async () => {
-            finishTyping();
-            if (isLeftBehind()) return;
-            if (get().draft !== null) remember();
-            await save();
-        },
+        settleAndSave,
         makeSure: async () => {
             finishTyping();
             if (get().phase !== 'ready') return false;

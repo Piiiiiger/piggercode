@@ -132,6 +132,13 @@ export const ACCOUNT_CORE_SETTING_DEFINITIONS = defineSettingDefinitions({
         storageScope: 'account',
         analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'person' },
     },
+    projectMapAutoUpdate: {
+        schema: z.boolean(),
+        default: true,
+        description: 'Whether an open project map is updated by itself when its project has changed',
+        storageScope: 'account',
+        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'person' },
+    },
     usePathPickerSearch: {
         schema: z.boolean(),
         default: false,

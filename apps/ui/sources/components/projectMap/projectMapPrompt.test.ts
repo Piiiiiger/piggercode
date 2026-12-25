@@ -30,21 +30,21 @@ describe('buildProjectMapPrompt', () => {
 
     it('says what is to do in the chosen part, where it belongs and where to look, and leaves finished things out', () => {
         const prompt = build(front!.id);
-        expect(prompt).toContain(`请在「小店」里完成下面 2 件事。
-它们来自项目骨架 /w/shop/.piggercode/project-map.md。`);
+        expect(prompt).toContain(`请在“小店”中完成以下 2 项任务。
+任务来自项目骨架 /w/shop/.piggercode/project-map.md。`);
         expect(prompt).toContain(`
 1. 前台 › 夜间模式
-   做成什么样：跟着系统走
+   要求：跟着系统走
    现在只有白天的颜色
-   先看这里：apps/web
+   相关路径：apps/web
    包括：
    - 开关：放在右上角
    - 图标 \`apps/web/icons\`
 
 2. 前台 › 购物车 › 优惠券
-   先看这里：apps/web
+   相关路径：apps/web
 
-只做上面列出的内容。`);
+只完成以上内容。`);
         expect(prompt).not.toContain('配色');
         expect(prompt).not.toContain('后台');
     });
@@ -53,7 +53,7 @@ describe('buildProjectMapPrompt', () => {
         expect(build(null)).toBe('');
         const [dark] = front!.children;
         const prompt = build(root.id, [dark!.id]);
-        expect(prompt).toContain('完成下面 2 件事');
+        expect(prompt).toContain('完成以下 2 项任务');
         expect(prompt).toContain('2. 后台\n');
         expect(prompt).not.toContain('夜间模式');
         expect(build(dark!.id, [dark!.id])).toBe('');
@@ -73,11 +73,11 @@ describe('buildProjectMapPrompt', () => {
 
     it('does not speak of parts that say nothing yet', () => {
         const typing = parseProjectMap('# A\n\n- [ ] 甲\n  - [ ] \n').root;
-        expect(build(typing.id, [], typing)).toContain('\n1. 甲\n\n只做上面列出的内容。');
+        expect(build(typing.id, [], typing)).toContain('\n1. 甲\n\n只完成以上内容。');
     });
 
     it('calls a project without a title by its folder', () => {
         const untitled = parseProjectMap('- [ ] 甲\n').root;
-        expect(build(untitled.id, [], untitled)).toContain('请在「shop」里完成下面 1 件事。\n它来自');
+        expect(build(untitled.id, [], untitled)).toContain('请在“shop”中完成以下 1 项任务。\n任务来自');
     });
 });

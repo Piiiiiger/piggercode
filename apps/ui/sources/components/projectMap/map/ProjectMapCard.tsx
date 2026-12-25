@@ -5,6 +5,7 @@ import { StyleSheet } from 'react-native-unistyles';
 import { Icon } from '@/components/ui/icons/Icon';
 import { FocusRing } from '@/components/ui/interaction/FocusRing';
 import { useIsKeyboardModality } from '@/components/ui/interaction/inputModalityStore';
+import { StatusDot } from '@/components/ui/status/StatusDot';
 import { Text, TextInput } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { projectMapItemsInside, type ProjectMapSide } from '@/sync/domains/projectMap/projectMapEdits';
@@ -110,6 +111,9 @@ const stylesheet = StyleSheet.create((theme) => ({
         lineHeight: 17,
         color: theme.colors.text.secondary,
     },
+    updatedMark: {
+        color: theme.colors.text.link,
+    },
     projectAbout: {
         color: theme.colors.background.canvas,
         opacity: 0.8,
@@ -209,6 +213,7 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
     const isNaming = useProjectMap((state) => state.namingId === node.id);
     const isFolded = useProjectMap((state) => state.foldedIds.has(node.id));
     const isTabStop = useProjectMap((state) => (state.selectedId ?? state.doc.root.id) === node.id);
+    const isUpdated = useProjectMap((state) => state.updated?.ids.has(node.id) ?? false);
     const editable = useProjectMap((state) => state.editable);
     const folderName = useProjectMapFolderName();
     const byKeyboard = useIsKeyboardModality();
@@ -241,7 +246,11 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
                 ref={setCard}
                 testID={`project-map-item:${title}`}
                 role="treeitem"
-                accessibilityLabel={kind === 'have' ? title : `${title}, ${t(`projectMap.item.${kind}`)}`}
+                accessibilityLabel={[
+                    title,
+                    ...(kind === 'have' ? [] : [t(`projectMap.item.${kind}`)]),
+                    ...(isUpdated ? [t('projectMap.update.item')] : []),
+                ].join(', ')}
                 aria-selected={isSelected}
                 aria-expanded={inside > 0 ? !isFolded : undefined}
                 {...(Platform.OS === 'web' ? { 'aria-level': depth + 1, tabIndex: isTabStop ? 0 : -1 } : null)}
@@ -268,6 +277,7 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
                             {title}
                         </Text>
                     )}
+                    {isUpdated ? <StatusDot testID={`project-map-updated:${title}`} color={styles.updatedMark.color} /> : null}
                     {inside > 0 && !isNaming ? (
                         <Pressable
                             testID={`project-map-fold:${title}`}

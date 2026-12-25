@@ -7,7 +7,7 @@ import { KeyboardAwareScreen } from '@/components/ui/keyboardAvoidance/KeyboardA
 import { Text } from '@/components/ui/text/Text';
 import { useIsHostVisible } from '@/hooks/ui/useIsHostVisible';
 import { projectMapFilePath } from '@piggercode/protocol';
-import { useSessionExplorerMachines } from '@/sync/domains/state/storage';
+import { useSessionExplorerMachines, useSetting } from '@/sync/domains/state/storage';
 import { t } from '@/text';
 import { subscribeToRuntimeActiveChange } from '@/utils/runtime/isRuntimeActive';
 import { readHostWindowFocus } from '@/utils/runtime/readHostWindowFocus';
@@ -90,13 +90,32 @@ export function ProjectMapView(props: ProjectMapTarget & ProjectMapSurroundings)
     const [controller] = React.useState(() => createProjectMapController({ serverId, machineId, folder }));
     React.useEffect(() => {
         void controller.open();
-        return () => { void controller.settleAndSave(); };
+        return () => { void controller.close(); };
     }, [controller]);
     return (
         <ProjectMapProvider value={controller}>
             <ProjectMapPage isActive={isActive} isAgentWorking={isAgentWorking} sessionAgentId={sessionAgentId} />
         </ProjectMapProvider>
     );
+}
+
+/**
+ * Has the map compared with its project when the page is opened or come back to, and when the agent beside it has
+ * finished: not over and over, and not while the page is out of sight.
+ */
+function useProjectMapUpdates(isInFront: boolean, isWindowVisible: boolean, isAgentWorking: boolean): void {
+    const controller = useProjectMapController();
+    const isOn = useSetting('projectMapAutoUpdate');
+    const isOpen = useProjectMap((state) => state.phase === 'ready' && state.editable && state.draft === null);
+    const mayUpdate = isOn && isOpen && isInFront && !isAgentWorking;
+    const isDue = React.useRef(true);
+    React.useEffect(() => {
+        if (!mayUpdate) isDue.current = true;
+        else if (isWindowVisible && isDue.current) {
+            isDue.current = false;
+            void controller.update();
+        }
+    }, [controller, isWindowVisible, mayUpdate]);
 }
 
 function ProjectMapPage({ isActive, isAgentWorking, sessionAgentId }: Required<ProjectMapSurroundings>) {
@@ -131,6 +150,7 @@ function ProjectMapPage({ isActive, isAgentWorking, sessionAgentId }: Required<P
             if (readHostWindowFocus() !== false) void controller.reread();
         }, { includeWindowFocus: true });
     }, [controller, isAgentWorking, isLookedAt]);
+    useProjectMapUpdates(isPageFocused && isActive, isWindowVisible, isAgentWorking);
 
     if (reading !== null) {
         return <View style={styles.page}><ProjectMapTextPane text={reading} onClose={() => setReading(null)} /></View>;
