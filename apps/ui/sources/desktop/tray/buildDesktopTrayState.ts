@@ -6,12 +6,41 @@ import type {
 import type { DesktopBackgroundServiceAutostartMode } from '@/setup/deriveDesktopLocalSetupSnapshot';
 import type { ThisComputerRelayRows } from '@/setup/thisComputerRelayRows';
 import { t as translate } from '@/text';
+import { resolveConfiguredProductName } from '@/text/productName';
 
 /**
- * Every string of the native tray menu (`src-tauri/src/tray/model.rs` `TrayLabels`), localized
- * here because the native menu cannot translate (U14). The native side persists them, so menu-bar
- * mode — where no web UI runs — still speaks the app's language; each missing one is English there.
- * `{relay}` is filled in natively.
+ * The words of the macOS app menu (`src-tauri/src/menu.rs`), whose Quit is the tray's `quit`. macOS
+ * itself writes the app's name, and the entries it adds to these menus.
+ */
+export type DesktopAppMenuLabels = Readonly<{
+    about: string;
+    services: string;
+    hide: string;
+    hideOthers: string;
+    showAll: string;
+    file: string;
+    edit: string;
+    undo: string;
+    redo: string;
+    cut: string;
+    copy: string;
+    paste: string;
+    selectAll: string;
+    view: string;
+    /** Until macOS writes its own Enter / Exit Full Screen here. */
+    fullScreen: string;
+    window: string;
+    minimize: string;
+    zoom: string;
+    closeWindow: string;
+    help: string;
+}>;
+
+/**
+ * Every string of the native tray menu and the macOS app menu (`src-tauri/src/tray/model.rs`
+ * `TrayLabels`), localized here because the native menus cannot translate (U14). The native side
+ * persists them, so menu-bar mode — where no web UI runs — still speaks the app's language; each
+ * missing one is English there. `{relay}` is filled in natively.
  */
 export type DesktopTrayLabels = Readonly<{
     title: string;
@@ -48,6 +77,7 @@ export type DesktopTrayLabels = Readonly<{
     loginItemFailed: string;
     /** R16 (c) — "Sessions: {count}", `{count}` filled natively on the app relay's row. */
     sessions: string;
+    appMenu: DesktopAppMenuLabels;
 }>;
 
 /**
@@ -99,7 +129,7 @@ const COUNT_PLACEHOLDER = '{count}';
 
 export function buildDesktopTrayLabels(t: Translate): DesktopTrayLabels {
     return {
-        title: 'Happier',
+        title: resolveConfiguredProductName(),
         open: t('settingsDesktop.trayOpen'),
         openInHappier: t('settingsDesktop.trayOpenInHappier'),
         settings: t('settingsDesktop.traySettings'),
@@ -129,6 +159,28 @@ export function buildDesktopTrayLabels(t: Translate): DesktopTrayLabels {
         actionFailedTitle: t('settingsDesktop.trayActionFailedTitle'),
         loginItemFailed: t('settingsDesktop.trayLoginItemFailed'),
         sessions: t('settingsDesktop.traySessions', { count: COUNT_PLACEHOLDER }),
+        appMenu: {
+            about: t('settingsDesktop.appMenu.about'),
+            services: t('settingsDesktop.appMenu.services'),
+            hide: t('settingsDesktop.appMenu.hide'),
+            hideOthers: t('settingsDesktop.appMenu.hideOthers'),
+            showAll: t('settingsDesktop.appMenu.showAll'),
+            file: t('settingsDesktop.appMenu.file'),
+            edit: t('settingsDesktop.appMenu.edit'),
+            undo: t('settingsDesktop.appMenu.undo'),
+            redo: t('settingsDesktop.appMenu.redo'),
+            cut: t('settingsDesktop.appMenu.cut'),
+            copy: t('settingsDesktop.appMenu.copy'),
+            paste: t('settingsDesktop.appMenu.paste'),
+            selectAll: t('settingsDesktop.appMenu.selectAll'),
+            view: t('settingsDesktop.appMenu.view'),
+            fullScreen: t('settingsDesktop.appMenu.fullScreen'),
+            window: t('settingsDesktop.appMenu.window'),
+            minimize: t('settingsDesktop.appMenu.minimize'),
+            zoom: t('settingsDesktop.appMenu.zoom'),
+            closeWindow: t('settingsDesktop.appMenu.closeWindow'),
+            help: t('settingsDesktop.appMenu.help'),
+        },
     };
 }
 

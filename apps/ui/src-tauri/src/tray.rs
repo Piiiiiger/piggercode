@@ -79,16 +79,8 @@ struct TrayStateInner {
 
 #[cfg(desktop)]
 impl TrayState {
-    fn load(app: &App) -> Self {
-        let persisted_path = app
-            .path()
-            .app_data_dir()
-            .ok()
-            .map(|dir| dir.join(PERSISTED_TRAY_STATE_FILE));
-        let bytes = persisted_path
-            .as_ref()
-            .and_then(|path| std::fs::read(path).ok());
-        let persisted = parse_persisted_tray_state(bytes.as_deref());
+    fn load(app: &AppHandle) -> Self {
+        let (persisted_path, persisted) = read_persisted_state(app);
         let model = persisted.initial_model(MenuPlatform::current());
         Self(Mutex::new(TrayStateInner {
             model,
@@ -96,6 +88,25 @@ impl TrayState {
             persisted_path,
         }))
     }
+}
+
+#[cfg(desktop)]
+fn read_persisted_state(app: &AppHandle) -> (Option<PathBuf>, PersistedTrayState) {
+    let path = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join(PERSISTED_TRAY_STATE_FILE));
+    let bytes = path.as_ref().and_then(|path| std::fs::read(path).ok());
+    let state = parse_persisted_tray_state(bytes.as_deref());
+    (path, state)
+}
+
+/// The labels the web UI sent last. The macOS app menu is built with them before there is a
+/// [`TrayState`].
+#[cfg(target_os = "macos")]
+pub(crate) fn persisted_labels(app: &AppHandle) -> TrayLabels {
+    read_persisted_state(app).1.labels
 }
 
 /// The status task's params as the web UI builds them, once it has run (else `None`).
@@ -189,7 +200,7 @@ pub fn register(app: &mut App) -> tauri::Result<()> {
         return Ok(());
     }
 
-    let state = TrayState::load(app);
+    let state = TrayState::load(app.handle());
     let initial_model = state
         .0
         .lock()
@@ -450,6 +461,14 @@ fn apply_web_state(app: &AppHandle, payload: DesktopTrayStatePayload) {
     let status_line = format!("{} · {}", payload.label, payload.detail);
     let mode_resolved = matches!(&services, Some(ServiceList::Listed { .. }))
         || payload.service_autostart.is_some();
+
+    #[cfg(target_os = "macos")]
+    if let Some(labels) = &labels {
+        // Outside the lock: a menu is made on the main thread, which may be waiting for it.
+        if self::labels(app).app_menu_differs_from(labels) {
+            crate::menu::replace_app_menu(app, labels);
+        }
+    }
 
     if let Ok(mut inner) = tray_state.0.lock() {
         let mut persisted = inner.persisted.clone();

@@ -75,7 +75,7 @@ pub fn run() {
         // never reaches `RunEvent::ExitRequested` and so would skip the shutdown handoff entirely.
         #[cfg(target_os = "macos")]
         {
-            builder = builder.menu(menu::build_app_menu);
+            builder = builder.menu(|app| menu::build_app_menu(app, &tray::persisted_labels(app)));
         }
 
         builder = builder

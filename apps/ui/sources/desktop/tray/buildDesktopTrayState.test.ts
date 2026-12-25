@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it, vi } from 'vitest';
 
 import { buildDesktopTrayState } from './buildDesktopTrayState';
+
+// The build's own name (app.config.js), which only a built app carries.
+vi.mock('@/sync/runtime/appBrand', () => ({ readAppBrandConfig: () => ({ productName: 'PiggerCode' }) }));
 
 describe('buildDesktopTrayState', () => {
     const translate = ((key: string, params?: { relay?: string; count?: string }) => (params?.relay ? `${key}:${params.relay}` : params?.count ? `${key}:${params.count}` : key)) as never;
@@ -139,8 +145,25 @@ describe('buildDesktopTrayState', () => {
             cancel: 'common.cancel',
             stopConfirmTitle: 'settingsDesktop.trayStopConfirmTitle:{relay}',
         });
+        // The menu's first row, which no translation names.
+        expect(state.labels.title).toBe('PiggerCode');
         expect(state.taskParams).toEqual(rest.taskParams);
         expect(state.serviceAutostart).toBeNull();
+    });
+
+    it('sends every label the native menus have, since a missing one stays English there', () => {
+        const native = readFileSync(resolve(__dirname, '../../../src-tauri/src/tray/model.rs'), 'utf8');
+        const fieldsOf = (struct: string) => {
+            const body = new RegExp(`pub struct ${struct} \\{([^}]*)\\}`).exec(native)?.[1] ?? '';
+            return Array.from(body.matchAll(/pub ([a-z_]+):/g), ([, name]) => name!.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase()));
+        };
+        const { labels } = buildDesktopTrayState({
+            health: { kind: 'healthy', machineCount: 0, onlineCount: 0, statusLabelKey: 'status.connected', machineLabelKey: 'status.online' },
+            ...rest,
+        });
+        expect(fieldsOf('AppMenuLabels')).not.toEqual([]);
+        expect(Object.keys(labels).sort()).toEqual(fieldsOf('TrayLabels').sort());
+        expect(Object.keys(labels.appMenu).sort()).toEqual(fieldsOf('AppMenuLabels').sort());
     });
 
     it('hands the native menu one row per relay from the shared projection, and the login-start setting', () => {

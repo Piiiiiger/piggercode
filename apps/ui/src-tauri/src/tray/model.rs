@@ -210,6 +210,98 @@ pub struct TrayLabels {
     pub cancel: String,
     pub action_failed_title: String,
     pub login_item_failed: String,
+    pub app_menu: AppMenuLabels,
+}
+
+/// The words of the macOS app menu (`crate::menu`), sent and kept with the tray's. Its Quit is
+/// [`TrayLabels::quit`]; its first title is the app's name, which macOS writes itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppMenuLabels {
+    pub about: String,
+    pub services: String,
+    pub hide: String,
+    pub hide_others: String,
+    pub show_all: String,
+    pub file: String,
+    pub edit: String,
+    pub undo: String,
+    pub redo: String,
+    pub cut: String,
+    pub copy: String,
+    pub paste: String,
+    pub select_all: String,
+    pub view: String,
+    pub full_screen: String,
+    pub window: String,
+    pub minimize: String,
+    pub zoom: String,
+    pub close_window: String,
+    pub help: String,
+}
+
+impl Default for AppMenuLabels {
+    fn default() -> Self {
+        Self {
+            about: "About PiggerCode".into(),
+            services: "Services".into(),
+            hide: "Hide PiggerCode".into(),
+            hide_others: "Hide Others".into(),
+            show_all: "Show All".into(),
+            file: "File".into(),
+            edit: "Edit".into(),
+            undo: "Undo".into(),
+            redo: "Redo".into(),
+            cut: "Cut".into(),
+            copy: "Copy".into(),
+            paste: "Paste".into(),
+            select_all: "Select All".into(),
+            view: "View".into(),
+            full_screen: "Enter Full Screen".into(),
+            window: "Window".into(),
+            minimize: "Minimize".into(),
+            zoom: "Zoom".into(),
+            close_window: "Close Window".into(),
+            help: "Help".into(),
+        }
+    }
+}
+
+impl AppMenuLabels {
+    fn with_fallbacks(mut self) -> Self {
+        let english = Self::default();
+        fill_blanks([
+            (&mut self.about, english.about),
+            (&mut self.services, english.services),
+            (&mut self.hide, english.hide),
+            (&mut self.hide_others, english.hide_others),
+            (&mut self.show_all, english.show_all),
+            (&mut self.file, english.file),
+            (&mut self.edit, english.edit),
+            (&mut self.undo, english.undo),
+            (&mut self.redo, english.redo),
+            (&mut self.cut, english.cut),
+            (&mut self.copy, english.copy),
+            (&mut self.paste, english.paste),
+            (&mut self.select_all, english.select_all),
+            (&mut self.view, english.view),
+            (&mut self.full_screen, english.full_screen),
+            (&mut self.window, english.window),
+            (&mut self.minimize, english.minimize),
+            (&mut self.zoom, english.zoom),
+            (&mut self.close_window, english.close_window),
+            (&mut self.help, english.help),
+        ]);
+        self
+    }
+}
+
+fn fill_blanks<const N: usize>(pairs: [(&mut String, String); N]) {
+    for (label, fallback) in pairs {
+        if label.trim().is_empty() {
+            *label = fallback;
+        }
+    }
 }
 
 impl Default for TrayLabels {
@@ -249,6 +341,7 @@ impl Default for TrayLabels {
             cancel: "Cancel".into(),
             action_failed_title: "That didn’t go through".into(),
             login_item_failed: "Couldn’t update PiggerCode’s login item".into(),
+            app_menu: AppMenuLabels::default(),
         }
     }
 }
@@ -257,7 +350,7 @@ impl TrayLabels {
     /// Replaces every blank label with its English default.
     pub fn with_fallbacks(mut self) -> Self {
         let english = Self::default();
-        let pairs: [(&mut String, String); 30] = [
+        fill_blanks([
             (&mut self.title, english.title),
             (&mut self.open, english.open),
             (&mut self.open_in_happier, english.open_in_happier),
@@ -297,13 +390,15 @@ impl TrayLabels {
             (&mut self.cancel, english.cancel),
             (&mut self.action_failed_title, english.action_failed_title),
             (&mut self.login_item_failed, english.login_item_failed),
-        ];
-        for (label, fallback) in pairs {
-            if label.trim().is_empty() {
-                *label = fallback;
-            }
-        }
+        ]);
+        self.app_menu = self.app_menu.with_fallbacks();
         self
+    }
+
+    /// Whether the macOS app menu reads differently with `other`, so it is replaced only then.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn app_menu_differs_from(&self, other: &Self) -> bool {
+        self.app_menu != other.app_menu || self.quit != other.quit
     }
 
     fn state(&self, state: ServiceState) -> &str {
@@ -1211,10 +1306,14 @@ mod tests {
         let labels: TrayLabels = serde_json::from_value(json!({
             "open": "PiggerCode öffnen",
             "quit": "",
-            "stopConfirmTitle": "PiggerCode-Hintergrunddienst für {relay} stoppen?"
+            "stopConfirmTitle": "PiggerCode-Hintergrunddienst für {relay} stoppen?",
+            "appMenu": { "edit": "Bearbeiten", "copy": " " }
         }))
         .expect("partial labels parse");
         let labels = labels.with_fallbacks();
+        assert_eq!(labels.app_menu.edit, "Bearbeiten");
+        assert_eq!(labels.app_menu.copy, "Copy");
+        assert_eq!(labels.app_menu.about, "About PiggerCode");
         assert_eq!(labels.open, "PiggerCode öffnen");
         assert_eq!(labels.quit, "Quit PiggerCode");
         assert_eq!(labels.settings, "Settings…");
@@ -1222,6 +1321,22 @@ mod tests {
             fill_relay(&labels.stop_confirm_title, "a.example.com"),
             "PiggerCode-Hintergrunddienst für a.example.com stoppen?"
         );
+    }
+
+    #[test]
+    fn the_app_menu_is_rebuilt_when_one_of_its_own_words_changes_and_only_then() {
+        let labels = TrayLabels::default();
+        let mut tray_only = labels.clone();
+        tray_only.checking = "Dienste werden geprüft…".into();
+        assert!(!labels.app_menu_differs_from(&tray_only));
+
+        let mut edit = labels.clone();
+        edit.app_menu.edit = "Bearbeiten".into();
+        assert!(labels.app_menu_differs_from(&edit));
+        // Its Quit is the one the tray says too.
+        let mut quit = labels.clone();
+        quit.quit = "PiggerCode beenden".into();
+        assert!(labels.app_menu_differs_from(&quit));
     }
 
     #[test]

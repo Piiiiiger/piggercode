@@ -20,12 +20,9 @@
 use tauri::{menu::MenuEvent, AppHandle};
 
 #[cfg(target_os = "macos")]
-use tauri::{
-    menu::{
-        AboutMetadata, Menu, MenuItemBuilder, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
-        WINDOW_SUBMENU_ID,
-    },
-    Runtime,
+use tauri::menu::{
+    AboutMetadata, Menu, MenuItemBuilder, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
+    WINDOW_SUBMENU_ID,
 };
 
 #[cfg(desktop)]
@@ -35,6 +32,9 @@ pub mod ids;
 use ids::QUIT_APP_MENU_ID;
 #[cfg(desktop)]
 use ids::{resolve_desktop_menu_action, DesktopMenuAction};
+
+#[cfg(target_os = "macos")]
+use crate::tray::model::TrayLabels;
 
 /// Tells the main webview to navigate to Settings › Updates; the webview owns routing.
 #[cfg(desktop)]
@@ -74,13 +74,15 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-/// tauri's default menu, with its predefined Quit replaced by one that reaches the handoff.
+/// tauri's default menu, with its predefined Quit replaced by one that reaches the handoff, in the
+/// words the web UI last sent: macOS translates none of it.
 ///
 /// The Window and Help submenus keep tauri's own ids because tauri registers those two with NSApp
 /// by id (`setWindowsMenu` / `setHelpMenu`); a different id silently loses the macOS window list
 /// and the Help search field.
 #[cfg(target_os = "macos")]
-pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+pub fn build_app_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<tauri::Wry>> {
+    let words = &labels.app_menu;
     let package_info = app.package_info();
     let config = app.config();
     let about_metadata = AboutMetadata {
@@ -95,7 +97,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         ..Default::default()
     };
 
-    let quit_item = MenuItemBuilder::with_id(QUIT_APP_MENU_ID, "Quit PiggerCode")
+    let quit_item = MenuItemBuilder::with_id(QUIT_APP_MENU_ID, &labels.quit)
         .accelerator("CmdOrCtrl+Q")
         .build(app)?;
 
@@ -104,13 +106,13 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         package_info.name.clone(),
         true,
         &[
-            &PredefinedMenuItem::about(app, None, Some(about_metadata))?,
+            &PredefinedMenuItem::about(app, Some(&words.about), Some(about_metadata))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::services(app, Some(&words.services))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
-            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::hide(app, Some(&words.hide))?,
+            &PredefinedMenuItem::hide_others(app, Some(&words.hide_others))?,
+            &PredefinedMenuItem::show_all(app, Some(&words.show_all))?,
             &PredefinedMenuItem::separator(app)?,
             &quit_item,
         ],
@@ -118,47 +120,53 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
 
     let file_menu = Submenu::with_items(
         app,
-        "File",
+        &words.file,
         true,
-        &[&PredefinedMenuItem::close_window(app, None)?],
+        &[&PredefinedMenuItem::close_window(
+            app,
+            Some(&words.close_window),
+        )?],
     )?;
 
     let edit_menu = Submenu::with_items(
         app,
-        "Edit",
+        &words.edit,
         true,
         &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::undo(app, Some(&words.undo))?,
+            &PredefinedMenuItem::redo(app, Some(&words.redo))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
+            &PredefinedMenuItem::cut(app, Some(&words.cut))?,
+            &PredefinedMenuItem::copy(app, Some(&words.copy))?,
+            &PredefinedMenuItem::paste(app, Some(&words.paste))?,
+            &PredefinedMenuItem::select_all(app, Some(&words.select_all))?,
         ],
     )?;
 
     let view_menu = Submenu::with_items(
         app,
-        "View",
+        &words.view,
         true,
-        &[&PredefinedMenuItem::fullscreen(app, None)?],
+        &[&PredefinedMenuItem::fullscreen(
+            app,
+            Some(&words.full_screen),
+        )?],
     )?;
 
     let window_menu = Submenu::with_id_and_items(
         app,
         WINDOW_SUBMENU_ID,
-        "Window",
+        &words.window,
         true,
         &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::minimize(app, Some(&words.minimize))?,
+            &PredefinedMenuItem::maximize(app, Some(&words.zoom))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::close_window(app, None)?,
+            &PredefinedMenuItem::close_window(app, Some(&words.close_window))?,
         ],
     )?;
 
-    let help_menu = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[])?;
+    let help_menu = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, &words.help, true, &[])?;
 
     Menu::with_items(
         app,
@@ -171,4 +179,14 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
             &help_menu,
         ],
     )
+}
+
+/// Puts the app menu into the words of `labels` when the web UI's language changed. tauri tells
+/// macOS again which of its submenus are Window and Help.
+#[cfg(target_os = "macos")]
+pub fn replace_app_menu(app: &AppHandle, labels: &TrayLabels) {
+    let replaced = build_app_menu(app, labels).and_then(|menu| app.set_menu(menu));
+    if let Err(error) = replaced {
+        log::warn!("failed to rebuild the app menu: {error}");
+    }
 }

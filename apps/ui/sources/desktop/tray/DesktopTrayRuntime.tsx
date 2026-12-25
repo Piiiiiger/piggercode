@@ -13,11 +13,13 @@ import { selectRelayDirectly } from '@/setup/directRelaySelectionIntent';
 import { countActiveLocalAgentSessions, resolveVisibleSessionMachineId } from '@/setup/resolveDesktopCloseDaemonDecision';
 import { listThisComputerRelayRows } from '@/setup/thisComputerRelayRows';
 import { getStorage } from '@/sync/domains/state/storageStore';
+import { useSetting } from '@/sync/store/hooks';
 import { useApplySettings } from '@/sync/store/settingsWriters';
 import { useDesktopLocalInspection } from '@/setup/useDesktopLocalInspection';
 import { getActiveServerAccountScope } from '@/sync/domains/scope/activeServerAccountScope';
 import { getActiveServerSnapshot, resolveServerProfileScopeId, upsertServerProfile } from '@/sync/domains/server/serverProfiles';
 import { t } from '@/text';
+import { resolveActiveLanguage } from '@/text/i18n';
 import { isTauriDesktop, listenTauriEvent } from '@/utils/platform/tauri';
 import { useSharedUpdatesSummary } from '@/updates/useUpdatesSummary';
 import { fireAndForget } from '@/utils/system/fireAndForget';
@@ -105,6 +107,10 @@ function TauriDesktopTrayRuntime(): React.ReactElement | null {
         : null));
     // A14-02 — the one login-start setting: every managed service's common mode, from the producer.
     const serviceAutostart = readManagedLoginStartMode(inspection);
+    // The native menus keep the words they were sent. Another device can change the language while
+    // this window stays as it is, so the choice is subscribed here and its result is an input below.
+    useSetting('preferredLanguage');
+    const language = resolveActiveLanguage();
 
     const trayState = React.useMemo(() => buildDesktopTrayState({
         health: {
@@ -123,6 +129,7 @@ function TauriDesktopTrayRuntime(): React.ReactElement | null {
         t,
     }), [
         appRelaySessionCount,
+        language,
         updatesEnabled,
         updatesLabel,
         connectionHealth.kind,

@@ -48,9 +48,13 @@ vi.mock('@/utils/platform/tauri', async () => {
 });
 
 
+// Keys for words, with the language the app really speaks in front unless that is English.
 vi.mock('@/text', async () => {
     const { createTextModuleMock } = await import('@/dev/testkit/mocks/text');
-    return createTextModuleMock({ translate: (key: string) => key });
+    const { resolveActiveLanguage } = await import('@/text/i18n');
+    return createTextModuleMock({
+        translate: (key: string) => (resolveActiveLanguage() === 'en' ? key : `${resolveActiveLanguage()} ${key}`),
+    });
 });
 
 const routerPush = vi.hoisted(() => vi.fn());
@@ -138,6 +142,25 @@ describe('DesktopTrayRuntime', () => {
         await act(async () => {
             tree.unmount();
         });
+    });
+
+    it('sends the native menus their words again when only the language changed', async () => {
+        isTauriDesktopState.value = true;
+        const { DesktopTrayRuntime } = await import('./DesktopTrayRuntime');
+        const { tree } = await renderScreen(<DesktopTrayRuntime />);
+        expect(lastPush()).toMatchObject({ labels: { quit: 'settingsDesktop.trayQuit' } });
+
+        const { settings } = storage.getState();
+        try {
+            // Chosen on another device: this window is not reloaded.
+            await act(async () => { storage.getState().applySettingsLocal({ preferredLanguage: 'zh-Hans' }); });
+            expect(lastPush()).toMatchObject({
+                labels: { quit: 'zh-Hans settingsDesktop.trayQuit', appMenu: { edit: 'zh-Hans settingsDesktop.appMenu.edit' } },
+            });
+        } finally {
+            await act(async () => { storage.getState().applySettingsLocal({ preferredLanguage: settings.preferredLanguage }); });
+            await act(async () => tree.unmount());
+        }
     });
 
     it('does not invoke the tray bridge outside the Tauri desktop shell', async () => {
