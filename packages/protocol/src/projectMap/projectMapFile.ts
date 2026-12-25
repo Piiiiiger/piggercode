@@ -4,7 +4,8 @@
  * back without losing a word of it. `docs/project-map.md` describes the format.
  */
 
-const PROJECT_MAP_FOLDER = '.piggercode';
+/** The folder in a project that holds its map: the app's own, and no part of the project. */
+export const PROJECT_MAP_FOLDER = '.piggercode';
 const PROJECT_MAP_FILE_NAME = 'project-map.md';
 
 /** Where the map of the project in `folder` is. */

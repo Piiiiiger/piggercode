@@ -32,7 +32,7 @@ export function isLimitNotice(answer: string): boolean {
 }
 
 /** A path as the map says it, relative to the project's folder; null for one that does not plainly stay in it. */
-function pathInProject(path: string): string | null {
+export function pathInProject(path: string): string | null {
   const clean = posix.normalize(path).replace(/\/+$/, '');
   return isAbsolute(clean) || clean === '' || clean === '.' || clean === '..' || clean.startsWith('../') ? null : clean;
 }

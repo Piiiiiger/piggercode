@@ -2308,6 +2308,8 @@ export {
   ScmEntryKindSchema,
   ScmBranchIntegrationOperationSchema,
   ScmBranchSourceRefSchema,
+  ScmChangesSinceSchema,
+  ScmFileChangeSchema,
   ScmLogEntrySchema,
   ScmLogListRequestSchema,
   ScmLogListResponseSchema,
@@ -2371,6 +2373,8 @@ export {
   type ScmDiffFileRequest,
   type ScmDiffFileResponse,
   type ScmEntryKind,
+  type ScmChangesSince,
+  type ScmFileChange,
   type ScmLogEntry,
   type ScmLogListRequest,
   type ScmLogListResponse,
@@ -3864,4 +3868,5 @@ export { assertAccountKeyProvisioningAllowed, AccountKeyProvisioningUnavailableE
 export { SESSION_TRASH_RETENTION_DAYS, SESSION_TRASH_RETENTION_MS } from './sessionTrash.js';
 export * from './projectMap/projectMapFile.js';
 export * from './projectMap/projectMapGeneration.js';
+export * from './projectMap/projectMapUpdate.js';
 export * from './auditDiscussion/index.js';

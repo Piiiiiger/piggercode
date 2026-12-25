@@ -50,10 +50,11 @@ describe('createExecutionRunTextPromptBackendForTarget', () => {
       backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
       permissionMode: 'read-only',
       intent: 'project_map',
+      start: { promptCache: '5m' },
     });
 
     expect(createExecutionRunBackendMock).toHaveBeenCalledWith(expect.objectContaining({
-      start: expect.objectContaining({ leavesNoConversation: true }),
+      start: { intent: 'project_map', retentionPolicy: 'ephemeral', leavesNoConversation: true, promptCache: '5m' },
     }));
   });
 

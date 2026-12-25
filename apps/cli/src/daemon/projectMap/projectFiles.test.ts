@@ -31,6 +31,12 @@ describe('the list of a project\'s files', () => {
         'src/cart: total.ts',
       ].join('\n'),
       complete: true,
+      whole: [
+        { path: '', names: ['.github/', 'docs/', 'node_modules/', 'src/', 'README.md'] },
+        { path: 'docs', names: [] },
+        { path: 'src', names: ['cart/', 'index.ts'] },
+        { path: 'src/cart', names: ['total.ts'] },
+      ],
     });
   });
 
@@ -46,6 +52,7 @@ describe('the list of a project\'s files', () => {
     const many = await listProjectFiles(folder, never);
     expect(many.list.split('\n')[1]).toMatch(/^pictures: 00\.png, .*39\.png, and 5 more$/);
     expect(many.complete).toBe(false);
+    expect(many.whole).toEqual([{ path: '', names: ['pictures/'] }]);
 
     await make(...Array.from({ length: 120 }, (_, at) => `parts/${at % 4}/${at}/`));
     const deep = await listProjectFiles(folder, never);
@@ -108,7 +115,7 @@ describe('in folders other computers share here', () => {
     const elsewhere = listProjectFiles('/laptop/c', never, undefined, access);
     await vi.waitFor(() => expect(reads.map((read) => read.path)).toEqual(['/work/a', '/laptop/c']));
     reads[1]!.answer(['README.md']);
-    await expect(elsewhere).resolves.toEqual({ list: '.: README.md', complete: true });
+    await expect(elsewhere).resolves.toMatchObject({ list: '.: README.md', complete: true });
 
     reads[0]!.answer(['one.ts']);
     await expect(first).resolves.toMatchObject({ list: '.: one.ts' });

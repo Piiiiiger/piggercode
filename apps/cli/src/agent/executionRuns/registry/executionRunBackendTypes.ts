@@ -11,6 +11,14 @@ export type ExecutionRunBackendStartContext = Readonly<{
    * resume one: PiggerCode asked something for itself, the user did not begin a conversation.
    */
   leavesNoConversation?: boolean;
+  /**
+   * For how long the provider is to keep what this conversation sends, where the agent lets one choose: writing it
+   * costs extra, the more the longer it is kept, and pays only when it is sent again. `none` for one question and one
+   * answer, `5m` for work without pauses. Without it the agent chooses.
+   */
+  promptCache?: 'none' | '5m';
+  /** The prompt says everything itself: the agent gets no tools and none of what it reads of its own accord. */
+  standsAlone?: boolean;
 }>;
 
 export type ExecutionRunBackendIsolation = Readonly<{

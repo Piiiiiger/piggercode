@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
+import type { ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import { reloadConfiguration, configuration } from '@/configuration';
 import { executionRunBackendFactory, resolveIsolation } from './executionRunBackendFactory';
 
@@ -49,7 +50,8 @@ describe('claude execution run isolation', () => {
     expect(bundle.settingsPath).toBe(join(configuration.activeServerDir, 'isolation', 'claude', 'execution_run', 'run_1', 'claude', 'settings.json'));
     expect(JSON.parse(await readFile(bundle.settingsPath!, 'utf8'))).toEqual({});
     await bundle.cleanup?.();
-    await expect(access(bundle.settingsPath!)).rejects.toThrow();
+    // Nothing of a run stays behind, not even an empty folder: there is a new one for each.
+    await expect(access(join(configuration.activeServerDir, 'isolation', 'claude', 'execution_run', 'run_1'))).rejects.toThrow();
   });
 
   it('uses the canonical execution-run permission handler', () => {
@@ -79,16 +81,32 @@ describe('claude execution run isolation', () => {
     ]);
   });
 
-  it('keeps nothing of a conversation that is to leave none', () => {
-    const extraArgs = (start: Record<string, unknown>): unknown => (executionRunBackendFactory({
-      cwd: '/tmp',
-      backendId: 'claude',
-      permissionMode: 'read_only',
-      permissionHandler: { handleToolCall: async () => ({ decision: 'denied' as const }) },
-      start,
-    }) as any).opts.extraArgs;
+  const startedWith = (start: ExecutionRunBackendStartContext): Readonly<{ extraArgs?: string[]; env: Record<string, string> }> => (executionRunBackendFactory({
+    cwd: '/tmp',
+    backendId: 'claude',
+    permissionMode: 'read_only',
+    permissionHandler: { handleToolCall: async () => ({ decision: 'denied' as const }) },
+    start,
+  }) as any).opts;
 
-    expect(extraArgs({ retentionPolicy: 'ephemeral', leavesNoConversation: true })).toEqual(['--no-session-persistence']);
-    expect(extraArgs({ retentionPolicy: 'ephemeral' })).toBeUndefined();
+  it('keeps nothing of a conversation that is to leave none', () => {
+    expect(startedWith({ retentionPolicy: 'ephemeral', leavesNoConversation: true }).extraArgs).toEqual(['--no-session-persistence']);
+    expect(startedWith({ retentionPolicy: 'ephemeral' }).extraArgs).toBeUndefined();
+  });
+
+  it('pays for a prompt cache only as the run needs one, and leaves the choice to Claude otherwise', () => {
+    const cacheEnv = (start: ExecutionRunBackendStartContext): Record<string, string> => (
+      Object.fromEntries(Object.entries(startedWith(start).env).filter(([name]) => /CACHING|CACHE_TTL/.test(name)))
+    );
+    expect(cacheEnv({ promptCache: 'none' })).toEqual({ DISABLE_PROMPT_CACHING: '1' });
+    expect(cacheEnv({ promptCache: '5m' })).toEqual({ FORCE_PROMPT_CACHING_5M: '1' });
+    expect(cacheEnv({})).toEqual({});
+  });
+
+  it('gives a question that says everything itself no tools and nothing to read', () => {
+    const alone = startedWith({ standsAlone: true });
+    expect(alone.extraArgs).toEqual(['--tools', '']);
+    expect(alone.env).toMatchObject({ CLAUDE_CODE_SAFE_MODE: '1' });
+    expect(startedWith({}).env).not.toHaveProperty('CLAUDE_CODE_SAFE_MODE');
   });
 });

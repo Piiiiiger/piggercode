@@ -45,7 +45,7 @@ function withAi() {
   });
   const generations = createProjectMapGenerations(ask);
   const start = (options: Partial<Parameters<typeof generations.start>[0]> = {}) => generations.start({
-    folder, agentId: 'claude', language: 'en', mayWrite: async () => true, ...options,
+    folder, agentId: 'claude', language: 'en', mayWrite: async () => true, readLog: async () => ({ success: false, errorCode: 'NOT_REPOSITORY' }), ...options,
   });
   const ends = async () => await vi.waitFor(() => {
     const now = generations.get(folder)!;

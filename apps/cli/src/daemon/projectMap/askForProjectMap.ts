@@ -1,16 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 import type { ProjectMapAgentId } from '@piggercode/protocol';
 
-import { classifyAuditExecutionError } from '@/agent/auditDiscussion/auditModelRouting';
 import type { AgentMessage } from '@/agent/core/AgentMessage';
-import { ExecutionRunConnectedServicesUnavailableError } from '@/agent/executionRuns/runtime/prepareExecutionRunConnectedServices';
-import { runEphemeralExecutionRunTextPromptWithRunnerConfig } from '@/agent/executionRuns/tasks/runEphemeralExecutionRunTextPromptWithRunnerConfig';
-import { agyMachineAccounts } from '@/backends/agy/accounts/agyMachineAccounts';
-import { PIGGERCODE_AGY_LOGIN_HOME_ENV_VAR } from '@/backends/agy/executionRuns/agyExecutionRunIsolation';
 
-import { ProjectMapGenerationError, untilStopped } from './projectMapGenerationError';
+import { askOnce } from './askOnce';
 
 function projectMapPrompt(params: Readonly<{
   folder: string;
@@ -62,21 +56,6 @@ function pathLookedAt(message: AgentMessage, folder: string): string | null {
   return null;
 }
 
-/** Runs `use` with the environment of the login agy is to run on, chosen as for a session, and lets go of it afterwards. */
-async function withAgyLogin<T>(signal: AbortSignal, use: (loginEnv: Readonly<Record<string, string>>) => Promise<T>): Promise<T> {
-  const { broker } = agyMachineAccounts();
-  const runnerKey = `project-map-${randomUUID()}`;
-  const choosing = broker.chooseLaunchAccount({ runnerKey, modelId: null });
-  try {
-    const login = await untilStopped(signal, choosing);
-    if (!login.ok) throw new ProjectMapGenerationError('no_account');
-    return await use(login.accountHomeDir ? { [PIGGERCODE_AGY_LOGIN_HOME_ENV_VAR]: login.accountHomeDir } : {});
-  } finally {
-    // Also after a choice that is still being made when the run is stopped.
-    void choosing.catch(() => undefined).then(() => broker.handleSession({ kind: 'ended', runnerKey })).catch(() => undefined);
-  }
-}
-
 export type AskForProjectMapParams = Readonly<{
   folder: string;
   agentId: ProjectMapAgentId;
@@ -89,27 +68,17 @@ export type AskForProjectMapParams = Readonly<{
 
 /** Has the AI look through the project once, only reading, and gives its answer. */
 export async function askForProjectMap(params: AskForProjectMapParams): Promise<string> {
-  const run = async (loginEnv?: Readonly<Record<string, string>>): Promise<string> => (
-    await runEphemeralExecutionRunTextPromptWithRunnerConfig({
-      cwd: params.folder,
-      sessionId: `project-map-${randomUUID()}`,
-      runner: { backendTarget: { kind: 'builtInAgent', agentId: params.agentId }, permissionMode: 'read-only' },
-      intent: 'project_map',
-      prompt: projectMapPrompt(params),
-      signal: params.signal,
-      onMessage: (message) => {
-        const path = pathLookedAt(message, params.folder);
-        if (path) params.onLookingAt(path);
-      },
-      ...(loginEnv ? { loginEnv } : {}),
-    })
-  );
-  try {
-    return params.agentId === 'agy' ? await withAgyLogin(params.signal, run) : await run();
-  } catch (error) {
-    params.signal.throwIfAborted();
-    if (error instanceof ProjectMapGenerationError) throw error;
-    if (error instanceof ExecutionRunConnectedServicesUnavailableError) throw new ProjectMapGenerationError('no_account', { cause: error });
-    throw new ProjectMapGenerationError(classifyAuditExecutionError(error).kind === 'usage_limit' ? 'usage_limit' : 'failed', { cause: error });
-  }
+  return await askOnce({
+    cwd: params.folder,
+    agentId: params.agentId,
+    permissionMode: 'read-only',
+    prompt: projectMapPrompt(params),
+    // It reads on without a pause and is not asked again: what it has read need not be kept for an hour, which costs more.
+    start: { promptCache: '5m' },
+    signal: params.signal,
+    onMessage: (message) => {
+      const path = pathLookedAt(message, params.folder);
+      if (path) params.onLookingAt(path);
+    },
+  });
 }

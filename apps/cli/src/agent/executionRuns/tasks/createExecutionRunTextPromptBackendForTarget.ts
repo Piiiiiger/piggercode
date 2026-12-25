@@ -1,6 +1,7 @@
 import type { BackendTargetRefV1 } from '@piggercode/protocol';
 
 import type { AgentBackend, SessionId } from '@/agent/core/AgentBackend';
+import type { ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import { createExecutionRunBackend } from '@/agent/executionRuns/runtime/createExecutionRunBackend';
 import type { Credentials } from '@/persistence';
 import { readCredentials } from '@/persistence';
@@ -43,6 +44,7 @@ export async function createExecutionRunTextPromptBackendForTarget(params: Reado
   /** The PiggerCode account the run uses (`prepareExecutionRunConnectedServices`); its backend releases it. */
   connectedServicesEnv?: Readonly<Record<string, string>> | null;
   connectedServicesCleanup?: (() => Promise<void>) | null;
+  start?: Pick<ExecutionRunBackendStartContext, 'promptCache' | 'standsAlone'>;
 }>): Promise<ExecutionRunTextPromptTargetBackend> {
   const accountSettingsContext = await resolveExecutionRunTextPromptAccountSettingsContext({
     backendTarget: params.backendTarget,
@@ -64,6 +66,7 @@ export async function createExecutionRunTextPromptBackendForTarget(params: Reado
       ...(params.connectedServicesEnv ? { connectedServicesEnv: params.connectedServicesEnv } : {}),
       ...(params.connectedServicesCleanup ? { connectedServicesCleanup: params.connectedServicesCleanup } : {}),
       start: {
+        ...params.start,
         intent: params.intent,
         retentionPolicy: 'ephemeral',
         leavesNoConversation: true,

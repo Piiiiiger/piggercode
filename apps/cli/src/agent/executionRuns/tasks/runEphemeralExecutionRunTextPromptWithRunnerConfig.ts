@@ -1,6 +1,7 @@
 import type { AgentMessageHandler } from '@/agent/core/AgentBackend';
 import { readCredentials } from '@/persistence';
 
+import type { ExecutionRunBackendStartContext } from '../registry/executionRunBackendTypes';
 import { prepareExecutionRunConnectedServices } from '../runtime/prepareExecutionRunConnectedServices';
 import { runEphemeralExecutionRunTextPrompt, type EphemeralExecutionRunTextPromptBackendFactory } from '../runtime/runEphemeralExecutionRunTextPrompt';
 import { createExecutionRunTextPromptBackendForTarget } from './createExecutionRunTextPromptBackendForTarget';
@@ -31,6 +32,7 @@ export async function runEphemeralExecutionRunTextPromptWithRunnerConfig(params:
   onMessage?: AgentMessageHandler;
   /** For an agent without PiggerCode accounts: the login of its own the caller chose (`PIGGERCODE_AGY_LOGIN_HOME`). */
   loginEnv?: Readonly<Record<string, string>>;
+  start?: Pick<ExecutionRunBackendStartContext, 'promptCache' | 'standsAlone'>;
 }>): Promise<string> {
   const backendTarget = params.runner?.backendTarget;
   if (!backendTarget) return '';
@@ -77,6 +79,7 @@ export async function runEphemeralExecutionRunTextPromptWithRunnerConfig(params:
           credentials,
           connectedServicesEnv,
           connectedServicesCleanup,
+          start: params.start,
         });
 
     return await runEphemeralExecutionRunTextPrompt({

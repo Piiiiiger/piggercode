@@ -17,6 +17,7 @@ describe("resolveSocketRpcProviderStartingMethod", () => {
     RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER,
     RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST,
     RPC_METHODS.DAEMON_PROJECT_MAP_GENERATION_START,
+    RPC_METHODS.DAEMON_PROJECT_MAP_UPDATE_GET,
   ])("resolves provider-starting method %s with or without a machine prefix", (method) => {
     expect(resolveSocketRpcProviderStartingMethod(method)).toBe(method);
     expect(resolveSocketRpcProviderStartingMethod(`machine-1:${method}`)).toBe(method);
@@ -27,5 +28,6 @@ describe("resolveSocketRpcProviderStartingMethod", () => {
     expect(resolveSocketRpcProviderStartingMethod(`machine-1:${RPC_METHODS.CAPABILITIES_INVOKE}`)).toBeNull();
     expect(resolveSocketRpcProviderStartingMethod(RPC_METHODS.DAEMON_PROJECT_MAP_GENERATION_GET)).toBeNull();
     expect(resolveSocketRpcProviderStartingMethod(RPC_METHODS.DAEMON_PROJECT_MAP_GENERATION_STOP)).toBeNull();
+    expect(resolveSocketRpcProviderStartingMethod(RPC_METHODS.DAEMON_PROJECT_MAP_UPDATE_TAKEN)).toBeNull();
   });
 });

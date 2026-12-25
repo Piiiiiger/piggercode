@@ -190,6 +190,15 @@ Before adding dual writers, parallel persisted formats, rollout modes, operator 
   reason of its own.
 - The file and its format are unchanged.
 
+### The project map follows its project (after CLI 0.3.82, app 0.3.97)
+
+- `daemon.projectMap.update.get` and `.taken` are new machine RPCs. For a machine with an older CLI the page says that it
+  has to be updated; the map can be used as before. An older app never calls them.
+- `scm.log.list` takes an optional `since` and then answers with `changes`. An older CLI ignores the field and answers
+  without `changes`. That is what a computer that shares a folder can still be: the project is then compared by the
+  names in its folders until that computer is updated.
+- The account setting `projectMapAutoUpdate` is new. An older app keeps it as an unknown key.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.

@@ -518,12 +518,37 @@ export type ScmLogEntry = z.infer<typeof ScmLogEntrySchema>;
 export const ScmLogListRequestSchema = ScmRequestBaseSchema.extend({
   limit: z.number().int().min(1).max(500).optional(),
   skip: z.number().int().min(0).optional(),
+  /**
+   * Asks for `changes` as well: what has changed in the folder since this commit, or since the repository began when
+   * null. The entries are then the commits after it that touched the folder.
+   */
+  since: z.string().nullable().optional(),
 });
 export type ScmLogListRequest = z.infer<typeof ScmLogListRequestSchema>;
+
+/** One file that differs between two states of a checkout; a renamed file is a deleted one and an added one. */
+export const ScmFileChangeSchema = z.object({
+  /** Relative to the folder that was asked about. */
+  path: z.string(),
+  kind: z.enum(['added', 'deleted', 'modified']),
+});
+export type ScmFileChange = z.infer<typeof ScmFileChangeSchema>;
+
+export const ScmChangesSinceSchema = z.object({
+  /** The commit the checkout is on; null before the first one. */
+  head: z.string().nullable(),
+  /** From the commit asked about to `head`; null when the repository does not have that commit any more. */
+  committed: z.array(ScmFileChangeSchema).nullable(),
+  /** From `head` to the files as they are now, with the untracked ones and without the ignored ones. */
+  uncommitted: z.array(ScmFileChangeSchema),
+});
+export type ScmChangesSince = z.infer<typeof ScmChangesSinceSchema>;
 
 export const ScmLogListResponseSchema = z.object({
   success: z.boolean(),
   entries: z.array(ScmLogEntrySchema).optional(),
+  /** Missing in an answer without `since`, from a computer that does not know it yet, and when there is too much to list. */
+  changes: ScmChangesSinceSchema.optional(),
   error: z.string().optional(),
   errorCode: ScmOperationErrorCodeSchema.optional(),
 });

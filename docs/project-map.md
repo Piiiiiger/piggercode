@@ -2,8 +2,8 @@
 
 A project map is a mind map of one project: what it is made of, what each part is for and where it is, and what
 is still to be made. It helps the user understand a project an agent works on, and it turns what they fill in on
-the map into a prompt. It is a feature of the app. The daemon only has an AI write the first map of a project; the
-relay knows nothing about it.
+the map into a prompt. It is a feature of the app. The daemon has an AI write the first map of a project, and finds out
+later what no longer fits; the relay knows nothing about it.
 
 ## Where it is
 
@@ -57,6 +57,9 @@ paragraph in the middle of a branch, can be read on the map, and only its text c
 | Requests for the first map, how it stands, why there is none | `packages/protocol/src/projectMap/projectMapGeneration.ts` |
 | Having the first map written: the job, the prompt, the answer, the file | `apps/cli/src/daemon/projectMap/projectMapGenerations.ts` and the files beside it |
 | Following that on the page | `components/projectMap/useProjectMapGeneration.ts`, `components/projectMap/ProjectMapGenerate.tsx` |
+| Requests for an update of the map | `packages/protocol/src/projectMap/projectMapUpdate.ts` |
+| What has changed in a project, and what to change on its map | `apps/cli/src/daemon/projectMap/projectMapUpdates.ts` and the files beside it |
+| When the page asks for that | `useProjectMapUpdates` in `components/projectMap/ProjectMapView.tsx` |
 | Changes to the tree, open to-dos, sides of the map | `sync/domains/projectMap/projectMapEdits.ts` |
 | Reading and writing the file on the machine | `components/projectMap/file/projectMapFileAccess.ts` |
 | State of an open map: editing, saving, undo, conflicts | `components/projectMap/projectMapController.ts` |
@@ -80,7 +83,8 @@ app's sessions, background work, badges or notifications: the page shows how it 
 - The daemon lists the project's folders for the prompt: at most 100, nearest first, with 40 names each. That keeps the
   prompt short; it says so when something is missing. Shared folders are read one request at a time, which for a large
   project takes half a minute, so the page shows where that is, and afterwards what the agent looks at.
-- The agent is asked once, may only read, and runs on an account chosen as for any execution run. It is asked to keep
+- The agent is asked once, may only read, and runs on an account chosen as for any execution run. Claude Code keeps the
+  prompt cache for five minutes instead of an hour (`promptCache: '5m'`): nothing comes back to it afterwards. It is asked to keep
   nothing of the conversation (`leavesNoConversation`): Claude Code runs with `--no-session-persistence`, Codex in an
   `ephemeral` thread. Antigravity has no such option; its conversation belongs to an empty folder of its own that is
   deleted afterwards, not to the project.
@@ -95,11 +99,38 @@ app's sessions, background work, badges or notifications: the page shows how it 
 - A computer connected through the desktop app runs no agents, so it writes none: its page says to open the project on
   the machine the sessions run on.
 
+## Keeping it right
+
+With "Update automatically" on (account setting `projectMapAutoUpdate`, on by default), the map follows the project
+while its page is open. The page asks `daemon.projectMap.update.get` with what the file says, once when it comes to the
+front and once each time the agent beside it has ended a turn. It does not ask while its text is open.
+
+- The daemon first compares without an AI. In a Git repository it asks for what differs between the commit of the last
+  time and the last one, and for files that were added or deleted and are not committed (`scm.log.list` with `since`; a
+  shared folder is asked on the computer that has it). What is changed and not committed yet is no change. Anywhere else
+  it compares the names in the folders, which shows only what is new or gone.
+- What it compares with is one small file per project among the daemon's own
+  (`<server>/daemon/project-maps/<hash of the folder>.json`), written with the first map, and whenever the map was found
+  right or an update was saved. Without it, or when the repository no longer has that commit, the project is only
+  recorded as it stands. Git's answer and the names are kept side by side.
+- Only when something has changed does it ask Claude Haiku (`askForMapUpdate.ts`): one question of its own with the map
+  and the names of what changed, no tools, no settings or instructions of the user's (`standsAlone`), and no prompt cache
+  (`promptCache: 'none'`). It has nothing to do with the session beside the map, whose cache it neither uses nor renews.
+- The answer is held against the project (`projectMapUpdateAnswer.ts`): an item is added, moved or taken off only when the
+  changes show that and the disk agrees, and reworded only when something at its path changed. To-dos, what was ticked
+  off, and items with a note stay as they are. An answer that is none is a failure and leaves the map alone.
+- The app writes the update like an edit, with the hash of the version it was made for, shows it after that, and tells
+  the daemon (`.taken`), which only then records the project as compared. When the user has changed something meanwhile,
+  or the file is another one, the update is dropped; the daemon still has it when the page asks again for the same map.
+- An update is one step to undo. The items it changed are marked until the next change, and the toolbar says how many.
+  The version before is not offered as an earlier one.
+- A computer that runs no agents compares, and refuses with `agents_not_hosted` when there is something to ask.
+
 ## Reading and saving
 
 For everything after that the app uses the machine RPCs `statFile`, `readFile` and `writeFile`.
 
-- "No project map yet", and the button that has one written, appear only when the machine says the file does not
+- "No project map", and the button that has one written, appear only when the machine says the file does not
   exist. Any other failure is shown as a failure, with a way to try again.
 - Every finished edit is saved at once. A write carries the hash of the version it was made on (`expectedHash`) and
   is refused when the file has changed meanwhile. The user then chooses which version to keep; the other one stays

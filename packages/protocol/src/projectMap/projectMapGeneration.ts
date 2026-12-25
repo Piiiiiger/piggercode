@@ -42,12 +42,15 @@ export const ProjectMapGenerationV1Schema = z.object({
 });
 export type ProjectMapGenerationV1 = z.infer<typeof ProjectMapGenerationV1Schema>;
 
+/** Why a map could not be made, or could not be compared with its project. */
 export const PROJECT_MAP_GENERATION_ERROR_CODES = {
   /** The request itself was not understood. */
   invalidRequest: 'invalid_request',
   folderGone: 'folder_gone',
   /** The folder is one this machine may not use, or belongs to a computer that does not answer now. */
   folderUnavailable: 'folder_unavailable',
+  /** What has changed in the project cannot be told now, as when its source control gives no answer. */
+  changesUnreadable: 'changes_unreadable',
   /** There is a map already, and it stays as it is. */
   mapExists: 'map_exists',
   /** The place of the map is a link to somewhere else, where nothing is written. */

@@ -77,18 +77,28 @@ export async function projectHas(folder: string, path: string, signal: AbortSign
   }
 }
 
-/**
- * The project's folders with what is in them, one line each, level by level: an AI that only reads files has no other
- * way to know which there are. `complete` is false when some folder is missing from it.
- */
+/** A folder of the project, '' for the project's own, with all the names in it; those of folders end with a `/`. */
+export type ListedFolder = Readonly<{ path: string; names: readonly string[] }>;
+
+export type ProjectFiles = Readonly<{
+  /** The folders with what is in them, one line each, level by level: an AI that only reads files has no other way to know which there are. */
+  list: string;
+  /** False when some folder or name is missing from the list. */
+  complete: boolean;
+  /** The folders the list has whole. */
+  whole: readonly ListedFolder[];
+}>;
+
+/** Lists what is in the project, level by level. */
 export async function listProjectFiles(
   folder: string,
   signal: AbortSignal,
   /** Told of each folder inside the project before it is read. */
   onFolder: (path: string) => void = () => {},
   access: ProjectFolderAccess = machine,
-): Promise<Readonly<{ list: string; complete: boolean }>> {
+): Promise<ProjectFiles> {
   const lines: string[] = [];
+  const whole: ListedFolder[] = [];
   let complete = true;
   const folders = [''];
   for (const inside of folders) { // grows while it is gone through
@@ -112,12 +122,14 @@ export async function listProjectFiles(
       .map((entry) => ({ name: entry.name, isFolder: entry.isDirectory() }))
       .sort((a, b) => Number(b.isFolder) - Number(a.isFolder) || (a.name < b.name ? -1 : 1));
     const shown = names.slice(0, MAX_NAMES_PER_FOLDER);
+    const written = shown.map(({ name, isFolder }) => (isFolder ? `${name}/` : name));
     if (shown.length < names.length) complete = false;
+    else whole.push({ path: inside, names: written });
     const more = shown.length < names.length ? `, and ${names.length - shown.length} more` : '';
-    lines.push(`${inside || '.'}: ${shown.map(({ name, isFolder }) => (isFolder ? `${name}/` : name)).join(', ')}${more}`);
+    lines.push(`${inside || '.'}: ${written.join(', ')}${more}`);
     for (const { name, isFolder } of shown) {
       if (isFolder && !name.startsWith('.') && !NOT_OPENED.has(name)) folders.push(inside ? `${inside}/${name}` : name);
     }
   }
-  return { list: lines.join('\n'), complete };
+  return { list: lines.join('\n'), complete, whole };
 }

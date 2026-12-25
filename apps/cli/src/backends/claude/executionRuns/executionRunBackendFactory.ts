@@ -1,13 +1,26 @@
 import { readSpawnConfigOptionOverrideValue } from '@piggercode/protocol';
 import { ClaudeSdkAgentBackend } from '@/backends/claude/sdkAgentBackend/ClaudeSdkAgentBackend';
 import { buildClaudeEffortCliArgs } from '@/backends/claude/utils/claudeEffort';
-import type { ExecutionRunBackendFactory } from '@/agent/executionRuns/registry/executionRunBackendTypes';
+import type {
+  ExecutionRunBackendFactory,
+  ExecutionRunBackendStartContext,
+} from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import type { BackendIsolationBundle, BackendIsolationRequest } from '@/runtime/isolation/types';
 import { configuration } from '@/configuration';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveClaudeSessionEnvOverlay } from '../spawn/resolveClaudeSessionEnvOverlay';
+
+/** Claude Code's own switches for what a run asks of it. */
+function startEnv(start: ExecutionRunBackendStartContext | null | undefined): Record<string, string> {
+  return {
+    // Without CLAUDE.md files, skills, plugins, hooks and MCP servers.
+    ...(start?.standsAlone ? { CLAUDE_CODE_SAFE_MODE: '1' } : {}),
+    ...(start?.promptCache === 'none' ? { DISABLE_PROMPT_CACHING: '1' } : {}),
+    ...(start?.promptCache === '5m' ? { FORCE_PROMPT_CACHING_5M: '1' } : {}),
+  };
+}
 
 export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => {
   const modelId = opts.modelId ?? 'default';
@@ -23,7 +36,8 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
     ? ['--disallowedTools', 'Bash,Grep,Glob']
     : [];
   const historyArgs = opts.start?.leavesNoConversation ? ['--no-session-persistence'] : [];
-  const extraArgs = [...effortArgs, ...sharedFolderArgs, ...historyArgs];
+  const toolArgs = opts.start?.standsAlone ? ['--tools', ''] : [];
+  const extraArgs = [...effortArgs, ...sharedFolderArgs, ...historyArgs, ...toolArgs];
 
   return new ClaudeSdkAgentBackend({
     cwd: opts.cwd,
@@ -38,6 +52,7 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
         cwd: opts.cwd,
         baseEnv: { ...process.env, ...opts.isolation?.env },
       }),
+      ...startEnv(opts.start),
     },
   });
 };
@@ -58,7 +73,7 @@ export function resolveIsolation(request: BackendIsolationRequest, baseBundle: B
     settingsPath,
     cleanup: async () => {
       try {
-        await rm(settingsDir, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
       } finally {
         await baseBundle.cleanup?.();
       }
