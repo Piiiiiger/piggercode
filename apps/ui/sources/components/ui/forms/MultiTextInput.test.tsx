@@ -13,6 +13,7 @@ import { TEXT_INPUT_LARGE_TEXT_VALUE_LENGTH_LIMIT } from './largeTextInputPolicy
 const localSettingState = vi.hoisted(() => ({
     uiFontScale: 1,
 }));
+const platform = vi.hoisted(() => ({ OS: 'web' }));
 const recordLargeTextInputDiagnosticMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/sync/store/hooks', () => ({
@@ -31,7 +32,9 @@ installFormsCommonModuleMocks({
         const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
         return createReactNativeWebMock({
             Platform: {
-                OS: 'web',
+                get OS() {
+                    return platform.OS;
+                },
             },
             View: 'View',
             TextInput: (props: any) => React.createElement('TextInput', props, null),
@@ -56,6 +59,7 @@ function flattenStyle(style: unknown): Record<string, unknown> {
 describe('MultiTextInput', () => {
     afterEach(() => {
         localSettingState.uiFontScale = 1;
+        platform.OS = 'web';
         recordLargeTextInputDiagnosticMock.mockReset();
     });
 
@@ -72,6 +76,7 @@ describe('MultiTextInput', () => {
     });
 
     it('uses the caller textStyle font size as the scaled native input base', async () => {
+        platform.OS = 'ios';
         localSettingState.uiFontScale = 1.25;
 
         const { MultiTextInput } = await import('./MultiTextInput');

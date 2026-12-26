@@ -634,8 +634,6 @@ describe('app/_layout init resilience', () => {
         expect(fontLoadMock).toHaveBeenCalledWith('1em "Inter-Regular"');
         expect(fontLoadMock).toHaveBeenCalledWith('1em "IBMPlexMono-Regular"');
 
-        // We inject a <style> for @font-face rules and also add a <style> for UI font scaling overrides.
-        expect(appendChild).toHaveBeenCalledTimes(2);
         const texts = appended.map((n) => String(n?.textContent ?? ''));
         expect(texts.some((t) => t.includes('@font-face'))).toBe(true);
         expect(texts.some((t) => t.includes('Inter-Regular'))).toBe(true);

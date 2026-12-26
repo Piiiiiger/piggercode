@@ -13,24 +13,29 @@ import {
 } from './webUnistylesFontOverrides';
 
 let webOverrideObserverInstalled = false;
+/** At the normal text size there is nothing to scale, so nothing to look for in the page's styles. */
+let scalesText = false;
 const webUnistylesFontMetricsCache = new Map<string, UnistylesFontMetric>();
 
+function sync() {
+    try {
+        const added = scanDocumentForUnistylesFontMetrics(document, webUnistylesFontMetricsCache);
+        if (added <= 0) return;
+        syncOverrideStyleElement(ensureOverrideStyleElement(document), webUnistylesFontMetricsCache);
+    } catch {
+        // best-effort only
+    }
+}
+
 function scheduleSync() {
-    if (typeof document === 'undefined') return;
+    if (!scalesText || typeof document === 'undefined') return;
     const g = globalThis as any;
     if (g.__PIGGERCODE_WEB_UI_FONT_SCALE_SYNC_SCHEDULED__) return;
     g.__PIGGERCODE_WEB_UI_FONT_SCALE_SYNC_SCHEDULED__ = true;
 
     const run = () => {
         g.__PIGGERCODE_WEB_UI_FONT_SCALE_SYNC_SCHEDULED__ = false;
-        try {
-            const added = scanDocumentForUnistylesFontMetrics(document, webUnistylesFontMetricsCache);
-            if (added <= 0) return;
-            const styleEl = ensureOverrideStyleElement(document);
-            syncOverrideStyleElement(styleEl, webUnistylesFontMetricsCache);
-        } catch {
-            // best-effort only
-        }
+        sync();
     };
 
     if (typeof requestAnimationFrame === 'function') {
@@ -40,6 +45,18 @@ function scheduleSync() {
     setTimeout(run, 0);
 }
 
+/** Adding a rule changes no DOM node, so nothing else tells of it. */
+function scheduleSyncOnInsertRule(type: Readonly<{ prototype: { insertRule?: (...args: any[]) => number } }> | undefined) {
+    const prototype = type?.prototype;
+    const original = prototype?.insertRule;
+    if (!prototype || typeof original !== 'function') return;
+    prototype.insertRule = function patchedInsertRule(this: unknown, ...args: any[]) {
+        const result = original.apply(this, args);
+        scheduleSync();
+        return result;
+    };
+}
+
 function installObserverOnce() {
     if (webOverrideObserverInstalled) return;
     if (typeof document === 'undefined') return;
@@ -47,20 +64,12 @@ function installObserverOnce() {
     webOverrideObserverInstalled = true;
 
     try {
-        // Some CSS-in-JS engines (including Unistyles) add new rules via `CSSStyleSheet.insertRule`,
-        // which does not mutate DOM nodes. Patch insertRule to schedule a rescan when new rules land.
+        // CSS-in-JS engines add their rules to a sheet, and Unistyles to a group of rules inside one.
         const g = globalThis as any;
-        if (!g.__PIGGERCODE_WEB_UI_FONT_SCALE_INSERT_RULE_PATCHED__ && typeof CSSStyleSheet !== 'undefined') {
-            const proto = (CSSStyleSheet as any)?.prototype;
-            const original = proto?.insertRule;
-            if (typeof original === 'function') {
-                g.__PIGGERCODE_WEB_UI_FONT_SCALE_INSERT_RULE_PATCHED__ = true;
-                proto.insertRule = function patchedInsertRule(this: CSSStyleSheet, ...args: any[]) {
-                    const result = original.apply(this, args);
-                    scheduleSync();
-                    return result;
-                };
-            }
+        if (!g.__PIGGERCODE_WEB_UI_FONT_SCALE_INSERT_RULE_PATCHED__) {
+            g.__PIGGERCODE_WEB_UI_FONT_SCALE_INSERT_RULE_PATCHED__ = true;
+            scheduleSyncOnInsertRule(g.CSSStyleSheet);
+            scheduleSyncOnInsertRule(g.CSSGroupingRule);
         }
 
         // Fallback: observe bounded stylesheet source changes in case the engine swaps sheets.
@@ -71,8 +80,8 @@ function installObserverOnce() {
 }
 
 /**
- * Web-only: Unistyles compiles many font-related styles into static CSS classes (no numeric `fontSize`
- * values remain in React `style` props), so per-component JS scaling cannot reliably adjust font sizes.
+ * Web-only: Unistyles compiles all styles of a text into a CSS class, also the ones a component writes as plain numbers, so
+ * the page scales the classes and `Text` leaves the numbers alone.
  *
  * This hook:
  * - sets a root CSS variable for the chosen UI font scale
@@ -85,22 +94,15 @@ export function useWebUiFontScale() {
     React.useEffect(() => {
         if (Platform.OS !== 'web') return;
         if (typeof document === 'undefined') return;
-
-        // One-time setup: create override sheet + initial scan/sync + observers for late-injected rules.
-        const styleEl = ensureOverrideStyleElement(document);
-        scanDocumentForUnistylesFontMetrics(document, webUnistylesFontMetricsCache);
-        syncOverrideStyleElement(styleEl, webUnistylesFontMetricsCache);
+        setRootCssVar(document, scale);
+        scalesText = scale !== 1;
+        if (!scalesText) return;
         installObserverOnce();
+        sync();
 
         // In practice, Unistyles can inject styles a tick after mount/render; do a couple extra passes.
         scheduleSync();
         const t = setTimeout(scheduleSync, 50);
         return () => clearTimeout(t);
-    }, []);
-
-    React.useEffect(() => {
-        if (Platform.OS !== 'web') return;
-        if (typeof document === 'undefined') return;
-        setRootCssVar(document, scale);
     }, [scale]);
 }

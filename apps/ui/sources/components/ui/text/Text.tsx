@@ -23,6 +23,15 @@ const WEB_INPUT_NO_OUTLINE_STYLE = {
     boxShadow: 'none',
 } as unknown as TextStyle;
 
+/**
+ * How much a text scales its own numbers for the chosen text size: not at all on the web, where all styles of a text become
+ * a class and the page scales the classes (`useWebUiFontScale`).
+ */
+function useOwnTextScale(disabled: boolean): number {
+    const setting = useLocalSetting('uiFontScale');
+    return disabled || Platform.OS === 'web' ? 1 : setting;
+}
+
 export function TextSelectabilityScope(props: Readonly<{ selectable: boolean; children: React.ReactNode }>) {
     return (
         <TextSelectabilityContext.Provider value={props.selectable}>
@@ -54,13 +63,12 @@ export const Text = React.memo(
         },
         ref
     ) {
-        const uiFontScaleSetting = useLocalSetting('uiFontScale');
-        const uiFontScale = disableUiFontScaling ? 1 : uiFontScaleSetting;
+        const ownScale = useOwnTextScale(disableUiFontScaling);
         const selectableFromScope = React.useContext(TextSelectabilityContext);
         const effectiveSelectable = useNativeTextSelectable(selectable ?? selectableFromScope);
         const { accessibilityLabel, testID, ...restProps } = props;
 
-        const scaledStyle = React.useMemo(() => scaleTextStyle(style as any, uiFontScale), [style, uiFontScale]);
+        const scaledStyle = React.useMemo(() => scaleTextStyle(style as any, ownScale), [ownScale, style]);
         const defaultStyle = useDefaultTypography ? Typography.default() : null;
         const mergedStyle = React.useMemo(() => {
             const out: any[] = [];
@@ -93,11 +101,10 @@ export const TextInput = React.memo(
         { style, useDefaultTypography = true, disableUiFontScaling = false, ...props },
         ref
     ) {
-        const uiFontScaleSetting = useLocalSetting('uiFontScale');
-        const uiFontScale = disableUiFontScaling ? 1 : uiFontScaleSetting;
+        const ownScale = useOwnTextScale(disableUiFontScaling);
         const { accessibilityLabel, testID, ...restProps } = props;
 
-        const scaledStyle = React.useMemo(() => scaleTextStyle(style as any, uiFontScale) as TextStyle, [style, uiFontScale]);
+        const scaledStyle = React.useMemo(() => scaleTextStyle(style as any, ownScale) as TextStyle, [ownScale, style]);
         const defaultStyle = useDefaultTypography ? Typography.default() : null;
         const mergedStyle = React.useMemo(() => {
             const out: any[] = [];
