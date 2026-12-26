@@ -120,28 +120,28 @@ test.describe('ui e2e: custom theme profiles', () => {
 
     await openThemeProfiles({ page, uiBaseUrl });
 
-    // A dark-only theme shows itself at once; a theme with both looks then keeps the dark mode.
+    // Every built-in theme has a light and a dark look: another theme keeps the mode, another mode keeps the theme.
     const storePage = visibleTestId(page, 'settings-theme-profiles-screen').first();
     const modeTab = (mode: 'light' | 'dark') => visibleTestId(page, `settings-theme-store-mode:${mode}`).first();
     await (await expectVisibleTestId(page, 'settings-theme-store-mode:light')).click();
-    const lightPageColor = await readBackgroundColor(storePage);
-    await (await expectVisibleTestId(page, 'settings-theme-store-tokyoNight')).click();
+    const defaultPageColor = await readBackgroundColor(storePage);
+    await (await expectVisibleTestId(page, 'settings-theme-store-print')).click();
+    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).not.toBe(defaultPageColor);
+    await expect(modeTab('light')).toHaveAttribute('aria-selected', 'true');
+    const printLightPageColor = await readBackgroundColor(storePage);
+    await modeTab('dark').click();
     await expect(modeTab('dark')).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
-    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).not.toBe(lightPageColor);
-    const tokyoNightPageColor = await readBackgroundColor(storePage);
-    await (await expectVisibleTestId(page, 'settings-theme-store-calm')).click();
-    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).not.toBe(tokyoNightPageColor);
-    await expect(modeTab('dark')).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).not.toBe(printLightPageColor);
     await modeTab('light').click();
-    await expect(modeTab('light')).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
-    await (await expectVisibleTestId(page, 'settings-theme-store-claudeCode')).click();
-    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).toBe(lightPageColor);
+    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).toBe(printLightPageColor);
+    await (await expectVisibleTestId(page, 'settings-theme-store-terminal')).click();
+    await expect.poll(async () => readBackgroundColor(storePage), { timeout: 30_000 }).toBe(defaultPageColor);
 
-    await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/settings/appearance/themes/premiumDark?happier_hmr=0`, 180_000);
+    await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/settings/appearance/themes/printDark?happier_hmr=0`, 180_000);
     await expectVisibleTestId(page, 'settings-theme-profile-editor');
     await expect(visibleTestId(page, 'settings-theme-profile-save')).toHaveCount(0, { timeout: 60_000 });
     await expect(visibleTestId(page, 'settings-theme-profile-delete')).toHaveCount(0, { timeout: 60_000 });
-    await expectVisibleTestId(page, 'settings-theme-profile-clone-premiumDark');
+    await expectVisibleTestId(page, 'settings-theme-profile-clone-printDark');
 
     await openThemeProfiles({ page, uiBaseUrl });
     await (await expectVisibleTestId(page, 'settings-theme-profile-create')).click();

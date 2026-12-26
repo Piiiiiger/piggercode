@@ -1,6 +1,6 @@
 import { t } from '@/text';
 import { BUILT_IN_THEME_PAIRS } from '@/theme/profiles/builtInThemePairs';
-import { BUILT_IN_THEME_PROFILES, getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
+import { getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
 import { resolveThemeProfileAssetAppearance } from '@/theme/profiles/themeProfileAssetAppearance';
 import { findActiveThemeProfileForMode, setActiveThemeProfileForMode } from '@/theme/profiles/themeProfilePersistence';
 import type { ThemeSelection } from '@/theme/profiles/themeProfileRuntime';
@@ -10,8 +10,7 @@ const MODES: readonly ThemeProfileMode[] = ['light', 'dark'];
 
 export type ThemeStoreLook = Readonly<{
     mode: ThemeProfileMode;
-    /** `null` is the base theme of the mode. */
-    profile: ThemeProfileV1 | null;
+    profile: ThemeProfileV1;
 }>;
 
 /** One theme as the store shows it: with a light look, a dark look, or both. */
@@ -24,26 +23,16 @@ export type ThemeStoreEntry = Readonly<{
 /** On screen now, or chosen for the mode that is not on screen. */
 export type ThemeStoreEntryUse = 'now' | ThemeProfileMode;
 
-export const buildBuiltInThemeStoreEntries = (): readonly ThemeStoreEntry[] => {
-    const pairedIds = new Set<string | null>(BUILT_IN_THEME_PAIRS.flatMap((pair) => Object.values(pair.profileIds)));
-    return [
-        ...BUILT_IN_THEME_PAIRS.map((pair): ThemeStoreEntry => ({
-            id: pair.id,
-            name: t(pair.translationKey),
-            looks: MODES.map((mode) => {
-                const presetId = pair.profileIds[mode];
-                return { mode, profile: presetId ? getBuiltInThemeProfileDefinition(presetId)?.profile ?? null : null };
-            }),
-        })),
-        ...BUILT_IN_THEME_PROFILES
-            .filter((definition) => !pairedIds.has(definition.presetId))
-            .map((definition): ThemeStoreEntry => ({
-                id: definition.profile.id,
-                name: t(definition.translationKey),
-                looks: [{ mode: definition.preferredMode, profile: definition.profile }],
-            })),
-    ];
-};
+export const buildBuiltInThemeStoreEntries = (): readonly ThemeStoreEntry[] => (
+    BUILT_IN_THEME_PAIRS.map((pair) => ({
+        id: pair.id,
+        name: t(pair.translationKey),
+        looks: MODES.flatMap((mode) => {
+            const profile = getBuiltInThemeProfileDefinition(pair.profileIds[mode])?.profile;
+            return profile ? [{ mode, profile }] : [];
+        }),
+    }))
+);
 
 export const buildCustomThemeStoreEntries = (profiles: readonly ThemeProfileV1[]): readonly ThemeStoreEntry[] => (
     profiles.map((profile) => ({
@@ -54,8 +43,8 @@ export const buildCustomThemeStoreEntries = (profiles: readonly ThemeProfileV1[]
 );
 
 const isChosenForMode = (entry: ThemeStoreEntry, { themeProfiles }: ThemeSelection, mode: ThemeProfileMode): boolean => {
-    const chosenId = findActiveThemeProfileForMode(themeProfiles, mode)?.id ?? null;
-    return entry.looks.some((look) => (look.profile?.id ?? null) === chosenId);
+    const chosen = findActiveThemeProfileForMode(themeProfiles, mode);
+    return entry.looks.some((look) => look.profile.id === chosen?.id);
 };
 
 export const resolveThemeStoreEntryUse = (
@@ -76,7 +65,7 @@ export const listThemeStoreEntriesInUse = (selection: ThemeSelection): readonly 
 };
 
 const setLook = (themeProfiles: ThemeSelection['themeProfiles'], look: ThemeStoreLook): ThemeSelection['themeProfiles'] => (
-    setActiveThemeProfileForMode(themeProfiles, look.mode, look.profile?.id ?? null)
+    setActiveThemeProfileForMode(themeProfiles, look.mode, look.profile.id)
 );
 
 /**

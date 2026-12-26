@@ -37,6 +37,11 @@ describe('createThemeProfileDraft', () => {
         });
     });
 
+    it('is made for the given mode when it starts empty, and for the mode of its source otherwise', () => {
+        expect(createThemeProfileDraft({ id: 'draft', name: 'Draft', now, mode: 'dark' }).assetAppearance).toBe('dark');
+        expect(createThemeProfileDraft({ id: 'draft', name: 'Draft', now, mode: 'light', sourceProfile: sourceProfileWithDarkAssets }).assetAppearance).toBe('dark');
+    });
+
     it('clones an existing profile without retaining identity or timestamps', () => {
         const draft = createThemeProfileDraft({ id: 'clone', name: 'Clone', now, sourceProfile: sourceProfileWithDarkAssets });
 

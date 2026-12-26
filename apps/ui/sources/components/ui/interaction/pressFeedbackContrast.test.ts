@@ -6,7 +6,7 @@ import {
 } from '@/components/ui/interaction/usePressFeedback';
 import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
 import { darkTheme, lightTheme } from '@/theme';
-import { SKIN_THEME_PROFILES } from '@/theme/profiles/skinThemeProfiles';
+import { BUILT_IN_THEME_PROFILES } from '@/theme/profiles/builtInThemeProfiles';
 import {
     parseThemeColor,
     themeContrastRatioForFadedInk,
@@ -128,7 +128,7 @@ describe('press feedback replaces dimming with a surface tint', () => {
 });
 
 describe('the fills a skin names for buttons on a ground of its own', () => {
-    const buttons = SKIN_THEME_PROFILES.flatMap(({ presetId }) => {
+    const buttons = BUILT_IN_THEME_PROFILES.flatMap(({ presetId }) => {
         const skin = builtInThemeSkin(presetId);
         const newSession = skin.sidebar?.newSession;
         const ground = skin.window?.page.sessionBar?.ground;

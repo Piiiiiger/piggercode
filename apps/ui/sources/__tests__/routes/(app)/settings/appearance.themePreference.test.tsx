@@ -110,13 +110,13 @@ describe('Appearance settings theme', () => {
 
     it('names the theme in use and the mode on the row that opens the store', async () => {
         shared.settingsState.themePreference = 'dark';
-        shared.settingsState.themeProfiles = { activeProfileIds: { light: null, dark: 'calmDark' }, profiles: [] };
-        expect(storeRowDetail(await renderAppearance())).toBe(`${pair('calm')} · ${mode('dark')}`);
+        shared.settingsState.themeProfiles = { activeProfileIds: { light: null, dark: 'printDark' }, profiles: [] };
+        expect(storeRowDetail(await renderAppearance())).toBe(`${pair('print')} · ${mode('dark')}`);
 
         shared.settingsState.themePreference = 'adaptive';
-        expect(storeRowDetail(await renderAppearance())).toBe(`${pair('calm')} / ${pair('original')} · ${mode('adaptive')}`);
+        expect(storeRowDetail(await renderAppearance())).toBe(`${pair('terminal')} / ${pair('print')} · ${mode('adaptive')}`);
 
-        shared.settingsState.themeProfiles = { activeProfileIds: { light: 'calmLight', dark: 'calmDark' }, profiles: [] };
-        expect(storeRowDetail(await renderAppearance())).toBe(`${pair('calm')} · ${mode('adaptive')}`);
+        shared.settingsState.themeProfiles = { activeProfileIds: { light: 'printLight', dark: 'printDark' }, profiles: [] };
+        expect(storeRowDetail(await renderAppearance())).toBe(`${pair('print')} · ${mode('adaptive')}`);
     });
 });

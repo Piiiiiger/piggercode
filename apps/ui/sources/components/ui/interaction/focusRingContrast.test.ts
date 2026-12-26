@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { builtInTheme } from '@/dev/testkit/fixtures/themeSkinFixtures';
 import { darkTheme, lightTheme } from '@/theme';
-import { getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
-import { resolveThemeProfile } from '@/theme/profiles/resolveThemeProfile';
+import { BUILT_IN_THEME_PROFILES } from '@/theme/profiles/builtInThemeProfiles';
+import type { BuiltInThemeProfileDefinition } from '@/theme/profiles/themeProfileTypes';
+import type { ThemeSkinId } from '@/theme/skins/themeSkinId';
 import { parseThemeColor, themeContrastRatioOverLayers } from '@/theme/themeContrastMath';
 import {
     getEditableThemeColorTokenDefinition,
@@ -47,14 +49,24 @@ const DARK_BACKDROPS: Readonly<Record<string, readonly string[]>> = {
     'state.active tint': ['surface.base', 'state.active.background'],
 };
 
+/**
+ * These looks draw `border.strong` as a solid line, as dark or as light as their text. The ring is a frame of its own and never
+ * painted on that line (`FocusRing`), so there it has to stand out from the page and the fills beside it.
+ */
+const SKINS_WITH_SOLID_LINES: ReadonlySet<ThemeSkinId | undefined> = new Set(['print', 'pixel', 'bold']);
+
+const backdropsOf = ({ preferredMode, profile }: BuiltInThemeProfileDefinition) => {
+    const backdrops = preferredMode === 'light' ? LIGHT_BACKDROPS : DARK_BACKDROPS;
+    if (!SKINS_WITH_SOLID_LINES.has(profile.skin)) return backdrops;
+    return Object.fromEntries(Object.entries(backdrops).filter(([, layers]) => !layers.includes('border.strong')));
+};
+
+/** The base theme, which own themes are built on, and every theme the app brings. */
 const THEMES = [
-    ['light', lightTheme, LIGHT_BACKDROPS],
-    ['dark', darkTheme, DARK_BACKDROPS],
-    ['calmLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('calmLight')?.profile ?? null }), LIGHT_BACKDROPS],
-    ['calmDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('calmDark')?.profile ?? null }), DARK_BACKDROPS],
-    ['terminalLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('terminalLight')?.profile ?? null }), LIGHT_BACKDROPS],
-    ['terminalDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('terminalDark')?.profile ?? null }), DARK_BACKDROPS],
-] as const;
+    ['light', lightTheme, LIGHT_BACKDROPS] as const,
+    ['dark', darkTheme, DARK_BACKDROPS] as const,
+    ...BUILT_IN_THEME_PROFILES.map((definition) => [definition.presetId, builtInTheme(definition.presetId), backdropsOf(definition)] as const),
+];
 
 function readLayer(theme: typeof lightTheme, layer: string): string {
     if (layer.startsWith('#') || layer.startsWith('rgb')) return layer;

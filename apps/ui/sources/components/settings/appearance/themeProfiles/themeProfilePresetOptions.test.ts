@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ThemePresetSourceOption } from './themeProfilePresetOptions';
-import { buildThemePresetSourceOptions, resolveThemePresetSourcePreferredMode, themeProfileDraftMatchesPresetSource } from './themeProfilePresetOptions';
+import {
+    buildThemePresetSourceOptions,
+    replaceThemeProfileDraftFromPresetSource,
+    resolveThemePresetSourcePreferredMode,
+    themeProfileDraftMatchesPresetSource,
+} from './themeProfilePresetOptions';
+import { BUILT_IN_THEME_PROFILES } from '@/theme/profiles/builtInThemeProfiles';
 import type { ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 
 const profile = (overrides: ThemeProfileV1['overrides']): ThemeProfileV1 => ({
@@ -79,26 +85,44 @@ describe('themeProfilePresetOptions', () => {
         expect(custom?.preferredMode).toBe('dark');
     });
 
-    it('uses built-in preset metadata for curated theme modes', () => {
+    it('offers every built-in theme for the mode it was made for', () => {
         const options = buildThemePresetSourceOptions({ activeProfileIds: { light: null, dark: null }, profiles: [] });
 
-        expect(options.find((option) => option.id === 'premiumDark')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'pitchDark')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'sunsetDark')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'tokyoNight')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'nightDark')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'classicDark')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'graphiteDark')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'catppuccinMocha')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'catppuccinMacchiato')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'catppuccinFrappe')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'oneDarkPro')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'monokaiPro')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'githubDark')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'darkModern')?.preferredMode).toBe('dark');
-        expect(options.find((option) => option.id === 'premiumLight')?.preferredMode).toBe('light');
-        expect(options.find((option) => option.id === 'paperLight')?.preferredMode).toBe('light');
-        expect(options.find((option) => option.id === 'catppuccinLatte')?.preferredMode).toBe('light');
-        expect(options.find((option) => option.id === 'githubLight')?.preferredMode).toBe('light');
+        expect(options.filter((option) => option.kind === 'builtIn').map((option) => [option.id, option.preferredMode]))
+            .toEqual(BUILT_IN_THEME_PROFILES.map((definition) => [definition.presetId, definition.preferredMode]));
+    });
+
+    describe('starting a draft over from another theme', () => {
+        const later = '2026-05-13T00:00:00.000Z';
+        const options = buildThemePresetSourceOptions({ activeProfileIds: { light: null, dark: null }, profiles: [] });
+        const option = (id: string) => options.find((entry) => entry.id === id)!;
+        const draft: ThemeProfileV1 = { ...profile({ light: {}, dark: { 'surface.base': '#123456' } }), assetAppearance: 'dark', skin: 'terminal' };
+
+        it('takes the colors, the skin and the mode of that theme, and stays the same draft', () => {
+            const { profile: print } = option('printLight');
+
+            expect(replaceThemeProfileDraftFromPresetSource(draft, option('printLight'), later)).toEqual({
+                ...draft,
+                updatedAt: later,
+                assetAppearance: 'light',
+                skin: 'print',
+                overrides: print!.overrides,
+            });
+        });
+
+        it.each(['light', 'dark'] as const)('begins empty for %s, without the skin the draft had before', (mode) => {
+            const { skin: _skin, ...withoutSkin } = draft;
+            const empty = replaceThemeProfileDraftFromPresetSource(draft, option(mode), later);
+
+            expect(empty).toEqual({ ...withoutSkin, updatedAt: later, assetAppearance: mode, overrides: { light: {}, dark: {} } });
+            expect(empty).not.toHaveProperty('skin');
+        });
+
+        it.each(['light', 'dark', 'printLight', 'boldDark'])('has nothing to lose right after starting from %s', (id) => {
+            const fresh = replaceThemeProfileDraftFromPresetSource(draft, option(id), later);
+
+            expect(themeProfileDraftMatchesPresetSource(fresh, option(id))).toBe(true);
+            expect(themeProfileDraftMatchesPresetSource({ ...fresh, overrides: { light: {}, dark: { 'surface.base': '#ABCDEF' } } }, option(id))).toBe(false);
+        });
     });
 });

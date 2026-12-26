@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { builtInTheme } from '@/dev/testkit/fixtures/themeSkinFixtures';
 import { darkTheme, lightTheme } from '@/theme';
 import { BUILT_IN_THEME_PROFILES } from './builtInThemeProfiles';
 import type { ThemeProfileMode, ThemeProfileV1 } from './themeProfileTypes';
@@ -13,11 +14,6 @@ const profile = (overrides: ThemeProfileV1['overrides'], updatedAt = '2026-05-11
     updatedAt,
     base: { light: 'light', dark: 'dark' },
     overrides,
-});
-
-const builtInTheme = (presetId: string) => resolveThemeProfile({
-    mode: presetId.endsWith('Dark') ? 'dark' : 'light',
-    profile: BUILT_IN_THEME_PROFILES.find((entry) => entry.presetId === presetId)!.profile,
 });
 
 describe('resolveThemeProfile', () => {
@@ -57,11 +53,12 @@ describe('resolveThemeProfile', () => {
         for (const level of [1, 2, 3, 4, 5, 6] as const) expect(shadowLevels[level].boxShadow).toContain(border.surface);
         expect(glass.castShadow).toBe(shadowLevels[4].boxShadow);
         expect(builtInTheme('floatingDark').colors.shadowLevels).toEqual(darkTheme.colors.shadowLevels);
-        expect(builtInTheme('calmLight').colors.shadowLevels).toEqual(lightTheme.colors.shadowLevels);
+        const ownTheme = resolveThemeProfile({ mode: 'light', profile: profile({ light: { 'surface.base': '#FEFEFE' }, dark: {} }) });
+        expect(ownTheme.colors.shadowLevels).toEqual(lightTheme.colors.shadowLevels);
     });
 
     it('makes what floats over a page a menu where a look has no glass: nothing shows through, and a line around it', () => {
-        for (const presetId of ['terminalDark', 'terminalLight', 'printDark', 'printLight', 'pixelDark', 'pixelLight', 'boldDark', 'boldLight']) {
+        for (const presetId of ['terminalDark', 'terminalLight', 'printDark', 'printLight', 'pixelDark', 'pixelLight', 'boldDark', 'boldLight'] as const) {
             const { glass, surface, border } = builtInTheme(presetId).colors;
             expect([glass.webBlurTint, glass.border], presetId).toEqual([surface.elevated, border.modal]);
         }

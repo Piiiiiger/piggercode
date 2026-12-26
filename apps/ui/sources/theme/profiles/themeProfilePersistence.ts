@@ -10,14 +10,14 @@ import {
     isReservedThemeProfileId,
 } from './themeProfileImportExport';
 import { themeSkinField } from '../skins/themeSkinId';
-import type { ThemeProfileMode, ThemeProfileSelectionByMode, ThemeProfileV1, ThemeProfilesLocalStateV1 } from './themeProfileTypes';
+import type { BuiltInThemeProfilePresetId, ThemeProfileMode, ThemeProfileSelectionByMode, ThemeProfileV1, ThemeProfilesLocalStateV1 } from './themeProfileTypes';
 import { getBuiltInThemeProfileDefinition, isBuiltInThemeProfilePresetId } from './builtInThemeProfiles';
 import { inferThemeProfileAssetAppearance, isThemeProfileAssetAppearance } from './themeProfileAssetAppearance';
 
-// Claude Code's look is the app's default; any other preset or the plain base theme stays one choice away.
-export const DEFAULT_THEME_PROFILE_SELECTION_BY_MODE: ThemeProfileSelectionByMode = Object.freeze({
-    light: 'claudeCodeLight',
-    dark: 'claudeCodeDark',
+/** What a device shows that has chosen no theme, or one that is not there (any more). */
+export const DEFAULT_THEME_PROFILE_SELECTION_BY_MODE: Readonly<Record<ThemeProfileMode, BuiltInThemeProfilePresetId>> = Object.freeze({
+    light: 'terminalLight',
+    dark: 'terminalDark',
 });
 
 export const DEFAULT_THEME_PROFILES_LOCAL_STATE: ThemeProfilesLocalStateV1 = Object.freeze({
@@ -226,7 +226,10 @@ export const getActiveThemeProfileIdForMode = (
 export const findActiveThemeProfileForMode = (
     state: ThemeProfilesLocalStateV1,
     mode: ThemeProfileMode,
-): ThemeProfileV1 | null => findThemeProfileById(state, getActiveThemeProfileIdForMode(state, mode));
+): ThemeProfileV1 | null => (
+    findThemeProfileById(state, getActiveThemeProfileIdForMode(state, mode))
+    ?? findThemeProfileById(state, DEFAULT_THEME_PROFILE_SELECTION_BY_MODE[mode])
+);
 
 export const setActiveThemeProfileForMode = (
     state: ThemeProfilesLocalStateV1,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { builtInTheme } from '@/dev/testkit/fixtures/themeSkinFixtures';
 import { darkTheme, lightTheme, type Theme } from '@/theme';
 import type { ThemePreferenceChangeInput } from '@/components/settings/appearance/themePreferenceTransition';
 import {
@@ -10,8 +11,7 @@ import {
     resolveThemeRuntimeThemes,
     type ThemeSelection,
 } from './themeProfileRuntime';
-import { getBuiltInThemeProfileDefinition } from './builtInThemeProfiles';
-import { setActiveThemeProfileForMode } from './themeProfilePersistence';
+import { parseThemeProfilesLocalState, setActiveThemeProfileForMode } from './themeProfilePersistence';
 import type { ThemeProfilesLocalStateV1 } from './themeProfileTypes';
 
 const profileState: ThemeProfilesLocalStateV1 = {
@@ -117,25 +117,33 @@ describe('theme profile runtime', () => {
         expect(themes.dark.colors.background.canvas).toBe('#08090a');
     });
 
-    it('resolves startup themes from an active built-in preset without requiring a stored profile', () => {
+    it('resolves startup themes from active built-in presets without requiring a stored profile', () => {
         const themes = resolveThemeRuntimeThemes({
-            activeProfileIds: { light: null, dark: 'premiumDark' },
+            activeProfileIds: { light: 'printLight', dark: 'boldDark' },
             profiles: [],
         });
-        const premiumDark = getBuiltInThemeProfileDefinition('premiumDark')?.profile;
 
-        expect(themes.dark.colors.background.canvas).toBe(premiumDark?.overrides.dark['background.canvas']);
-        expect(themes.light.colors.background.canvas).toBe(lightTheme.colors.background.canvas);
+        expect(themes.light).toBe(builtInTheme('printLight'));
+        expect(themes.dark).toBe(builtInTheme('boldDark'));
     });
 
-    it('falls back to canonical base themes when the active profile id is missing', () => {
-        const themes = resolveThemeRuntimeThemes({
-            ...profileState,
-            activeProfileIds: { light: 'missing', dark: 'missing' },
-        });
+    it.each([
+        ['a theme that is no longer built in', 'tokyoNight'],
+        ['the default theme of an earlier version', 'claudeCodeDark'],
+        ['the bare base theme, once a choice of its own', null],
+        ['an own theme that is not on the device', 'theme_deleted'],
+    ])('shows the default theme for a mode in which the device has stored %s', (_case, storedId) => {
+        const stored = (activeProfileIds: { light: string | null; dark: string | null }) => (
+            resolveThemeRuntimeThemes(parseThemeProfilesLocalState({ activeProfileIds, profiles: [] }).state)
+        );
 
-        expect(themes.light).toBe(lightTheme);
-        expect(themes.dark).toBe(darkTheme);
+        const neither = stored({ light: storedId, dark: storedId });
+        expect(neither.light).toBe(builtInTheme('terminalLight'));
+        expect(neither.dark).toBe(builtInTheme('terminalDark'));
+
+        const onlyLight = stored({ light: 'printLight', dark: storedId });
+        expect(onlyLight.light).toBe(builtInTheme('printLight'));
+        expect(onlyLight.dark).toBe(builtInTheme('terminalDark'));
     });
 
     it('uses adaptive system mode to choose the effective root background', () => {
@@ -351,11 +359,11 @@ describe('theme profile runtime', () => {
             setStatusBarStyle: vi.fn(),
         });
 
-        await change('light', 'calmLight');
-        await change('dark', 'nightDark');
+        await change('light', 'printLight');
+        await change('dark', 'boldDark');
         waiting.forEach((mutation) => mutation());
 
-        expect(current.themeProfiles.activeProfileIds).toEqual({ light: 'calmLight', dark: 'nightDark' });
+        expect(current.themeProfiles.activeProfileIds).toEqual({ light: 'printLight', dark: 'boldDark' });
     });
 
     it.each([

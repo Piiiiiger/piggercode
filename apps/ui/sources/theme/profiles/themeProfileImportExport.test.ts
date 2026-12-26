@@ -390,7 +390,7 @@ describe('theme profile import/export', () => {
         const json = JSON.stringify({
             kind: 'happier.themeProfile',
             schemaVersion: 1,
-            profile: { ...profile, id: 'premiumDark', overrides: { light: {}, dark: {} } },
+            profile: { ...profile, id: 'printDark', overrides: { light: {}, dark: {} } },
         });
 
         const result = importThemeProfileFromJson(json, {

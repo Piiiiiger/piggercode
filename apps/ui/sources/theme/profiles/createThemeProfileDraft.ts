@@ -8,6 +8,8 @@ type CreateThemeProfileDraftInput = Readonly<{
     name: string;
     now: string;
     sourceProfile?: ThemeProfileV1;
+    /** What a theme that starts empty is for; one with a source is for the mode of that source. */
+    mode?: ThemeProfileMode;
 }>;
 
 const cloneOverrides = (overrides: ThemeProfileV1['overrides']): ThemeProfileV1['overrides'] => ({
@@ -31,17 +33,20 @@ const updateModeOverrides = (
     },
 });
 
-export const createThemeProfileDraft = ({ id, name, now, sourceProfile }: CreateThemeProfileDraftInput): ThemeProfileV1 => ({
-    schemaVersion: THEME_PROFILE_SCHEMA_VERSION,
-    id,
-    name,
-    createdAt: now,
-    updatedAt: now,
-    base: { light: 'light', dark: 'dark' },
-    ...(sourceProfile ? { assetAppearance: resolveThemeProfileAssetAppearance(sourceProfile) } : {}),
-    ...themeSkinField(sourceProfile?.skin),
-    overrides: sourceProfile ? cloneOverrides(sourceProfile.overrides) : emptyOverrides(),
-});
+export const createThemeProfileDraft = ({ id, name, now, sourceProfile, mode }: CreateThemeProfileDraftInput): ThemeProfileV1 => {
+    const assetAppearance = sourceProfile ? resolveThemeProfileAssetAppearance(sourceProfile) : mode;
+    return {
+        schemaVersion: THEME_PROFILE_SCHEMA_VERSION,
+        id,
+        name,
+        createdAt: now,
+        updatedAt: now,
+        base: { light: 'light', dark: 'dark' },
+        ...(assetAppearance ? { assetAppearance } : {}),
+        ...themeSkinField(sourceProfile?.skin),
+        overrides: sourceProfile ? cloneOverrides(sourceProfile.overrides) : emptyOverrides(),
+    };
+};
 
 export const updateThemeProfileDraftColor = (
     profile: ThemeProfileV1,

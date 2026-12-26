@@ -179,7 +179,7 @@ const createCuratedBuiltInProfile = (
     name: string,
     preferredMode: ThemeProfileMode,
     overrides: ThemeProfileV1['overrides'],
-    skin?: ThemeSkinId,
+    skin: ThemeSkinId,
 ): BuiltInThemeProfileDefinition => ({
     presetId,
     translationKey: `settingsAppearance.themeProfiles.presets.${presetId}`,
@@ -187,14 +187,14 @@ const createCuratedBuiltInProfile = (
     cloneable: true,
     editable: false,
     deletable: false,
-    profile: { ...createBuiltInProfile(presetId, name, preferredMode, overrides), ...(skin ? { skin } : null) },
+    profile: { ...createBuiltInProfile(presetId, name, preferredMode, overrides), skin },
 });
 
 /** `ownRoles` holds the colors for which a theme departs from the palette's usual mapping, or that the palette has no entry for. */
-export const createDarkProfile = (presetId: BuiltInThemeProfilePresetId, name: string, palette: CuratedThemePalette, ownRoles: ThemeProfileColorOverrides = {}, skin?: ThemeSkinId): BuiltInThemeProfileDefinition => (
+export const createDarkProfile = (presetId: BuiltInThemeProfilePresetId, name: string, palette: CuratedThemePalette, ownRoles: ThemeProfileColorOverrides, skin: ThemeSkinId): BuiltInThemeProfileDefinition => (
     createCuratedBuiltInProfile(presetId, name, 'dark', { light: {}, dark: { ...createCuratedThemeOverrides(palette), ...ownRoles } }, skin)
 );
 
-export const createLightProfile = (presetId: BuiltInThemeProfilePresetId, name: string, palette: CuratedThemePalette, ownRoles: ThemeProfileColorOverrides = {}, skin?: ThemeSkinId): BuiltInThemeProfileDefinition => (
+export const createLightProfile = (presetId: BuiltInThemeProfilePresetId, name: string, palette: CuratedThemePalette, ownRoles: ThemeProfileColorOverrides, skin: ThemeSkinId): BuiltInThemeProfileDefinition => (
     createCuratedBuiltInProfile(presetId, name, 'light', { light: { ...createCuratedThemeOverrides(palette), ...ownRoles }, dark: {} }, skin)
 );

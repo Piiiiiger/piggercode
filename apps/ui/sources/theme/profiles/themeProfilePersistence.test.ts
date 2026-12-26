@@ -83,28 +83,28 @@ describe('theme profile persistence', () => {
      */
     describe('a custom theme whose id is now a built-in theme', () => {
         const ownColors: ThemeProfileV1 = {
-            ...profile('calmDark'),
+            ...profile('printDark'),
             assetAppearance: 'dark',
             overrides: { light: {}, dark: { 'surface.base': '#123456' } },
         };
 
         it('keeps its colors, name and place under a new id, and stays the selected theme', () => {
             const result = parseThemeProfilesLocalState({
-                activeProfileIds: { light: 'claudeCodeLight', dark: 'calmDark' },
+                activeProfileIds: { light: 'terminalLight', dark: 'printDark' },
                 profiles: [ownColors, profile('ocean')],
             });
 
             expect(result.state.profiles).toEqual([
-                { ...ownColors, id: 'theme_calmDark' },
+                { ...ownColors, id: 'theme_printDark' },
                 expect.objectContaining({ id: 'ocean' }),
             ]);
-            expect(result.state.activeProfileIds).toEqual({ light: 'claudeCodeLight', dark: 'theme_calmDark' });
+            expect(result.state.activeProfileIds).toEqual({ light: 'terminalLight', dark: 'theme_printDark' });
             expect(result.changed).toBe(true);
         });
 
         it('reads the renamed state back unchanged', () => {
             const renamed = parseThemeProfilesLocalState({
-                activeProfileIds: { light: null, dark: 'calmDark' },
+                activeProfileIds: { light: null, dark: 'printDark' },
                 profiles: [ownColors],
             }).state;
 
@@ -113,25 +113,25 @@ describe('theme profile persistence', () => {
 
         it('takes the next free id when the first one belongs to another custom theme', () => {
             const result = parseThemeProfilesLocalState({
-                activeProfileIds: { light: 'theme_calmDark', dark: 'calmDark' },
-                profiles: [ownColors, profile('theme_calmDark')],
+                activeProfileIds: { light: 'theme_printDark', dark: 'printDark' },
+                profiles: [ownColors, profile('theme_printDark')],
             });
 
             expect(result.state.profiles.map(({ id, name }) => ({ id, name }))).toEqual([
-                { id: 'theme_calmDark_2', name: 'Profile calmDark' },
-                { id: 'theme_calmDark', name: 'Profile theme_calmDark' },
+                { id: 'theme_printDark_2', name: 'Profile printDark' },
+                { id: 'theme_printDark', name: 'Profile theme_printDark' },
             ]);
-            expect(result.state.activeProfileIds).toEqual({ light: 'theme_calmDark', dark: 'theme_calmDark_2' });
+            expect(result.state.activeProfileIds).toEqual({ light: 'theme_printDark', dark: 'theme_printDark_2' });
         });
 
         it('follows a selection saved in the older single-id form', () => {
-            const result = parseThemeProfilesLocalState({ activeProfileId: 'calmDark', profiles: [ownColors] });
+            const result = parseThemeProfilesLocalState({ activeProfileId: 'printDark', profiles: [ownColors] });
 
-            expect(result.state.activeProfileIds).toEqual({ light: 'theme_calmDark', dark: 'theme_calmDark' });
+            expect(result.state.activeProfileIds).toEqual({ light: 'theme_printDark', dark: 'theme_printDark' });
         });
 
         it('leaves a selected built-in theme alone when no custom theme had its id', () => {
-            const state = { profiles: [], activeProfileIds: { light: 'calmLight', dark: 'calmDark' } };
+            const state = { profiles: [], activeProfileIds: { light: 'printLight', dark: 'printDark' } };
 
             expect(parseThemeProfilesLocalState(state)).toEqual({ state, changed: false });
         });

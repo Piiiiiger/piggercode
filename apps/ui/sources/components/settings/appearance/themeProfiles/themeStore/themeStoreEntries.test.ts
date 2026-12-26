@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { BUILT_IN_THEME_PROFILES } from '@/theme/profiles/builtInThemeProfiles';
+import { DEFAULT_THEME_PROFILES_LOCAL_STATE } from '@/theme/profiles/themeProfilePersistence';
 import type { ThemeSelection } from '@/theme/profiles/themeProfileRuntime';
 import type { ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 import {
@@ -32,48 +33,54 @@ const selection = (
 
 const builtIn = (id: string): ThemeStoreEntry => buildBuiltInThemeStoreEntries().find((entry) => entry.id === id)!;
 
+const own = (id: string, assetAppearance: 'light' | 'dark'): ThemeStoreEntry => (
+    buildCustomThemeStoreEntries([customProfile(id, assetAppearance)])[0]!
+);
+
 describe('theme store', () => {
+    it('offers the five looks and nothing else, each for light and for dark', () => {
+        const entries = buildBuiltInThemeStoreEntries();
+
+        expect(entries.map((entry) => entry.id)).toEqual(['terminal', 'floating', 'print', 'pixel', 'bold']);
+        for (const entry of entries) expect(entry.looks.map((look) => look.mode), entry.id).toEqual(['light', 'dark']);
+    });
+
     it('shows every built-in look once, in the mode it was made for', () => {
         const shown = buildBuiltInThemeStoreEntries()
             .flatMap((entry) => entry.looks)
-            .map((look) => `${look.profile?.id ?? 'base'} ${look.mode}`);
+            .map((look) => `${look.profile.id} ${look.mode}`);
 
-        expect([...shown].sort()).toEqual([
-            'base light',
-            'base dark',
-            ...BUILT_IN_THEME_PROFILES.map((definition) => `${definition.profile.id} ${definition.preferredMode}`),
-        ].sort());
+        expect([...shown].sort()).toEqual(
+            BUILT_IN_THEME_PROFILES.map((definition) => `${definition.profile.id} ${definition.preferredMode}`).sort(),
+        );
     });
 
     it('gives an own theme the one look it was made for', () => {
-        const [entry] = buildCustomThemeStoreEntries([customProfile('mine', 'dark')]);
-
-        expect(entry).toMatchObject({ id: 'mine', name: 'My mine', looks: [{ mode: 'dark', profile: { id: 'mine' } }] });
+        expect(own('mine', 'dark')).toMatchObject({ id: 'mine', name: 'My mine', looks: [{ mode: 'dark', profile: { id: 'mine' } }] });
     });
 
     describe('choosing a theme', () => {
+        const mine = [customProfile('day', 'light'), customProfile('night', 'dark')];
+
         it('uses both looks of a theme that has two, and keeps light, dark or system as it is', () => {
             for (const preference of ['light', 'dark', 'adaptive'] as const) {
-                expect(selectThemeStoreEntry(selection(preference, { light: null, dark: 'nightDark' }), builtIn('calm')))
-                    .toEqual(selection(preference, { light: 'calmLight', dark: 'calmDark' }));
+                expect(selectThemeStoreEntry(selection(preference, { light: null, dark: 'boldDark' }), builtIn('print')))
+                    .toEqual(selection(preference, { light: 'printLight', dark: 'printDark' }));
             }
         });
 
-        it('goes back to the original colors in both modes', () => {
-            expect(selectThemeStoreEntry(selection('dark', { light: 'calmLight', dark: 'calmDark' }), builtIn('original')))
-                .toEqual(selection('dark', { light: null, dark: null }));
-        });
-
         it('switches to the mode of a theme that has only the other one, so that the tap can be seen', () => {
-            expect(selectThemeStoreEntry(selection('light', { light: 'calmLight', dark: 'calmDark' }), builtIn('tokyoNight')))
-                .toEqual(selection('dark', { light: 'calmLight', dark: 'tokyoNight' }));
-            expect(selectThemeStoreEntry(selection('dark', { light: 'calmLight', dark: 'calmDark' }), builtIn('paperLight')))
-                .toEqual(selection('light', { light: 'paperLight', dark: 'calmDark' }));
+            const print = { light: 'printLight', dark: 'printDark' };
+
+            expect(selectThemeStoreEntry(selection('light', print, mine), own('night', 'dark')))
+                .toEqual(selection('dark', { light: 'printLight', dark: 'night' }, mine));
+            expect(selectThemeStoreEntry(selection('dark', print, mine), own('day', 'light')))
+                .toEqual(selection('light', { light: 'day', dark: 'printDark' }, mine));
         });
 
         it('keeps following the system with a theme that has one look', () => {
-            expect(selectThemeStoreEntry(selection('adaptive', { light: 'calmLight', dark: 'calmDark' }), builtIn('tokyoNight')))
-                .toEqual(selection('adaptive', { light: 'calmLight', dark: 'tokyoNight' }));
+            expect(selectThemeStoreEntry(selection('adaptive', { light: 'printLight', dark: 'printDark' }, mine), own('night', 'dark')))
+                .toEqual(selection('adaptive', { light: 'printLight', dark: 'night' }, mine));
         });
     });
 
@@ -81,43 +88,46 @@ describe('theme store', () => {
         const look = (id: string, mode: 'light' | 'dark') => builtIn(id).looks.find((entry) => entry.mode === mode)!;
 
         it('leaves the theme of the other mode alone while the app follows the system', () => {
-            const calm = selection('adaptive', { light: 'calmLight', dark: 'calmDark' });
-
-            expect(selectThemeStoreLook(calm, look('github', 'dark'))).toEqual(selection('adaptive', { light: 'calmLight', dark: 'githubDark' }));
-            expect(selectThemeStoreLook(calm, look('original', 'light'))).toEqual(selection('adaptive', { light: null, dark: 'calmDark' }));
+            expect(selectThemeStoreLook(selection('adaptive', { light: 'printLight', dark: 'printDark' }), look('bold', 'dark')))
+                .toEqual(selection('adaptive', { light: 'printLight', dark: 'boldDark' }));
         });
 
         it('shows the mode it was chosen for when the app keeps to the other one', () => {
-            expect(selectThemeStoreLook(selection('light', { light: 'calmLight', dark: null }), look('github', 'dark')))
-                .toEqual(selection('dark', { light: 'calmLight', dark: 'githubDark' }));
+            expect(selectThemeStoreLook(selection('light', { light: 'printLight', dark: null }), look('bold', 'dark')))
+                .toEqual(selection('dark', { light: 'printLight', dark: 'boldDark' }));
         });
     });
 
     describe('telling which themes are in use', () => {
-        const mixed = selection('adaptive', { light: 'calmLight', dark: 'tokyoNight' });
+        const mixed = selection('adaptive', { light: 'printLight', dark: 'boldDark' });
 
         it('says "now" for the theme on screen and names the mode of the one that waits', () => {
-            expect(resolveThemeStoreEntryUse(builtIn('calm'), mixed, 'light')).toBe('now');
-            expect(resolveThemeStoreEntryUse(builtIn('tokyoNight'), mixed, 'light')).toBe('dark');
-            expect(resolveThemeStoreEntryUse(builtIn('calm'), mixed, 'dark')).toBe('light');
-            expect(resolveThemeStoreEntryUse(builtIn('tokyoNight'), mixed, 'dark')).toBe('now');
-            expect(resolveThemeStoreEntryUse(builtIn('github'), mixed, 'dark')).toBeNull();
+            expect(resolveThemeStoreEntryUse(builtIn('print'), mixed, 'light')).toBe('now');
+            expect(resolveThemeStoreEntryUse(builtIn('bold'), mixed, 'light')).toBe('dark');
+            expect(resolveThemeStoreEntryUse(builtIn('print'), mixed, 'dark')).toBe('light');
+            expect(resolveThemeStoreEntryUse(builtIn('bold'), mixed, 'dark')).toBe('now');
+            expect(resolveThemeStoreEntryUse(builtIn('pixel'), mixed, 'dark')).toBeNull();
         });
 
-        it('shows the original colors as in use when the chosen own theme is gone', () => {
-            const dangling = selection('dark', { light: null, dark: 'deleted' });
-
-            expect(resolveThemeStoreEntryUse(builtIn('original'), dangling, 'dark')).toBe('now');
+        it.each([
+            ['on a new device', DEFAULT_THEME_PROFILES_LOCAL_STATE.activeProfileIds],
+            ['without a choice', { light: null, dark: null }],
+            ['when the chosen own theme is gone', { light: 'deleted', dark: 'deleted' }],
+        ])('shows Terminal as in use %s', (_case, activeProfileIds) => {
+            for (const mode of ['light', 'dark'] as const) {
+                expect(resolveThemeStoreEntryUse(builtIn('terminal'), selection('adaptive', activeProfileIds), mode)).toBe('now');
+            }
+            expect(listThemeStoreEntriesInUse(selection('adaptive', activeProfileIds)).map((entry) => entry.id)).toEqual(['terminal']);
         });
 
         it('lists one theme for a fixed mode and one for each mode when following the system', () => {
             const mine = customProfile('mine', 'dark');
             const names = (current: ThemeSelection) => listThemeStoreEntriesInUse(current).map((entry) => entry.id);
 
-            expect(names(selection('light', { light: 'calmLight', dark: 'mine' }, [mine]))).toEqual(['calm']);
-            expect(names(selection('dark', { light: 'calmLight', dark: 'mine' }, [mine]))).toEqual(['mine']);
-            expect(names(selection('adaptive', { light: 'calmLight', dark: 'mine' }, [mine]))).toEqual(['calm', 'mine']);
-            expect(names(selection('adaptive', { light: 'calmLight', dark: 'calmDark' }))).toEqual(['calm']);
+            expect(names(selection('light', { light: 'printLight', dark: 'mine' }, [mine]))).toEqual(['print']);
+            expect(names(selection('dark', { light: 'printLight', dark: 'mine' }, [mine]))).toEqual(['mine']);
+            expect(names(selection('adaptive', { light: 'printLight', dark: 'mine' }, [mine]))).toEqual(['print', 'mine']);
+            expect(names(selection('adaptive', { light: 'printLight', dark: 'printDark' }))).toEqual(['print']);
         });
     });
 });

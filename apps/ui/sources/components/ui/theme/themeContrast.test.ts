@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { builtInTheme } from '@/dev/testkit/fixtures/themeSkinFixtures';
 import { darkTheme, lightTheme } from '@/theme';
-import { BUILT_IN_THEME_PROFILES, getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
+import { BUILT_IN_THEME_PROFILES } from '@/theme/profiles/builtInThemeProfiles';
 import { resolveThemeProfile } from '@/theme/profiles/resolveThemeProfile';
 import type { ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 import {
@@ -40,14 +41,12 @@ const COMPOSITE_SURFACE_TOKEN_IDS = [
     'surface.pressed',
 ] as const;
 
+/** The base theme, which own themes are built on, and every theme the app brings. */
 const THEMES = [
-    ['light', lightTheme],
-    ['dark', darkTheme],
-    ['calmLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('calmLight')?.profile ?? null })],
-    ['calmDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('calmDark')?.profile ?? null })],
-    ['terminalLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('terminalLight')?.profile ?? null })],
-    ['terminalDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('terminalDark')?.profile ?? null })],
-] as const;
+    ['light', lightTheme] as const,
+    ['dark', darkTheme] as const,
+    ...BUILT_IN_THEME_PROFILES.map(({ presetId }) => [presetId, builtInTheme(presetId)] as const),
+];
 
 function readToken(theme: typeof lightTheme, tokenId: string): string {
     const value = resolveThemeColorTokenBaseValue(theme, tokenId);
@@ -130,11 +129,8 @@ describe('state tint ink under theme profiles', () => {
 });
 
 describe('switch contrast', () => {
-    // Without a switch of its own a theme has the base theme's, which is the platform's: white on grey in light mode.
-    const profiles = BUILT_IN_THEME_PROFILES.filter(({ preferredMode, profile }) => profile.overrides[preferredMode]['control.switch.track.inactive']);
-
-    it.each(profiles)('shows the knob of a switch that is off in $presetId', ({ preferredMode: mode, profile }) => {
-        const { thumb, track } = resolveThemeProfile({ mode, profile }).colors.switch;
+    it.each(BUILT_IN_THEME_PROFILES)('shows the knob of a switch that is off in $presetId', ({ presetId }) => {
+        const { thumb, track } = builtInTheme(presetId).colors.switch;
         expect(themeContrastRatio(parseThemeColor(thumb.inactive), parseThemeColor(track.inactive))).toBeGreaterThanOrEqual(3);
     });
 });

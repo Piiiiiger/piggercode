@@ -106,10 +106,10 @@ describe('localSettingsParse', () => {
         expect(localSettingsParse({ brandHeroSeenAt: 'yesterday' }).brandHeroSeenAt).toBeNull();
     });
 
-    it('defaults theme profiles to no custom profiles with the Claude Code look active', () => {
+    it('defaults theme profiles to no custom profiles with the Terminal look active', () => {
         expect(localSettingsParse(null).themeProfiles).toEqual({
             profiles: [],
-            activeProfileIds: { light: 'claudeCodeLight', dark: 'claudeCodeDark' },
+            activeProfileIds: { light: 'terminalLight', dark: 'terminalDark' },
         });
     });
 
@@ -122,7 +122,7 @@ describe('localSettingsParse', () => {
         expect(parsed.themePreference).toBe('dark');
         expect(parsed.themeProfiles).toEqual({
             profiles: [],
-            activeProfileIds: { light: 'claudeCodeLight', dark: 'claudeCodeDark' },
+            activeProfileIds: { light: 'terminalLight', dark: 'terminalDark' },
         });
     });
 
@@ -156,13 +156,13 @@ describe('localSettingsParse', () => {
     it('accepts built-in theme preset ids as active without storing them in custom profiles', () => {
         const parsed = localSettingsParse({
             themeProfiles: {
-                activeProfileId: 'premiumDark',
+                activeProfileId: 'printDark',
                 profiles: [],
             },
         });
 
         expect(parsed.themeProfiles).toEqual({
-            activeProfileIds: { light: 'premiumDark', dark: 'premiumDark' },
+            activeProfileIds: { light: 'printDark', dark: 'printDark' },
             profiles: [],
         });
     });

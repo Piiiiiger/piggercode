@@ -1,5 +1,6 @@
 import { t } from '@/text';
 import { BUILT_IN_THEME_PROFILES } from '@/theme/profiles/builtInThemeProfiles';
+import { createThemeProfileDraft } from '@/theme/profiles/createThemeProfileDraft';
 import { resolveThemeProfileAssetAppearance } from '@/theme/profiles/themeProfileAssetAppearance';
 import type { BuiltInThemeProfileDefinition, ThemeProfileMode, ThemeProfilesLocalStateV1, ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 
@@ -19,11 +20,6 @@ export const resolveThemePresetSourcePreferredMode = (profile: ThemeProfileV1): 
     return resolveThemeProfileAssetAppearance(profile);
 };
 
-const cloneOverrides = (overrides: ThemeProfileV1['overrides']): ThemeProfileV1['overrides'] => ({
-    light: { ...overrides.light },
-    dark: { ...overrides.dark },
-});
-
 const emptyOverrides = (): ThemeProfileV1['overrides'] => ({ light: {}, dark: {} });
 
 const sortOverrides = (overrides: ThemeProfileV1['overrides']): ThemeProfileV1['overrides'] => ({
@@ -38,7 +34,7 @@ export const buildThemePresetSourceOptions = (
         id: 'light',
         kind: 'base',
         title: t('settingsAppearance.themeOptions.light'),
-        subtitle: t('settingsAppearance.themeDescriptions.light'),
+        subtitle: t('settingsAppearance.themeProfiles.standardPreset'),
         profile: null,
         preferredMode: 'light',
     },
@@ -46,7 +42,7 @@ export const buildThemePresetSourceOptions = (
         id: 'dark',
         kind: 'base',
         title: t('settingsAppearance.themeOptions.dark'),
-        subtitle: t('settingsAppearance.themeDescriptions.dark'),
+        subtitle: t('settingsAppearance.themeProfiles.standardPreset'),
         profile: null,
         preferredMode: 'dark',
     },
@@ -69,25 +65,30 @@ export const buildThemePresetSourceOptions = (
     })),
 ];
 
-const valuesSignature = (profile: Pick<ThemeProfileV1, 'base' | 'assetAppearance' | 'overrides'> | null): string => JSON.stringify({
-    base: profile?.base ?? { light: 'light', dark: 'dark' },
-    assetAppearance: profile ? resolveThemeProfileAssetAppearance(profile) : 'light',
-    overrides: sortOverrides(profile ? profile.overrides : emptyOverrides()),
+const valuesSignature = (overrides: ThemeProfileV1['overrides'], mode: ThemeProfileMode): string => JSON.stringify({
+    mode,
+    overrides: sortOverrides(overrides),
 });
 
 export const themeProfileDraftMatchesPresetSource = (
     draft: ThemeProfileV1,
     source: ThemePresetSourceOption,
-): boolean => valuesSignature(draft) === valuesSignature(source.profile);
+): boolean => (
+    valuesSignature(draft.overrides, resolveThemeProfileAssetAppearance(draft))
+    === valuesSignature(source.profile?.overrides ?? emptyOverrides(), source.preferredMode)
+);
 
 export const replaceThemeProfileDraftFromPresetSource = (
     draft: ThemeProfileV1,
     source: ThemePresetSourceOption,
     updatedAt: string,
 ): ThemeProfileV1 => ({
-    ...draft,
-    updatedAt,
-    base: source.profile?.base ?? { light: 'light', dark: 'dark' },
-    assetAppearance: source.profile ? resolveThemeProfileAssetAppearance(source.profile) : source.preferredMode,
-    overrides: source.profile ? cloneOverrides(source.profile.overrides) : emptyOverrides(),
+    ...createThemeProfileDraft({
+        id: draft.id,
+        name: draft.name,
+        now: updatedAt,
+        sourceProfile: source.profile ?? undefined,
+        mode: source.preferredMode,
+    }),
+    createdAt: draft.createdAt,
 });

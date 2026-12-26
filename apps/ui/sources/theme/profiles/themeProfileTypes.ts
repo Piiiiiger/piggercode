@@ -10,6 +10,7 @@ export type ThemeProfilePublicTokenId = string;
 
 export type ThemeProfileColorOverrides = Readonly<Record<ThemeProfilePublicTokenId, string>>;
 
+/** `null`: nothing chosen, so the mode shows the default theme. */
 export type ThemeProfileSelectionByMode = Readonly<Record<ThemeProfileMode, string | null>>;
 
 export type ThemeProfileV1 = Readonly<{
@@ -46,29 +47,7 @@ export type BuiltInThemeProfilePresetId =
     | 'pixelDark'
     | 'pixelLight'
     | 'boldDark'
-    | 'boldLight'
-    | 'claudeCodeDark'
-    | 'claudeCodeLight'
-    | 'calmDark'
-    | 'calmLight'
-    | 'premiumDark'
-    | 'pitchDark'
-    | 'sunsetDark'
-    | 'tokyoNight'
-    | 'nightDark'
-    | 'classicDark'
-    | 'graphiteDark'
-    | 'catppuccinMocha'
-    | 'catppuccinMacchiato'
-    | 'catppuccinFrappe'
-    | 'oneDarkPro'
-    | 'monokaiPro'
-    | 'githubDark'
-    | 'darkModern'
-    | 'premiumLight'
-    | 'paperLight'
-    | 'catppuccinLatte'
-    | 'githubLight';
+    | 'boldLight';
 
 export type BuiltInThemeProfileDefinition = Readonly<{
     profile: ThemeProfileV1;

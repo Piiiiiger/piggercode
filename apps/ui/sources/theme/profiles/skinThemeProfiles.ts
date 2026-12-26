@@ -12,7 +12,7 @@ const DARK_SCREEN_ANSI: ThemeProfileColorOverrides = {
  * frames in the state colors: `text.link` needs the user, success is running, `text.tertiary` is idle, info is the
  * project tree and warning the open session.
  */
-const TERMINAL_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
+export const TERMINAL_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
     createDarkProfile('terminalDark', 'Terminal Dark', {
         canvas: '#0A0D0C', base: '#0A0D0C', inset: '#0A0D0C', elevated: '#101614', selected: '#1C2925', pressed: '#16201D',
         pressedOverlay: 'rgba(213,224,219,0.07)', sectionTint: 'transparent', ripple: 'rgba(213,224,219,0.11)', borderDefault: '#2F3B38', borderSurface: '#2F3B38', borderStrong: '#53635E', borderModal: '#53635E', highlight: 'transparent',
@@ -50,7 +50,7 @@ const TERMINAL_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
  * Floating (悬浮): these are the colors of the page and of the words. The coloured room around it, with the glass the
  * sidebar is made of, is the skin's.
  */
-const FLOATING_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
+export const FLOATING_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
     createDarkProfile('floatingDark', 'Floating Dark', {
         canvas: '#1A1116', base: '#231A1F', inset: '#1A1116', elevated: '#2D2228', selected: '#42323A', pressed: '#33272D',
         pressedOverlay: 'rgba(255,240,243,0.07)', sectionTint: 'transparent', ripple: 'rgba(255,240,243,0.11)', borderDefault: 'rgba(255,255,255,0.10)', borderSurface: 'rgba(255,255,255,0.12)', borderStrong: 'rgba(255,255,255,0.28)', borderModal: 'rgba(255,255,255,0.18)', highlight: 'rgba(255,255,255,0.05)',
@@ -88,7 +88,7 @@ const FLOATING_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
  * Paper & Ink (纸墨): one sheet under everything and the ink on it, with the red of a seal for what waits. In light mode
  * the terminal stays dark, as a plate set into the page.
  */
-const PRINT_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
+export const PRINT_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
     createDarkProfile('printDark', 'Paper & Ink Dark', {
         canvas: '#28221B', base: '#28221B', inset: '#211C16', elevated: '#312A21', selected: '#3F3529', pressed: '#342C23',
         pressedOverlay: 'rgba(240,228,203,0.07)', sectionTint: 'transparent', ripple: 'rgba(240,228,203,0.11)', borderDefault: '#5B4F3F', borderSurface: '#5B4F3F', borderStrong: '#D9C9A8', borderModal: '#8A7A62', highlight: 'transparent',
@@ -126,7 +126,7 @@ const PRINT_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
  * Pixel (像素): the violet night of an old game, its frames in the color of the words and pink on its buttons. The tags
  * of the list and the yellow of the open session are the skin's.
  */
-const PIXEL_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
+export const PIXEL_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
     createDarkProfile('pixelDark', 'Pixel Dark', {
         canvas: '#1D1B36', base: '#2A2750', inset: '#201D40', elevated: '#322E5C', selected: '#3F3A70', pressed: '#363262',
         pressedOverlay: 'rgba(243,239,255,0.08)', sectionTint: 'transparent', ripple: 'rgba(243,239,255,0.12)', borderDefault: 'rgba(243,239,255,0.26)', borderSurface: '#F3EFFF', borderStrong: '#F3EFFF', borderModal: '#F3EFFF', highlight: 'transparent',
@@ -164,7 +164,7 @@ const PIXEL_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
  * Bold Lines (粗线): black, one yellow and lines in the color of the words. The blocks behind the titles of the list and
  * the shadows are the skin's.
  */
-const BOLD_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
+export const BOLD_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
     createDarkProfile('boldDark', 'Bold Lines Dark', {
         canvas: '#121016', base: '#1B1822', inset: '#121016', elevated: '#25212E', selected: '#3A3446', pressed: '#2C2736',
         pressedOverlay: 'rgba(255,241,207,0.08)', sectionTint: 'transparent', ripple: 'rgba(255,241,207,0.12)', borderDefault: 'rgba(255,241,207,0.30)', borderSurface: '#FFF1CF', borderStrong: '#FFF1CF', borderModal: '#FFF1CF', highlight: 'transparent',
@@ -196,13 +196,4 @@ const BOLD_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
         ...DARK_SCREEN_ANSI,
         'terminalScreen.background': '#15121B', 'terminalScreen.foreground': '#F2EEE4', 'terminalScreen.cursor': '#FFD43B', 'terminalScreen.selection': '#4A4022',
     }, 'bold'),
-];
-
-/** The built-in themes that change the whole look, not only the colors: each names its skin (`theme/skins`). */
-export const SKIN_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] = [
-    ...TERMINAL_THEME_PROFILES,
-    ...FLOATING_THEME_PROFILES,
-    ...PRINT_THEME_PROFILES,
-    ...PIXEL_THEME_PROFILES,
-    ...BOLD_THEME_PROFILES,
 ];

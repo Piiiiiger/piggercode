@@ -222,6 +222,7 @@ afterEach(() => {
 });
 
 describe('Theme store', () => {
+    const noir = baseProfile('noir', { light: {}, dark: { 'background.canvas': '#0B0B0D' } });
     const cardIds = (screen: Awaited<ReturnType<typeof renderSettingsView>>): string[] => [
         ...new Set(screen.findAll((node) => /^settings-theme-store-[A-Za-z_]+$/.test(String(node.props?.testID ?? '')))
             .map((node) => String(node.props.testID).replace('settings-theme-store-', ''))),
@@ -237,39 +238,38 @@ describe('Theme store', () => {
 
         expect(cardIds(screen)).toEqual([
             'theme_ocean',
-            'terminal', 'floating', 'print', 'pixel', 'bold', 'claudeCode', 'calm', 'original', 'crisp', 'github', 'catppuccin',
-            'pitchDark', 'sunsetDark', 'tokyoNight', 'nightDark', 'classicDark', 'catppuccinMacchiato', 'catppuccinFrappe',
-            'oneDarkPro', 'monokaiPro', 'darkModern', 'graphiteDark', 'paperLight',
+            'terminal', 'floating', 'print', 'pixel', 'bold',
         ]);
         expect(screen.findByTestId('settings-theme-duplicate-theme_ocean')).not.toBeNull();
-        expect(screen.findByTestId('settings-theme-duplicate-calm')).toBeNull();
+        expect(screen.findByTestId('settings-theme-duplicate-print')).toBeNull();
     });
 
     it('tells the name, the looks and the use of a theme without relying on the picture', async () => {
-        setThemeProfiles({ activeProfileIds: { light: 'calmLight', dark: 'tokyoNight' }, profiles: [] });
+        setThemeProfiles({ activeProfileIds: { light: 'printLight', dark: 'noir' }, profiles: [noir, baseProfile('ocean')] });
         const screen = await renderProfilesScreen();
 
-        expect(cardLabel(screen, 'calm')).toBe([text('pairs.calm'), text('looks.both'), text('use.now')].join(', '));
-        expect(cardLabel(screen, 'tokyoNight')).toBe([text('presets.tokyoNight'), text('looks.dark'), text('use.dark')].join(', '));
-        expect(cardLabel(screen, 'paperLight')).toBe([text('presets.paperLight'), text('looks.light')].join(', '));
+        expect(cardLabel(screen, 'print')).toBe([text('pairs.print'), text('looks.both'), text('use.now')].join(', '));
+        expect(cardLabel(screen, 'noir')).toBe([noir.name, text('looks.dark'), text('use.dark')].join(', '));
+        expect(cardLabel(screen, 'ocean')).toBe(['Profile ocean', text('looks.light')].join(', '));
     });
 
     it('puts a theme to use at a tap, without storing it as an own theme', async () => {
         const screen = await renderProfilesScreen();
 
-        await screen.pressByTestIdAsync('settings-theme-store-calm');
+        await screen.pressByTestIdAsync('settings-theme-store-print');
 
-        expect(getThemeProfiles()).toEqual({ activeProfileIds: { light: 'calmLight', dark: 'calmDark' }, profiles: [] });
+        expect(getThemeProfiles()).toEqual({ activeProfileIds: { light: 'printLight', dark: 'printDark' }, profiles: [] });
         expect(shared.settingsState.themePreference).toBe('light');
         expect(shared.updateTheme).toHaveBeenCalled();
     });
 
     it('shows a dark theme that was tapped in light mode', async () => {
+        setThemeProfiles({ activeProfileIds: { light: null, dark: null }, profiles: [noir] });
         const screen = await renderProfilesScreen();
 
-        await screen.pressByTestIdAsync('settings-theme-store-tokyoNight');
+        await screen.pressByTestIdAsync('settings-theme-store-noir');
 
-        expect(getThemeProfiles().activeProfileIds).toEqual({ light: null, dark: 'tokyoNight' });
+        expect(getThemeProfiles().activeProfileIds).toEqual({ light: null, dark: 'noir' });
         expect(shared.settingsState.themePreference).toBe('dark');
         expect(shared.setTheme).toHaveBeenLastCalledWith('dark');
         expect(shared.setStatusBarStyle).toHaveBeenLastCalledWith('light', true);
@@ -277,30 +277,29 @@ describe('Theme store', () => {
 
     it('offers a theme with two looks for one mode only, in a menu of its card', async () => {
         shared.settingsState.themePreference = 'adaptive';
-        setThemeProfiles({ activeProfileIds: { light: 'calmLight', dark: 'calmDark' }, profiles: [baseProfile('ocean')] });
+        setThemeProfiles({ activeProfileIds: { light: 'printLight', dark: 'printDark' }, profiles: [baseProfile('ocean')] });
         const screen = await renderProfilesScreen();
         const lookMenu = (id: string) => screen.findAll((node) => (
             node.props?.overflowTriggerTestID === `settings-theme-store-more-${id}` && Array.isArray(node.props.actions)
         ))[0] ?? null;
-        expect(lookMenu('tokyoNight')).toBeNull();
         expect(lookMenu('ocean')).toBeNull();
 
-        const [forLight, forDark] = lookMenu('github')!.props.actions as ItemAction[];
+        const [forLight, forDark] = lookMenu('bold')!.props.actions as ItemAction[];
         expect([forLight.title, forDark.title]).toEqual([text('use.light'), text('use.dark')]);
         await act(async () => forDark.onPress?.());
 
-        expect(getThemeProfiles().activeProfileIds).toEqual({ light: 'calmLight', dark: 'githubDark' });
+        expect(getThemeProfiles().activeProfileIds).toEqual({ light: 'printLight', dark: 'boldDark' });
         expect(shared.settingsState.themePreference).toBe('adaptive');
     });
 
     it('switches between light, dark and the system without changing the themes', async () => {
-        setThemeProfiles({ activeProfileIds: { light: 'calmLight', dark: 'tokyoNight' }, profiles: [] });
+        setThemeProfiles({ activeProfileIds: { light: 'printLight', dark: 'boldDark' }, profiles: [] });
         const screen = await renderProfilesScreen();
 
         await screen.pressByTestIdAsync('settings-theme-store-mode:adaptive');
 
         expect(shared.settingsState.themePreference).toBe('adaptive');
-        expect(getThemeProfiles().activeProfileIds).toEqual({ light: 'calmLight', dark: 'tokyoNight' });
+        expect(getThemeProfiles().activeProfileIds).toEqual({ light: 'printLight', dark: 'boldDark' });
         expect(shared.setAdaptiveThemes).toHaveBeenLastCalledWith(true);
     });
 
@@ -367,9 +366,9 @@ describe('Theme store', () => {
 });
 
 describe('Theme profile editor', () => {
-    it('renders token groups and defaults the editing variant to the active app mode', async () => {
+    it('renders token groups for the mode the theme is for', async () => {
         shared.settingsState.themePreference = 'dark';
-        setThemeProfiles({ activeProfileIds: { light: null, dark: 'ocean' }, profiles: [baseProfile('ocean')] });
+        setThemeProfiles({ activeProfileIds: { light: null, dark: 'ocean' }, profiles: [{ ...baseProfile('ocean'), assetAppearance: 'dark' }] });
 
         const screen = await renderEditorScreen('ocean');
 
@@ -476,6 +475,37 @@ describe('Theme profile editor', () => {
 
         expect(shared.modalConfirm).not.toHaveBeenCalled();
         expect(screen.findByTestId('settings-theme-color-input-light-background.canvas')?.props.value).toBe('#ABCDEF');
+    });
+
+    it('saves a theme started over from an empty dark one as a dark theme, without the skin it began with', async () => {
+        setThemeProfiles({ activeProfileIds: { light: 'terminalLight', dark: null }, profiles: [] });
+        const screen = await renderEditorScreen('new');
+
+        for (const presetId of ['dark', 'boldDark', 'dark']) {
+            const presetDropdown = await findPresetDropdown(screen);
+            await act(async () => {
+                presetDropdown!.props.onSelect(presetId);
+            });
+        }
+        await screen.pressByTestIdAsync('settings-theme-profile-save');
+
+        const { activeProfileIds, profiles: [saved] } = getThemeProfiles();
+        expect(shared.modalConfirm).not.toHaveBeenCalled();
+        expect(activeProfileIds).toEqual({ light: 'terminalLight', dark: saved!.id });
+        expect(saved).toMatchObject({ assetAppearance: 'dark', overrides: { light: {}, dark: {} } });
+        expect(saved).not.toHaveProperty('skin');
+    });
+
+    it('changes the dark colors of a dark theme that has none yet, in light mode too', async () => {
+        setThemeProfiles({ activeProfileIds: { light: null, dark: 'noir' }, profiles: [{ ...baseProfile('noir'), assetAppearance: 'dark' }] });
+        const screen = await renderEditorScreen('noir');
+
+        await act(async () => {
+            screen.changeTextByTestId('settings-theme-color-input-dark-background.canvas', '#123456');
+        });
+        await screen.pressByTestIdAsync('settings-theme-profile-save');
+
+        expect(getThemeProfiles().profiles[0]?.overrides).toEqual({ light: {}, dark: { 'background.canvas': '#123456' } });
     });
 
     it('confirms before replacing a dirty draft from another preset', async () => {
@@ -591,25 +621,25 @@ describe('Theme profile editor', () => {
 
     it('treats built-in presets as read-only and cloneable', async () => {
         shared.settingsState.themePreference = 'dark';
-        const screen = await renderEditorScreen('premiumDark');
+        const screen = await renderEditorScreen('printDark');
 
         expect(screen.findByTestId('settings-theme-profile-save')).toBeNull();
         expect(screen.findByTestId('settings-theme-profile-delete')).toBeNull();
-        expect(screen.findByTestId('settings-theme-profile-clone-premiumDark')).not.toBeNull();
+        expect(screen.findByTestId('settings-theme-profile-clone-printDark')).not.toBeNull();
         expect(screen.findByTestId('settings-theme-color-input-dark-background.canvas')?.props.editable).toBe(false);
         expect(screen.findByTestId('settings-theme-color-reset-dark-background.canvas')).toBeNull();
-        expect(screen.findByTestId('settings-theme-profile-export-premiumDark')).not.toBeNull();
+        expect(screen.findByTestId('settings-theme-profile-export-printDark')).not.toBeNull();
     });
 
     it('uses built-in preset translation metadata in the editor instead of the raw profile name', async () => {
-        const screen = await renderEditorScreen('premiumDark');
+        const screen = await renderEditorScreen('printDark');
 
-        expect(screen.findRowByTitle('settingsAppearance.themeProfiles.readOnlyPreset')?.props.detail).toBe('settingsAppearance.themeProfiles.presets.premiumDark');
-        expect(screen.findAllByTestId('settings-theme-profile-clone-premiumDark').find((node) => node.props.subtitle)?.props.subtitle).toBe('settingsAppearance.themeProfiles.presets.premiumDark');
+        expect(screen.findRowByTitle('settingsAppearance.themeProfiles.readOnlyPreset')?.props.detail).toBe('settingsAppearance.themeProfiles.presets.printDark');
+        expect(screen.findAllByTestId('settings-theme-profile-clone-printDark').find((node) => node.props.subtitle)?.props.subtitle).toBe('settingsAppearance.themeProfiles.presets.printDark');
 
-        await screen.pressByTestIdAsync('settings-theme-profile-clone-premiumDark');
+        await screen.pressByTestIdAsync('settings-theme-profile-clone-printDark');
 
-        expect(getThemeProfiles().profiles[0]?.name).toBe('settingsAppearance.themeProfiles.presets.premiumDark copy');
+        expect(getThemeProfiles().profiles[0]?.name).toBe('settingsAppearance.themeProfiles.presets.printDark copy');
     });
 });
 
@@ -738,7 +768,7 @@ describe('Theme profile import and export screens', () => {
     });
 
     it('does not export an arbitrary custom profile when no profile is selected for export', async () => {
-        setThemeProfiles({ activeProfileIds: { light: null, dark: 'premiumDark' }, profiles: [baseProfile('ocean', { light: { 'background.canvas': '#123456' }, dark: {} })] });
+        setThemeProfiles({ activeProfileIds: { light: null, dark: 'printDark' }, profiles: [baseProfile('ocean', { light: { 'background.canvas': '#123456' }, dark: {} })] });
         const screen = await renderExportScreen();
 
         expect(screen.findByTestId('settings-theme-profile-export-json')?.props.value).toBe('');

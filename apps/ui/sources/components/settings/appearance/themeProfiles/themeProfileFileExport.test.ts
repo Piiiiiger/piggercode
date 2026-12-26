@@ -22,7 +22,7 @@ import { getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeP
 import { downloadThemeJson } from './themeProfileFileExport';
 
 beforeEach(() => { sdk.files.clear(); sdk.share.mockReset(); sdk.androidShare.mockReset(); });
-const json = () => exportThemeProfileToJson(getBuiltInThemeProfileDefinition('premiumLight')!.profile, { mode: 'light', includeResolvedValues: true });
+const json = () => exportThemeProfileToJson(getBuiltInThemeProfileDefinition('printLight')!.profile, { mode: 'light', includeResolvedValues: true });
 
 describe('theme profile file export', () => {
     it('hands real profile JSON to the Android owner with its title and retains granted bytes', async () => {

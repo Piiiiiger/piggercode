@@ -34,7 +34,6 @@ import { Icon } from '@/components/ui/icons/Icon';
 import {
     buildThemePresetSourceOptions,
     replaceThemeProfileDraftFromPresetSource,
-    resolveThemePresetSourcePreferredMode,
     themeProfileDraftMatchesPresetSource,
 } from './themeProfilePresetOptions';
 import {
@@ -74,10 +73,6 @@ const resolveInitialEditorMode = (themePreference: 'adaptive' | 'light' | 'dark'
     }
     return themePreference;
 };
-
-const profileHasAnyColorOverrides = (profile: ThemeProfileV1): boolean => (
-    Object.keys(profile.overrides.light).length > 0 || Object.keys(profile.overrides.dark).length > 0
-);
 
 const profileEditorRoute = (profileId: string) => ({
     pathname: '/settings/appearance/themes/[profileId]' as const,
@@ -119,20 +114,13 @@ export const ThemeProfileEditorScreen = React.memo(function ThemeProfileEditorSc
     if (initialPresetIdRef.current === null) {
         initialPresetIdRef.current = resolveInitialPresetId();
     }
-    const resolveInitialMode = React.useCallback((): ThemeProfileMode => {
-        const initialPreset = presetOptions.find((option) => option.id === initialPresetIdRef.current) ?? null;
-        if (initialPreset?.profile && !profileHasAnyColorOverrides(initialPreset.profile)) {
-            return resolveInitialEditorMode(themePreference);
-        }
-        if (initialPreset) return initialPreset.preferredMode;
-        if (sourceProfile && profileHasAnyColorOverrides(sourceProfile)) return resolveThemePresetSourcePreferredMode(sourceProfile);
-        return resolveInitialEditorMode(themePreference);
-    }, [presetOptions, sourceProfile, themePreference]);
     const [selectedPresetId, setSelectedPresetId] = React.useState(initialPresetIdRef.current);
     const selectedPreset = React.useMemo(() => (
         presetOptions.find((option) => option.id === selectedPresetId) ?? presetOptions[0] ?? null
     ), [presetOptions, selectedPresetId]);
-    const [mode, setMode] = React.useState<ThemeProfileMode>(() => resolveInitialMode());
+    const [mode, setMode] = React.useState<ThemeProfileMode>(() => (
+        presetOptions.find((option) => option.id === initialPresetIdRef.current)?.preferredMode ?? resolveInitialEditorMode(themePreference)
+    ));
     const [draft, setDraft] = React.useState<ThemeProfileV1 | null>(() => {
         if (!isNewProfile) return sourceProfile;
         const now = nowThemeProfileTimestamp();
@@ -142,6 +130,7 @@ export const ThemeProfileEditorScreen = React.memo(function ThemeProfileEditorSc
             name: createProfileName(themeProfiles.profiles.length + 1),
             now,
             sourceProfile: initialPreset?.profile ?? undefined,
+            mode: initialPreset?.preferredMode,
         });
     });
     const [presetMenuOpen, setPresetMenuOpen] = React.useState(false);
