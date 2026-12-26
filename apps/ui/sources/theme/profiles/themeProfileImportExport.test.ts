@@ -72,6 +72,19 @@ describe('theme profile import/export', () => {
         }
     });
 
+    it('carries the skin of a theme through export and import, and names none for the usual skin', () => {
+        const roundTrip = (skin: unknown) => {
+            const exported = exportThemeProfileToJson({ ...profile, skin } as ThemeProfileV1);
+            const result = importThemeProfileFromJson(exported, { now: '2026-05-12T00:00:00.000Z', generateId: () => 'theme_new' });
+            if (!result.ok) throw new Error('the import failed');
+            return result.profile;
+        };
+
+        expect(roundTrip('terminal').skin).toBe('terminal');
+        expect(roundTrip('standard')).not.toHaveProperty('skin');
+        expect(roundTrip('from-a-later-version')).not.toHaveProperty('skin');
+    });
+
     it('rejects malformed and unsupported JSON', () => {
         expect(importThemeProfileFromJson('{not json}', { now: '2026-05-12T00:00:00.000Z' }).ok).toBe(false);
         expect(importThemeProfileFromJson('{"kind":"other","schemaVersion":1}', { now: '2026-05-12T00:00:00.000Z' }).ok).toBe(false);

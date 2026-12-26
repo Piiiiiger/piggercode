@@ -10,7 +10,9 @@ import {
     type LayoutChangeEvent,
     type ViewToken,
 } from 'react-native';
+import type { FlashListRef } from '@/components/ui/lists/flashListCompat/FlashListCompat';
 import { SessionListVirtualizedList } from '@/components/ui/lists/flashListCompat/SessionListVirtualizedList';
+import { useFreshRowPlaces } from '@/components/ui/lists/flashListCompat/useFreshRowPlaces';
 import { usePathname, useRouter } from 'expo-router';
 import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
 import { SessionListViewItem, storage, useSetting } from '@/sync/domains/state/storage';
@@ -127,6 +129,8 @@ import { SessionListDropOverlay } from './drag/SessionListDropOverlay';
 import { SessionListHeaderControls } from './SessionListHeaderControls';
 import { SessionListSearchField } from './SessionListSearchField';
 import { SessionListSectionHeader } from './SessionListSectionHeader';
+import { SessionExplorerEndsProvider, SessionExplorerFrame } from './explorer/SessionExplorerFrame';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { useSessionListSearchHost, type OpenSessionListSearch } from './sessionListSearchHost';
 import { SessionExplorerAgentSelect, SessionListAgentDataContext } from './explorer/SessionExplorerAgentSelect';
 import { useSessionListSearchTextByKey } from './useSessionListSearchTextByKey';
@@ -187,13 +191,12 @@ const BULK_MUTATION_SCOPE_REQUIREMENT_BY_REASON = {
 export { ProjectGroupHeader } from './ProjectGroupHeader';
 export { CollapsibleSectionHeader } from './CollapsibleSectionHeader';
 
-const stylesheet = StyleSheet.create((theme) => ({
+const stylesheet = StyleSheet.create(() => ({
     container: {
         flex: 1,
         flexDirection: 'row',
         justifyContent: 'center',
         alignItems: 'stretch',
-        backgroundColor: theme.colors.background.canvas,
     },
     contentColumn: {
         flex: 1,
@@ -404,6 +407,9 @@ function normalizeWorkingIndicatorMode(value: unknown): SessionListRowPresentati
  * flips that do not change the cell height: 'tail' rows (last/single) carry
  * the inter-group gap, 'body' rows (first/middle) do not. Adjacency comes
  * from the same canonical resolver the row models use.
+ *
+ * The list also takes the average height of a type for the height of a row it
+ * has not measured yet, and leaves a difference of up to 1 px as it is.
  */
 function resolveSessionListVirtualizedItemType(params: Readonly<{
     item: SessionListViewItem;
@@ -411,17 +417,26 @@ function resolveSessionListVirtualizedItemType(params: Readonly<{
     items: ReadonlyArray<SessionListViewItem>;
     density: SessionListRowPresentationSettings['density'];
 }>): string {
+    const end = resolveSessionExplorerEnd(params.items, params.index);
     if (params.item.type !== 'session') {
         const headerKind = typeof params.item.headerKind === 'string' && params.item.headerKind.length > 0
             ? params.item.headerKind
             : 'generic';
-        return `header:${headerKind}`;
+        return `header:${headerKind}${end}`;
     }
     // Explorer rows are flat leaves of the tree: one height whatever their neighbours.
-    if (params.item.treeKey) return `session:${params.density}:tree`;
+    if (params.item.treeKey) return `session:${params.density}:tree${end}`;
     const adjacency = resolveSessionListRowModelAdjacency(params.items, params.index);
     const heightClass = adjacency.isLast || adjacency.isSingle ? 'tail' : 'body';
     return `session:${params.density}:${heightClass}`;
+}
+
+/** The first and the last row of the explorer are higher in a skin with a box around its rows: they carry the ends of the box. */
+function resolveSessionExplorerEnd(items: ReadonlyArray<SessionListViewItem>, index: number): '' | ':first' | ':last' {
+    const title = items[0];
+    if (index === 0 || title?.type !== 'header' || title.headerKind !== 'explorer') return '';
+    if (index === 1) return ':first';
+    return index === items.length - 1 ? ':last' : '';
 }
 
 function stringArraysEqual(left: readonly string[], right: readonly string[]): boolean {
@@ -507,6 +522,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
     const { theme } = useUnistyles();
     const safeArea = useSafeAreaInsets();
     const isTablet = useIsTablet();
+    const { id: skinId, sessionList: listSkin } = useThemeSkin();
     const liveData = props.data;
     const surfaceOwnership = normalizeSessionListSurfaceOwnership(props.surfaceOwnership);
     const data = useSessionListSnapshotWhenInactive(liveData, surfaceOwnership.dataActive);
@@ -664,9 +680,8 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         setSelectedHeaderTags(next);
     }, [allKnownTags, selectedHeaderTags]);
 
-    const virtualizedListRef = React.useRef<{
-        scrollToOffset?: (params: { offset: number; animated?: boolean }) => void;
-    } | null>(null);
+    const virtualizedListRef = React.useRef<Partial<Pick<FlashListRef<SessionListViewItem>, 'scrollToOffset' | 'clearLayoutCacheOnUpdate'>> | null>(null);
+    const rowPlacesOfSkin = useFreshRowPlaces(virtualizedListRef, skinId);
     const listViewportRef = React.useRef<View>(null);
     const nativeListScrollInteractionActiveRef = React.useRef(false);
     const scrollToTreeOffset = React.useCallback((offsetY: number) => {
@@ -2237,7 +2252,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
 
         // The explorer's title stays open: its folders open and close one by one.
         if (item.headerKind === 'explorer') {
-            return <SessionListSectionHeader testID={headerTestId} title={item.title} rightElement={renderHeaderControls()} />;
+            return <SessionListSectionHeader testID={headerTestId} section="projects" title={item.title} rightElement={renderHeaderControls()} />;
         }
 
         const collapseKey = item.groupKey || `${item.headerKind ?? ''}:${item.serverId ?? 'local'}`;
@@ -2328,6 +2343,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
     );
     const selectedHeaderTagsSignature = buildStringListSignature(selectedHeaderTags);
     const virtualizedRowExtraData = React.useMemo(() => ({
+        rowPlacesOfSkin,
         headerSearchShown: searchShown,
         headerSelectedTagsSignature: selectedHeaderTagsSignature,
         // Stable renderItem refs do not update mounted engine cells. Viewport membership
@@ -2372,6 +2388,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         explorerFolderOpened,
         explorerMode,
     }), [
+        rowPlacesOfSkin,
         searchShown,
         selectedHeaderTagsSignature,
         rowStoreSubscriptionKeys,
@@ -2523,9 +2540,15 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
     const renderSessionItemRef = React.useRef(renderSessionItem);
     renderSessionItemRef.current = renderSessionItem;
 
+    // The explorer is the whole list, under its title.
+    const firstItem = renderedListItems[0];
+    const showsExplorer = firstItem?.type === 'header' && firstItem.headerKind === 'explorer';
+    const showsExplorerRef = React.useRef(showsExplorer);
+    showsExplorerRef.current = showsExplorer;
     const renderVirtualizedItem = React.useCallback(({ item, index }: { item: SessionListViewItem; index: number }) => {
-        if (item.type === 'header') return renderHeaderItemRef.current(item, index);
-        return renderSessionItemRef.current(item, index);
+        const cell = item.type === 'header' ? renderHeaderItemRef.current(item, index) : renderSessionItemRef.current(item, index);
+        if (!showsExplorerRef.current) return cell;
+        return <SessionExplorerFrame item={item}>{cell}</SessionExplorerFrame>;
     }, []);
 
     const virtualizedItemTypeContextRef = React.useRef<Readonly<{
@@ -2694,11 +2717,13 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
                 ) : null}
                 <View
                     ref={listViewportRef}
-                    style={styles.contentContainer}
+                    style={[styles.contentContainer, isTablet ? listSkin?.inset : listSkin?.insetPhone]}
                     onLayout={() => handleTreeViewportMeasure(listViewportRef.current)}
                 >
                     <SyncPerformanceReactProfiler id="sessions.list.virtualized">
-                        {virtualizedListContent}
+                        <SessionExplorerEndsProvider items={renderedListItems}>
+                            {virtualizedListContent}
+                        </SessionExplorerEndsProvider>
                     </SyncPerformanceReactProfiler>
                     {/*
                      * The single list-level drop indicator. It is a viewport-level,

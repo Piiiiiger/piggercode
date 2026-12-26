@@ -31,10 +31,9 @@ export type CollapsedSidebarViewProps = Readonly<{
     inboxEnabled?: boolean;
 }>;
 
-const styles = StyleSheet.create((theme) => ({
+const styles = StyleSheet.create(() => ({
     container: {
         flex: 1,
-        backgroundColor: theme.colors.background.canvas,
         paddingHorizontal: DESKTOP_SIDEBAR_CHROME_COLLAPSED_HORIZONTAL_PADDING_PX,
         gap: DESKTOP_SIDEBAR_CHROME_COLLAPSED_VERTICAL_GAP_PX,
     },

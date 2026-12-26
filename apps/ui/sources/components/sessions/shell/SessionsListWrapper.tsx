@@ -28,7 +28,7 @@ import {
     useSessionListPaneSourceScopeKey,
 } from '@/components/sessions/shell/surface/sessionListPaneRetention';
 
-const stylesheet = StyleSheet.create((theme) => ({
+const stylesheet = StyleSheet.create(() => ({
     container: {
         flex: 1,
     },
@@ -36,7 +36,6 @@ const stylesheet = StyleSheet.create((theme) => ({
         flex: 1,
         flexBasis: 0,
         flexGrow: 1,
-        backgroundColor: theme.colors.background.canvas,
     },
     loadingContainer: {
         flex: 1,
@@ -49,7 +48,6 @@ const stylesheet = StyleSheet.create((theme) => ({
         flexBasis: 0,
         flexGrow: 1,
         flexDirection: 'column',
-        backgroundColor: theme.colors.background.canvas,
     },
     emptyStateContentContainer: {
         flex: 1,

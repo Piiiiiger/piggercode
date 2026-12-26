@@ -1,5 +1,7 @@
 import type { TranslationKeyNoParams } from '@/text';
 
+import type { ThemeSkinId } from '../skins/themeSkinId';
+
 export type ThemeProfileMode = 'light' | 'dark';
 
 export type CanonicalBaseThemeId = 'light' | 'dark';
@@ -21,6 +23,8 @@ export type ThemeProfileV1 = Readonly<{
         dark: 'dark';
     }>;
     assetAppearance?: ThemeProfileMode;
+    /** Fonts, frames, corners and spacing; absent for the app's own (`standard`). */
+    skin?: ThemeSkinId;
     overrides: Readonly<{
         light: ThemeProfileColorOverrides;
         dark: ThemeProfileColorOverrides;
@@ -33,6 +37,16 @@ export type ThemeProfilesLocalStateV1 = Readonly<{
 }>;
 
 export type BuiltInThemeProfilePresetId =
+    | 'terminalDark'
+    | 'terminalLight'
+    | 'floatingDark'
+    | 'floatingLight'
+    | 'printDark'
+    | 'printLight'
+    | 'pixelDark'
+    | 'pixelLight'
+    | 'boldDark'
+    | 'boldLight'
     | 'claudeCodeDark'
     | 'claudeCodeLight'
     | 'calmDark'

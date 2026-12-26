@@ -52,6 +52,8 @@ const THEMES = [
     ['dark', darkTheme, DARK_BACKDROPS],
     ['calmLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('calmLight')?.profile ?? null }), LIGHT_BACKDROPS],
     ['calmDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('calmDark')?.profile ?? null }), DARK_BACKDROPS],
+    ['terminalLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('terminalLight')?.profile ?? null }), LIGHT_BACKDROPS],
+    ['terminalDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('terminalDark')?.profile ?? null }), DARK_BACKDROPS],
 ] as const;
 
 function readLayer(theme: typeof lightTheme, layer: string): string {

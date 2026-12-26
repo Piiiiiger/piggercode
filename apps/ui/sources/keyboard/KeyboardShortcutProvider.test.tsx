@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Settings } from '@/sync/domains/settings/settings';
 
+import type { KeyboardShortcutHandlers } from './runtime';
+
 const testState = vi.hoisted(() => ({
     platformOS: 'web',
     settings: {
@@ -211,14 +213,16 @@ describe('KeyboardShortcutProvider', () => {
                 hint = useKeyboardShortcutHint('session.new');
                 return <Child />;
             };
-            const show = async (settings: Partial<typeof testState.settings>) => {
+            const show = async (settings: Partial<typeof testState.settings>, handlers: KeyboardShortcutHandlers = { 'session.new': () => undefined }) => {
                 testState.settings = { ...testState.settings, ...settings };
                 hint = null;
-                await renderScreen(<KeyboardShortcutProvider handlers={{}}><Row /></KeyboardShortcutProvider>);
+                await renderScreen(<KeyboardShortcutProvider handlers={handlers}><Row /></KeyboardShortcutProvider>);
                 return hint;
             };
 
             expect(await show({})).toBe('⌘N');
+            // Nothing on the page carries the command out.
+            expect(await show({}, {})).toBeNull();
             // With the shortcuts switched off the desktop app keeps its own key, and no other works.
             expect(await show({ keyboardShortcutsV2Enabled: false })).toBe('⌘N');
             expect(await show({ keyboardShortcutOverridesV1: { 'session.new': [{ binding: 'Alt+N' }] } })).toBeNull();

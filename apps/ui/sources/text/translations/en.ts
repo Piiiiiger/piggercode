@@ -237,6 +237,11 @@ const settingsAppearanceTranslationExtension = {
     exportProfile: 'Export theme',
     exportProfileSubtitle: 'Export as JSON',
     pairs: {
+      terminal: 'Terminal',
+      floating: 'Floating',
+      print: 'Paper & Ink',
+      pixel: 'Pixel',
+      bold: 'Bold Lines',
       claudeCode: 'Claude Code',
       calm: 'Calm',
       original: 'Original',
@@ -245,6 +250,16 @@ const settingsAppearanceTranslationExtension = {
       catppuccin: 'Catppuccin',
     },
     presets: {
+      terminalDark: 'Terminal Dark',
+      terminalLight: 'Terminal Light',
+      floatingDark: 'Floating Dark',
+      floatingLight: 'Floating Light',
+      printDark: 'Paper & Ink Dark',
+      printLight: 'Paper & Ink Light',
+      pixelDark: 'Pixel Dark',
+      pixelLight: 'Pixel Light',
+      boldDark: 'Bold Lines Dark',
+      boldLight: 'Bold Lines Light',
       claudeCodeDark: 'Claude Code Dark',
       claudeCodeLight: 'Claude Code Light',
       calmDark: 'Calm Dark',
@@ -781,6 +796,24 @@ const settingsAppearanceTranslationExtension = {
         default: {
           label: 'Syntax default',
           description: 'Default code foreground for syntax themes.',
+        },
+      },
+      terminalScreen: {
+        background: {
+          label: 'Terminal background',
+          description: 'What the terminal is drawn on. Without one it is the surface color of the page.',
+        },
+        foreground: {
+          label: 'Terminal text',
+          description: 'Text that programs in the terminal give no color.',
+        },
+        cursor: {
+          label: 'Terminal cursor',
+          description: 'The cursor in the terminal.',
+        },
+        selection: {
+          label: 'Terminal selection',
+          description: 'Behind text selected in the terminal.',
         },
       },
       ansi: {
@@ -4906,6 +4939,8 @@ export const en = {
             hRadar: "H · Radar",
             hRipple: "H · Ripple",
             hAurora: "H · Aurora",
+            braille: "Terminal",
+            walkingPig: "Pig",
             classicRing: "Classic Ring",
         },
         loadingIndicatorSpeed: "Speed",
@@ -7422,6 +7457,12 @@ export const en = {
         sessionsTitle: 'Happier',
         newSession: 'New session',
         goForward: 'Forward',
+        keys: {
+            commandPalette: 'Commands',
+            previousSession: 'Previous session',
+            nextSession: 'Next session',
+            shortcuts: 'Shortcuts',
+        },
     },
 
     toolView: {

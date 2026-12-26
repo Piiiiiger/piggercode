@@ -4,6 +4,9 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { FlashListRef } from './FlashListCompat';
+import { useFreshRowPlaces } from './useFreshRowPlaces';
+
 /**
  * The installed list itself, with the local patches, laid out as a browser would: the commit guard
  * (`flashListCommitLayoutGuardPatch.test.ts`) must not hold back a row's measured height.
@@ -19,6 +22,7 @@ vi.mock('../../../../../node_modules/@shopify/flash-list/dist/recyclerview/utils
 
 type Row = Readonly<{ id: string; type: string; height: number }>;
 type ListProps = Readonly<{
+    ref?: React.Ref<FlashListRef<Row>>;
     data: readonly Row[];
     renderItem: (info: { item: Row }) => React.ReactElement;
     keyExtractor: (item: Row) => string;
@@ -87,6 +91,32 @@ describe('the places of measured rows', () => {
             await show([row('first', 'title', 30 + change * 2), row('second', 'folder', 30), row('third', 'folder', 30)]);
             expect(placed()).toEqual({ tops: { first: 0, second: 30 + change * 2, third: 60 + change * 2 }, height: 90 + change * 2 });
         }
+    });
+
+    it('moves them also when a new look makes every row higher by a single px', async () => {
+        function List({ look, height }: Readonly<{ look: string; height: number }>) {
+            const listRef = React.useRef<FlashListRef<Row>>(null);
+            const data = React.useMemo(() => ['a', 'b', 'c'].map((id) => row(id, 'folder', height)), [height]);
+            return (
+                <FlashList
+                    ref={listRef}
+                    data={data}
+                    renderItem={renderItem}
+                    keyExtractor={keyExtractor}
+                    getItemType={getItemType}
+                    extraData={useFreshRowPlaces(listRef, look)}
+                />
+            );
+        }
+        const showIn = (look: string, height: number) => act(async () => {
+            root.render(<List look={look} height={height} />);
+            await new Promise((resolve) => setTimeout(resolve, 40));
+        });
+
+        await showIn('one', 28);
+        expect(placed()).toEqual({ tops: { a: 0, b: 28, c: 56 }, height: 84 });
+        await showIn('another', 29);
+        expect(placed()).toEqual({ tops: { a: 0, b: 29, c: 58 }, height: 87 });
     });
 
     it('gives up on rows that measure differently every time instead of redrawing without end', () => {

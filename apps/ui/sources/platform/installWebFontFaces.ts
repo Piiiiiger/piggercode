@@ -38,7 +38,8 @@ function createFontFaceRule(fontFamily: string, uri: string): string {
     return `@font-face{font-family:"${escapeCssString(fontFamily)}";src:${src};font-display:swap;}`;
 }
 
-export async function installWebFontFaces(fontMap: Readonly<Record<string, unknown>>): Promise<void> {
+/** `styleId` names one set of fonts: a set is written into the page once. */
+export async function installWebFontFaces(fontMap: Readonly<Record<string, unknown>>, styleId: string = WEB_FONT_STYLE_ID): Promise<void> {
     if (typeof document === 'undefined') return;
     if (typeof document.getElementById !== 'function') return;
     if (typeof document.createElement !== 'function') return;
@@ -61,9 +62,9 @@ export async function installWebFontFaces(fontMap: Readonly<Record<string, unkno
     if (rules.length === 0) return;
 
     try {
-        if (!document.getElementById(WEB_FONT_STYLE_ID)) {
+        if (!document.getElementById(styleId)) {
             const style = document.createElement('style');
-            style.id = WEB_FONT_STYLE_ID;
+            style.id = styleId;
             style.textContent = rules.join('\n');
             document.head.appendChild(style);
         }

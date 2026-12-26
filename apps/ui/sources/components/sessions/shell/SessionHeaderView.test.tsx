@@ -6,6 +6,8 @@ import {
     renderScreen,
     standardCleanup,
 } from '@/dev/testkit';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
+import { PageSkinContext, ThemeSkinContext } from '@/theme/skins/ThemeSkinContext';
 import { installSessionScreenCommonModuleMocks, resetSessionScreenCommonModuleMockState } from './sessionScreenTestHelpers';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -84,6 +86,12 @@ vi.mock('@/agents/registry/AgentIcon', () => ({
     AgentIcon: (props: any) => React.createElement('AgentIcon', props),
 }));
 
+// The catalog loads the agents' pictures.
+vi.mock('@/agents/catalog/catalog', () => ({
+    getAgentPickerIconScale: () => 1,
+    getAgentTile: (agentId: string) => ({ fill: `fill of ${agentId}`, logo: `logo of ${agentId}`, pixels: ['#.', '.#'] }),
+}));
+
 vi.mock('@/constants/Typography', () => ({
     Typography: {
         default: () => ({}),
@@ -160,6 +168,86 @@ describe('SessionHeaderView', () => {
         expect(await barStyle()).toMatchObject({ height: 24 + 46, paddingTop: 24, paddingLeft: 16 });
         headerMocks.windowControlsInsetPx = 96;
         expect(await barStyle()).toMatchObject({ paddingLeft: 96 });
+    });
+
+    it('stands on the top line of its page\'s frame in a skin that frames pages', async () => {
+        const { SessionHeaderView } = await import('./SessionHeaderView');
+        const { page } = builtInThemeSkin('terminalDark').window!;
+        const header = (framed: boolean) => (
+            <PageSkinContext.Provider value={framed ? page : null}>
+                <SessionHeaderView title="Title" subtitle="lantern" rightElement={React.createElement('Text', null, 'RIGHT')} />
+            </PageSkinContext.Provider>
+        );
+        const screen = await renderScreen(header(false));
+        const title = () => screen.findAllByType('Text').find((node) => node.props.children === 'Title')!;
+        expect(screen.findByTestId('page-bar-line')).toBeNull();
+        const plainTitle = title();
+
+        await screen.update(header(true));
+        const bar = screen.findByTestId('session-header')!;
+        expect(flattenStyle(bar.props.style)).toMatchObject({ height: 24 + page.barHeight, borderBottomWidth: 0 });
+        // Drawn first, so everything on the bar covers the line.
+        expect(bar.findAll((node) => typeof node.type === 'string' && node !== bar)[0]?.props.testID).toBe('page-bar-line');
+        expect(flattenStyle(title().props.style)).toMatchObject({ color: page.barTitle.color });
+        expect(title()).toBe(plainTitle);
+        expect(screen.getTextContent()).toContain('RIGHT');
+    });
+
+    it('leads the title with the agent on its tile and labels the project in a skin that does, whatever leads the title elsewhere', async () => {
+        headerMocks.identityMode = 'none';
+        const { SessionHeaderView } = await import('./SessionHeaderView');
+        const { page } = builtInThemeSkin('boldDark').window!;
+        const { label, ground } = page.sessionBar!;
+        const header = (skinned: boolean) => (
+            <PageSkinContext.Provider value={skinned ? page : null}>
+                <SessionHeaderView title="Title" subtitle="lantern" agentId="claude" onBackPress={() => {}} />
+            </PageSkinContext.Provider>
+        );
+        const screen = await renderScreen(header(false));
+        expect(screen.findByTestId('session-header-tile')).toBeNull();
+        expect(screen.findAllByType('AgentIcon')).toHaveLength(0);
+
+        await screen.update(header(true));
+        expect(screen.findByTestId('session-header-tile')).not.toBeNull();
+        expect(screen.findAllByType('AgentIcon').map((node) => node.props.agentId)).toEqual(['claude']);
+        const project = screen.findByTestId('session-header-project')!;
+        expect(flattenStyle(project.props.style)).toMatchObject({ backgroundColor: label.box.backgroundColor });
+        expect(project.findAll((node) => node.children.length === 1 && node.children[0] === 'lantern')).not.toHaveLength(0);
+        // The bar has a ground of its own, and what stands on it the colours for it.
+        expect(flattenStyle(screen.findByTestId('session-header')!.props.style)).toMatchObject({ backgroundColor: ground!.bar.backgroundColor });
+        const title = screen.findAllByType('Text').find((node) => node.props.children === 'Title')!;
+        expect(flattenStyle(title.props.style)).toMatchObject({ color: ground!.title });
+        expect(screen.findByTestId('session-header-back')!.findAll((node) => node.props.color === ground!.buttons)).not.toHaveLength(0);
+    });
+
+    it('draws the logo on the tile from dots in a skin that draws its pictures that way', async () => {
+        const { SessionHeaderView } = await import('./SessionHeaderView');
+        // As the app gives it until the skin's font is there: the type is not what this is about.
+        const skin = { ...builtInThemeSkin('pixelDark'), fonts: null };
+        const screen = await renderScreen(
+            <ThemeSkinContext.Provider value={skin}>
+                <PageSkinContext.Provider value={skin.window!.page}>
+                    <SessionHeaderView title="Title" subtitle="lantern" agentId="claude" />
+                </PageSkinContext.Provider>
+            </ThemeSkinContext.Provider>,
+        );
+        expect(screen.findAllByType('AgentIcon')).toHaveLength(0);
+        expect(screen.findByTestId('session-header-tile')!.findAll((node) => node.props.fill === 'logo of claude')).not.toHaveLength(0);
+    });
+
+    it('leaves what leads the title to the user in a skin without tiles', async () => {
+        const { SessionHeaderView } = await import('./SessionHeaderView');
+        const header = (
+            <PageSkinContext.Provider value={builtInThemeSkin('printDark').window!.page}>
+                <SessionHeaderView title="Title" subtitle="lantern" agentId="claude" />
+            </PageSkinContext.Provider>
+        );
+        headerMocks.identityMode = 'agentLogo';
+        expect((await renderScreen(header)).findAllByType('AgentIcon')).toHaveLength(1);
+        headerMocks.identityMode = 'none';
+        const screen = await renderScreen(header);
+        expect(screen.findAllByType('AgentIcon')).toHaveLength(0);
+        expect(screen.findByTestId('session-header-tile')).toBeNull();
     });
 
     it('renders header badges when provided', async () => {

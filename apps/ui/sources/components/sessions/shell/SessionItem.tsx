@@ -54,6 +54,7 @@ import {
 } from './sessionListRowDensity';
 import { planSessionTagDisplay, SESSION_ROW_TITLE_MIN_WIDTH } from './sessionTagPlacement';
 import { useIsTablet } from '@/utils/platform/responsive';
+import { isHoverCapablePrimaryPointer } from '@/utils/platform/webMobileHeuristics';
 import type { SessionStatus } from '@/utils/sessions/sessionUtils';
 import { useSessionAccountMenuModel } from '@/components/sessions/actions/SessionHeaderAccountMenu';
 import { insertSessionRowAccountMenuItem } from './row/actionMenu/buildSessionRowActionMenuItems';
@@ -87,6 +88,7 @@ import {
     createCopySessionDebugInformationMenuItem,
     SESSION_COPY_DEBUG_INFORMATION_MENU_ITEM_ID,
 } from '@/components/sessions/debug/sessionDebugMenuItem';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { sessionExplorerIconInset } from './explorer/sessionExplorerLayout';
 import { SessionOverviewRowContent } from './overview/SessionOverviewRowContent';
 import type { SessionOverviewGroup } from './overview/sessionOverviewGroupIds';
@@ -435,9 +437,12 @@ const stylesheet = StyleSheet.create((theme) => ({
     sessionContentMinimalWithIdentity: {
         marginLeft: SESSION_LIST_MINIMAL_IDENTITY_GAP,
     },
-    // A status label to the right (「待查阅」, 「已查阅」, a request) gives way before the title does.
+    // A status label to the right (「待查阅」, 「已查阅」, a request) gives way first, down to its dot; then the title
+    // does. The time stays whole.
     sessionContentBesideTrailingLabel: {
-        minWidth: SESSION_ROW_TITLE_MIN_WIDTH,
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: SESSION_ROW_TITLE_MIN_WIDTH,
     },
     sessionTitleRow: {
         flexDirection: 'row',
@@ -520,17 +525,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'flex-end',
-        // It shrinks only when the title holds its least width (beside a status label): the label truncates.
-        flexShrink: 1,
-        minWidth: 0,
-    },
-    trailingMetaRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'flex-end',
-        gap: 6,
-        flexShrink: 1,
-        minWidth: 0,
+        flexShrink: 0,
     },
     rowActionsRow: {
         flexDirection: 'row',
@@ -681,6 +676,9 @@ const stylesheet = StyleSheet.create((theme) => ({
     activityTimeMinimal: {
         fontSize: 10,
     },
+    activityTimeBesideMark: {
+        marginLeft: 6,
+    },
     swipeAction: {
         width: 112,
         height: '100%',
@@ -705,6 +703,7 @@ const SessionRowMoreDropdownMenu = React.memo(function SessionRowMoreDropdownMen
     onOpenChange: (open: boolean) => void;
     baseItems: readonly DropdownMenuItem[];
     onSelect: (itemId: string) => void | Promise<void>;
+    triggerColor: string;
     iconColor: string;
     stopRowPressPropagation: (event?: GestureResponderEvent) => void;
 }>) {
@@ -755,7 +754,7 @@ const SessionRowMoreDropdownMenu = React.memo(function SessionRowMoreDropdownMen
                     accessibilityLabel={t('common.moreActions')}
                     hitSlop={8}
                 >
-                    <Icon name="dots-three" size={14} color={props.iconColor} />
+                    <Icon name="dots-three" size={14} color={props.triggerColor} />
                 </Pressable>
             )}
         />
@@ -953,7 +952,16 @@ const SessionItemContent = React.memo(
             platform: Platform.OS,
         });
         const showRowActions = isWeb && (isRowHovered || isActionsHovered || tagMenuOpen || moreMenuOpen || isBeingDragged === true);
-        const rowActionIconColor = theme.colors.text.secondary;
+        const skin = useThemeSkin().sessionList;
+        const overviewSkin = overviewGroup ? skin?.rows[overviewGroup] : undefined;
+        const isRowSelected = selected === true || rowSelection.isSelected;
+        const selectedRow = isRowSelected ? skin?.selected : undefined;
+        const underMouse = React.useMemo(() => isHoverCapablePrimaryPointer(), []);
+        // Under its folder's name. In a skin the row itself is as wide as the explorer and only its words move in.
+        const treeIndent = treeRow ? sessionExplorerIconInset(folderDepth ?? 0) - SESSION_TREE_ROW_LEADING_INSET : 0;
+        // A button of the row is drawn on the row's fill; what a menu of it shows is drawn on the menu.
+        const menuIconColor = theme.colors.text.secondary;
+        const rowActionIconColor = selectedRow?.ink ?? menuIconColor;
         const resolveSessionDebugInformation = React.useCallback(() => {
             const fullSession = storage.getState().sessions[resolvedSession.id];
             const debugSession = fullSession ?? resolvedSession;
@@ -998,14 +1006,14 @@ const SessionItemContent = React.memo(
                 items.push({
                     id: SESSION_DELETE_DRAFT_MENU_ITEM_ID,
                     title: t('sessionDrafts.delete.action'),
-                    icon: <Icon name="trash" size={16} color={rowActionIconColor} />,
+                    icon: <Icon name="trash" size={16} color={menuIconColor} />,
                 });
             }
             if (devModeEnabled) {
-                items.push(createCopySessionDebugInformationMenuItem({ iconColor: rowActionIconColor }));
+                items.push(createCopySessionDebugInformationMenuItem({ iconColor: menuIconColor }));
             }
             return items;
-        }, [devModeEnabled, draft, onDeleteDraft, rowActionIconColor]);
+        }, [devModeEnabled, draft, menuIconColor, onDeleteDraft]);
         const handleSelectLeadingMenuItem = React.useCallback(async (itemId: string) => {
             if (itemId === SESSION_DELETE_DRAFT_MENU_ITEM_ID) {
                 await confirmDeleteDraft();
@@ -1196,7 +1204,7 @@ const SessionItemContent = React.memo(
             target: sessionActionTarget,
             sessionName: sessionNameResolved,
             hideInactiveSessions: Boolean(hideInactiveSessions),
-            iconColor: rowActionIconColor,
+            iconColor: menuIconColor,
             dangerIconColor: theme.colors.state.danger.foreground,
             activeTags,
             knownTags,
@@ -1377,14 +1385,14 @@ const SessionItemContent = React.memo(
                 : styles.sessionTitleLoading;
         const sessionTitleColorRole = resolveSessionRowTitleColorRole({
             mode: normalizeSessionListActiveColorMode(sessionListActiveColorMode),
-            selected: selected === true || rowSelection.isSelected,
+            selected: isRowSelected,
             isConnected: sessionStatus.isConnected,
             isSessionActive: resolvedSession.active === true,
             attentionState: rowAttentionState,
             titleTone: rowPresentation.titleTone,
             needsUser: overviewGroup === 'needsYou',
         });
-        const sessionTitleColor = theme.colors.text[sessionTitleColorRole];
+        const sessionTitleColor = selectedRow?.ink ?? theme.colors.text[sessionTitleColorRole];
         const sessionTitleStyle = [
             styles.sessionTitle,
             compact ? styles.sessionTitleCompact : null,
@@ -1392,7 +1400,7 @@ const SessionItemContent = React.memo(
             useReadableNativePhoneMinimalRow ? styles.sessionTitleMinimalNativePhone : null,
             shouldEmphasizeTitle ? styles.sessionTitleEmphasized : null,
             shouldMuteTitle ? null : sessionStatus.isConnected ? styles.sessionTitleConnected : styles.sessionTitleDisconnected,
-            selected || rowSelection.isSelected ? styles.sessionTitleSelected : null,
+            isRowSelected ? styles.sessionTitleSelected : null,
             { color: sessionTitleColor },
         ];
         const renderTagChipRow = (placement: 'below' | 'inline') => (
@@ -1520,7 +1528,7 @@ const SessionItemContent = React.memo(
                                         </RNText>
                                     </>
                                 ),
-                                icon: <Icon name="plus" size={16} color={rowActionIconColor} />,
+                                icon: <Icon name="plus" size={16} color={menuIconColor} />,
                             })}
                             placement="left"
                             variant="slim"
@@ -1592,7 +1600,8 @@ const SessionItemContent = React.memo(
                         onOpenChange={setMoreMenuOpen}
                         baseItems={moreMenuItems}
                         onSelect={handleMoreMenuSelect}
-                        iconColor={rowActionIconColor}
+                        triggerColor={rowActionIconColor}
+                        iconColor={menuIconColor}
                         stopRowPressPropagation={stopRowPressPropagation}
                     />
                 ) : null}
@@ -1614,7 +1623,13 @@ const SessionItemContent = React.memo(
                 testID={`session-item-copy-debug-feedback:${resolvedSession.id}`}
             />
         );
-        const isRowSelected = selected === true || rowSelection.isSelected;
+        const selectedInk = selectedRow?.ink ? { color: selectedRow.ink } : null;
+        const activityTimeStyle = [
+            styles.activityTime,
+            isMinimal ? styles.activityTimeMinimal : null,
+            showTrailingAttentionIndicator ? styles.activityTimeBesideMark : null,
+            selectedInk,
+        ];
 
         const itemContent = (
             <Pressable
@@ -1626,9 +1641,11 @@ const SessionItemContent = React.memo(
                 style={overviewGroup ? [
                     styles.overviewItem,
                     overviewGroup === 'needsYou' ? styles.overviewItemTwoLines : null,
-                    isTablet ? null : styles.overviewItemPhone,
-                    isRowHovered ? styles.rowHovered : null,
+                    overviewSkin?.box,
+                    isTablet ? null : [styles.overviewItemPhone, overviewSkin?.boxPhone],
+                    isRowHovered ? [styles.rowHovered, skin?.hovered] : null,
                     isRowSelected ? styles.sessionItemSelected : null,
+                    selectedRow?.fill,
                 ] : [
                     styles.sessionItem,
                     isFirst && !treeRow ? styles.sessionItemFirst : null,
@@ -1637,9 +1654,15 @@ const SessionItemContent = React.memo(
                     isMinimal ? styles.sessionItemMinimal : null,
                     useReadableNativePhoneMinimalRow ? styles.sessionItemMinimalNativePhone : null,
                     treeRow ? styles.sessionItemTree : null,
-                    treeRow && isRowHovered ? styles.rowHovered : null,
+                    treeRow && skin ? [
+                        skin.explorer.session,
+                        underMouse && rowDensity !== 'default' ? skin.explorer.sessionForMouse[rowDensity] : null,
+                        { paddingLeft: treeIndent + SESSION_TREE_ROW_LEADING_INSET - 2 - skin.explorer.rowMargin },
+                    ] : null,
+                    treeRow && isRowHovered ? [styles.rowHovered, skin?.hovered] : null,
                     isRowSelected ? styles.sessionItemSelected : null,
                     treeRow && isRowSelected ? styles.sessionItemTreeSelected : null,
+                    selectedRow?.fill,
                     embedded && !embeddedIsLast ? styles.embeddedSeparator : null,
                 ]}
                 onPress={handleRowPress}
@@ -1653,6 +1676,7 @@ const SessionItemContent = React.memo(
                 onPressOut={enableLongPressContextMenu ? clearContextMenuPressInTimer : undefined}
                 onLongPress={enableLongPressContextMenu ? openContextMenuFromLongPress : undefined}
             >
+                {selectedRow?.pointer ? <View testID={`session-list-pointer-${resolvedSession.id}`} pointerEvents="none" style={selectedRow.pointer} /> : null}
                 {overviewGroup ? (
                     <SessionOverviewRowContent
                         group={overviewGroup}
@@ -1663,6 +1687,7 @@ const SessionItemContent = React.memo(
                         titlePlaceholder={titleLoadingPlaceholder}
                         titleMarks={titleMarks}
                         selected={isRowSelected}
+                        selectedInk={selectedRow?.ink ?? null}
                         presentation={rowPresentation}
                         status={sessionStatus}
                         reminderDue={reminder?.state === 'due'}
@@ -1759,7 +1784,7 @@ const SessionItemContent = React.memo(
                     {draft && !compact && draft.preview ? (
                         <Text
                             testID={`session-list-draft-preview:${resolvedSession.id}`}
-                            style={styles.draftPreviewText}
+                            style={[styles.draftPreviewText, selectedInk]}
                             numberOfLines={1}
                         >
                             {`${t('sessionDrafts.badge')} · ${draft.preview}`}
@@ -1787,6 +1812,7 @@ const SessionItemContent = React.memo(
                                             accessibilityLabel={rowAttentionAccessibilityLabel}
                                             hasUnreadMessages={hasUnreadMessages}
                                             workingMode={workingIndicatorMode}
+                                            ink={selectedRow?.ink}
                                             animationEnabled={attentionIndicatorAnimationEnabled}
                                         />
                                     ) : null}
@@ -1796,7 +1822,8 @@ const SessionItemContent = React.memo(
                                     style={[
                                         styles.statusText,
                                         compact ? styles.statusTextCompact : null,
-                                        { color: rowStatusColor },
+                                        treeRow ? skin?.explorer.sessionStatus : null,
+                                        { color: selectedRow?.ink ?? rowStatusColor },
                                     ]}
                                     numberOfLines={1}
                                 >
@@ -1808,7 +1835,9 @@ const SessionItemContent = React.memo(
                                         style={[
                                             styles.statusText,
                                             compact ? styles.statusTextCompact : null,
+                                            treeRow ? skin?.explorer.sessionStatus : null,
                                             styles.agentActivityCountText,
+                                            selectedInk,
                                         ]}
                                         numberOfLines={1}
                                     >
@@ -1822,6 +1851,7 @@ const SessionItemContent = React.memo(
                                     styles.sessionSubtitle,
                                     compact ? styles.sessionSubtitleCompact : null,
                                     shouldUseWebPathSubtitleStartEllipsis ? styles.sessionPathSubtitleWeb : null,
+                                    selectedInk,
                                 ]}
                                 numberOfLines={1}
                                 ellipsizeMode={shouldUseWebPathSubtitleStartEllipsis ? undefined : effectiveSubtitleEllipsizeMode}
@@ -1845,45 +1875,47 @@ const SessionItemContent = React.memo(
                 >
                     {showInlineTagChips ? renderTagChipRow('inline') : null}
                     {copiedPill}
-                    {rowActions ?? (showTrailingAttentionIndicator || showTrailingActivityTime ? (
-                        <View style={styles.trailingMetaRow}>
-                            {showTrailingAttentionIndicator ? (
-                                <SessionRowAttentionIndicator
-                                    indicator={trailingAttentionIndicator}
-                                    sessionId={`${resolvedSession.id}-trailing`}
-                                    attentionState={rowAttentionState}
-                                    accessibilityLabel={rowAttentionAccessibilityLabel}
-                                    label={trailingAttentionLabel}
-                                    hasUnreadMessages={hasUnreadMessages}
-                                    workingMode={workingIndicatorMode}
-                                    workingSpinnerTone="neutral"
-                                    animationEnabled={attentionIndicatorAnimationEnabled}
-                                />
-                            ) : null}
-                            {showTrailingRunningTime ? (
-                                <RunningTurnElapsed
-                                    startedAt={activityRunningSince}
-                                    style={[styles.activityTime, isMinimal ? styles.activityTimeMinimal : null]}
-                                />
-                            ) : showTrailingActivityTime ? (
-                                <Text
-                                    style={[styles.activityTime, isMinimal ? styles.activityTimeMinimal : null]}
-                                    numberOfLines={1}
-                                >
-                                    {activityTimeLabel}
-                                </Text>
-                            ) : null}
-                        </View>
-                    ) : null)}
+                    {rowActions}
                 </View>
+                {rowActions ? null : (<>
+                    {showTrailingAttentionIndicator ? (
+                        <SessionRowAttentionIndicator
+                            indicator={trailingAttentionIndicator}
+                            sessionId={`${resolvedSession.id}-trailing`}
+                            attentionState={rowAttentionState}
+                            accessibilityLabel={rowAttentionAccessibilityLabel}
+                            label={trailingAttentionLabel}
+                            hasUnreadMessages={hasUnreadMessages}
+                            workingMode={workingIndicatorMode}
+                            workingSpinnerTone="neutral"
+                            ink={selectedRow?.ink}
+                            animationEnabled={attentionIndicatorAnimationEnabled}
+                        />
+                    ) : null}
+                    {showTrailingRunningTime ? (
+                        <RunningTurnElapsed
+                            startedAt={activityRunningSince}
+                            style={activityTimeStyle}
+                        />
+                    ) : showTrailingActivityTime ? (
+                        <Text
+                            style={activityTimeStyle}
+                            numberOfLines={1}
+                        >
+                            {activityTimeLabel}
+                        </Text>
+                    ) : null}
+                </>)}
                 </>)}
             </Pressable>
         );
 
         const containerStyles = [
-            embedded ? styles.sessionItemContainerEmbedded : overviewGroup ? styles.overviewItemContainer : styles.sessionItemContainer,
+            embedded ? styles.sessionItemContainerEmbedded : overviewGroup
+                ? [styles.overviewItemContainer, overviewSkin?.space, isFirst ? null : overviewSkin?.spaceBetween]
+                : styles.sessionItemContainer,
             !embedded && treeRow
-                ? [styles.sessionItemContainerTree, { marginLeft: sessionExplorerIconInset(folderDepth ?? 0) - SESSION_TREE_ROW_LEADING_INSET }]
+                ? [styles.sessionItemContainerTree, skin?.explorer.sessionSpace, { marginLeft: skin ? skin.explorer.rowMargin : treeIndent }]
                 : !embedded && normalizedFolderDepth > 0
                     ? { marginLeft: SESSION_FOLDER_ROW_CHROME_INDENT_BASE + normalizedFolderDepth * SESSION_FOLDER_ROW_CHROME_INDENT_STEP }
                     : null,
@@ -1912,7 +1944,7 @@ const SessionItemContent = React.memo(
                         anchorRef={contextMenuAnchorRef}
                         baseItems={contextMenuItems}
                         onSelect={handleContextMenuSelect}
-                        iconColor={rowActionIconColor}
+                        iconColor={menuIconColor}
                     />
                 ) : null}
                 {shouldRenderNativeTagMenu ? (
@@ -1939,7 +1971,7 @@ const SessionItemContent = React.memo(
                                     </RNText>
                                 </>
                             ),
-                            icon: <Icon name="plus" size={16} color={rowActionIconColor} />,
+                            icon: <Icon name="plus" size={16} color={menuIconColor} />,
                         })}
                         placement="auto"
                         variant="slim"

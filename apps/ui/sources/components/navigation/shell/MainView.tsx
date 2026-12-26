@@ -24,6 +24,7 @@ import { SessionsListWrapper } from '@/components/sessions/shell/SessionsListWra
 import { PhoneMainBar, type PhoneMainTab } from './PhoneMainBar';
 import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { useFriendsEnabled } from '@/hooks/server/useFriendsEnabled';
 import { useInboxAvailable } from '@/hooks/inbox/useInboxAvailable';
 import { useTabState } from '@/hooks/ui/useTabState';
@@ -49,8 +50,10 @@ const styles = StyleSheet.create((theme) => ({
         flexBasis: 0,
         flexGrow: 1,
     },
+    // The one fill behind a phone's lists, as the window's is behind the sidebar.
     phoneContainer: {
         flex: 1,
+        backgroundColor: theme.colors.background.canvas,
     },
     sidebarContentContainer: {
         flex: 1,
@@ -61,7 +64,6 @@ const styles = StyleSheet.create((theme) => ({
         flex: 1,
         flexBasis: 0,
         flexGrow: 1,
-        backgroundColor: theme.colors.background.canvas,
     },
     loadingContainer: {
         flex: 1,
@@ -81,7 +83,6 @@ const styles = StyleSheet.create((theme) => ({
         flexBasis: 0,
         flexGrow: 1,
         flexDirection: 'column',
-        backgroundColor: theme.colors.background.canvas,
     },
     emptyStateContentContainer: {
         flex: 1,
@@ -231,6 +232,7 @@ const PhoneTabbedMainViewContent = React.memo(function PhoneTabbedMainViewConten
 }>) {
     const friendsEnabled = useFriendsEnabled();
     const inboxEnabled = useInboxAvailable();
+    const { ground } = useThemeSkin();
     // Tab state management
     // NOTE: Zen tab removed - the feature never got to a useful state
     const { activeTab, setActiveTab } = useTabState();
@@ -285,7 +287,7 @@ const PhoneTabbedMainViewContent = React.memo(function PhoneTabbedMainViewConten
     }
 
     return (
-        <View style={styles.phoneContainer}>
+        <View style={[styles.phoneContainer, ground]}>
             <PhoneMainBar activeTab={headerTab} />
             {renderTabContent()}
         </View>

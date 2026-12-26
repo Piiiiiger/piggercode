@@ -8,6 +8,7 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import type { SessionListViewItem } from '@/sync/domains/state/storage';
 import { t } from '@/text';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { getFileLanguageFromPath } from '@/utils/code/fileLanguage';
 import { isHoverCapablePrimaryPointer } from '@/utils/platform/webMobileHeuristics';
 
@@ -31,6 +32,7 @@ export type SessionExplorerStatusKind = NonNullable<ExplorerHeader['explorerStat
 
 const CHEVRON_SLOT = SESSION_EXPLORER_CHEVRON_SLOT;
 const CHEVRON_GAP = SESSION_EXPLORER_CHEVRON_GAP;
+const ROW_MARGIN = 4;
 
 const stylesheet = StyleSheet.create((theme) => ({
     row: {
@@ -38,7 +40,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         alignItems: 'center' as const,
         minHeight: 30,
         paddingRight: 8,
-        marginHorizontal: 4,
+        marginHorizontal: ROW_MARGIN,
         borderRadius: 6,
     },
     rowHovered: {
@@ -179,6 +181,8 @@ export type SessionExplorerFolderRowProps = Readonly<{
 export const SessionExplorerFolderRow = React.memo(function SessionExplorerFolderRow(props: SessionExplorerFolderRowProps) {
     const styles = stylesheet;
     const { theme } = useUnistyles();
+    const skin = useThemeSkin().sessionList;
+    const explorer = skin?.explorer;
     const [hovered, setHovered] = React.useState(false);
     const [focused, setFocused] = React.useState(false);
     // Where the open menu hangs: from ⋯, or below the row after a right-click or long press.
@@ -217,7 +221,13 @@ export const SessionExplorerFolderRow = React.memo(function SessionExplorerFolde
             ref={rowRef}
             collapsable={false}
             testID={props.testID ? `${props.testID}:row` : undefined}
-            style={[styles.row, hovered ? styles.rowHovered : null, { paddingLeft: sessionExplorerIconInset(props.depth) - CHEVRON_SLOT - CHEVRON_GAP - 4 }]}
+            style={[
+                styles.row,
+                explorer?.row,
+                hoverReveal ? explorer?.rowForMouse : null,
+                hovered ? [styles.rowHovered, skin?.hovered] : null,
+                { paddingLeft: sessionExplorerIconInset(props.depth) - CHEVRON_SLOT - CHEVRON_GAP - (explorer?.rowMargin ?? ROW_MARGIN) },
+            ]}
             onPointerEnter={isWeb ? () => setHovered(true) : undefined}
             onPointerLeave={isWeb ? () => setHovered(false) : undefined}
             {...rowContextMenuProps}
@@ -238,10 +248,11 @@ export const SessionExplorerFolderRow = React.memo(function SessionExplorerFolde
                 <View style={styles.chevron}>
                     <Icon name={props.expanded ? 'caret-down' : 'caret-right'} size={12} color={iconColor} />
                 </View>
-                <Icon name={folderIcon(props.kind, props.expanded)} size={16} color={iconColor} />
+                <Icon name={folderIcon(props.kind, props.expanded)} size={16} color={skin?.sections.projects.color ?? iconColor} />
                 <Text
                     style={[
                         styles.title,
+                        explorer?.rowTitle,
                         props.kind !== 'folder' ? styles.titleStrong : null,
                         props.kind === 'folder' && (props.sessionCount === 0 || props.missing === true) ? styles.titleQuiet : null,
                         props.missing === true ? styles.titleMissing : null,
@@ -251,6 +262,9 @@ export const SessionExplorerFolderRow = React.memo(function SessionExplorerFolde
                 >
                     {props.title}
                 </Text>
+                {explorer?.rowLeader && props.sessionCount > 0 && props.missing !== true ? (
+                    <View testID={props.testID ? `${props.testID}:leader` : undefined} style={explorer.rowLeader} />
+                ) : null}
                 {props.missing === true ? (
                     // Gone from the machine: only its sessions keep it in the tree.
                     <Text testID={props.testID ? `${props.testID}:missing` : undefined} style={styles.missingNote} numberOfLines={1}>
@@ -275,7 +289,7 @@ export const SessionExplorerFolderRow = React.memo(function SessionExplorerFolde
                         ) : props.activeSessionCount > 0 ? (
                             <View testID={props.testID ? `${props.testID}:live` : undefined} style={styles.liveDot} />
                         ) : null}
-                        <Text testID={props.testID ? `${props.testID}:count` : undefined} style={styles.count}>
+                        <Text testID={props.testID ? `${props.testID}:count` : undefined} style={[styles.count, explorer?.rowMeta]}>
                             {props.sessionCount}
                         </Text>
                     </View>
@@ -359,6 +373,8 @@ export type SessionExplorerFileRowProps = Readonly<{
 export const SessionExplorerFileRow = React.memo(function SessionExplorerFileRow(props: SessionExplorerFileRowProps) {
     const styles = stylesheet;
     const { theme } = useUnistyles();
+    const skin = useThemeSkin().sessionList;
+    const explorer = skin?.explorer;
     const [hovered, setHovered] = React.useState(false);
     const [focused, setFocused] = React.useState(false);
     const [menuAnchor, setMenuAnchor] = React.useState<'button' | 'row' | null>(null);
@@ -384,7 +400,13 @@ export const SessionExplorerFileRow = React.memo(function SessionExplorerFileRow
             ref={rowRef}
             collapsable={false}
             testID={props.testID ? `${props.testID}:row` : undefined}
-            style={[styles.row, hovered ? styles.rowHovered : null, { paddingLeft: sessionExplorerIconInset(props.depth) - 4 }]}
+            style={[
+                styles.row,
+                explorer?.row,
+                hoverReveal ? explorer?.rowForMouse : null,
+                hovered ? [styles.rowHovered, skin?.hovered] : null,
+                { paddingLeft: sessionExplorerIconInset(props.depth) - (explorer?.rowMargin ?? ROW_MARGIN) },
+            ]}
             onPointerEnter={isWeb ? () => setHovered(true) : undefined}
             onPointerLeave={isWeb ? () => setHovered(false) : undefined}
             {...rowContextMenuProps}
@@ -399,8 +421,8 @@ export const SessionExplorerFileRow = React.memo(function SessionExplorerFileRow
                 accessibilityRole="button"
                 accessibilityLabel={props.title}
             >
-                <Icon name={fileIcon(props.title)} size={16} color={iconColor} />
-                <Text style={styles.title} numberOfLines={1} ellipsizeMode="middle">
+                <Icon name={fileIcon(props.title)} size={16} color={skin?.sections.projects.color ?? iconColor} />
+                <Text style={[styles.title, explorer?.rowTitle]} numberOfLines={1} ellipsizeMode="middle">
                     {props.title}
                 </Text>
             </Pressable>

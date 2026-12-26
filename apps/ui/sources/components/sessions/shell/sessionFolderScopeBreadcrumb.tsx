@@ -13,7 +13,6 @@ const stylesheet = StyleSheet.create((theme) => ({
         paddingHorizontal: 24,
         paddingTop: 10,
         paddingBottom: 4,
-        backgroundColor: theme.colors.background.canvas,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,

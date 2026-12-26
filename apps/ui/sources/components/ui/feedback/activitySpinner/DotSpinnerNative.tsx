@@ -9,6 +9,7 @@ import {
     unwrapHueSeries,
     type DotSpinnerFrames,
     type DotSpinnerInk,
+    type SpinnerDotShape,
 } from './dotSpinnerFrames';
 import { type DotSpinnerStyleId, type DotSpinnerTiming, type SpinnerDot } from './dotSpinnerStyles';
 import type { DotSpinnerMotion } from './dotSpinnerMotion';
@@ -76,11 +77,12 @@ export function DotSpinnerNative(props: Readonly<{
     timing: DotSpinnerTiming;
     size: number;
     ink: DotSpinnerInk;
+    shape: SpinnerDotShape;
     motion: DotSpinnerMotion;
     hidden: boolean;
     viewProps: ViewProps;
 }>) {
-    const { styleId, timing, size, ink, motion, hidden, viewProps } = props;
+    const { styleId, timing, size, ink, shape, motion, hidden, viewProps } = props;
     const frames = getDotSpinnerFrames(styleId, timing);
     const animate = motion === 'animate' && !hidden;
     const breathe = motion === 'breathe' && !hidden;
@@ -95,14 +97,14 @@ export function DotSpinnerNative(props: Readonly<{
     return (
         <Animated.View {...viewProps} style={[{ width: size, height: size, alignSelf: 'center', opacity: layerOpacity }, viewProps.style]}>
             {hidden ? null : frames.dots.map((dot, index) => (
-                <NativeDot key={dot.id} dot={dot} size={size} drive={drives[index]!} />
+                <NativeDot key={dot.id} dot={dot} shape={shape} size={size} drive={drives[index]!} />
             ))}
         </Animated.View>
     );
 }
 
-const NativeDot = React.memo(function NativeDot(props: Readonly<{ dot: SpinnerDot; size: number; drive: DotDrive }>) {
-    const { dot, size, drive } = props;
+const NativeDot = React.memo(function NativeDot(props: Readonly<{ dot: SpinnerDot; shape: SpinnerDotShape; size: number; drive: DotDrive }>) {
+    const { dot, shape, size, drive } = props;
     const pitch = size / 3;
     const diameter = size / 6;
     return (
@@ -114,7 +116,7 @@ const NativeDot = React.memo(function NativeDot(props: Readonly<{ dot: SpinnerDo
                 top: (dot.row + 0.5) * pitch - diameter / 2,
                 width: diameter,
                 height: diameter,
-                borderRadius: diameter / 2,
+                borderRadius: shape === 'square' ? 0 : diameter / 2,
                 backgroundColor: drive.color,
                 opacity: drive.opacity,
             }}

@@ -126,18 +126,24 @@ export type DotSpinnerInk = Readonly<{ color: string }> | Readonly<{ aurora: rea
 
 const DOT_RADIUS = 0.25;
 
+/** Round, or a square of the same width. */
+export type SpinnerDotShape = 'round' | 'square';
+
 function escapeAttribute(value: string): string {
     return value.replace(/[&"'<>]/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-function dotMarkup(cx: number, cy: number, opacity: number, ink: DotSpinnerInk, hue: number | null): string {
+function dotMarkup(cx: number, cy: number, shape: SpinnerDotShape, opacity: number, ink: DotSpinnerInk, hue: number | null): string {
+    const dot = shape === 'square'
+        ? `<rect x="${cx - DOT_RADIUS}" y="${cy - DOT_RADIUS}" width="${2 * DOT_RADIUS}" height="${2 * DOT_RADIUS}"`
+        : `<circle cx="${cx}" cy="${cy}" r="${DOT_RADIUS}"`;
     if ('color' in ink || hue === null) {
-        return `<circle cx="${cx}" cy="${cy}" r="${DOT_RADIUS}" fill-opacity="${opacity}"/>`;
+        return `${dot} fill-opacity="${opacity}"/>`;
     }
     const { from, to, mix } = resolveAuroraBlend(hue);
-    const base = `<circle cx="${cx}" cy="${cy}" r="${DOT_RADIUS}" fill="${escapeAttribute(ink.aurora[from])}"/>`;
+    const base = `${dot} fill="${escapeAttribute(ink.aurora[from])}"/>`;
     const blend = mix > 0
-        ? `<circle cx="${cx}" cy="${cy}" r="${DOT_RADIUS}" fill="${escapeAttribute(ink.aurora[to])}" fill-opacity="${mix}"/>`
+        ? `${dot} fill="${escapeAttribute(ink.aurora[to])}" fill-opacity="${mix}"/>`
         : '';
     return `<g opacity="${opacity}">${base}${blend}</g>`;
 }
@@ -148,23 +154,23 @@ function svgDocument(width: number, ink: DotSpinnerInk, body: string): string {
 }
 
 /** Every frame side by side, 3 units wide each; stepping a clip across it plays the animation. */
-export function buildDotSpinnerFilmstripSvg(frames: DotSpinnerFrames, ink: DotSpinnerInk): string {
+export function buildDotSpinnerFilmstripSvg(frames: DotSpinnerFrames, ink: DotSpinnerInk, shape: SpinnerDotShape = 'round'): string {
     let body = '';
     for (let frame = 0; frame < frames.frameCount; frame++) {
         for (let i = 0; i < frames.dots.length; i++) {
             const dot = frames.dots[i]!;
             const index = frame * frames.dots.length + i;
-            body += dotMarkup(frame * 3 + dot.col + 0.5, dot.row + 0.5, frames.opacity[index]!, ink, frames.hue?.[index] ?? null);
+            body += dotMarkup(frame * 3 + dot.col + 0.5, dot.row + 0.5, shape, frames.opacity[index]!, ink, frames.hue?.[index] ?? null);
         }
     }
     return svgDocument(frames.frameCount * 3, ink, body);
 }
 
-export function buildDotSpinnerStillSvg(frames: DotSpinnerFrames, ink: DotSpinnerInk): string {
+export function buildDotSpinnerStillSvg(frames: DotSpinnerFrames, ink: DotSpinnerInk, shape: SpinnerDotShape = 'round'): string {
     let body = '';
     for (let i = 0; i < frames.dots.length; i++) {
         const dot = frames.dots[i]!;
-        body += dotMarkup(dot.col + 0.5, dot.row + 0.5, DOT_SPINNER_STILL_OPACITY, ink, frames.hue?.[i] ?? null);
+        body += dotMarkup(dot.col + 0.5, dot.row + 0.5, shape, DOT_SPINNER_STILL_OPACITY, ink, frames.hue?.[i] ?? null);
     }
     return svgDocument(3, ink, body);
 }

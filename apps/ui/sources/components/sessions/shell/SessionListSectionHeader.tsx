@@ -5,9 +5,11 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { Icon } from '@/components/ui/icons/Icon';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
+import type { ThemeSkinSectionId } from '@/theme/skins/themeSkin';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { useIsTablet } from '@/utils/platform/responsive';
 
-const stylesheet = StyleSheet.create((theme) => ({
+const stylesheet = StyleSheet.create(() => ({
     header: {
         minHeight: 28,
         marginTop: 6,
@@ -22,7 +24,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         minHeight: 40,
     },
     label: {
-        flex: 1,
+        flexShrink: 1,
         minWidth: 0,
         flexDirection: 'row',
         alignItems: 'center',
@@ -32,15 +34,13 @@ const stylesheet = StyleSheet.create((theme) => ({
         flexShrink: 1,
         fontSize: 12,
         lineHeight: 16,
-        color: theme.colors.text.tertiary,
         ...Typography.default(),
     },
     textPhone: {
         fontSize: 13,
         lineHeight: 18,
     },
-    accent: {
-        color: theme.colors.text.link,
+    strong: {
         ...Typography.default('semiBold'),
     },
     count: {
@@ -55,6 +55,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         alignItems: 'center',
         gap: 4,
         flexShrink: 0,
+        marginLeft: 'auto',
     },
 }));
 
@@ -64,10 +65,9 @@ const stylesheet = StyleSheet.create((theme) => ({
  */
 export const SessionListSectionHeader = React.memo(function SessionListSectionHeader(props: Readonly<{
     testID: string;
+    section: ThemeSkinSectionId;
     title: string;
     count?: number;
-    /** `accent`: what the section holds waits for the user. */
-    tone?: 'quiet' | 'accent';
     collapsed?: boolean;
     /** Absent for a section that does not fold. */
     onToggle?: () => void;
@@ -78,19 +78,24 @@ export const SessionListSectionHeader = React.memo(function SessionListSectionHe
     const phone = !useIsTablet();
     const isWeb = Platform.OS === 'web';
     const [hovered, setHovered] = React.useState(false);
-    const accent = props.tone === 'accent';
-    const textStyle = [styles.text, phone ? styles.textPhone : null, accent ? styles.accent : null];
+    const skin = useThemeSkin().sessionList;
+    // What the section holds waits for the user.
+    const accent = props.section === 'needsYou';
+    const section = skin?.sections[props.section];
+    const color = section?.titleColor ?? (accent ? theme.colors.text.link : theme.colors.text.tertiary);
+    const textStyle = [styles.text, phone ? styles.textPhone : null, accent || section ? styles.strong : null, section?.title, { color }];
+    const headerStyle = [styles.header, skin?.header, phone ? styles.headerPhone : null, phone ? skin?.headerPhone : null];
     const label = (
         <>
             <Text style={textStyle} numberOfLines={1}>{props.title}</Text>
-            {props.count !== undefined ? <Text style={[textStyle, styles.count]}>{props.count}</Text> : null}
+            {props.count !== undefined ? <Text style={[textStyle, styles.count, skin?.headerCount]}>{props.count}</Text> : null}
         </>
     );
-    const right = props.rightElement ? <View style={styles.right}>{props.rightElement}</View> : null;
+    const right = props.rightElement ? <View style={[styles.right, skin?.headerEnd]}>{props.rightElement}</View> : null;
     if (!props.onToggle) {
         return (
-            <View testID={props.testID} style={[styles.header, phone ? styles.headerPhone : null]}>
-                <View style={styles.label}>{label}</View>
+            <View testID={props.testID} style={headerStyle}>
+                <View style={[styles.label, section?.titleBox]}>{label}</View>
                 {right}
             </View>
         );
@@ -100,22 +105,24 @@ export const SessionListSectionHeader = React.memo(function SessionListSectionHe
     return (
         <Pressable
             testID={props.testID}
-            style={[styles.header, phone ? styles.headerPhone : null]}
+            style={headerStyle}
             onPress={props.onToggle}
             onHoverIn={isWeb ? () => setHovered(true) : undefined}
             onHoverOut={isWeb ? () => setHovered(false) : undefined}
             accessibilityRole="button"
             accessibilityState={{ expanded: props.collapsed !== true }}
         >
-            <View style={styles.label}>
+            <View style={[styles.label, section?.titleBox]}>
                 {label}
-                <View style={showCaret ? null : styles.caretHidden}>
-                    <Icon
-                        name={props.collapsed ? 'caret-right' : 'caret-down'}
-                        size={12}
-                        color={accent ? theme.colors.text.link : theme.colors.text.tertiary}
-                    />
-                </View>
+                {showCaret || !skin ? (
+                    <View style={showCaret ? null : styles.caretHidden}>
+                        <Icon
+                            name={props.collapsed ? 'caret-right' : 'caret-down'}
+                            size={12}
+                            color={color}
+                        />
+                    </View>
+                ) : null}
             </View>
             {right}
         </Pressable>

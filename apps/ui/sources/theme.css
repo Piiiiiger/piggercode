@@ -88,6 +88,20 @@ html {
     background: var(--colors-surface-inset);
 }
 
+/* A theme whose every corner is square (`ThemeSkin.corners`), but for a mark that turns: a ring stays one. */
+html[data-happy-corners="square"] *:not([role="progressbar"], [role="progressbar"] *),
+html[data-happy-corners="square"] *::before,
+html[data-happy-corners="square"] *::after,
+html[data-happy-corners="square"] ::-webkit-scrollbar-track,
+html[data-happy-corners="square"] ::-webkit-scrollbar-thumb {
+    border-radius: 0 !important;
+}
+
+/* A theme drawn from square dots (`ThemeSkin.pixelArt`): its icons and logos have no soft edges either. */
+html[data-happy-pixel-art] svg {
+    shape-rendering: crispEdges;
+}
+
 /* Firefox */
 * {
     scrollbar-width: thin;

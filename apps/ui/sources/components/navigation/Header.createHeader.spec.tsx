@@ -3,7 +3,9 @@ import type { NativeStackHeaderProps } from '@react-navigation/native-stack';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderScreen } from '@/dev/testkit';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
 import { setPreferredLanguageFromSettings, t } from '@/text';
+import { PageSkinContext } from '@/theme/skins/ThemeSkinContext';
 
 import { createHeader } from './Header';
 
@@ -89,6 +91,26 @@ describe('createHeader', () => {
         } finally {
             setPreferredLanguageFromSettings(null);
         }
+    });
+
+    it('stands on the top line of its page\'s frame, as wide as the page, in a skin that frames pages', async () => {
+        const { page } = builtInThemeSkin('terminalDark').window!;
+        const header = createHeader({
+            options: { headerShown: true, title: 'Account', headerTitleStyle: {}, headerShadowVisible: false, headerStyle: { backgroundColor: '#123456' } },
+            route: { key: 'settings-account', name: 'settings/account' },
+            navigation: { goBack: vi.fn() },
+            back: undefined,
+        } as unknown as NativeStackHeaderProps) as React.ReactElement;
+        const style = (node: { props: { style?: unknown } } | null) => Object.assign({}, ...[node?.props.style].flat(Infinity as 1).filter(Boolean) as object[]);
+        const screen = await renderScreen(<PageSkinContext.Provider value={null}>{header}</PageSkinContext.Provider>);
+        expect(screen.findByTestId('page-bar-line')).toBeNull();
+        expect(style(screen.findByTestId('desktop-route-header-content'))).toMatchObject({ height: 44 });
+
+        await screen.update(<PageSkinContext.Provider value={page}>{header}</PageSkinContext.Provider>);
+        const bar = screen.findByTestId('desktop-route-header-drag-region')!;
+        expect(bar.findAll((node) => typeof node.type === 'string' && node !== bar)[0]?.props.testID).toBe('page-bar-line');
+        expect(style(bar).backgroundColor).toBe(page.bar.backgroundColor);
+        expect(style(screen.findByTestId('desktop-route-header-content'))).toMatchObject({ height: page.barHeight, maxWidth: '100%' });
     });
 
     it('marks the route header drag and content regions with stable test IDs', async () => {

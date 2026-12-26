@@ -39,6 +39,25 @@ function ringVisible(screen: { findAllByTestId: (id: string) => Array<{ props: R
     return screen.findAllByTestId(`${testID}-focus-ring`).find((node) => 'visible' in node.props)?.props.visible;
 }
 
+describe('RoundButton in a skin that draws its own buttons', () => {
+    it('draws the main action as the skin does, and a quiet one as always', async () => {
+        const { RoundButton } = await import('./RoundButton');
+        const { ThemeSkinContext } = await import('@/theme/skins/ThemeSkinContext');
+        const { STANDARD_THEME_SKIN } = await import('@/theme/skins/themeSkin');
+        const button = { borderBottomWidth: 5, borderBottomColor: '#123456' };
+        const lineUnder = async (display: 'default' | 'inverted', own: typeof button | null) => {
+            const screen = await renderScreen(
+                <ThemeSkinContext.Provider value={{ ...STANDARD_THEME_SKIN, button: own }}><RoundButton title="Go" testID="go" display={display} /></ThemeSkinContext.Provider>,
+            );
+            const style = screen.findByTestId('go')?.props.style({ pressed: false });
+            return Object.assign({}, ...[style].flat(Infinity).filter(Boolean)).borderBottomWidth;
+        };
+        expect(await lineUnder('default', button)).toBe(5);
+        expect(await lineUnder('inverted', button)).toBeUndefined();
+        expect(await lineUnder('default', null)).toBeUndefined();
+    });
+});
+
 describe('RoundButton keyboard focus', () => {
     it('shows the canonical focus ring when a keyboard user focuses it, and never for a pointer', async () => {
         const { RoundButton } = await import('./RoundButton');

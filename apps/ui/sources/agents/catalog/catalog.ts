@@ -83,6 +83,10 @@ export function getAgentPickerIconScale(agentId: AgentId): ReturnType<RegistryUi
     return registryUi().getAgentPickerIconScale(agentId);
 }
 
+export function getAgentTile(agentId: AgentId): ReturnType<RegistryUiModule['getAgentTile']> {
+    return registryUi().getAgentTile(agentId);
+}
+
 export function getAgentCliGlyph(agentId: AgentId): ReturnType<RegistryUiModule['getAgentCliGlyph']> {
     return registryUi().getAgentCliGlyph(agentId);
 }

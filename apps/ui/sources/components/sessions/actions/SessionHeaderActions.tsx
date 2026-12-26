@@ -19,6 +19,7 @@ import { useSessionCockpitChromeRegistration } from '@/components/workspaceCockp
 import { useMobileWorkspaceExperienceState } from '@/components/workspaceCockpit/useMobileWorkspaceExperienceState';
 import type { Session } from '@/sync/domains/state/storageTypes';
 import { t } from '@/text';
+import { useSessionBarSkin } from '@/theme/skins/ThemeSkinContext';
 import { useIsTablet } from '@/utils/platform/responsive';
 
 import { SessionHeaderAccountMenu } from './SessionHeaderAccountMenu';
@@ -35,6 +36,7 @@ export const SessionHeaderActions = React.memo(function SessionHeaderActions(pro
     const { theme } = useUnistyles();
     const { onOpenSessionInfo } = props;
     const phone = !useIsTablet();
+    const ground = useSessionBarSkin()?.ground;
     const button = phone ? PHONE_BAR_ICON_ACTION : BAR_ICON_ACTION;
     const glyphSize = phone ? ICON_SIZE.md : ICON_SIZE.sm;
 
@@ -114,11 +116,12 @@ export const SessionHeaderActions = React.memo(function SessionHeaderActions(pro
             {terminal ? (
                 <IconAction
                     {...button}
+                    fills={ground?.fills}
                     testID="session-native-terminal-restart"
                     accessibilityLabel={t('common.refresh')}
                     onPress={terminal.refresh}
                 >
-                    <Icon name="arrow-clockwise" size={glyphSize} color={theme.colors.text.secondary} />
+                    <Icon name="arrow-clockwise" size={glyphSize} color={ground?.buttons ?? theme.colors.text.secondary} />
                 </IconAction>
             ) : null}
             <SessionHeaderActionMenu

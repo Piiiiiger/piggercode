@@ -11,17 +11,20 @@ import { useUnistyles } from 'react-native-unistyles';
 import { useIsHostVisible } from '@/hooks/ui/useIsHostVisible';
 import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreference';
 import {
-    normalizeLoadingIndicatorStyleId,
     normalizeLoadingIndicatorTiming,
+    resolveLoadingIndicatorStyleId,
     type LoadingIndicatorStyleId,
 } from '@/sync/domains/settings/registry/local/loadingIndicatorStyleSetting';
 import { useLocalSetting } from '@/sync/store/hooks';
 import { t } from '@/text';
+import type { ThemeSkinPlaceMark } from '@/theme/skins/themeSkin';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { DotSpinnerNative } from './activitySpinner/DotSpinnerNative';
 import { DotSpinnerWeb } from './activitySpinner/DotSpinnerWeb';
 import type { DotSpinnerInk } from './activitySpinner/dotSpinnerFrames';
 import { DOT_SPINNER_STYLES } from './activitySpinner/dotSpinnerStyles';
 import { resolveSpinnerMotion } from './activitySpinner/dotSpinnerMotion';
+import { WalkingPig } from './activitySpinner/WalkingPig';
 
 const DEFAULT_SMALL_SPINNER_SIZE = 20;
 const DEFAULT_LARGE_SPINNER_SIZE = 36;
@@ -65,6 +68,8 @@ export type ActivitySpinnerProps = Omit<ActivityIndicatorProps, 'size'> & {
      * show the styles themselves, such as that picker's previews.
      */
     variant?: LoadingIndicatorStyleId;
+    /** What the active skin draws in this place, instead of its usual mark, while the person has chosen none. */
+    placeMark?: ThemeSkinPlaceMark;
 };
 
 function resolveSpinnerSize(size: ActivityIndicatorProps['size']): number {
@@ -101,8 +106,8 @@ export function iconMatchedSpinnerSize(iconSize: number): number {
 
 /**
  * Every loading spinner in the app. Draws the style chosen in Settings → Appearance: one of the dot
- * styles (the Happier mark or H with light moving through it) or the classic ring, at the speed and pause
- * between loops chosen there.
+ * styles (the Happier mark or H with light moving through it), the pig or the classic ring, at the speed
+ * and pause between loops chosen there. Without a choice, a skin with a mark of its own draws that one.
  */
 export function ActivitySpinner(props: ActivitySpinnerProps) {
     // Native hidden spinners retain their layout host; that placeholder must not announce work.
@@ -130,9 +135,11 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
         hidesWhenStopped,
         size,
         variant,
+        placeMark,
         ...viewProps
     } = normalizedProps;
-    const styleId = variant ?? normalizeLoadingIndicatorStyleId(storedStyle);
+    const skin = useThemeSkin();
+    const styleId = variant ?? resolveLoadingIndicatorStyleId(storedStyle, placeMark?.styleId ?? skin.spinner);
     // Previews (`variant`) play at the chosen speed and pause too, so they show the real spinner.
     const { speed, pause } = normalizeLoadingIndicatorTiming(storedSpeed, storedPause);
     const timing = React.useMemo(() => ({ speed, pause }), [pause, speed]);
@@ -141,7 +148,7 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
     const { indigo, purple, orange } = theme.colors.accent;
     // Aurora uses the theme accents, but only when the caller left the color to us: an explicit
     // color usually means a tinted surface (a filled button) where accent colors would not read.
-    const useAurora = styleId !== 'classicRing' && DOT_SPINNER_STYLES[styleId].ink === 'aurora' && color == null;
+    const useAurora = styleId !== 'classicRing' && styleId !== 'walkingPig' && DOT_SPINNER_STYLES[styleId].ink === 'aurora' && color == null;
     const ink = React.useMemo<DotSpinnerInk>(
         () => (useAurora ? { aurora: [indigo, purple, orange] } : { color: inkColor }),
         [indigo, inkColor, orange, purple, useAurora],
@@ -153,9 +160,15 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
 
     const hidden = !animating && hidesWhenStopped !== false;
     const motion = resolveSpinnerMotion({ paused: !animating || !animationEnabled || !hostVisible, reduceMotion });
-    const resolvedSize = resolveSpinnerSize(size ?? DEFAULT_NUMERIC_SPINNER_SIZE);
+    const placeSize = styleId === placeMark?.styleId ? placeMark.size : null;
+    const resolvedSize = resolveSpinnerSize(placeSize ?? size ?? DEFAULT_NUMERIC_SPINNER_SIZE);
     const accessibleViewProps = { ...viewProps, accessibilityRole: normalizedProps.accessibilityRole ?? 'progressbar' as const };
+    if (hidden && Platform.OS === 'web') return null;
 
+    if (styleId === 'walkingPig') {
+        return <WalkingPig size={resolvedSize} speed={speed} motion={motion} hidden={hidden} viewProps={accessibleViewProps} />;
+    }
+    const shape = skin.pixelArt ? 'square' : 'round';
     if (Platform.OS !== 'web') {
         return (
             <DotSpinnerNative
@@ -163,19 +176,19 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
                 timing={timing}
                 size={resolvedSize}
                 ink={ink}
+                shape={shape}
                 motion={motion}
                 hidden={hidden}
                 viewProps={accessibleViewProps}
             />
         );
     }
-    if (hidden) return null;
-    return <DotSpinnerWeb styleId={styleId} timing={timing} size={resolvedSize} ink={ink} motion={motion} viewProps={accessibleViewProps} />;
+    return <DotSpinnerWeb styleId={styleId} timing={timing} size={resolvedSize} ink={ink} shape={shape} motion={motion} viewProps={accessibleViewProps} />;
 }
 
 function ClassicRingSpinner(props: ActivitySpinnerProps & { reduceMotion: boolean; hostVisible: boolean }) {
     // The platform ring stops with its window on its own, so only the web ring reads `hostVisible`.
-    const { reduceMotion, hostVisible, variant: _variant, ...spinnerProps } = props;
+    const { reduceMotion, hostVisible, variant: _variant, placeMark: _placeMark, ...spinnerProps } = props;
     const resolvedColor = spinnerProps.color;
 
     if (Platform.OS !== 'web' && Platform.OS !== 'android') {

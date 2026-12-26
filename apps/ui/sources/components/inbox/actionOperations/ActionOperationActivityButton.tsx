@@ -11,6 +11,7 @@ import { Popover } from '@/components/ui/popover';
 import { useActionOperationActivitySummary } from '@/sync/domains/actionOperations/useActionOperations';
 import { useActiveServerAccountScope } from '@/sync/domains/state/storage';
 import { t } from '@/text';
+import { useSessionBarSkin } from '@/theme/skins/ThemeSkinContext';
 
 import { ActionOperationLedger } from './ActionOperationLedger';
 import type { ActionOperationObservationPresentation } from './actionOperationPresentation';
@@ -54,6 +55,7 @@ const ActionOperationActivityButtonChrome = React.memo(function ActionOperationA
     props: ActionOperationActivityButtonChromeProps,
 ) {
     const { theme } = useUnistyles();
+    const ground = useSessionBarSkin()?.ground;
     const anchorRef = React.useRef<View>(null);
     const [open, setOpen] = React.useState(false);
     const [webAnchorRect, setWebAnchorRect] = React.useState<Readonly<{
@@ -76,6 +78,7 @@ const ActionOperationActivityButtonChrome = React.memo(function ActionOperationA
                 active={open}
                 size={props.size}
                 hitSlop={props.hitSlop}
+                fills={ground?.fills}
                 onPress={(event) => {
                     if (!open && Platform.OS === 'web') {
                         const target = event?.currentTarget as unknown as {
@@ -100,7 +103,7 @@ const ActionOperationActivityButtonChrome = React.memo(function ActionOperationA
                 }}
             >
                 <View style={styles.glyph}>
-                    <Icon name="pulse" size={props.iconSize ?? ICON_SIZE.md} color={theme.colors.text.secondary} />
+                    <Icon name="pulse" size={props.iconSize ?? ICON_SIZE.md} color={ground?.buttons ?? theme.colors.text.secondary} />
                     {props.activeCount > 0 ? (
                         <TabBadge testID="action-operation-activity-count" variant="count" value={props.activeCount} tone="neutral" />
                     ) : (

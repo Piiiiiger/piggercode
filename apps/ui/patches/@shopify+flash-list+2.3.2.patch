@@ -61,9 +61,9 @@ index 6799c8a..502a640 100644
 -            const layout = measureItemLayout(viewHolderRef.current, recyclerViewManager.tryGetLayout(index));
 +            const assumedLayout = recyclerViewManager.tryGetLayout(index);
 +            const layout = measureItemLayout(viewHolderRef.current, assumedLayout);
-+            if (assumedLayout &&
-+                (assumedLayout.height !== layout.height ||
-+                    (horizontal && assumedLayout.width !== layout.width))) {
++            if (!assumedLayout ||
++                assumedLayout.height !== layout.height ||
++                (horizontal && assumedLayout.width !== layout.width)) {
 +                hasNewRowSize = true;
 +            }
              // comapre height with stored layout
@@ -95,8 +95,8 @@ index 6799c8a..502a640 100644
 +            //   skip the commit and settle the tracker so the cascade dies and the pending commit
 +            //   lands on the next natural render instead;
 +            // - modifyChildrenLayout() only tells whether other rows came into view. A row that turns
-+            //   out higher or lower than assumed moves every row after it as well, so it needs a
-+            //   commit too, or the rows keep their old places until something else redraws the list.
++            //   out higher or lower than assumed, or had no place after clearLayoutCacheOnUpdate(),
++            //   needs a commit too, or the rows after it stay where they were until the next redraw.
 +            if (didModifyChildrenLayout) {
 +                hasPendingCommitRef.current = true;
 +            }
@@ -373,9 +373,9 @@ index 3c25e7e..0fbc156 100644
 +      const assumedLayout = recyclerViewManager.tryGetLayout(index);
 +      const layout = measureItemLayout(viewHolderRef.current!, assumedLayout);
 +      if (
-+        assumedLayout &&
-+        (assumedLayout.height !== layout.height ||
-+          (horizontal && assumedLayout.width !== layout.width))
++        !assumedLayout ||
++        assumedLayout.height !== layout.height ||
++        (horizontal && assumedLayout.width !== layout.width)
 +      ) {
 +        hasNewRowSize = true;
 +      }
@@ -412,8 +412,8 @@ index 3c25e7e..0fbc156 100644
 +      //   skip the commit and settle the tracker so the cascade dies and the pending commit
 +      //   lands on the next natural render instead;
 +      // - modifyChildrenLayout() only tells whether other rows came into view. A row that turns
-+      //   out higher or lower than assumed moves every row after it as well, so it needs a
-+      //   commit too, or the rows keep their old places until something else redraws the list.
++      //   out higher or lower than assumed, or had no place after clearLayoutCacheOnUpdate(),
++      //   needs a commit too, or the rows after it stay where they were until the next redraw.
 +      if (didModifyChildrenLayout) {
 +        hasPendingCommitRef.current = true;
 +      } else if (

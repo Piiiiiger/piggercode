@@ -118,6 +118,28 @@ function findDropdown(screen: Awaited<ReturnType<typeof renderSettingsView>>, ti
 }
 
 describe('Appearance settings loading indicator', () => {
+    it("offers the skin's own mark in the place of the default style, once", async () => {
+        const { ThemeSkinContext } = await import('@/theme/skins/ThemeSkinContext');
+        const { STANDARD_THEME_SKIN } = await import('@/theme/skins/themeSkin');
+        const render = () => renderSettingsView(
+            <ThemeSkinContext.Provider value={{ ...STANDARD_THEME_SKIN, spinner: 'braille' }}>
+                <AppearanceSettingsScreen />
+            </ThemeSkinContext.Provider>,
+            { flushOptions: { cycles: 0 } },
+        );
+
+        const { props } = findDropdown(await render(), 'settingsAppearance.loadingIndicatorStyle');
+        const marks = props.items.map((item: any) => item.icon.props.styleId);
+        expect(props.items[0]).toMatchObject({ id: 'wave', title: 'settingsAppearance.loadingIndicatorOptions.braille' });
+        expect(marks.filter((styleId: string) => styleId === 'braille')).toHaveLength(1);
+        expect(marks).not.toContain('wave');
+        expect(props.selectedId).toBe('wave');
+        expect(props.itemTrigger.icon.props.styleId).toBe('braille');
+
+        shared.settingsState.loadingIndicatorStyle = 'braille';
+        expect(findDropdown(await render(), 'settingsAppearance.loadingIndicatorStyle').props.selectedId).toBe('wave');
+    });
+
     it('offers every loading indicator style with a live preview and saves the choice', async () => {
         const { LOADING_INDICATOR_STYLE_IDS } = await import('@/sync/domains/settings/registry/local/loadingIndicatorStyleSetting');
         const screen = await renderSettingsView(React.createElement(AppearanceSettingsScreen), {

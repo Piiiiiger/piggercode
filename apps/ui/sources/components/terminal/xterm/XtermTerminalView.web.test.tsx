@@ -6,6 +6,10 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
+import { STANDARD_THEME_SKIN, type ThemeSkin } from '@/theme/skins/themeSkin';
+import { ThemeSkinContext } from '@/theme/skins/ThemeSkinContext';
+
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const fitSpy = vi.fn();
@@ -443,6 +447,27 @@ describe('XtermTerminalView.web', () => {
         expect(terminalInstances).toHaveLength(1);
         expect(firstTerm.disposed).toBe(false);
         expect(firstTerm.options.fontSize).toBe(16);
+    });
+
+    it('gives its lines the height of the skin, and changes it in place', async () => {
+        const { XtermTerminalView } = await import('./XtermTerminalView.web');
+        const show = (skin: ThemeSkin) => act(async () => {
+            root.render(
+                <ThemeSkinContext.Provider value={skin}>
+                    <XtermTerminalView fontSize={14} onInput={() => {}} onResize={() => {}} onReady={() => {}} />
+                </ThemeSkinContext.Provider>,
+            );
+        });
+        const terminal = builtInThemeSkin('terminalDark');
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 800, height: 400 } as DOMRect);
+
+        await show(terminal);
+        expect(terminalConstructorOptions[0]?.lineHeight).toBe(terminal.terminal!.lineHeight);
+        const fits = fitSpy.mock.calls.length;
+        await show(STANDARD_THEME_SKIN);
+        expect(terminalInstances).toHaveLength(1);
+        expect(terminalInstances[0]!.options.lineHeight).toBe(1);
+        expect(fitSpy.mock.calls.length).toBeGreaterThan(fits);
     });
 
     it("draws with the app theme's 16 terminal colors, and follows a theme that changes only those", async () => {

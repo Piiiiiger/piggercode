@@ -1,5 +1,5 @@
 import React from 'react';
-import renderer from 'react-test-renderer';
+import renderer, { act } from 'react-test-renderer';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { installNavigationShellCommonModuleMocks } from './navigationShellTestHelpers';
@@ -296,6 +296,29 @@ describe('MainView sidebar actions', () => {
         expect(screen.findByTestId('session-list-search-open')!.props.disabled).toBe(true);
         expect(screen.findByTestId('session-list-files-toggle')!.props.disabled).toBe(true);
         expect(screen.tree.findAllByType('TabBar')).toHaveLength(0);
+    });
+
+    it('lies on the ground of the skin on a phone, and lets it through on the way to the list', async () => {
+        platformState.isTablet = false;
+        const { StyleSheet } = await import('react-native');
+        const { ThemeSkinContext } = await import('@/theme/skins/ThemeSkinContext');
+        const { STANDARD_THEME_SKIN } = await import('@/theme/skins/themeSkin');
+        const { builtInThemeSkin } = await import('@/dev/testkit/fixtures/themeSkinFixtures');
+        const floating = builtInThemeSkin('floatingDark');
+        const page = (skin: typeof STANDARD_THEME_SKIN) => <ThemeSkinContext.Provider value={skin}><MainView variant="phone" /></ThemeSkinContext.Provider>;
+        const screen = await renderScreen(page(STANDARD_THEME_SKIN));
+        /** The fills from the page's bar outwards: the outermost is the ground. */
+        const fills = () => {
+            const found: unknown[] = [];
+            for (let node = screen.findByTestId('phone-main-bar'); node; node = node.parent) {
+                const { backgroundColor } = typeof node.type === 'string' ? StyleSheet.flatten(node.props.style) ?? {} : {} as { backgroundColor?: unknown };
+                if (backgroundColor !== undefined) found.push(backgroundColor);
+            }
+            return found;
+        };
+        expect(fills()).toHaveLength(1);
+        await act(async () => { await screen.update(page(floating)); });
+        expect(fills()).toEqual([floating.ground!.backgroundColor]);
     });
 
     it('does not subscribe to sidebar session-list derivations in phone mode', async () => {

@@ -1,6 +1,8 @@
 import type { ImageSourcePropType } from 'react-native';
 import type { UnistylesThemes } from 'react-native-unistyles';
 
+import type { PixelPicture } from '@/components/ui/pixelArt/PixelArt';
+
 import type { AgentId } from './registryCore';
 
 import { CLAUDE_UI } from '@/agents/providers/claude/ui';
@@ -31,6 +33,8 @@ export type AgentUiConfig = Readonly<{
         circleScale: number; // relative to avatar size
         iconScale: (params: { size: number }) => number; // absolute px derived from avatar size
     }>;
+    /** The agent's own colour as the ground of a tile, its logo's on it, and the logo drawn from square dots (`#`). */
+    tile: Readonly<{ fill: string; logo: string; pixels: PixelPicture }>;
     /**
      * Text glyph used in compact CLI/profile compatibility indicators.
      */
@@ -72,6 +76,10 @@ export function getAgentAvatarOverlaySizes(agentId: AgentId, size: number): { ci
     const circleSize = Math.round(size * cfg.avatarOverlay.circleScale);
     const iconSize = cfg.avatarOverlay.iconScale({ size });
     return { circleSize, iconSize };
+}
+
+export function getAgentTile(agentId: AgentId): AgentUiConfig['tile'] {
+    return AGENTS_UI[agentId].tile;
 }
 
 export function getAgentCliGlyph(agentId: AgentId): string {

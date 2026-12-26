@@ -49,6 +49,17 @@ describe('createThemeProfileDraft', () => {
         expect((draft as ThemeProfileV1 & { assetAppearance?: string }).assetAppearance).toBe('dark');
     });
 
+    it('keeps the skin of the theme it copies', () => {
+        const copy = createThemeProfileDraft({
+            id: 'theme_copy',
+            name: 'Copy',
+            now: '2026-05-12T00:00:00.000Z',
+            sourceProfile: { ...sourceProfile, skin: 'terminal' },
+        });
+
+        expect(copy.skin).toBe('terminal');
+    });
+
     it('updates, resets one token, and resets one mode immutably', () => {
         const draft = createThemeProfileDraft({ id: 'draft', name: 'Draft', now, sourceProfile });
         const edited = updateThemeProfileDraftColor(draft, 'light', 'surface.base', '#eeeeee', '2026-05-11T12:01:00.000Z');

@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMachineFixture, renderScreen, standardCleanup } from '@/dev/testkit';
 import { installAgentAssetLoader } from '@/dev/testkit/mocks/agentAssets';
 import type { SessionListViewItem } from '@/sync/domains/session/listing/sessionListViewData';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
+import { STANDARD_THEME_SKIN } from '@/theme/skins/themeSkin';
+import { ThemeSkinContext } from '@/theme/skins/ThemeSkinContext';
 import { peekTempData, type NewSessionData } from '@/utils/sessions/tempDataStore';
 
 import { MINUTE, overviewTestSession } from './overview/sessionOverview.testkit';
@@ -71,7 +74,7 @@ const SESSIONS = [
     session('codex-asks', 'codex', { createdAt: NOW - 10 * MINUTE, hasPendingPermissionRequests: true, latestTurnStatus: 'in_progress', latestTurnStatusObservedAt: NOW }),
 ];
 
-async function renderList() {
+async function renderList(skin = STANDARD_THEME_SKIN) {
     const { SessionsListContent } = await import('./SessionsList');
     const { useSessionListSearch } = await import('./sessionListSearchHost');
     const { storage } = await import('@/sync/domains/state/storageStore');
@@ -90,8 +93,8 @@ async function renderList() {
         openSearch = useSessionListSearch();
         return null;
     };
-    const screen = await renderScreen(
-        <>
+    const element = (activeSkin: typeof skin) => (
+        <ThemeSkinContext.Provider value={activeSkin}>
             <Bar />
             <SessionsListContent
                 storageKind="all"
@@ -99,8 +102,9 @@ async function renderList() {
                 pathname="/"
                 surfaceOwnership={{ ownerKey: 'sidebar', visible: true, dataActive: true, interactive: true }}
             />
-        </>,
+        </ThemeSkinContext.Provider>
     );
+    const screen = await renderScreen(element(skin));
     /** The sessions whose rows stand in the folders, not in the groups. */
     const folderRows = () => screen.root
         .findAll((node) => /^session-list-item-/.test(node.props?.testID ?? '') && typeof node.type === 'string' && !inOverview(node))
@@ -110,6 +114,7 @@ async function renderList() {
         screen,
         folder,
         folderRows,
+        useSkin: async (next: typeof skin) => { await act(async () => { await screen.update(element(next)); }); },
         openSearch: async () => { await act(async () => { openSearch?.(); }); },
         search: async (text: string) => {
             await act(async () => { openSearch?.(); });
@@ -147,6 +152,51 @@ describe('SessionsList with the groups above the explorer', () => {
         expect(folderRows()).toEqual(['claude-quiet']);
         // The folders' title row picks the agent.
         expect(screen.findByTestId('session-list-agent-picker')).not.toBeNull();
+    });
+
+    it.each(['terminalDark', 'floatingDark'] as const)('draws the box of the explorer in %s around every row, open under its title where that has a line, and closed under the last one, without mounting a row again', async (presetId) => {
+        const skin = builtInThemeSkin(presetId);
+        const { cell, titleLine } = skin.sessionList!.explorer;
+        const { folder, folderRows, screen, useSkin } = await renderList();
+        const style = (node: ReactTestInstance | null) => Object.assign({}, ...[node?.props.style].flat(Infinity).filter(Boolean));
+        /** The piece of the box around a row, found from the row. */
+        const piece = (node: ReactTestInstance | null) => {
+            for (let parent = node?.parent ?? null; parent; parent = parent.parent) {
+                if (parent.props?.testID === 'session-explorer-frame-row' && typeof parent.type === 'string') return style(parent);
+            }
+            return null;
+        };
+        const quietRow = () => screen.root.findAll((node) => (
+            node.props?.testID === 'session-list-item-claude-quiet' && typeof node.type === 'string' && !inOverview(node)
+        ))[0] ?? null;
+        expect(folderRows()).toEqual(['claude-quiet']);
+        expect(piece(quietRow())).toEqual({});
+        expect(screen.findByTestId('session-explorer-frame-title')).toBeNull();
+        const row = quietRow();
+
+        await useSkin(skin);
+        const pieces = screen.root.findAll((node) => node.props?.testID === 'session-explorer-frame-row' && typeof node.type === 'string').map(style);
+        expect(pieces.length).toBeGreaterThan(2);
+        for (const each of pieces) expect(each).toMatchObject({ borderLeftWidth: 1, borderRightWidth: 1, borderColor: cell.borderColor });
+        // Open under the title that has a line behind it; closed under the last row, and only there.
+        expect(pieces.map((each) => Boolean(each.borderTopWidth))).toEqual(pieces.map((_, index) => index === 0 && !titleLine));
+        expect(pieces.map((each) => Boolean(each.borderBottomWidth))).toEqual(pieces.map((_, index) => index === pieces.length - 1));
+        expect(screen.findByTestId('session-explorer-frame-title') !== null).toBe(titleLine !== null);
+        expect(piece(folder(CODE_FOLDER))).not.toBeNull();
+        expect(quietRow()).toBe(row);
+    });
+
+    it('tells the list that the first and the last row of the explorer are higher than others of their kind can be', async () => {
+        const { screen } = await renderList(builtInThemeSkin('terminalDark'));
+        const list = screen.root.findAll((node) => String(node.type) === 'FlatList' && Array.isArray(node.props.data))[0]!;
+        const { data, getItemType } = list.props as { data: SessionListViewItem[]; getItemType: (item: SessionListViewItem, index: number) => string };
+        const types = data.map((item, index) => getItemType(item, index));
+        const [first, ...others] = types.slice(1);
+        const last = others.pop();
+
+        expect(others.length).toBeGreaterThan(0);
+        expect(types.filter((type) => type === first)).toHaveLength(1);
+        expect(types.filter((type) => type === last)).toHaveLength(1);
     });
 
     it('puts the groups away while the user searches, which looks through every agent', async () => {

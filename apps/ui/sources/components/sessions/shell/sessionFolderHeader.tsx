@@ -19,7 +19,6 @@ const webReorderHandleStyle = { width: 24, height: 24 };
 
 const stylesheet = StyleSheet.create((theme) => ({
     section: {
-        backgroundColor: theme.colors.background.canvas,
         paddingHorizontal: 10,
         paddingTop: 0,
         paddingBottom: 0,

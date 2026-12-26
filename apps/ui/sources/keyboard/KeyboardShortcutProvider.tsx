@@ -184,6 +184,7 @@ export function KeyboardShortcutProvider(props: React.PropsWithChildren<Readonly
         disabledCommandIds: keyboardShortcutDisabledCommandIdsV1 ?? [],
         overrides: keyboardShortcutOverridesV1 ?? {},
         singleKeyShortcutsEnabled: keyboardSingleKeyShortcutsEnabled === true,
+        handlers: labelHandlers,
         style: 'keycaps',
     }), [
         enabledWhenDisabledCommandIds,
@@ -191,6 +192,7 @@ export function KeyboardShortcutProvider(props: React.PropsWithChildren<Readonly
         keyboardShortcutOverridesV1,
         keyboardShortcutsV2Enabled,
         keyboardSingleKeyShortcutsEnabled,
+        labelHandlers,
         platform,
         surface,
     ]);

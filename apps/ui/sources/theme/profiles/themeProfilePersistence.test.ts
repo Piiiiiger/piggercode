@@ -43,6 +43,20 @@ describe('theme profile persistence', () => {
         expect(result.changed).toBe(true);
     });
 
+    it('keeps the skin of a saved theme, and reads one it does not know as the usual skin', () => {
+        const read = (skin: unknown) => parseThemeProfilesLocalState({
+            activeProfileIds: { light: null, dark: 'ocean' },
+            profiles: [{ ...profile('ocean'), assetAppearance: 'dark', ...(skin === undefined ? {} : { skin }) }],
+        });
+
+        const saved = read('terminal').state;
+        expect(saved.profiles[0]!.skin).toBe('terminal');
+        expect(parseThemeProfilesLocalState(saved)).toEqual({ state: saved, changed: false });
+        expect(read(undefined).state.profiles[0]).not.toHaveProperty('skin');
+        expect(read('from-a-later-version').state.profiles[0]).not.toHaveProperty('skin');
+        expect(read('from-a-later-version').changed).toBe(true);
+    });
+
     it('drops persisted custom profiles that use ids reserved for base themes', () => {
         const result = parseThemeProfilesLocalState({
             activeProfileId: 'light',

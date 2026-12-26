@@ -185,6 +185,8 @@ config.resolver.assetExts.push('wasm');
 // Built-in pet packages ship Codex-compatible WebP spritesheets through Metro for web,
 // native mobile, and the Tauri desktop web export.
 config.resolver.assetExts.push('webp');
+// Fonts that only the web build carries, packed.
+config.resolver.assetExts.push('woff2');
 
 // Enable inlineRequires for proper Skia and Reanimated loading
 // Source: https://shopify.github.io/react-native-skia/docs/getting-started/web/

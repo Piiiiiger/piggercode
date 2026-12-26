@@ -15,6 +15,11 @@ const profile = (overrides: ThemeProfileV1['overrides'], updatedAt = '2026-05-11
     overrides,
 });
 
+const builtInTheme = (presetId: string) => resolveThemeProfile({
+    mode: presetId.endsWith('Dark') ? 'dark' : 'light',
+    profile: BUILT_IN_THEME_PROFILES.find((entry) => entry.presetId === presetId)!.profile,
+});
+
 describe('resolveThemeProfile', () => {
     it('preserves canonical visual values when no profile is active', () => {
         expect(resolveThemeProfile({ mode: 'light', profile: null })).toBe(lightTheme);
@@ -45,6 +50,22 @@ describe('resolveThemeProfile', () => {
         expect(resolve('#123456').colors.radio.dot).toBe('#123456');
         // An explicit value equal to the base default is still an authored choice.
         expect(resolve(darkTheme.colors.radio.dot).colors.radio.dot).toBe(darkTheme.colors.radio.dot);
+    });
+
+    it('gives cards, menus and dialogs the lines of a look that draws in lines, and leaves them alone in the others', () => {
+        const { shadowLevels, glass, border } = builtInTheme('boldDark').colors;
+        for (const level of [1, 2, 3, 4, 5, 6] as const) expect(shadowLevels[level].boxShadow).toContain(border.surface);
+        expect(glass.castShadow).toBe(shadowLevels[4].boxShadow);
+        expect(builtInTheme('floatingDark').colors.shadowLevels).toEqual(darkTheme.colors.shadowLevels);
+        expect(builtInTheme('calmLight').colors.shadowLevels).toEqual(lightTheme.colors.shadowLevels);
+    });
+
+    it('makes what floats over a page a menu where a look has no glass: nothing shows through, and a line around it', () => {
+        for (const presetId of ['terminalDark', 'terminalLight', 'printDark', 'printLight', 'pixelDark', 'pixelLight', 'boldDark', 'boldLight']) {
+            const { glass, surface, border } = builtInTheme(presetId).colors;
+            expect([glass.webBlurTint, glass.border], presetId).toEqual([surface.elevated, border.modal]);
+        }
+        expect(builtInTheme('floatingDark').colors.glass).toMatchObject({ webBlurTint: darkTheme.colors.glass.webBlurTint, border: darkTheme.colors.glass.border });
     });
 
     it('applies valid overrides to light and dark separately and falls back for missing tokens', () => {
@@ -174,6 +195,33 @@ describe('resolveThemeProfile', () => {
         expect(effectiveDark.colors.button.primary.gradient.colors).toEqual(darkTheme.colors.button.primary.gradient.colors);
         expect(effectiveDark.colors.fab.gradient.colors).toEqual(darkTheme.colors.fab.gradient.colors);
         expect(effectiveDark.colors.status).toEqual(darkTheme.colors.status);
+    });
+
+    it('gives the theme the skin of its profile, also when only the skin differs from one resolved before', () => {
+        const plain = profile({ light: {}, dark: { 'background.canvas': '#0A0A0B' } });
+
+        expect(lightTheme.skin).toBe('standard');
+        expect(darkTheme.skin).toBe('standard');
+        expect(resolveThemeProfile({ mode: 'dark', profile: plain }).skin).toBe('standard');
+        expect(resolveThemeProfile({ mode: 'dark', profile: { ...plain, skin: 'terminal' } }).skin).toBe('terminal');
+        expect(resolveThemeProfile({ mode: 'light', profile: { ...plain, skin: 'terminal' } }).skin).toBe('terminal');
+    });
+
+    it('draws the terminal on the page color and in the page ink unless the profile names its own', () => {
+        const resolve = (overrides: Record<string, string>) => resolveThemeProfile({
+            mode: 'light',
+            profile: profile({ light: { 'surface.base': '#F3F1E7', 'surface.selected': '#E0DCC9', 'text.primary': '#23281F', ...overrides }, dark: {} }),
+        }).colors.terminalScreen;
+
+        expect(resolve({})).toEqual({ background: '#F3F1E7', foreground: '#23281F', cursor: '#23281F', selection: '#E0DCC9' });
+        expect(resolve({ 'terminalScreen.background': '#141816', 'terminalScreen.foreground': '#D5E0DB' })).toEqual({
+            background: '#141816',
+            foreground: '#D5E0DB',
+            // The cursor is drawn in the terminal's ink wherever that comes from.
+            cursor: '#D5E0DB',
+            selection: '#E0DCC9',
+        });
+        expect(resolve({ 'terminalScreen.cursor': '#7FD99A', 'terminalScreen.selection': '#343438' })).toMatchObject({ cursor: '#7FD99A', selection: '#343438' });
     });
 
     it('draws the knob of a switch that is off as the one for "on" where its own does not show on the track', () => {

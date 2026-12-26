@@ -11,6 +11,8 @@ export type ShadowElevationToken = Readonly<{
     shadowOpacity: number;
     shadowRadius: number;
     elevation: number;
+    /** Phones draw this one from `boxShadow` too: their own single soft shadow cannot. */
+    boxShadowEverywhere?: true;
 }>;
 
 export type ShadowLevels = Record<ShadowLevel, ShadowElevationToken>;
@@ -114,6 +116,22 @@ export function buildDarkShadowLevels(): ShadowLevels {
     };
 }
 
+/** A line around the surface and a shadow without blur, for a look that is drawn in lines instead of depth. */
+export function buildOutlinedShadowLevels(outline: Readonly<{ line: string; lineWidth: number; cast: string }>): ShadowLevels {
+    const { line, lineWidth, cast } = outline;
+    const level = (reach: number): ShadowElevationToken => ({
+        ...token(`0 0 0 ${lineWidth}px ${line}, ${reach}px ${reach}px 0 ${lineWidth}px ${cast}`, cast, { width: reach, height: reach }, 1, 0, reach),
+        boxShadowEverywhere: true,
+    });
+    return { 1: level(4), 2: level(4), 3: level(4), 4: level(6), 5: level(7), 6: level(8) };
+}
+
+/** The same line around every surface, however high it stands, and no depth at all. */
+export function buildFramedShadowLevels(frame: string, color: string): ShadowLevels {
+    const level: ShadowElevationToken = { ...token(frame, color, { width: 0, height: 0 }, 1, 0, 0), boxShadowEverywhere: true };
+    return { 1: level, 2: level, 3: level, 4: level, 5: level, 6: level };
+}
+
 /** Rotated popover arrow on web: keep a dedicated token (RN-web shadow + transforms are finicky). */
 export function buildShadowPopoverArrowBoxShadow(dark: boolean): string {
     return dark
@@ -164,7 +182,7 @@ export function buildGlassBorderColor(dark: boolean): string {
  * View shadow styles for a themed elevation step.
  */
 export function shadowLevelStyle(level: ShadowElevationToken): ShadowLevelStyle {
-    if (Platform.OS === 'web') {
+    if (Platform.OS === 'web' || level.boxShadowEverywhere) {
         return { boxShadow: level.boxShadow };
     }
     return {

@@ -4,7 +4,9 @@ import {
     PRESS_FEEDBACK_SURFACE_TOKEN_IDS,
     resolvePressFeedbackSurfaceTokenId,
 } from '@/components/ui/interaction/usePressFeedback';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
 import { darkTheme, lightTheme } from '@/theme';
+import { SKIN_THEME_PROFILES } from '@/theme/profiles/skinThemeProfiles';
 import {
     parseThemeColor,
     themeContrastRatioForFadedInk,
@@ -122,6 +124,31 @@ describe('press feedback replaces dimming with a surface tint', () => {
             expect(tokenId.startsWith('surface.'), tokenId).toBe(true);
             expect(resolveThemeColorTokenBaseValue(lightTheme, tokenId)).toEqual(expect.any(String));
         }
+    });
+});
+
+describe('the fills a skin names for buttons on a ground of its own', () => {
+    const buttons = SKIN_THEME_PROFILES.flatMap(({ presetId }) => {
+        const skin = builtInThemeSkin(presetId);
+        const newSession = skin.sidebar?.newSession;
+        const ground = skin.window?.page.sessionBar?.ground;
+        return [
+            ...(newSession ? [{ name: `${presetId}: new session`, inks: [newSession.color, newSession.label.color, newSession.shortcut.color], rest: newSession.row.backgroundColor ?? skin.ground?.backgroundColor, fills: newSession.fills }] : []),
+            ...(ground ? [{ name: `${presetId}: a session's bar`, inks: [ground.title, ground.buttons], rest: ground.bar.backgroundColor, fills: ground.fills }] : []),
+        ];
+    });
+
+    it.each(buttons)('$name stays legible at rest, under the pointer and pressed', ({ inks, rest, fills }) => {
+        for (const ink of inks) {
+            for (const fill of [rest, fills.hovered, fills.pressed]) {
+                expect(themeContrastRatioOverLayers(parseThemeColor(String(ink)), [String(fill)]), `${String(ink)} on ${String(fill)}`)
+                    .toBeGreaterThanOrEqual(WCAG_AA_MIN_RATIO);
+            }
+        }
+    });
+
+    it('covers a skin with such buttons', () => {
+        expect(buttons.length).toBeGreaterThan(0);
     });
 });
 

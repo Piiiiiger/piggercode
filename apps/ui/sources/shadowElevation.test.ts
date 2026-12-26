@@ -56,6 +56,22 @@ describe('buildGlassCastShadowStyle', () => {
     });
 });
 
+describe('outlined shadow levels', () => {
+    afterEach(() => {
+        vi.resetModules();
+        vi.doUnmock('react-native');
+    });
+
+    it('draws the line and the hard shadow on phones too, whose own shadows can do neither', async () => {
+        for (const os of ['web', 'android', 'ios'] as const) {
+            const { buildLightShadowLevels, buildOutlinedShadowLevels, shadowLevelStyle } = await loadShadowElevationForPlatform(os);
+            const outlined = shadowLevelStyle(buildOutlinedShadowLevels({ line: '#123456', lineWidth: 2, cast: '#654321' })[1]) as { boxShadow?: string };
+            expect(outlined.boxShadow, os).toMatch(/^0 0 0 2px #123456, .*#654321$/);
+            expect('boxShadow' in shadowLevelStyle(buildLightShadowLevels()[1]), os).toBe(os === 'web');
+        }
+    });
+});
+
 describe('buildGlassInnerShadow opacity scale', () => {
     afterEach(() => {
         vi.resetModules();

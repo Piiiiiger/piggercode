@@ -9,6 +9,7 @@ import {
     isRouteSafeThemeProfileId,
     isReservedThemeProfileId,
 } from './themeProfileImportExport';
+import { themeSkinField } from '../skins/themeSkinId';
 import type { ThemeProfileMode, ThemeProfileSelectionByMode, ThemeProfileV1, ThemeProfilesLocalStateV1 } from './themeProfileTypes';
 import { getBuiltInThemeProfileDefinition, isBuiltInThemeProfilePresetId } from './builtInThemeProfiles';
 import { inferThemeProfileAssetAppearance, isThemeProfileAssetAppearance } from './themeProfileAssetAppearance';
@@ -74,6 +75,7 @@ const parseThemeProfile = (value: unknown): Readonly<{ profile: ThemeProfileV1; 
         createdAt: value.createdAt,
         updatedAt: value.updatedAt,
         base: { light: 'light', dark: 'dark' },
+        ...themeSkinField(value.skin),
         overrides: sanitizedOverrides,
     } satisfies Omit<ThemeProfileV1, 'assetAppearance'>;
 

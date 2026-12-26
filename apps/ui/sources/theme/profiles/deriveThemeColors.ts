@@ -116,6 +116,17 @@ const deriveSwitchOffKnob = ({ switch: { thumb, track }, surface }: Theme['color
     return own < MIN_CONTROL_CONTRAST && contrast(thumb.active) > own ? thumb.active : thumb.inactive;
 };
 
+/** The terminal is drawn on the page's color and in the page's ink, except where the profile gives it its own. */
+const deriveTerminalScreenColors = (colors: Theme['colors'], explicitOverrides: ReadonlySet<string>): Theme['colors']['terminalScreen'] => {
+    const foreground = explicitOverrides.has('terminalScreen.foreground') ? colors.terminalScreen.foreground : colors.text.primary;
+    return {
+        background: explicitOverrides.has('terminalScreen.background') ? colors.terminalScreen.background : colors.surface.base,
+        foreground,
+        cursor: explicitOverrides.has('terminalScreen.cursor') ? colors.terminalScreen.cursor : foreground,
+        selection: explicitOverrides.has('terminalScreen.selection') ? colors.terminalScreen.selection : colors.surface.selected,
+    };
+};
+
 export const deriveThemeColors = (theme: Theme, baseTheme: Theme, explicitOverrides: ReadonlySet<string> = new Set()): Theme => ({
     ...theme,
     colors: {
@@ -146,6 +157,7 @@ export const deriveThemeColors = (theme: Theme, baseTheme: Theme, explicitOverri
             thumb: { ...theme.colors.switch.thumb, inactive: deriveSwitchOffKnob(theme.colors, baseTheme) },
         },
         state: deriveStateColors(theme, baseTheme),
+        terminalScreen: deriveTerminalScreenColors(theme.colors, explicitOverrides),
         glass: {
             ...theme.colors.glass,
             composerSurface: deriveGlassSurface(theme.colors.glass.composerSurface, theme, baseTheme),

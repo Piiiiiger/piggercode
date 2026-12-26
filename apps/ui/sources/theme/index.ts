@@ -13,10 +13,13 @@ import {
     darkStateColors,
     LIGHT_STATE_INFO_FOREGROUND,
 } from './tokens/stateColors';
+import type { ThemeSkinId } from './skins/themeSkinId';
 import {
     darkSurfaceColors,
+    darkTerminalScreenColors,
     darkTextColors,
     lightSurfaceColors,
+    lightTerminalScreenColors,
     lightTextColors,
 } from './tokens/surfaceAndTextColors';
 import { createVerticalGradient } from './verticalGradient';
@@ -60,6 +63,7 @@ const sharedSpacing = {
 
 export const lightTheme = {
     dark: false,
+    skin: 'standard' as ThemeSkinId,
     colors: {
 
         //
@@ -342,6 +346,7 @@ export const lightTheme = {
 
         // The terminal's 16 standard colors
         ansi: { ...defaultAnsiColors },
+        terminalScreen: lightTerminalScreenColors,
 
         // Git status colors
         versionControl: {
@@ -362,6 +367,7 @@ export const lightTheme = {
 
 export const darkTheme = {
     dark: true,
+    skin: 'standard' as ThemeSkinId,
     colors: {
 
         //
@@ -624,6 +630,7 @@ export const darkTheme = {
 
         // The terminal's 16 standard colors
         ansi: { ...defaultAnsiColors },
+        terminalScreen: darkTerminalScreenColors,
 
         // Git status colors
         versionControl: {

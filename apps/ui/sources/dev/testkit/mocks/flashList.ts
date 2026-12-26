@@ -22,7 +22,8 @@ type CreateCapturingListMockOptions = CapturingFlashListMockOptions & {
     itemWrapperName: string;
 };
 
-// Mirror the external engines' item/extraData/renderer invalidation contract when requested.
+// Mirror the external engines' item/extraData/renderer invalidation contract when requested: FlashList (2.3.2) keeps what it
+// drew for an item whose place in the list changed.
 const MemoizedCapturedListItem = React.memo(function MemoizedCapturedListItem(props: Readonly<{
     item: unknown;
     index: number;
@@ -30,7 +31,8 @@ const MemoizedCapturedListItem = React.memo(function MemoizedCapturedListItem(pr
     renderItem?: (input: Readonly<{ item: unknown; index: number }>) => React.ReactNode;
 }>) {
     return React.useMemo(() => props.renderItem?.({ item: props.item, index: props.index }) ?? null,
-        [props.item, props.index, props.extraData, props.renderItem]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- as the library does it
+        [props.item, props.extraData, props.renderItem]);
 });
 
 function renderListComponent(

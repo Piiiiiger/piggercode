@@ -117,7 +117,6 @@ const styles = StyleSheet.create((theme) => ({
         alignItems: 'center',
         paddingLeft: 16,
         paddingRight: 7,
-        backgroundColor: theme.colors.background.canvas,
     },
     title: {
         flexShrink: 0,

@@ -5,6 +5,7 @@ import { Icon, type IconName } from '@/components/ui/icons/Icon';
 import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { useIsTablet } from '@/utils/platform/responsive';
 
 /** One of the plain lines that end the session list, in line with the section titles above them. */
@@ -16,6 +17,7 @@ export const SessionListFootRow = React.memo(function SessionListFootRow(props: 
     onPress: () => void;
 }>) {
     const { theme } = useUnistyles();
+    const skin = useThemeSkin().sessionList;
     const phone = !useIsTablet();
     return (
         <PressableSurface
@@ -24,7 +26,7 @@ export const SessionListFootRow = React.memo(function SessionListFootRow(props: 
             onPress={props.onPress}
             focusRingRadius={6}
             focusRingPlacement="inside"
-            style={[styles.row, phone ? styles.rowPhone : null]}
+            style={[styles.row, skin?.footRow, phone ? styles.rowPhone : null]}
         >
             <Icon name={props.icon} size={15} color={theme.colors.text.tertiary} />
             <Text style={[styles.title, phone ? styles.titlePhone : null]} numberOfLines={1}>{props.title}</Text>

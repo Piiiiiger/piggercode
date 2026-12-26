@@ -8,16 +8,21 @@ import type {
  * The dot loading indicators, as data.
  *
  * Styles draw the Happier mark or H on a 3 × 3 grid. The mark adds a bottom-centre dot;
- * the top-centre cell stays empty in both shapes. A style is only its motion's length and a function
+ * the top-centre cell stays empty in both shapes. `braille` draws a letter of two columns in the
+ * middle of the same grid instead. A style is only its motion's length and a function
  * that says how bright each dot is at a moment in that motion. `dotSpinnerFrames.ts` samples it into a
  * frame table that both platforms render, so adding a style never adds a renderer.
  */
 
-export type DotSpinnerStyleId = Exclude<LoadingIndicatorStyleId, 'classicRing'>;
+/** The styles that are not made of the dots below: each has a renderer of its own. */
+export type DrawnSpinnerStyleId = 'classicRing' | 'walkingPig';
+
+export type DotSpinnerStyleId = Exclude<LoadingIndicatorStyleId, DrawnSpinnerStyleId>;
 
 export type SpinnerDotId = 'TL' | 'ML' | 'BL' | 'MC' | 'TR' | 'MR' | 'BR' | 'BC';
 
-export type SpinnerDot = Readonly<{ id: SpinnerDotId; col: 0 | 1 | 2; row: 0 | 1 | 2 }>;
+/** Where a dot stands, in cells of the 3 × 3 grid counted from its first column and row. */
+export type SpinnerDot = Readonly<{ id: SpinnerDotId; col: number; row: number }>;
 
 /** Fixed order; a dot's index here is its column in every frame table. */
 export const H_DOTS: readonly SpinnerDot[] = [
@@ -264,6 +269,31 @@ function createDotSpinnerStyles(dots: readonly SpinnerDot[]) {
     } satisfies Record<string, DotSpinnerStyle>;
 }
 
+/** A braille letter as terminal programs spin with it: its dots 1 to 6, in the order of the bits of its code. */
+const BRAILLE_DOTS: readonly SpinnerDot[] = [
+    { id: 'TL', col: 0.5, row: 0 },
+    { id: 'ML', col: 0.5, row: 1 },
+    { id: 'BL', col: 0.5, row: 2 },
+    { id: 'TR', col: 1.5, row: 0 },
+    { id: 'MR', col: 1.5, row: 1 },
+    { id: 'BR', col: 1.5, row: 2 },
+];
+const BRAILLE_LETTERS = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+/** Three frames, so every letter stays as long as the next one (two frames when fast, four when slow). */
+const BRAILLE_LETTER_MS = 100;
+
+const brailleStyle: DotSpinnerStyle = {
+    dots: BRAILLE_DOTS,
+    motionMs: BRAILLE_LETTERS.length * BRAILLE_LETTER_MS,
+    loop: 'continuous',
+    ink: 'mono',
+    // A letter has no faint dots: the ones it leaves out are not there.
+    opacity: (dot, tMs) => {
+        const letter = Math.floor(tMs / BRAILLE_LETTER_MS + 1e-6) % BRAILLE_LETTERS.length;
+        return (BRAILLE_LETTERS.charCodeAt(letter) >> BRAILLE_DOTS.indexOf(dot)) & 1;
+    },
+};
+
 const markStyles = createDotSpinnerStyles(MARK_DOTS);
 const hStyles = createDotSpinnerStyles(H_DOTS);
 
@@ -280,14 +310,16 @@ export const DOT_SPINNER_STYLES: Readonly<Record<DotSpinnerStyleId, DotSpinnerSt
     hRadar: hStyles.radar,
     hRipple: hStyles.ripple,
     hAurora: hStyles.aurora,
+    braille: brailleStyle,
 };
 
 /**
- * Which timing choices change how a style plays: speed applies to every dot style, the pause only
- * to styles that rest between loops. The classic ring is the platform's own indicator on native,
+ * Which timing choices change how a style plays: speed applies to every dot style and to the pig, the
+ * pause only to styles that rest between loops. The classic ring is the platform's own indicator on native,
  * whose speed is not ours to set, so neither applies to it.
  */
 export function loadingIndicatorTimingControls(styleId: LoadingIndicatorStyleId): Readonly<{ speed: boolean; pause: boolean }> {
     if (styleId === 'classicRing') return { speed: false, pause: false };
+    if (styleId === 'walkingPig') return { speed: true, pause: false };
     return { speed: true, pause: DOT_SPINNER_STYLES[styleId].loop === 'rests' };
 }

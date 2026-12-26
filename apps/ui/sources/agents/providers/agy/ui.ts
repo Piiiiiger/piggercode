@@ -7,6 +7,23 @@ export const AGY_UI: AgentUiConfig = {
     svgIconXml: PROVIDER_LOGO_SVG_XML.agy ?? null,
     pickerIconScale: 1.1,
     tintColor: null,
+    tile: {
+        fill: '#4F7DF0',
+        logo: '#FFFFFF',
+        pixels: [
+            '.....#.....',
+            '....###....',
+            '....###....',
+            '...##.##...',
+            '...##.##...',
+            '..##...##..',
+            '..##...##..',
+            '..##...##..',
+            '.##.....##.',
+            '.##.....##.',
+            '##.......##',
+        ],
+    },
     avatarOverlay: {
         circleScale: 0.42,
         iconScale: ({ size }: { size: number }) => Math.round(size * 0.30),

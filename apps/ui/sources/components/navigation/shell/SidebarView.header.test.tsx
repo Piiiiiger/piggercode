@@ -175,6 +175,17 @@ describe('SidebarView', () => {
         expect(routerPushSpy).toHaveBeenCalledWith('/');
     });
 
+    it('leaves new sessions, home, the connection and settings to the line of keys under the window where there is one', async () => {
+        const { SidebarView } = await import('./SidebarView');
+        const rows = async (windowKeyBar: boolean) => {
+            const screen = await renderScreen(<SidebarView windowKeyBar={windowKeyBar} />);
+            return ['nav-new-session', 'sidebar-foot', 'nav-settings'].filter((id) => screen.findByTestId(id) !== null);
+        };
+
+        expect(await rows(false)).toEqual(['nav-new-session', 'sidebar-foot', 'nav-settings']);
+        expect(await rows(true)).toEqual([]);
+    });
+
     it('blocks shell navigation when an unsaved-changes guard is active and the user keeps editing', async () => {
         const { setActiveUnsavedChangesGuard, clearActiveUnsavedChangesGuard } = await import('@/utils/navigation/runGuardedNavigation');
 
@@ -208,6 +219,35 @@ describe('SidebarView', () => {
             if (order.includes(name) && !seen.includes(name)) seen.push(name);
         }
         expect(seen).toEqual(order);
+    });
+
+    it('puts the masthead of a skin that has one over everything but the window\'s bar', async () => {
+        const { SidebarView } = await import('./SidebarView');
+        const { ThemeSkinContext } = await import('@/theme/skins/ThemeSkinContext');
+        const { builtInThemeSkin } = await import('@/dev/testkit/fixtures/themeSkinFixtures');
+        const screen = await renderScreen(<ThemeSkinContext.Provider value={builtInThemeSkin('printDark')}><SidebarView /></ThemeSkinContext.Provider>);
+        const order = ['desktop-sidebar-chrome', 'sidebar-masthead', 'nav-new-session'];
+        const seen = screen.findAll((node) => typeof node.type === 'string' && order.includes(node.props.testID)).map((node) => node.props.testID);
+        expect([...new Set(seen)]).toEqual(order);
+    });
+
+    it('draws its first and last row as the skin does, each still in its place', async () => {
+        const { SidebarView } = await import('./SidebarView');
+        const { ThemeSkinContext } = await import('@/theme/skins/ThemeSkinContext');
+        const { builtInThemeSkin } = await import('@/dev/testkit/fixtures/themeSkinFixtures');
+        const { StyleSheet } = await import('react-native');
+        const skin = builtInThemeSkin('boldDark');
+        const { newSession, foot } = skin.sidebar!;
+        const screen = await renderScreen(<ThemeSkinContext.Provider value={skin}><SidebarView /></ThemeSkinContext.Provider>);
+        const style = (testID: string) => {
+            const value = screen.findHostByTestId(testID)?.props.style;
+            return StyleSheet.flatten(typeof value === 'function' ? value({}) : value);
+        };
+
+        expect(style('nav-new-session')).toMatchObject({ backgroundColor: newSession.row.backgroundColor, height: newSession.row.height });
+        expect(style('sidebar-foot')).toMatchObject({ borderBottomWidth: foot.borderBottomWidth, backgroundColor: foot.backgroundColor });
+        await screen.pressByTestIdAsync('nav-new-session');
+        expect(routerPushSpy).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/new' }));
     });
 
     it('starts a session from the row over the list', async () => {

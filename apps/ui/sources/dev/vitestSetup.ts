@@ -7,7 +7,7 @@ import { resetRuntimeFetch } from '@/utils/system/runtimeFetch';
 import { SHADOW_LEVELS } from '@/shadowElevation';
 import { defaultAnsiColors } from '@/theme/tokens/ansiColors';
 import { buildLightStateColors, LIGHT_STATE_INFO_FOREGROUND } from '@/theme/tokens/stateColors';
-import { lightSurfaceColors, lightTextColors } from '@/theme/tokens/surfaceAndTextColors';
+import { lightSurfaceColors, lightTerminalScreenColors, lightTextColors } from '@/theme/tokens/surfaceAndTextColors';
 import { standardCleanup } from './testkit/cleanup/standardCleanup';
 import { disposeUndiciDispatcherForTestTeardown } from './testkit/cleanup/undiciDispatcherCleanup';
 import { createReanimatedModuleMock } from './testkit/mocks/reanimated';
@@ -606,6 +606,7 @@ vi.mock('react-native-unistyles', () => {
     };
     const theme = {
         dark: false,
+        skin: 'standard',
         colors: {
             //
             // Main colors
@@ -747,6 +748,7 @@ vi.mock('react-native-unistyles', () => {
             },
             // Same owner as the real theme, as with `text` above.
             ansi: defaultAnsiColors,
+            terminalScreen: lightTerminalScreenColors,
             versionControl: {
                 added: { foreground: '#22c55e', background: 'rgba(34, 197, 94, 0.12)' },
                 removed: { foreground: '#ef4444', background: 'rgba(239, 68, 68, 0.12)' },

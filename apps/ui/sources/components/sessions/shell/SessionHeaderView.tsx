@@ -4,8 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { AgentIcon } from '@/agents/registry/AgentIcon';
+import { AgentTile } from '@/agents/registry/AgentTile';
 import type { AgentId } from '@/agents/registry/registryCore';
 import { useDesktopWindowDragMouseProps } from '@/components/navigation/desktopWindowChrome/DesktopWindowDragRegion';
+import { PageBarLine } from '@/components/navigation/PageBarLine';
 import { PHONE_BAR_ICON_ACTION } from '@/components/navigation/shell/barIconAction';
 import { WINDOW_BAR_HEIGHT_PX } from '@/components/navigation/shell/desktopChrome/desktopChromeMetrics';
 import { useNarrowWindowControlsInsetPx } from '@/components/navigation/shell/desktopChrome/useNarrowWindowControlsInsetPx';
@@ -16,6 +18,8 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { useSetting } from '@/sync/domains/state/storage';
 import { t } from '@/text';
+import { usePageSkin } from '@/theme/skins/ThemeSkinContext';
+import type { ThemeSkinLabel, ThemeSkinTile } from '@/theme/skins/themeSkin';
 import { useIsTablet } from '@/utils/platform/responsive';
 
 import { resolveOptionalSessionScreenTestId, useSessionScreenTestIdsEnabled } from './sessionScreenTestIds';
@@ -50,7 +54,9 @@ export const SessionHeaderView = React.memo(function SessionHeaderView(props: Se
     const windowControlsInsetPx = useNarrowWindowControlsInsetPx();
     const testIdsEnabled = useSessionScreenTestIdsEnabled();
     const testId = (id: string) => resolveOptionalSessionScreenTestId(testIdsEnabled, id);
-    const identity = useSessionHeaderIdentity(props);
+    const page = usePageSkin();
+    const session = page?.sessionBar;
+    const identity = useSessionHeaderIdentity(props, session?.tile, testId('session-header-tile'));
 
     const leadingInsetPx = Math.max(
         windowControlsInsetPx,
@@ -62,64 +68,87 @@ export const SessionHeaderView = React.memo(function SessionHeaderView(props: Se
             testID={testId('session-header')}
             style={[
                 styles.bar,
-                { height: insets.top + (phone ? PHONE_BAR_HEIGHT_PX : WINDOW_BAR_HEIGHT_PX), paddingTop: insets.top, paddingLeft: leadingInsetPx },
+                { height: insets.top + (page?.barHeight ?? (phone ? PHONE_BAR_HEIGHT_PX : WINDOW_BAR_HEIGHT_PX)), paddingTop: insets.top, paddingLeft: leadingInsetPx },
                 phone ? styles.barPhone : null,
+                page?.bar,
+                session?.ground?.bar,
             ]}
         >
+            <PageBarLine />
             {props.onBackPress ? (
                 <IconAction
                     {...PHONE_BAR_ICON_ACTION}
                     testID={testId('session-header-back')}
                     accessibilityLabel={t('common.back')}
+                    fills={session?.ground?.fills}
                     onPress={props.onBackPress}
                 >
                     <Icon
                         name={Platform.OS === 'ios' ? 'caret-left' : 'arrow-left'}
                         size={ICON_SIZE.md}
-                        color={theme.colors.text.primary}
+                        color={session?.ground?.buttons ?? theme.colors.text.primary}
                     />
                 </IconAction>
             ) : null}
-            {identity ? <View style={styles.identity} testID={testId('session-header-avatar')}>{identity}</View> : null}
-            <View style={styles.name}>
+            {identity ? <View style={[styles.identity, page?.barStart]} testID={testId('session-header-avatar')}>{identity}</View> : null}
+            <View style={[styles.name, page?.barName]}>
                 <Text
                     accessibilityRole="header"
                     numberOfLines={1}
                     ellipsizeMode="tail"
-                    style={[styles.title, phone ? styles.titlePhone : null]}
+                    style={[styles.title, phone ? styles.titlePhone : null, page?.barTitle, session?.ground ? { color: session.ground.title } : null]}
                 >
                     {props.title}
                 </Text>
-                {props.subtitle && !phone ? <SessionHeaderSubtitle text={props.subtitle} ellipsizeMode={props.subtitleEllipsizeMode ?? 'tail'} /> : null}
+                {props.subtitle && !phone ? (
+                    <SessionHeaderSubtitle
+                        testID={testId('session-header-project')}
+                        text={props.subtitle}
+                        ellipsizeMode={props.subtitleEllipsizeMode ?? 'tail'}
+                        label={session?.label}
+                    />
+                ) : null}
                 {props.badges?.map((badge, index) => (
                     <View key={`${badge}:${index}`} style={styles.badge} testID={testId(`session-header-badge:${index}`)}>
                         <Text numberOfLines={1} style={styles.badgeText}>{badge}</Text>
                     </View>
                 ))}
             </View>
-            {props.rightElement}
+            <View style={page?.barEnd}>{props.rightElement}</View>
         </View>
     );
 });
 
-/** What leads the title is the user's choice. A logo without a known agent shows nothing rather than another mark. */
-function useSessionHeaderIdentity(props: Pick<SessionHeaderViewProps, 'avatarId' | 'agentId' | 'flavor' | 'isConnected'>): React.ReactElement | null {
+/**
+ * What leads the title is the user's choice, or the agent on its tile in a skin that shows agents that way. A logo
+ * without a known agent shows nothing rather than another mark.
+ */
+function useSessionHeaderIdentity(
+    props: Pick<SessionHeaderViewProps, 'avatarId' | 'agentId' | 'flavor' | 'isConnected'>,
+    tile: ThemeSkinTile | null | undefined,
+    tileTestID: string | undefined,
+): React.ReactElement | null {
     const mode = useSetting('sessionHeaderIdentityDisplay');
+    if (tile) return props.agentId ? <AgentTile testID={tileTestID} agentId={props.agentId} tile={tile} /> : null;
     if (mode === 'agentLogo') return props.agentId ? <AgentIcon agentId={props.agentId} size={ICON_SIZE.sm} /> : null;
     if (mode !== 'avatar' || !props.avatarId) return null;
     return <Avatar id={props.avatarId} size={22} monochrome={props.isConnected === false} flavor={props.agentId ?? props.flavor} />;
 }
 
 /** A path loses its start, not its last folder. The web cuts at the start only of text that runs right to left. */
-function SessionHeaderSubtitle(props: Readonly<{ text: string; ellipsizeMode: 'head' | 'tail' }>) {
-    if (props.ellipsizeMode === 'head' && Platform.OS === 'web') {
-        return (
-            <Text numberOfLines={1} style={[styles.subtitle, styles.subtitleHeadWeb]}>
-                <Text style={styles.subtitleHeadTextWeb}>{props.text}</Text>
-            </Text>
-        );
-    }
-    return <Text numberOfLines={1} ellipsizeMode={props.ellipsizeMode} style={styles.subtitle}>{props.text}</Text>;
+function SessionHeaderSubtitle(props: Readonly<{ text: string; ellipsizeMode: 'head' | 'tail'; label?: ThemeSkinLabel; testID?: string }>) {
+    const { label } = props;
+    return (
+        <View testID={props.testID} style={[styles.project, label?.box]}>
+            {props.ellipsizeMode === 'head' && Platform.OS === 'web' ? (
+                <Text numberOfLines={1} style={[styles.projectText, label?.text, styles.projectHeadWeb]}>
+                    <Text style={styles.projectHeadTextWeb}>{props.text}</Text>
+                </Text>
+            ) : (
+                <Text numberOfLines={1} ellipsizeMode={props.ellipsizeMode} style={[styles.projectText, label?.text]}>{props.text}</Text>
+            )}
+        </View>
+    );
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -160,19 +189,22 @@ const styles = StyleSheet.create((theme) => ({
         fontSize: 15,
         lineHeight: 22,
     },
-    subtitle: {
+    project: {
         flexShrink: 0,
         maxWidth: '45%',
+        justifyContent: 'center',
+    },
+    projectText: {
         fontSize: 13,
         lineHeight: 20,
         color: theme.colors.text.tertiary,
         ...Typography.default(),
     },
-    subtitleHeadWeb: {
+    projectHeadWeb: {
         writingDirection: 'rtl' as const,
         textAlign: 'left' as const,
     },
-    subtitleHeadTextWeb: {
+    projectHeadTextWeb: {
         writingDirection: 'ltr' as const,
         unicodeBidi: 'isolate' as const,
     },

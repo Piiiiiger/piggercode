@@ -8,12 +8,14 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { useKeyboardShortcutHint } from '@/keyboard/KeyboardShortcutProvider';
 import { t } from '@/text';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 
 /** Stays above the list while it scrolls. The key is shown only where it works. */
 export const SidebarNewSessionRow = React.memo(function SidebarNewSessionRow() {
     const { theme } = useUnistyles();
     const openNewSession = useOpenNewSession();
     const shortcut = useKeyboardShortcutHint('session.new');
+    const skin = useThemeSkin().sidebar?.newSession;
     return (
         <PressableSurface
             testID="nav-new-session"
@@ -22,11 +24,12 @@ export const SidebarNewSessionRow = React.memo(function SidebarNewSessionRow() {
             hitSlop={{ top: 6, bottom: 6 }}
             focusRingRadius={6}
             focusRingPlacement="inside"
-            style={styles.row}
+            fills={skin?.fills}
+            style={[styles.row, skin?.row]}
         >
-            <Icon name="plus" size={ICON_SIZE.sm} color={theme.colors.text.primary} />
-            <Text style={styles.label} numberOfLines={1}>{t('sidebar.newSession')}</Text>
-            {shortcut ? <Text style={styles.shortcut} numberOfLines={1}>{shortcut}</Text> : null}
+            <Icon name="plus" size={ICON_SIZE.sm} color={skin?.color ?? theme.colors.text.primary} />
+            <Text style={[styles.label, skin?.label]} numberOfLines={1}>{t('sidebar.newSession')}</Text>
+            {shortcut ? <Text style={[styles.shortcut, skin?.shortcut]} numberOfLines={1}>{shortcut}</Text> : null}
         </PressableSurface>
     );
 });

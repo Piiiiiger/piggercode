@@ -9,6 +9,7 @@ import { Icon, type IconName } from '@/components/ui/icons/Icon';
 import { TabBadge } from '@/components/ui/navigation/tabBadge/TabBadge';
 import { useSessionTerminalAction } from '@/components/sessions/terminal/useSessionTerminalAction';
 import { t } from '@/text';
+import { usePageSkin } from '@/theme/skins/ThemeSkinContext';
 
 import { SESSION_DETAILS_PROJECT_MAP_TAB_KEY, SESSION_DETAILS_SCM_REVIEW_TAB_KEY } from './details/sessionDetailsTabBuilders';
 import { getSessionRightPanelTabs } from './sessionRightPanelTabs';
@@ -18,7 +19,7 @@ import { useSessionGitActionRailBadge } from './SessionGitActionRailBadge';
 import { formatGitActionRailAccessibilityLabel } from '@/components/ui/navigation/tabBadge/gitActionRailAccessibility';
 import { useSessionAuditSummary } from '@/components/sessions/auditDiscussion/useSessionAuditSummary';
 
-const styles = StyleSheet.create((theme) => ({
+const styles = StyleSheet.create(() => ({
     rail: {
         width: PANE_ACTION_RAIL_WIDTH,
         flexGrow: 0,
@@ -32,7 +33,6 @@ const styles = StyleSheet.create((theme) => ({
         bottom: 0,
         width: 2,
         borderRadius: 1,
-        backgroundColor: theme.colors.text.primary,
     },
     actions: { alignItems: 'center', paddingVertical: 4, gap: 4 },
     action: {
@@ -47,6 +47,9 @@ export const SessionActionRail = React.memo((props: Readonly<{
     serverId?: string | null;
 }>) => {
     const { theme } = useUnistyles();
+    const skin = usePageSkin()?.sessionRail;
+    const activeColor = skin?.ground?.active ?? theme.colors.text.primary;
+    const buttonColor = skin?.ground?.buttons ?? theme.colors.text.secondary;
     const pane = useAppPaneScope(props.scopeId);
     const rightPaneHiddenByDetails = usePaneActionRailRightPaneHiddenByDetails();
     const terminal = useSessionTerminalAction(props);
@@ -74,11 +77,12 @@ export const SessionActionRail = React.memo((props: Readonly<{
             }) : action.label}
             accessibilityState={{ selected: action.active }}
             onPress={action.onPress}
+            fills={skin?.ground?.fills}
             style={styles.action}
         >
             <View>
-                {action.active ? <View style={styles.activeMarker} /> : null}
-                <Icon name={action.icon} size={18} color={action.active ? theme.colors.text.primary : theme.colors.text.secondary} />
+                {action.active ? <View style={[styles.activeMarker, { backgroundColor: activeColor }]} /> : null}
+                <Icon name={action.icon} size={18} color={action.active ? activeColor : buttonColor} />
                 {action.id === 'git' ? <SessionGitActionRailBadge badge={gitBadge} /> : null}
                 {(action.badgeCount ?? 0) > 0 ? (
                     <TabBadge size="compact" variant="count" value={action.badgeCount ?? 0} tone="neutral" testID={`session-action-rail:${action.id}:badge`} />
@@ -88,7 +92,7 @@ export const SessionActionRail = React.memo((props: Readonly<{
     );
 
     return (
-        <ScrollView accessibilityRole="toolbar" accessibilityLabel={t('common.actions')} testID="session-action-rail" style={styles.rail} contentContainerStyle={styles.actions} showsVerticalScrollIndicator={false}>
+        <ScrollView accessibilityRole="toolbar" accessibilityLabel={t('common.actions')} testID="session-action-rail" style={[styles.rail, skin?.box]} contentContainerStyle={styles.actions} showsVerticalScrollIndicator={false}>
             {tabs.map((tab) => (
                 <React.Fragment key={tab.id}>
                     {renderAction({

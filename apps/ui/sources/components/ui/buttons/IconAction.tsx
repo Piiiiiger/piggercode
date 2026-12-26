@@ -10,7 +10,7 @@ import type {
 } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 
-import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
+import { PressableSurface, type PressableSurfaceProps } from '@/components/ui/interaction/PressableSurface';
 
 /**
  * The canonical icon-only action.
@@ -58,6 +58,7 @@ export type IconActionProps = Readonly<{
     disabled?: boolean;
     /** Renders the resting fill as if hovered — for a control that is toggled on. */
     active?: boolean;
+    fills?: PressableSurfaceProps['fills'];
     testID?: string;
     style?: StyleProp<ViewStyle>;
 }>;
@@ -115,6 +116,7 @@ export const IconAction = React.memo((props: IconActionProps) => {
             hitSlop={props.hitSlop}
             disabled={props.disabled}
             active={props.active}
+            fills={props.fills}
             accessibilityLabel={props.accessibilityLabel}
             accessibilityRole={props.accessibilityRole}
             accessibilityState={props.accessibilityState}

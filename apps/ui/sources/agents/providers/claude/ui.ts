@@ -7,6 +7,23 @@ export const CLAUDE_UI: AgentUiConfig = {
     svgIconXml: PROVIDER_LOGO_SVG_XML.claude ?? null,
     pickerIconScale: 1.1,
     tintColor: null,
+    tile: {
+        fill: '#D97757',
+        logo: '#FFFFFF',
+        pixels: [
+            '.....#.....',
+            '.#...#...#.',
+            '..#..#..#..',
+            '...#.#.#...',
+            '....###....',
+            '###########',
+            '....###....',
+            '...#.#.#...',
+            '..#..#..#..',
+            '.#...#...#.',
+            '.....#.....',
+        ],
+    },
     avatarOverlay: {
         circleScale: 0.42,
         iconScale: ({ size }: { size: number }) => Math.round(size * 0.32),

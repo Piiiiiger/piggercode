@@ -23,7 +23,7 @@ import {
     type DotSpinnerTiming,
 } from './dotSpinnerStyles';
 
-const DOT_STYLE_IDS = LOADING_INDICATOR_STYLE_IDS.filter((id): id is DotSpinnerStyleId => id !== 'classicRing');
+const DOT_STYLE_IDS = LOADING_INDICATOR_STYLE_IDS.filter((id): id is DotSpinnerStyleId => id !== 'classicRing' && id !== 'walkingPig');
 const DEFAULT: DotSpinnerTiming = { speed: 'normal', pause: 'short' };
 const FRAME_MS = 1000 / DOT_SPINNER_FRAMES_PER_SECOND;
 
@@ -47,7 +47,22 @@ describe('dot spinner frames', () => {
         expect(h.cycleMs).toBe(mark.cycleMs);
     });
 
-    it.each(DOT_STYLE_IDS.filter((id) => !id.startsWith('h') || id === 'handwritten'))('%s animates the bottom-centre dot with the rest of the mark', (styleId) => {
+    it.each(LOADING_INDICATOR_SPEED_IDS)('turns the braille mark through the letters a terminal program spins with, evenly at %s speed', (speed) => {
+        const frames = getDotSpinnerFrames('braille', { speed, pause: 'short' });
+        // Unicode numbers the dots of a braille letter down the left column, then down the right one.
+        const dotNumbers = ['TL', 'ML', 'BL', 'TR', 'MR', 'BR'];
+        const letters = Array.from({ length: frames.frameCount }, (_, frame) => String.fromCodePoint(
+            frames.dots.reduce((code, dot, index) => (
+                frames.opacity[frame * frames.dots.length + index]! > 0.5 ? code + 2 ** dotNumbers.indexOf(dot.id) : code
+            ), 0x2800),
+        ));
+
+        expect(letters.filter((letter, frame) => letter !== letters[frame - 1]).join('')).toBe('⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏');
+        expect(new Set('⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'.split('').map((letter) => letters.filter((shown) => shown === letter).length)).size).toBe(1);
+        expect(loadingIndicatorTimingControls('braille')).toEqual({ speed: true, pause: false });
+    });
+
+    it.each(DOT_STYLE_IDS.filter((id) => id !== 'braille' && (!id.startsWith('h') || id === 'handwritten')))('%s animates the bottom-centre dot with the rest of the mark', (styleId) => {
         const frames = getDotSpinnerFrames(styleId, DEFAULT);
         expect(frames.dots.some((dot) => dot.id === 'BC')).toBe(true);
         const index = frames.dots.findIndex((dot) => dot.id === 'BC');

@@ -15,6 +15,7 @@ import type { Session } from '@/sync/domains/state/storageTypes';
 import type { StorageState } from '@/sync/store/types';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { t } from '@/text';
+import { useSessionBarSkin } from '@/theme/skins/ThemeSkinContext';
 import { describeFailure, failureReasonText } from '@/utils/errors/describeFailure';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { Modal } from '@/modal';
@@ -145,6 +146,7 @@ function didSessionHeaderActionMenuPropsChange(
 
 function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
   const { theme } = useUnistyles();
+  const ground = useSessionBarSkin()?.ground;
   const { width: windowWidth } = useWindowDimensions();
   const accountSubmenuPlacement = windowWidth > 0 && windowWidth < 520 ? 'bottom' : 'auto-horizontal';
   const router = useRouter();
@@ -382,13 +384,14 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
         <IconAction
           size={props.size}
           hitSlop={props.hitSlop}
+          fills={ground?.fills}
           testID="session-header-action-menu-trigger"
           accessibilityLabel={t('session.actionMenu.openA11y')}
           accessibilityState={{ expanded: open }}
           active={open}
           onPress={toggle}
         >
-          <Icon name="dots-three" size={props.glyphSize} color={theme.colors.text.secondary} />
+          <Icon name="dots-three" size={props.glyphSize} color={ground?.buttons ?? theme.colors.text.secondary} />
         </IconAction>
       )}
       placement="bottom"

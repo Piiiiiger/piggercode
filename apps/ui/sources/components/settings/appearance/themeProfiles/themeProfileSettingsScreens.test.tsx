@@ -237,7 +237,7 @@ describe('Theme store', () => {
 
         expect(cardIds(screen)).toEqual([
             'theme_ocean',
-            'claudeCode', 'calm', 'original', 'crisp', 'github', 'catppuccin',
+            'terminal', 'floating', 'print', 'pixel', 'bold', 'claudeCode', 'calm', 'original', 'crisp', 'github', 'catppuccin',
             'pitchDark', 'sunsetDark', 'tokyoNight', 'nightDark', 'classicDark', 'catppuccinMacchiato', 'catppuccinFrappe',
             'oneDarkPro', 'monokaiPro', 'darkModern', 'graphiteDark', 'paperLight',
         ]);

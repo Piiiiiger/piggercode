@@ -10,6 +10,8 @@ import { shadowLevelStyle } from '@/shadowElevation';
 import { Text } from '@/components/ui/text/Text';
 import { useDesktopWindowDragMouseProps } from '@/components/navigation/desktopWindowChrome/DesktopWindowDragRegion';
 import { Icon } from '@/components/ui/icons/Icon';
+import { PageBarLine } from '@/components/navigation/PageBarLine';
+import { usePageSkin } from '@/theme/skins/ThemeSkinContext';
 import { t } from '@/text';
 
 
@@ -53,6 +55,7 @@ export const Header = React.memo((props: HeaderProps) => {
     const paddingTop = safeAreaEnabled ? insets.top : 0;
     const headerHeight = useHeaderHeight();
     const desktopDragProps = useDesktopWindowDragMouseProps();
+    const page = usePageSkin();
 
     const containerStyle = [
         styles.container,
@@ -63,6 +66,7 @@ export const Header = React.memo((props: HeaderProps) => {
         },
         headerShadowVisible && styles.shadow,
         headerStyle,
+        page?.bar,
     ];
 
     const subtitleStyle = [
@@ -76,6 +80,7 @@ export const Header = React.memo((props: HeaderProps) => {
             testID="desktop-route-header-drag-region"
             style={containerStyle}
         >
+            <PageBarLine />
             <View
                 testID="desktop-route-header-content-wrapper"
                 pointerEvents="box-none"
@@ -84,22 +89,27 @@ export const Header = React.memo((props: HeaderProps) => {
                 <View
                     testID="desktop-route-header-content"
                     pointerEvents="box-none"
-                    style={[styles.content, { height: headerHeight, maxWidth }, headerContentStyle]}
+                    style={[
+                        styles.content,
+                        { height: headerHeight, maxWidth },
+                        headerContentStyle,
+                        page ? { height: page.barHeight, maxWidth: '100%', paddingHorizontal: 0 } : null,
+                    ]}
                 >
-                    <View pointerEvents="box-none" style={styles.leftContainer}>
+                    <View pointerEvents="box-none" style={[styles.leftContainer, headerLeft ? page?.barStart : null]}>
                         {headerLeft && headerLeft()}
                     </View>
 
                     <View
                         testID="desktop-route-header-center"
                         pointerEvents="box-none"
-                        style={styles.centerContainer}
+                        style={[styles.centerContainer, page?.barName]}
                     >
                         {title}
                         {subtitle && <Text style={subtitleStyle} numberOfLines={1}>{subtitle}</Text>}
                     </View>
 
-                    <View pointerEvents="box-none" style={styles.rightContainer}>
+                    <View pointerEvents="box-none" style={[styles.rightContainer, headerRight ? page?.barEnd : null]}>
                         {headerRight && headerRight()}
                     </View>
                 </View>
@@ -116,7 +126,7 @@ interface ExtendedNavigationOptions extends Partial<NativeStackHeaderProps['opti
 }
 
 // Default back button component
-const DefaultBackButton: React.FC<{ tintColor: string; onPress: () => void }> = ({ tintColor, onPress }) => {
+const DefaultBackButton: React.FC<{ tintColor: string; size: number; onPress: () => void }> = ({ tintColor, size, onPress }) => {
     return (
         <Pressable
             onPress={onPress}
@@ -126,7 +136,7 @@ const DefaultBackButton: React.FC<{ tintColor: string; onPress: () => void }> = 
         >
             <Icon
                 name={Platform.OS === 'ios' ? 'caret-left' : 'arrow-left'}
-                size={24}
+                size={size}
                 color={tintColor}
             />
         </Pressable>
@@ -138,6 +148,7 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
     const { options, route, back, navigation } = props;
     const extendedOptions = options as ExtendedNavigationOptions;
     const { theme } = useUnistyles();
+    const page = usePageSkin();
     const headerTintColor = options.headerTintColor ?? theme.colors.chrome.header.foreground;
 
     // Extract title - handle both string and function types
@@ -148,7 +159,8 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
                 <Text style={[
                     { fontSize: 16, textAlign: Platform.OS === 'ios' ? 'center' : 'left', color: headerTintColor },
                     Typography.default('semiBold'),
-                    options.headerTitleStyle
+                    options.headerTitleStyle,
+                    page?.barTitle,
                 ]}>
                     {options.headerTitle}
                 </Text>
@@ -162,7 +174,8 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
             <Text style={[
                 { fontSize: 16, textAlign: Platform.OS === 'ios' ? 'center' : 'left', color: headerTintColor },
                 Typography.default('semiBold'),
-                options.headerTitleStyle
+                options.headerTitleStyle,
+                page?.barTitle,
             ]}>
                 {options.title}
             </Text>
@@ -179,6 +192,7 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
         headerLeftContent = () => (
             <DefaultBackButton
                 tintColor={headerTintColor}
+                size={page ? 18 : 24}
                 onPress={() => navigation.goBack()}
             />
         );

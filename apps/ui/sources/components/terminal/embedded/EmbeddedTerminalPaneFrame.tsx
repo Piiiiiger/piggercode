@@ -5,6 +5,7 @@ import { useUnistyles } from 'react-native-unistyles';
 import { PrimaryCircleIconButton } from '@/components/ui/buttons/PrimaryCircleIconButton';
 import { Text } from '@/components/ui/text/Text';
 import { t } from '@/text';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { failureReasonText } from '@/utils/errors/describeFailure';
 import { useDeviceType } from '@/utils/platform/responsive';
 import { setClipboardStringSafe } from '@/utils/ui/clipboard';
@@ -41,9 +42,10 @@ export const EmbeddedTerminalPaneFrame = React.memo(function EmbeddedTerminalPan
     const { theme } = useUnistyles();
     const styles = embeddedTerminalPaneStyles;
     const phone = useDeviceType() === 'phone';
+    const skin = useThemeSkin().terminal;
     const bottomInset = Math.max(resolveInset(props.keyboardBottomInset), resolveInset(props.bottomInset));
     const terminalSurfaceStyle = props.title === undefined
-        ? [styles.terminalSurface, styles.terminalPage, phone ? styles.terminalPagePhone : null]
+        ? [styles.terminalSurface, styles.terminalPage, phone ? styles.terminalPagePhone : skin?.page]
         : styles.terminalSurface;
 
     const testId = React.useCallback(

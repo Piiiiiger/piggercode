@@ -16,6 +16,8 @@ const DEFAULT_WORKING_SPINNER_SIZE = 16;
 const UNREAD_CENTER_SIZE = 3;
 /** Room for the first glyph of a state in words, in the pill label's type. */
 const MIN_STATE_LABEL_WIDTH = 12;
+/** The dot before them, as `StatusPill` draws it. */
+const LABEL_DOT_SIZE = 6;
 
 /**
  * The states a row can say in words, in the colour of its mark (`sessionRowAttentionColors`): plain text, so the
@@ -45,8 +47,12 @@ const stylesheet = StyleSheet.create((theme) => ({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    // A labelled state gives way to the row's title: it shrinks, its label truncates, and with no room left for a
+    // A labelled state gives way before anything else in its row: its label truncates, and with no room left for a
     // glyph only its dot shows.
+    labelledInRow: {
+        flexShrink: 1000,
+        minWidth: LABEL_DOT_SIZE,
+    },
     labelled: {
         flexShrink: 1,
         minWidth: 0,
@@ -66,6 +72,8 @@ export const SessionRowAttentionIndicator = React.memo(function SessionRowAttent
     hasUnreadMessages?: boolean;
     workingMode?: 'spinner' | 'pulse';
     workingSpinnerTone?: 'info' | 'neutral';
+    /** One colour for every state, on a row whose fill the state colours do not read on. */
+    ink?: string | null;
     animationEnabled?: boolean;
 }>) {
     const { theme } = useUnistyles();
@@ -74,7 +82,7 @@ export const SessionRowAttentionIndicator = React.memo(function SessionRowAttent
         return null;
     }
 
-    const color = resolveSessionRowAttentionIndicatorColor({
+    const color = props.ink ?? resolveSessionRowAttentionIndicatorColor({
         indicator: props.indicator,
         theme,
         workingMode: props.workingMode,
@@ -94,7 +102,7 @@ export const SessionRowAttentionIndicator = React.memo(function SessionRowAttent
                 testID={`session-row-attention-indicator-${props.sessionId}`}
                 accessibilityLabel={props.accessibilityLabel ?? props.label}
                 accessibilityRole="image"
-                style={stylesheet.labelled}
+                style={stylesheet.labelledInRow}
             >
                 <View
                     testID={`session-list-attention-indicator-${props.sessionId}-${props.attentionState}`}

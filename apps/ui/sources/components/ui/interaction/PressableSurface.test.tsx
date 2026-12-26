@@ -111,6 +111,15 @@ describe('PressableSurface press feedback', () => {
         expect(hovered.opacity).toBeUndefined();
     });
 
+    it('fills with the colours of the ground it stands on where the caller names them', async () => {
+        const fills = { hovered: '#111111', pressed: '#222222' };
+        const style = (await renderSurface({ fills })).findHostByTestId(SURFACE_TEST_ID)?.props.style;
+
+        expect(flattenStyle(style).backgroundColor).toBeUndefined();
+        expect(flattenStyle(style, { hovered: true }).backgroundColor).toBe(fills.hovered);
+        expect(flattenStyle(style, { pressed: true, hovered: true }).backgroundColor).toBe(fills.pressed);
+    });
+
     it('gives a disabled surface no feedback fill', async () => {
         const screen = await renderSurface({ disabled: true });
         const pressed = flattenStyle(screen.findHostByTestId(SURFACE_TEST_ID)?.props.style, { pressed: true, hovered: true });

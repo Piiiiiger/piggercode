@@ -168,6 +168,10 @@ export const EDITABLE_THEME_COLOR_TOKEN_DEFINITIONS = [
     defineEditableThemeColorToken({ id: 'syntax.function', path: ['syntax', 'function'], group: 'syntax', valueKind: 'color' }),
     defineEditableThemeColorToken({ id: 'syntax.default', path: ['syntax', 'default'], group: 'syntax', valueKind: 'color', contrastPairs: stateContrast('surface.inset') }),
 
+    defineEditableThemeColorToken({ id: 'terminalScreen.background', path: ['terminalScreen', 'background'], group: 'ansi', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'terminalScreen.foreground', path: ['terminalScreen', 'foreground'], group: 'ansi', valueKind: 'color', contrastPairs: stateContrast('terminalScreen.background') }),
+    defineEditableThemeColorToken({ id: 'terminalScreen.cursor', path: ['terminalScreen', 'cursor'], group: 'ansi', valueKind: 'color' }),
+    defineEditableThemeColorToken({ id: 'terminalScreen.selection', path: ['terminalScreen', 'selection'], group: 'ansi', valueKind: 'color' }),
     defineEditableThemeColorToken({ id: 'ansi.black', path: ['ansi', 'black'], group: 'ansi', valueKind: 'color' }),
     defineEditableThemeColorToken({ id: 'ansi.red', path: ['ansi', 'red'], group: 'ansi', valueKind: 'color' }),
     defineEditableThemeColorToken({ id: 'ansi.green', path: ['ansi', 'green'], group: 'ansi', valueKind: 'color' }),

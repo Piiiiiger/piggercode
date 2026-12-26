@@ -10,11 +10,15 @@ import {
 
 import { Typography } from '@/constants/Typography';
 import { useLocalSetting } from '@/sync/store/hooks';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 
 import { useNativeTextSelectable } from './nativeTextSelection';
+import { hasOwnFontToInherit, resolveSkinTextFont } from './skinTextFont';
 import { scaleTextStyle } from './uiFontScale';
 
 const TextSelectabilityContext = React.createContext<boolean>(false);
+/** True inside a text that names its own font, where text without a family inherits that one. */
+const InheritedFontContext = React.createContext<boolean>(false);
 const WEB_INPUT_NO_OUTLINE_STYLE = {
     outline: 'none',
     outlineStyle: 'none',
@@ -24,12 +28,13 @@ const WEB_INPUT_NO_OUTLINE_STYLE = {
 } as unknown as TextStyle;
 
 /**
- * How much a text scales its own numbers for the chosen text size: not at all on the web, where all styles of a text become
- * a class and the page scales the classes (`useWebUiFontScale`).
+ * How much a text scales its own numbers for the chosen text size, and how much the page scales them after it: on the web all
+ * styles of a text become a class, and the page scales the classes (`useWebUiFontScale`).
  */
-function useOwnTextScale(disabled: boolean): number {
+function useTextScales(disabled: boolean): Readonly<{ ownScale: number; pageScale: number }> {
     const setting = useLocalSetting('uiFontScale');
-    return disabled || Platform.OS === 'web' ? 1 : setting;
+    if (Platform.OS === 'web') return { ownScale: 1, pageScale: setting };
+    return { ownScale: disabled ? 1 : setting, pageScale: 1 };
 }
 
 export function TextSelectabilityScope(props: Readonly<{ selectable: boolean; children: React.ReactNode }>) {
@@ -63,10 +68,13 @@ export const Text = React.memo(
         },
         ref
     ) {
-        const ownScale = useOwnTextScale(disableUiFontScaling);
+        const { ownScale, pageScale } = useTextScales(disableUiFontScaling);
         const selectableFromScope = React.useContext(TextSelectabilityContext);
         const effectiveSelectable = useNativeTextSelectable(selectable ?? selectableFromScope);
         const { accessibilityLabel, testID, ...restProps } = props;
+
+        const skin = useThemeSkin();
+        const insideOwnFont = React.useContext(InheritedFontContext);
 
         const scaledStyle = React.useMemo(() => scaleTextStyle(style as any, ownScale), [ownScale, style]);
         const defaultStyle = useDefaultTypography ? Typography.default() : null;
@@ -75,10 +83,12 @@ export const Text = React.memo(
             if (defaultStyle) out.push(defaultStyle);
             if (Array.isArray(scaledStyle)) out.push(...scaledStyle);
             else if (scaledStyle) out.push(scaledStyle);
+            const skinFont = resolveSkinTextFont(out, skin, !defaultStyle || insideOwnFont, pageScale);
+            if (skinFont) out.push(skinFont);
             return out;
-        }, [defaultStyle, scaledStyle]);
+        }, [defaultStyle, insideOwnFont, pageScale, scaledStyle, skin]);
 
-        return (
+        const text = (
             <RNText
                 ref={ref}
                 style={mergedStyle}
@@ -88,6 +98,9 @@ export const Text = React.memo(
                 {...restProps}
             />
         );
+        return hasOwnFontToInherit(scaledStyle)
+            ? <InheritedFontContext.Provider value={true}>{text}</InheritedFontContext.Provider>
+            : text;
     })
 );
 
@@ -101,8 +114,10 @@ export const TextInput = React.memo(
         { style, useDefaultTypography = true, disableUiFontScaling = false, ...props },
         ref
     ) {
-        const ownScale = useOwnTextScale(disableUiFontScaling);
+        const { ownScale, pageScale } = useTextScales(disableUiFontScaling);
         const { accessibilityLabel, testID, ...restProps } = props;
+
+        const skin = useThemeSkin();
 
         const scaledStyle = React.useMemo(() => scaleTextStyle(style as any, ownScale) as TextStyle, [ownScale, style]);
         const defaultStyle = useDefaultTypography ? Typography.default() : null;
@@ -111,9 +126,11 @@ export const TextInput = React.memo(
             if (defaultStyle) out.push(defaultStyle);
             if (Array.isArray(scaledStyle)) out.push(...scaledStyle);
             else if (scaledStyle) out.push(scaledStyle);
+            const skinFont = resolveSkinTextFont(out, skin, !defaultStyle, pageScale);
+            if (skinFont) out.push(skinFont);
             if (Platform.OS === 'web') out.push(WEB_INPUT_NO_OUTLINE_STYLE);
             return out;
-        }, [defaultStyle, scaledStyle]);
+        }, [defaultStyle, pageScale, scaledStyle, skin]);
 
         return (
             <RNTextInput

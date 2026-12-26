@@ -53,6 +53,7 @@ import { readDisplayMachineTargetForSession } from '@/sync/ops/sessionMachineTar
 import { assignTerminalSessionAccount } from '@/sync/ops/terminalAccountSwitch';
 import { getSyncSingleton } from '@/sync/runtime/getSyncSingleton';
 import { t } from '@/text';
+import { useSessionBarSkin } from '@/theme/skins/ThemeSkinContext';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
 const EMPTY_ITEMS: readonly DropdownMenuItem[] = [];
@@ -612,6 +613,7 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
     props: SessionHeaderAccountMenuProps,
 ): React.ReactElement | null {
     const { theme } = useUnistyles();
+    const skin = useSessionBarSkin();
     const [open, setOpen] = React.useState(false);
     const model = useSessionAccountMenuModel({
         sessionId: props.sessionId,
@@ -651,18 +653,19 @@ export const SessionHeaderAccountMenu = React.memo(function SessionHeaderAccount
                     accessibilityState={{ expanded: open, busy: model.saving }}
                     hitSlop={{ top: 8, bottom: 8 }}
                     focusRingRadius={TRIGGER_RADIUS_PX}
-                    style={[styles.trigger, isEnded ? styles.triggerEnded : null, model.saving ? styles.triggerSaving : null]}
+                    fills={isEnded ? undefined : skin?.ground?.fills}
+                    style={[styles.trigger, isEnded ? styles.triggerEnded : skin?.label.box, model.saving ? styles.triggerSaving : null]}
                 >
                     {isEnded ? <Icon name="key" size={13} color={theme.colors.accent.blue} /> : null}
                     <Text
                         numberOfLines={1}
                         ellipsizeMode="tail"
                         testID={labelTestID}
-                        style={[styles.triggerText, isEnded ? styles.triggerTextEnded : null]}
+                        style={[styles.triggerText, isEnded ? styles.triggerTextEnded : skin?.label.text]}
                     >
                         {model.pillLabel}
                     </Text>
-                    <Icon name="caret-down" size={11} color={isEnded ? theme.colors.text.secondary : theme.colors.text.tertiary} />
+                    <Icon name="caret-down" size={11} color={isEnded ? theme.colors.text.secondary : skin?.label.text.color ?? theme.colors.text.tertiary} />
                 </PressableSurface>
             )}
         />

@@ -4,6 +4,9 @@ import renderer, { act } from 'react-test-renderer';
 import { pressTestInstanceAsync, renderScreen } from '@/dev/testkit';
 import { installPartialStorageModuleMock } from '@/dev/testkit/mocks/storage';
 import { installReactNativeWebMock } from '@/dev/testkit/mocks/reactNative';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
+import { STANDARD_THEME_SKIN, type ThemeSkin } from '@/theme/skins/themeSkin';
+import { ThemeSkinContext } from '@/theme/skins/ThemeSkinContext';
 
 import { installNavigationShellCommonModuleMocks } from './navigationShellTestHelpers';
 
@@ -226,8 +229,17 @@ vi.mock('@/components/navigation/desktopWindowChrome/DesktopMainContentDragSurfa
     }, props.children),
 }));
 
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
 vi.mock('./SidebarView', () => ({
   SidebarView: (props: any) => React.createElement('SidebarView', props),
+}));
+
+vi.mock('./WindowKeyBar', () => ({
+  WINDOW_KEY_BAR_HEIGHT_PX: 28,
+  WindowKeyBar: () => React.createElement('WindowKeyBar'),
 }));
 
 vi.mock('./CollapsedSidebarView', () => ({
@@ -381,6 +393,63 @@ describe('SidebarNavigator (collapsed sidebar)', () => {
         platform === 'web' && pathname === '/terminal/connect' ? 0 : 1,
       );
     }
+  });
+
+  it('frames the page and ends the window with a line of keys in a skin that does, only beside a sidebar on a computer, and mounts no route again', async () => {
+    hoistedState.mockPathname = '/session/s1';
+    hoistedState.mockWindowDimensions = { width: 1440, height: 1007 };
+    const { SidebarNavigator } = await import('./SidebarNavigator');
+    const { Stack } = await import('expo-router');
+    const terminal = builtInThemeSkin('terminalDark');
+    const element = (skin: ThemeSkin) => <ThemeSkinContext.Provider value={skin}><SidebarNavigator /></ThemeSkinContext.Provider>;
+    const screen = await renderScreen(element(STANDARD_THEME_SKIN));
+    const navigator = screen.tree.findByType(Stack);
+    const chrome = () => ({
+      frame: screen.findAllHostsByTestId('page-frame').length,
+      keys: screen.tree.root.findAllByType('WindowKeyBar' as never).length,
+      // The sidebar gives its first and last row to the line of keys.
+      sidebar: screen.tree.root.findAllByType('SidebarView' as never).map((node) => Boolean(node.props.windowKeyBar)),
+      sameRoute: screen.tree.findByType(Stack) === navigator,
+    });
+    const none = { frame: 0, keys: 0, sidebar: [false], sameRoute: true };
+
+    expect(chrome()).toEqual(none);
+    await act(async () => { await screen.update(element(terminal)); });
+    expect(chrome()).toEqual({ frame: 1, keys: 1, sidebar: [true], sameRoute: true });
+
+    hoistedState.mockPathname = '/terminal/connect';
+    await act(async () => notifyViewportChanged());
+    expect(chrome()).toEqual({ ...none, sidebar: [] });
+
+    hoistedState.mockPathname = '/session/s1';
+    hoistedState.mockPlatformOS = 'ios';
+    await act(async () => notifyViewportChanged());
+    expect(chrome()).toEqual(none);
+  });
+
+  it('paints the ground of a skin under the sidebar and its floating page, and keeps the sidebar\'s own rows without a line of keys', async () => {
+    hoistedState.mockPathname = '/session/s1';
+    hoistedState.mockWindowDimensions = { width: 1440, height: 1007 };
+    const { SidebarNavigator } = await import('./SidebarNavigator');
+    const { StyleSheet } = await import('react-native');
+    const floating = builtInThemeSkin('floatingDark');
+    const element = (skin: ThemeSkin) => <ThemeSkinContext.Provider value={skin}><SidebarNavigator /></ThemeSkinContext.Provider>;
+    const screen = await renderScreen(element(STANDARD_THEME_SKIN));
+    const fill = () => StyleSheet.flatten(screen.findByTestId('desktop-main-content-drag-surface')?.props.style).backgroundColor;
+    const plain = fill();
+    expect(plain).toBeDefined();
+    expect(plain).not.toBe(floating.ground!.backgroundColor);
+
+    await act(async () => { await screen.update(element(floating)); });
+    expect(fill()).toBe(floating.ground!.backgroundColor);
+    expect(screen.findAllHostsByTestId('page-frame')).toHaveLength(1);
+    expect(screen.tree.root.findAllByType('WindowKeyBar' as never)).toHaveLength(0);
+    expect(screen.tree.root.findAllByType('SidebarView' as never).map((node) => Boolean(node.props.windowKeyBar))).toEqual([false]);
+
+    // A page that fills its window lies on nothing.
+    hoistedState.mockPathname = '/terminal/connect';
+    await act(async () => notifyViewportChanged());
+    expect(fill()).toBeUndefined();
   });
 
   it('stops wheel propagation on web so sidebar scrolling is not blocked by document scroll-lock listeners', async () => {

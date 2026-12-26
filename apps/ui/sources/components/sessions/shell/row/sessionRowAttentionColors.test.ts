@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
 import { lightTheme } from '@/theme';
+import { getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
+import { resolveThemeProfile } from '@/theme/profiles/resolveThemeProfile';
 import {
     resolveSessionRowAttentionIndicatorColor,
     resolveSessionRowAttentionStateColor,
@@ -26,5 +29,14 @@ describe('resolveSessionRowAttentionIndicatorColor', () => {
             expect(resolveSessionRowAttentionStateColor(state, lightTheme)).toBe(lightTheme.colors.text.link);
         }
         expect(resolveSessionRowAttentionIndicatorColor({ indicator: 'failed', theme: lightTheme })).toBe(lightTheme.colors.state.danger.foreground);
+    });
+
+    it('gives running work the colour its group has in the theme', () => {
+        const theme = resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('terminalDark')!.profile });
+        const { color } = builtInThemeSkin('terminalDark').sessionList!.sections.working;
+
+        expect(resolveSessionRowAttentionStateColor('working', theme)).toBe(color);
+        expect(resolveSessionRowAttentionIndicatorColor({ indicator: 'working', theme })).toBe(color);
+        expect(resolveSessionRowAttentionStateColor('working', lightTheme)).toBe(lightTheme.colors.state.info.foreground);
     });
 });

@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderScreen, standardCleanup } from '@/dev/testkit';
 import type { SessionListRenderableSession } from '@/sync/domains/session/listing/sessionListRenderable';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
+import { STANDARD_THEME_SKIN, type ThemeSkin } from '@/theme/skins/themeSkin';
+import { ThemeSkinContext } from '@/theme/skins/ThemeSkinContext';
 
 import type { SessionListRowPresentationSettings } from '../row/sessionListRowModelTypes';
 import { installSessionShellCommonModuleMocks } from '../sessionShellTestHelpers';
@@ -43,6 +46,7 @@ vi.mock('@/agents/catalog/catalog', () => ({
     DEFAULT_AGENT_ID: 'codex',
     getAgentCore: (agentId: string) => ({ displayNameKey: `agentInput.agent.${agentId}`, resume: { vendorResumeIdField: null } }),
     getAgentPickerIconScale: () => 1,
+    getAgentTile: (agentId: string) => ({ fill: `fill of ${agentId}`, logo: `logo of ${agentId}` }),
     resolveAgentIdFromFlavor: () => null,
 }));
 vi.mock('@/hooks/session/useNavigateToSession', () => ({ useNavigateToSession: () => vi.fn() }));
@@ -115,7 +119,7 @@ function read(node: ReactTestInstance | string): string {
 
 async function renderGroups(
     sessions: ReadonlyArray<SessionListRenderableSession>,
-    props: Readonly<{ collapsedKeys?: Record<string, boolean>; pathname?: string; rowProps?: Partial<SessionOverviewRowProps> }> = {},
+    props: Readonly<{ collapsedKeys?: Record<string, boolean>; pathname?: string; rowProps?: Partial<SessionOverviewRowProps>; skin?: ThemeSkin }> = {},
 ) {
     const { SessionOverviewGroups } = await import('./SessionOverviewGroups');
     const { storage } = await import('@/sync/domains/state/storageStore');
@@ -123,17 +127,19 @@ async function renderGroups(
     const candidateRows = sessions.map(overviewTestRow);
     const onToggleCollapsed = vi.fn();
     const element = (next: typeof props) => (
-        <SessionOverviewGroups
-            candidateRows={candidateRows}
-            collapsedKeys={next.collapsedKeys ?? {}}
-            machinesById={{}}
-            onToggleCollapsed={onToggleCollapsed}
-            pathname={next.pathname ?? '/'}
-            rowProps={{ ...ROW_PROPS, ...next.rowProps }}
-            selectable
-            settings={SETTINGS}
-            workspaceLabelsV1={{}}
-        />
+        <ThemeSkinContext.Provider value={next.skin ?? STANDARD_THEME_SKIN}>
+            <SessionOverviewGroups
+                candidateRows={candidateRows}
+                collapsedKeys={next.collapsedKeys ?? {}}
+                machinesById={{}}
+                onToggleCollapsed={onToggleCollapsed}
+                pathname={next.pathname ?? '/'}
+                rowProps={{ ...ROW_PROPS, ...next.rowProps }}
+                selectable
+                settings={SETTINGS}
+                workspaceLabelsV1={{}}
+            />
+        </ThemeSkinContext.Provider>
     );
     const screen = await renderScreen(element(props));
     const text = (testID: string) => {
@@ -228,6 +234,30 @@ describe('SessionOverviewGroups', () => {
 
         expect(selected('open')).toBe(true);
         expect(selected('other')).not.toBe(true);
+    });
+
+    it('stands the rows of each group in a frame of its colour in the terminal skin, folded a line behind its title only', async () => {
+        const skin = builtInThemeSkin('terminalDark');
+        const { needsYou, idle } = skin.sessionList!.sections;
+        const sessions = [session('asks', 4, waiting), session('quiet', 2)];
+        const frame = (groups: Awaited<ReturnType<typeof renderGroups>>, group: string) => {
+            const node = groups.screen.findByTestId(`session-overview-frame-${group}`)!;
+            return { style: Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)), text: read(node) };
+        };
+
+        const groups = await renderGroups(sessions);
+        expect(frame(groups, 'needsYou').style).toEqual({});
+        expect(frame(groups, 'needsYou').text).toContain('Title of asks');
+        const row = groups.screen.findByTestId('session-list-item-asks');
+
+        await groups.update({ skin });
+        expect(frame(groups, 'needsYou').style).toMatchObject({ borderLeftColor: needsYou.color, borderBottomWidth: 1 });
+        expect(frame(groups, 'idle').style).toMatchObject({ borderLeftColor: idle.color, borderBottomWidth: 1 });
+        // A change of the theme mounts no row again.
+        expect(groups.screen.findByTestId('session-list-item-asks')).toBe(row);
+
+        await groups.update({ skin, collapsedKeys: { 'overview:needs-you': true } });
+        expect(frame(groups, 'needsYou')).toMatchObject({ text: '', style: { borderTopWidth: 1, borderBottomWidth: 0, borderLeftWidth: 0 } });
     });
 
     it('opens the long-press menu of the row in the group, not the one of the same session in its folder', async () => {

@@ -34,7 +34,7 @@ const ESTIMATED_TAG_CHARACTER_WIDTH = 5.5;
 const ESTIMATED_TAG_HORIZONTAL_CHROME = 16;
 const COMPACT_ROW_NON_TITLE_CHROME = 102;
 const TRAILING_META_WIDTH = 28;
-/** The least width a row's title keeps beside what sits to its right (tags, the time, a status label). */
+/** The width a row's title keeps beside tags and a status label; only the time, which stays whole, takes more from it. */
 export const SESSION_ROW_TITLE_MIN_WIDTH = 92;
 
 export function resolveSessionTagPlacement(input: ResolveSessionTagPlacementInput): SessionTagPlacement {

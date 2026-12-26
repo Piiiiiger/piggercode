@@ -11,7 +11,7 @@ import type {
 
 import { FocusRing, WEB_FOCUS_OUTLINE_RESET, type FocusRingPlacement } from '@/components/ui/interaction/FocusRing';
 import { useIsKeyboardModality } from '@/components/ui/interaction/inputModalityStore';
-import { usePressFeedback, type PressFeedbackTone } from '@/components/ui/interaction/usePressFeedback';
+import { usePressFeedback, type PressFeedbackFills, type PressFeedbackTone } from '@/components/ui/interaction/usePressFeedback';
 
 import { DeferredAnchoredTooltip } from '@/components/ui/overlays/DeferredAnchoredTooltip';
 
@@ -32,6 +32,8 @@ export type PressableSurfaceProps = Readonly<{
     /** Renders the resting fill as if hovered — a control that is toggled on. */
     active?: boolean;
     tone?: PressFeedbackTone;
+    /** The fills under the pointer and while pressed, for a control on a ground of another colour than the page's. */
+    fills?: PressFeedbackFills;
     hitSlop?: PressableProps['hitSlop'];
     accessibilityRole?: AccessibilityRole;
     accessibilityLabel?: string;
@@ -64,6 +66,7 @@ export const PressableSurface = React.memo((props: PressableSurfaceProps) => {
         tone: props.tone ?? 'control',
         disabled,
         selected: props.active,
+        fills: props.fills,
     });
 
     const keyboardModality = useIsKeyboardModality();

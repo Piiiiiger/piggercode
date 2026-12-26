@@ -1,8 +1,18 @@
 import * as React from 'react';
 import { Circle, Path, Rect, Svg } from 'react-native-svg';
 
+import { PIG_COLORS, PIG_FACE } from '@/components/ui/pixelArt/pigPictures';
+import { PixelArt } from '@/components/ui/pixelArt/PixelArt';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
+
+/** A mark of 20 px has dots of 2: smaller ones do not show a face. */
+const PIXEL_FACE_DOT = 1 / 10;
+
 /** PiggerCode's pig, drawn small. It keeps its own colours in every theme. */
 export const PiggerMark = React.memo(function PiggerMark(props: Readonly<{ size: number }>) {
+    if (useThemeSkin().pixelArt) {
+        return <PixelArt picture={PIG_FACE} colors={PIG_COLORS} dot={props.size * PIXEL_FACE_DOT} />;
+    }
     return (
         <Svg width={props.size} height={props.size} viewBox="0 0 24 24">
             <Path

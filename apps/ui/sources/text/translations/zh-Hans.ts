@@ -178,6 +178,11 @@ const settingsAppearanceTranslationExtension = {
     exportProfile: '导出主题',
     exportProfileSubtitle: '导出为 JSON',
     pairs: {
+      terminal: '终端',
+      floating: '悬浮',
+      print: '纸墨',
+      pixel: '像素',
+      bold: '粗线',
       claudeCode: 'Claude Code',
       calm: '安静',
       original: '原版',
@@ -186,6 +191,16 @@ const settingsAppearanceTranslationExtension = {
       catppuccin: 'Catppuccin',
     },
     presets: {
+      terminalDark: '终端 深色',
+      terminalLight: '终端 浅色',
+      floatingDark: '悬浮 深色',
+      floatingLight: '悬浮 浅色',
+      printDark: '纸墨 深色',
+      printLight: '纸墨 浅色',
+      pixelDark: '像素 深色',
+      pixelLight: '像素 浅色',
+      boldDark: '粗线 深色',
+      boldLight: '粗线 浅色',
       claudeCodeDark: 'Claude Code 深色',
       claudeCodeLight: 'Claude Code 浅色',
       calmDark: '安静 深色',
@@ -722,6 +737,24 @@ const settingsAppearanceTranslationExtension = {
         default: {
           label: "默认代码",
           description: "代码的默认颜色",
+        },
+      },
+      terminalScreen: {
+        background: {
+          label: "终端背景",
+          description: "终端的底色，未设置时使用页面的表面颜色",
+        },
+        foreground: {
+          label: "终端文字",
+          description: "终端程序未指定颜色的文字",
+        },
+        cursor: {
+          label: "终端光标",
+          description: "终端中的光标",
+        },
+        selection: {
+          label: "终端选区",
+          description: "终端中选中文字的底色",
         },
       },
       ansi: {
@@ -5079,6 +5112,8 @@ export const zhHans: TranslationStructure = {
       hRadar: "H · 雷达",
       hRipple: "H · 涟漪",
       hAurora: "H · 极光",
+      braille: "终端",
+      walkingPig: "小猪",
       classicRing: "经典圆环",
     },
     loadingIndicatorSpeed: "速度",
@@ -7590,6 +7625,12 @@ export const zhHans: TranslationStructure = {
     sessionsTitle: "Happier",
     newSession: "新建会话",
     goForward: "前进",
+    keys: {
+      commandPalette: "命令面板",
+      previousSession: "上一个会话",
+      nextSession: "下一个会话",
+      shortcuts: "快捷键",
+    },
   },
 
   toolView: {

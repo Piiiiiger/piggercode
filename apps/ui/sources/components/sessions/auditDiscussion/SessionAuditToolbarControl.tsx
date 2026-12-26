@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui/icons/Icon';
 import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
+import { useSessionBarSkin } from '@/theme/skins/ThemeSkinContext';
 
 import type { SessionAuditSwitch } from './useSessionAuditSwitch';
 
@@ -25,10 +26,11 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
 ) {
     const { theme } = useUnistyles();
     const { audit, onOpenAuditPanel } = props;
+    const ground = useSessionBarSkin()?.ground;
     const waitsForUser = audit.activity === 'awaitingUser';
-    const color = waitsForUser
+    const color = ground?.buttons ?? (waitsForUser
         ? theme.colors.text.link
-        : audit.enabled ? theme.colors.text.primary : theme.colors.text.secondary;
+        : audit.enabled ? theme.colors.text.primary : theme.colors.text.secondary);
 
     return (
         <View style={styles.row}>
@@ -39,9 +41,10 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
                     disabled={!onOpenAuditPanel}
                     onPress={onOpenAuditPanel ?? undefined}
                     focusRingRadius={ACTIVITY_RADIUS_PX}
+                    fills={ground?.fills}
                     style={styles.activity}
                 >
-                    <Text numberOfLines={1} style={[styles.activityText, waitsForUser ? styles.activityWaiting : null]}>
+                    <Text numberOfLines={1} style={[styles.activityText, waitsForUser ? styles.activityWaiting : null, ground ? { color: ground.buttons } : null]}>
                         {audit.label}
                     </Text>
                 </PressableSurface>
@@ -49,6 +52,7 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
             <IconAction
                 size={props.size}
                 hitSlop={props.hitSlop}
+                fills={ground?.fills}
                 testID="session-native-terminal-audit-toggle"
                 accessibilityLabel={audit.label}
                 accessibilityState={{ selected: audit.enabled, busy: audit.switching }}

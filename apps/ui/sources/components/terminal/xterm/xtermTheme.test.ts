@@ -45,4 +45,15 @@ describe('buildXtermTheme', () => {
             ...ansi,
         });
     });
+
+    it("takes the terminal's own colors where a theme gives it some", () => {
+        const terminalScreen = { background: '#141816', foreground: '#D5E0DB', cursor: '#7FD99A', selection: '#343438' };
+
+        expect(buildXtermTheme({ ...lightTheme.colors, terminalScreen })).toMatchObject({
+            background: '#141816',
+            foreground: '#D5E0DB',
+            cursor: '#7FD99A',
+            selectionBackground: '#343438',
+        });
+    });
 });

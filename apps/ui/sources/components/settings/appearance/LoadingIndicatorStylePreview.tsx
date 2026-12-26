@@ -30,6 +30,8 @@ export const LOADING_INDICATOR_STYLE_LABEL_KEYS = {
     hRadar: 'settingsAppearance.loadingIndicatorOptions.hRadar',
     hRipple: 'settingsAppearance.loadingIndicatorOptions.hRipple',
     hAurora: 'settingsAppearance.loadingIndicatorOptions.hAurora',
+    braille: 'settingsAppearance.loadingIndicatorOptions.braille',
+    walkingPig: 'settingsAppearance.loadingIndicatorOptions.walkingPig',
     classicRing: 'settingsAppearance.loadingIndicatorOptions.classicRing',
 } as const satisfies Record<LoadingIndicatorStyleId, LoadingIndicatorLabelKey>;
 

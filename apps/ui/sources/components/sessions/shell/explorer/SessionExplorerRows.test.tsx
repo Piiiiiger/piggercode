@@ -173,6 +173,32 @@ describe('SessionExplorerFolderRow', () => {
         expect(screen.findByTestId('folder:new-session')).toBeNull();
     });
 
+    it('leads the eye from a folder\'s name to its count in a skin that does, and not to nothing', async () => {
+        const { SessionExplorerFolderRow } = await import('./SessionExplorerRows');
+        const { ThemeSkinContext } = await import('@/theme/skins/ThemeSkinContext');
+        const { STANDARD_THEME_SKIN } = await import('@/theme/skins/themeSkin');
+        const { builtInThemeSkin } = await import('@/dev/testkit/fixtures/themeSkinFixtures');
+        const leader = async (skin: typeof STANDARD_THEME_SKIN, sessionCount: number) => (await renderScreen(
+            <ThemeSkinContext.Provider value={skin}>
+                <SessionExplorerFolderRow
+                    testID="folder"
+                    title="lantern"
+                    depth={1}
+                    kind="folder"
+                    expanded={false}
+                    sessionCount={sessionCount}
+                    activeSessionCount={0}
+                    onToggle={vi.fn()}
+                    onCreateSession={null}
+                />
+            </ThemeSkinContext.Provider>,
+        )).findByTestId('folder:leader');
+
+        expect(await leader(builtInThemeSkin('printDark'), 3)).not.toBeNull();
+        expect(await leader(builtInThemeSkin('printDark'), 0)).toBeNull();
+        expect(await leader(STANDARD_THEME_SKIN, 3)).toBeNull();
+    });
+
     it('says when a folder is gone from its machine, and only then', async () => {
         const { SessionExplorerFolderRow } = await import('./SessionExplorerRows');
         const render = async (missing: boolean) => await renderScreen(

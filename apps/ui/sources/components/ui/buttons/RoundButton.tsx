@@ -8,6 +8,7 @@ import { GradientSurface, type SurfaceGradient } from '@/components/ui/surfaces/
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { FocusRing, WEB_FOCUS_OUTLINE_RESET } from '@/components/ui/interaction/FocusRing';
 import { useIsKeyboardModality } from '@/components/ui/interaction/inputModalityStore';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 
 
 export type RoundButtonSize = 'large' | 'normal' | 'small';
@@ -123,6 +124,7 @@ export const RoundButton = React.memo(React.forwardRef<
 >(function RoundButton(props, ref) {
     const { theme } = useUnistyles();
     const scopedSize = React.useContext(RoundButtonSizeContext);
+    const { button: ownButton } = useThemeSkin();
     const styles = stylesheet;
     const [loading, setLoading] = React.useState(false);
     const doLoading = props.loading !== undefined ? props.loading : loading;
@@ -195,6 +197,7 @@ export const RoundButton = React.memo(React.forwardRef<
                     opacity: props.disabled ? 0.35 : (p.pressed ? 0.9 : 1),
                     overflow: 'hidden',
                 },
+                props.display === 'inverted' ? null : ownButton,
                 Platform.OS === 'web' ? WEB_FOCUS_OUTLINE_RESET : null,
                 props.style])}
             onPress={doAction}

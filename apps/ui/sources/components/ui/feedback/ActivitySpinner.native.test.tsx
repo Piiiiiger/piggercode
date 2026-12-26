@@ -266,7 +266,7 @@ describe('ActivitySpinner (native)', () => {
     it('breathes the still mark from one shared loop under reduced motion', async () => {
         const { DotSpinnerNative } = await import('./activitySpinner/DotSpinnerNative');
         const screen = await renderScreen(
-            <DotSpinnerNative styleId="wave" timing={{ speed: 'normal', pause: 'short' }} size={18} ink={{ color: 'ink' }} motion="breathe" hidden={false} viewProps={{ testID: 'spinner' }} />,
+            <DotSpinnerNative styleId="wave" timing={{ speed: 'normal', pause: 'short' }} size={18} ink={{ color: 'ink' }} shape="round" motion="breathe" hidden={false} viewProps={{ testID: 'spinner' }} />,
         );
         mountedScreens.push(screen);
 

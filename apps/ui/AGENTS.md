@@ -53,6 +53,7 @@ Details: `../../docs/agents-catalog.md`.
 
 - Use Unistyles theme tokens; do not hardcode colors or raw hex/rgb values.
 - A bounded art-directed experience may define a named, theme-aware palette in one domain-owned token module when global semantic theme roles are genuinely insufficient. Feature components consume those named tokens rather than scattering raw values; document the boundary and light/dark/accessibility behavior, and do not turn it into a competing global design system.
+- A theme may also change the shape of the main window (frames, row layout, fonts, loading mark): that is its skin in `sources/theme/skins/**`, read with `useThemeSkin()`. A component appends a part of the skin to its styles or switches on a variant inside that part, never on the theme or skin id. A new part gets a value in the standard skin (`themeSkin.ts`) that leaves every other theme as it is.
 - Icons use themed colors, tints, and backgrounds.
 - Use app `Text`/`TextInput` primitives so in-app font scaling works; avoid new hardcoded font sizes.
 - All user-visible strings, accessibility labels, and placeholders use `t(...)` and are added to every locale under `sources/text/translations/`.

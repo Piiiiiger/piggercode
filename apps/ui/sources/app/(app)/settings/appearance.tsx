@@ -22,6 +22,7 @@ import { useThemeSelection } from '@/components/settings/appearance/useThemeSele
 import { listThemeStoreEntriesInUse } from '@/components/settings/appearance/themeProfiles/themeStore/themeStoreEntries';
 import type { LocalSettings } from '@/sync/domains/settings/localSettings';
 import { Icon } from '@/components/ui/icons/Icon';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { isNativeBlurAvailable } from '@/components/ui/glass/blurMaterial';
 import {
     LOADING_INDICATOR_STYLE_LABEL_KEYS,
@@ -29,13 +30,14 @@ import {
 } from '@/components/settings/appearance/LoadingIndicatorStylePreview';
 import { loadingIndicatorTimingControls } from '@/components/ui/feedback/activitySpinner/dotSpinnerStyles';
 import {
+    DEFAULT_LOADING_INDICATOR_STYLE_ID,
     isLoadingIndicatorStyleId,
     LOADING_INDICATOR_PAUSE_IDS,
     LOADING_INDICATOR_SPEED_IDS,
     LOADING_INDICATOR_STYLE_IDS,
     LoadingIndicatorPauseIdSchema,
     LoadingIndicatorSpeedIdSchema,
-    normalizeLoadingIndicatorStyleId,
+    resolveLoadingIndicatorStyleId,
 } from '@/sync/domains/settings/registry/local/loadingIndicatorStyleSetting';
 
 const UI_FONT_SCALE_PRESETS = {
@@ -151,13 +153,18 @@ export default React.memo(function AppearanceSettingsScreen() {
         }));
     }, []);
 
-    const loadingIndicatorMenuItems = React.useMemo(() => {
-        return LOADING_INDICATOR_STYLE_IDS.map((styleId) => ({
-            id: styleId,
-            title: t(LOADING_INDICATOR_STYLE_LABEL_KEYS[styleId]),
-            icon: <LoadingIndicatorStylePreview styleId={styleId} />,
-        }));
-    }, []);
+    const skinLoadingIndicatorStyle = useThemeSkin().spinner;
+    const loadingIndicatorMenuItems = React.useMemo(() => LOADING_INDICATOR_STYLE_IDS
+        // The default entry stands for the skin's own mark, so that one is not listed a second time.
+        .filter((styleId) => styleId !== skinLoadingIndicatorStyle)
+        .map((styleId) => {
+            const drawnStyleId = resolveLoadingIndicatorStyleId(styleId, skinLoadingIndicatorStyle);
+            return {
+                id: styleId,
+                title: t(LOADING_INDICATOR_STYLE_LABEL_KEYS[drawnStyleId]),
+                icon: <LoadingIndicatorStylePreview styleId={drawnStyleId} />,
+            };
+        }), [skinLoadingIndicatorStyle]);
 
     const loadingIndicatorSpeedMenuItems = React.useMemo(() => LOADING_INDICATOR_SPEED_IDS.map((id) => ({
         id,
@@ -262,7 +269,7 @@ export default React.memo(function AppearanceSettingsScreen() {
 
     // Ensure we have a valid style for display, defaulting to gradient for unknown values
     const displayStyle = normalizeAvatarStyleId(avatarStyle);
-    const displayLoadingIndicatorStyle = normalizeLoadingIndicatorStyleId(loadingIndicatorStyle);
+    const displayLoadingIndicatorStyle = resolveLoadingIndicatorStyleId(loadingIndicatorStyle, skinLoadingIndicatorStyle);
     // A timing choice the chosen style ignores stays visible but disabled, and says why once: the
     // Classic Ring's note on Speed also covers the Pause row beneath it.
     const loadingIndicatorTiming = loadingIndicatorTimingControls(displayLoadingIndicatorStyle);
@@ -539,7 +546,7 @@ export default React.memo(function AppearanceSettingsScreen() {
                     onOpenChange={setOpenLoadingIndicatorMenu}
                     variant="selectable"
                     search={false}
-                    selectedId={displayLoadingIndicatorStyle}
+                    selectedId={displayLoadingIndicatorStyle === skinLoadingIndicatorStyle ? DEFAULT_LOADING_INDICATOR_STYLE_ID : displayLoadingIndicatorStyle}
                     showCategoryTitles={false}
                     matchTriggerWidth={true}
                     connectToTrigger={true}

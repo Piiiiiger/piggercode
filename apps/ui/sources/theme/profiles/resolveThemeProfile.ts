@@ -5,6 +5,8 @@ import { deriveThemeColors } from './deriveThemeColors';
 import { isValidThemeProfileColorValue } from './themeProfileColorValidation';
 import { getThemeProfileTokenDefinition } from './themeProfileTokenRegistry';
 import { setThemeProfilePathValue } from './themeProfilePathAccess';
+import { withSkinSurfaces } from '../skins/skinSurfaces';
+import { normalizeThemeSkinId } from '../skins/themeSkinId';
 import type { ThemeProfileMode, ThemeProfileV1 } from './themeProfileTypes';
 
 const MAX_EFFECTIVE_THEME_CACHE_ENTRIES = 16;
@@ -43,6 +45,7 @@ const getCacheKey = (mode: ThemeProfileMode, profile: ThemeProfileV1): string =>
     profile.base[mode],
     profile.id,
     profile.updatedAt,
+    normalizeThemeSkinId(profile.skin),
     overrideHash(profile.overrides[mode]),
 ].join('|');
 
@@ -86,5 +89,9 @@ export const resolveThemeProfile = ({ mode, profile }: ResolveThemeProfileInput)
         nextColors = setThemeProfilePathValue(nextColors, definition.path, value);
     }
 
-    return rememberEffectiveTheme(cacheKey, deriveThemeColors({ ...baseTheme, colors: nextColors }, baseTheme, explicitOverrides));
+    return rememberEffectiveTheme(cacheKey, withSkinSurfaces(deriveThemeColors(
+        { ...baseTheme, skin: normalizeThemeSkinId(profile.skin), colors: nextColors },
+        baseTheme,
+        explicitOverrides,
+    )));
 };

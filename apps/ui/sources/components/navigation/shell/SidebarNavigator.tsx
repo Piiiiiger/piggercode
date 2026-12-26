@@ -17,6 +17,9 @@ import { DesktopMainContentDragSurface } from '@/components/navigation/desktopWi
 import { isDesktopPetOverlayWindowContext } from '@/components/pets/desktop/runtime/isDesktopPetOverlayWindowContext';
 import { useInboxAvailable } from '@/hooks/inbox/useInboxAvailable';
 import { InboxSummaryProvider, useInboxSummary } from '@/hooks/inbox/useInboxSummary';
+import { useChromeSafeAreaInsets } from '@/components/ui/layout/useChromeSafeAreaInsets';
+import { PageSkinContext, useThemeSkin } from '@/theme/skins/ThemeSkinContext';
+import { WINDOW_KEY_BAR_HEIGHT_PX, WindowKeyBar } from './WindowKeyBar';
 
 const TERMINAL_CONNECT_ROUTE = '/terminal/connect';
 const EXPANDED_SIDEBAR_MIN_WINDOW_WIDTH_PX = SIDEBAR_DOCK_MIN_WIDTH_PX + PANE_SIZING_DEFAULTS.mainMinPx;
@@ -34,6 +37,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         flex: 1,
         position: 'relative',
     },
+    // The one fill behind the sidebar: nothing in it paints the canvas again, so a skin's ground shows through.
     canvas: {
         backgroundColor: theme.colors.background.canvas,
     },
@@ -57,6 +61,10 @@ export const SidebarNavigator = React.memo(() => {
     const isDesktopPetOverlayWindow = isDesktopPetOverlayWindowContext();
     const bypassSidebar = Platform.OS === 'web' && isTerminalConnectWebPathname(pathname);
     const showSidebar = auth.isAuthenticated && isTablet && !isDesktopPetOverlayWindow && !bypassSidebar;
+    const { ground, window: skin } = useThemeSkin();
+    // Beside a mouse only: the lines of such a window are too low for a finger.
+    const windowSkin = showSidebar && Platform.OS === 'web' ? skin : null;
+    const safeArea = useChromeSafeAreaInsets();
     const inboxSummary = useInboxSummary();
     const inboxEnabled = useInboxAvailable();
     const routeScopeId = React.useMemo(() => resolvePaneFocusModeRouteScopeId(pathname), [pathname]);
@@ -204,6 +212,7 @@ export const SidebarNavigator = React.memo(() => {
                 <SidebarView
                     inboxSummary={inboxSummary}
                     inboxEnabled={inboxEnabled}
+                    windowKeyBar={Boolean(windowSkin?.keyBar)}
                 />
             </View>
         </ResizableDockedPane>
@@ -216,16 +225,20 @@ export const SidebarNavigator = React.memo(() => {
         <DesktopMainContentDragSurface
             enabled={showSidebar && Platform.OS === 'web' && isTauriDesktop()}
             leftOffsetPx={sidebarWidth}
-            style={[styles.root, showSidebar && styles.canvas]}
+            style={[styles.root, showSidebar && [styles.canvas, ground], windowSkin?.keyBar ? { paddingBottom: WINDOW_KEY_BAR_HEIGHT_PX + safeArea.bottom } : null]}
         >
             {showSidebar ? (
                 <View testID="navigation-sidebar" style={{ width: sidebarWidth, flexShrink: 0 }}>
                     {sidebar}
                 </View>
             ) : null}
-            <View key="route-content" style={[styles.content, showSidebar && styles.contentBesideSidebar]}>
-                <Stack screenOptions={stackNavigationOptions} />
+            <View key="route-content" style={[styles.content, showSidebar && styles.contentBesideSidebar, windowSkin?.page.space]}>
+                <PageSkinContext.Provider value={windowSkin?.page ?? null}>
+                    <Stack screenOptions={stackNavigationOptions} />
+                </PageSkinContext.Provider>
+                {windowSkin?.page.frame ? <View testID="page-frame" pointerEvents="none" style={windowSkin.page.frame} /> : null}
             </View>
+            {windowSkin?.keyBar ? <WindowKeyBar /> : null}
         </DesktopMainContentDragSurface>
         </InboxSummaryProvider>
     );

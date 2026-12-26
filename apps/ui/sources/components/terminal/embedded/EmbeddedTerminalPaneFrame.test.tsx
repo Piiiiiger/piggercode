@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { findTestInstanceByTypeContainingText, renderScreen } from '@/dev/testkit';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
+import { ThemeSkinContext } from '@/theme/skins/ThemeSkinContext';
 import { installEmbeddedTerminalPaneCommonModuleMocks } from './embeddedTerminalPaneTestHelpers';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -154,6 +156,44 @@ describe('EmbeddedTerminalPaneFrame', () => {
         expect(screen.tree.root.findAllByType('TerminalSurface' as never)).toHaveLength(1);
         expect(screen.findByTestId('page-terminal-clear')).toBeNull();
         expect(screen.findByTestId('page-terminal-restart')).toBeNull();
+    });
+
+    it('stands on the ground of the terminal\'s own screen, and keeps the notes about it on the app\'s', async () => {
+        const [page, terminal] = ['#fafafa', '#101010'];
+        vi.resetModules();
+        vi.doMock('react-native-unistyles', async () => {
+            const { createUnistylesMock } = await import('@/dev/testkit/mocks/unistyles');
+            return createUnistylesMock({ theme: { colors: { surface: { base: page }, terminalScreen: { background: terminal } } } });
+        });
+        const { EmbeddedTerminalPaneFrame } = await import('./EmbeddedTerminalPaneFrame');
+        const screen = await renderScreen(
+            <EmbeddedTerminalPaneFrame
+                controller={{ ...connectedController, status: 'exited' }}
+                surface={React.createElement('TerminalSurface')}
+                testIdPrefix="page-terminal"
+                platformOS="web"
+            />,
+        );
+        const ground = (id: string) => flattenStyle(screen.findByTestId(`page-terminal-${id}`)!.props.style).backgroundColor;
+
+        expect(ground('surface')).toBe(terminal);
+        expect(ground('root')).toBe(page);
+        expect(ground('overlay')).toBe(page);
+    });
+
+    it('has the room around it that the skin gives a terminal page, and keeps its own in a panel', async () => {
+        const skin = builtInThemeSkin('terminalLight');
+        const surface = async (title?: string) => {
+            const screen = await renderScreen(
+                <ThemeSkinContext.Provider value={skin}>
+                    <EmbeddedTerminalPaneFrame title={title} controller={connectedController} surface={React.createElement('TerminalSurface')} testIdPrefix="t" platformOS="web" />
+                </ThemeSkinContext.Provider>,
+            );
+            return flattenStyle(screen.findByTestId('t-surface')!.props.style);
+        };
+
+        expect(await surface()).toMatchObject(skin.terminal!.page);
+        expect(await surface('Shell')).toEqual(flattenStyle(embeddedTerminalPaneStyles.terminalSurface));
     });
 
     it('says what a connecting terminal waits for, with no retry to press', async () => {

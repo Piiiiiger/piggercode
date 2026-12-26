@@ -7,6 +7,7 @@ import { router, useRouter, useLocalSearchParams } from "expo-router";
 import { StyleSheet } from "react-native-unistyles";
 import { getRandomBytesAsync } from "@/platform/cryptoRandom";
 import { trackAccountCreated, trackAccountRestored } from '@/track';
+import { EmptyPageBar } from "@/components/navigation/PageBarLine";
 import { MainView } from "@/components/navigation/shell/MainView";
 import { t } from '@/text';
 import { TokenStorage } from "@/auth/storage/tokenStorage";
@@ -137,15 +138,23 @@ function Authenticated() {
         // as the blurred setup veil over the Home content area only: the sidebar, header chrome,
         // navigation and every other route stay usable.
         return (
-            <View style={styles.desktopHome}>
-                <View style={styles.desktopHomeContent}>
-                    <MainView variant="phone" />
+            <>
+                <EmptyPageBar />
+                <View style={styles.desktopHome}>
+                    <View style={styles.desktopHomeContent}>
+                        <MainView variant="phone" />
+                    </View>
+                    <DesktopLocalSetupPanel />
                 </View>
-                <DesktopLocalSetupPanel />
-            </View>
+            </>
         );
     }
-    return <MainView variant="phone" />;
+    return (
+        <>
+            <EmptyPageBar />
+            <MainView variant="phone" />
+        </>
+    );
 }
 
 function resolveAuthReturnToRoute(): string {

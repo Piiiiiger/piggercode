@@ -394,6 +394,16 @@ const pitchDarkSeed = {
 describe('built-in theme profiles', () => {
     it('exposes curated themes as read-only cloneable presets with locked seed palettes', () => {
         expect(BUILT_IN_THEME_PROFILES.map((definition) => definition.presetId)).toEqual([
+            'terminalDark',
+            'terminalLight',
+            'floatingDark',
+            'floatingLight',
+            'printDark',
+            'printLight',
+            'pixelDark',
+            'pixelLight',
+            'boldDark',
+            'boldLight',
             'claudeCodeDark',
             'claudeCodeLight',
             'calmDark',
@@ -503,6 +513,21 @@ describe('built-in theme profiles', () => {
             'state.active.foreground': '#0078D4',
             'syntax.keyword': '#569CD6',
         });
+    });
+
+    it('gives a skin only to the themes that are a look of their own', () => {
+        const skins = BUILT_IN_THEME_PROFILES.flatMap(({ presetId, preferredMode, profile }) => {
+            const { skin } = resolveThemeProfile({ mode: preferredMode, profile });
+            return skin === 'standard' ? [] : [[presetId, skin]];
+        });
+
+        expect(skins).toEqual([
+            ['terminalDark', 'terminal'], ['terminalLight', 'terminal'],
+            ['floatingDark', 'floating'], ['floatingLight', 'floating'],
+            ['printDark', 'print'], ['printLight', 'print'],
+            ['pixelDark', 'pixel'], ['pixelLight', 'pixel'],
+            ['boldDark', 'bold'], ['boldLight', 'bold'],
+        ]);
     });
 
     it('clones a built-in profile into an editable flat custom profile', () => {

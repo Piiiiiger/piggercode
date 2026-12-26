@@ -45,6 +45,8 @@ const THEMES = [
     ['dark', darkTheme],
     ['calmLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('calmLight')?.profile ?? null })],
     ['calmDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('calmDark')?.profile ?? null })],
+    ['terminalLight', resolveThemeProfile({ mode: 'light', profile: getBuiltInThemeProfileDefinition('terminalLight')?.profile ?? null })],
+    ['terminalDark', resolveThemeProfile({ mode: 'dark', profile: getBuiltInThemeProfileDefinition('terminalDark')?.profile ?? null })],
 ] as const;
 
 function readToken(theme: typeof lightTheme, tokenId: string): string {

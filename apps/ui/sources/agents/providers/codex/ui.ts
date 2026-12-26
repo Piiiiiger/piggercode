@@ -6,6 +6,23 @@ export const CODEX_UI: AgentUiConfig = {
     icon: null,
     svgIconXml: PROVIDER_LOGO_SVG_XML.codex ?? null,
     tintColor: null,
+    tile: {
+        fill: '#F4F2F3',
+        logo: '#17131A',
+        pixels: [
+            '...........',
+            '.##........',
+            '..##.......',
+            '...##......',
+            '....##.....',
+            '...##......',
+            '..##.......',
+            '.##........',
+            '.....#####.',
+            '.....#####.',
+            '...........',
+        ],
+    },
     avatarOverlay: {
         circleScale: 0.42,
         iconScale: ({ size }: { size: number }) => Math.round(size * 0.32),

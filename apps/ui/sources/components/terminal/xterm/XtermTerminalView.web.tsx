@@ -14,7 +14,9 @@ import { resolveKeyboardPlatform } from '@/keyboard/runtime';
 
 import { createWebKitImeInput } from './webkitImeInput';
 import { createXtermWheelTurnReporter } from './wheelTurns';
+import { TERMINAL_WEB_FONT_STACK } from '@/constants/Typography';
 import { buildXtermTheme } from './xtermTheme';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 
 export type XtermTerminalHandle = Readonly<{
     write: (data: string) => void;
@@ -45,9 +47,6 @@ export type XtermTerminalViewProps = Readonly<{
     wheelSpeed?: number;
     testID?: string;
 }>;
-
-const DEFAULT_FONT_FAMILY =
-    'Menlo, ui-monospace, SFMono-Regular, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
 const OUTPUT_PREVIEW_MAX_CHARS = 4096;
 
@@ -164,12 +163,15 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
     const onPasteImagesRef = React.useRef(props.onPasteImages);
     const inputEnabledRef = React.useRef(props.inputEnabled !== false);
     const initialFontSizeRef = React.useRef(props.fontSize);
+    const lineHeight = useThemeSkin().terminal?.lineHeight ?? 1;
+    const initialLineHeightRef = React.useRef(lineHeight);
     const xtermTheme = React.useMemo(() => buildXtermTheme(theme.colors), [theme.colors]);
     const initialXtermThemeRef = React.useRef(xtermTheme);
     const wheelSpeed = props.wheelSpeed ?? 1;
     const wheelSpeedRef = React.useRef(wheelSpeed);
     wheelSpeedRef.current = wheelSpeed;
     initialFontSizeRef.current = props.fontSize;
+    initialLineHeightRef.current = lineHeight;
     initialXtermThemeRef.current = xtermTheme;
     onInputRef.current = props.onInput;
     onResizeRef.current = props.onResize;
@@ -442,8 +444,9 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
             // The Unicode 11 width table below is a proposed xterm API.
             allowProposedApi: true,
             cursorBlink: true,
-            fontFamily: DEFAULT_FONT_FAMILY,
+            fontFamily: TERMINAL_WEB_FONT_STACK,
             fontSize: Math.max(8, Math.round(initialFontSizeRef.current)),
+            lineHeight: initialLineHeightRef.current,
             scrollback: 5000,
             scrollSensitivity: wheelSpeedRef.current,
             screenReaderMode: false,
@@ -654,13 +657,14 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
 
         try {
             term.options.fontSize = Math.max(8, Math.round(props.fontSize));
+            term.options.lineHeight = lineHeight;
             term.options.theme = xtermTheme;
         } catch {
             // ignored
         }
 
         fitTerminal('resize');
-    }, [fitTerminal, props.fontSize, xtermTheme]);
+    }, [fitTerminal, lineHeight, props.fontSize, xtermTheme]);
 
     const inputEnabled = props.inputEnabled !== false;
     React.useEffect(() => {

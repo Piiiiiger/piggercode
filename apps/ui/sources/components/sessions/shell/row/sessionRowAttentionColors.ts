@@ -1,4 +1,5 @@
 import type { Theme } from '@/theme';
+import { resolveThemeSkin } from '@/theme/skins/resolveThemeSkin';
 import type {
     SessionRowAttentionIndicator,
     SessionRowAttentionState,
@@ -82,7 +83,7 @@ function resolveSessionRowAttentionIndicatorColorRole(input: Readonly<{
 function resolveSessionRowAttentionColor(role: SessionRowAttentionColorRole, theme: Theme): string {
     switch (role) {
         case 'working':
-            return theme.colors.state.info.foreground;
+            return resolveThemeSkin(theme).sessionList?.sections.working.color ?? theme.colors.state.info.foreground;
         case 'danger':
             return theme.colors.state.danger.foreground;
         case 'waiting':

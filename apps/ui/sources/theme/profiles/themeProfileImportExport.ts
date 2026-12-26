@@ -9,6 +9,7 @@ import {
     THEME_PROFILE_NAME_MAX_LENGTH,
     THEME_PROFILE_SCHEMA_VERSION,
 } from './themeProfileConstants';
+import { themeSkinField } from '../skins/themeSkinId';
 import type { ThemeColorTokenId } from '../tokens/themeColorTokenDefinitions';
 import { isBuiltInThemeProfilePresetId } from './builtInThemeProfiles';
 import { isValidThemeProfileColorValue } from './themeProfileColorValidation';
@@ -247,6 +248,7 @@ const sanitizeProfile = (
         createdAt: typeof profile.createdAt === 'string' ? profile.createdAt : options.now,
         updatedAt: typeof profile.updatedAt === 'string' ? profile.updatedAt : options.now,
         base: { light: 'light', dark: 'dark' },
+        ...themeSkinField(profile.skin),
         overrides: {
             light: light.overrides,
             dark: dark.overrides,

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import type { LocalSettings } from '@/sync/domains/settings/localSettings';
+import { STANDARD_THEME_SKIN, type ThemeSkin } from '@/theme/skins/themeSkin';
 
 vi.mock('react-native', async () => {
     const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
@@ -174,7 +175,7 @@ describe('ActivitySpinner (web)', () => {
         let colorReads = 0;
         const ink = { get color() { colorReads += 1; return 'red'; } };
         const mount = (size: number) => renderScreen(
-            <DotSpinnerWeb styleId="wave" timing={{ speed: 'normal', pause: 'short' }} size={size} ink={ink} motion="animate" viewProps={{}} />,
+            <DotSpinnerWeb styleId="wave" timing={{ speed: 'normal', pause: 'short' }} size={size} ink={ink} shape="round" motion="animate" viewProps={{}} />,
         );
         await mount(12);
         expect(colorReads).toBeGreaterThan(1);
@@ -198,6 +199,68 @@ describe('ActivitySpinner (web)', () => {
         const { strip } = await renderSpinner({ size: 16 });
 
         expect(flattenStyle(strip?.props.style).animationDuration).toBe('2400ms');
+    });
+
+    it("draws the skin's own mark in place of the default style, and keeps a style the user chose", async () => {
+        const skin: ThemeSkin = { ...STANDARD_THEME_SKIN, spinner: 'braille' };
+        const styleInSkin = async (props: Record<string, unknown> = {}) => {
+            const { ActivitySpinner } = await import('./ActivitySpinner');
+            const { ThemeSkinContext } = await import('@/theme/skins/ThemeSkinContext');
+            const screen = await renderScreen(<ThemeSkinContext.Provider value={skin}><ActivitySpinner {...props} /></ThemeSkinContext.Provider>);
+            const strip = screen.findAllByType('span' as never)[0] as unknown as { props: Record<string, unknown> };
+            return String(strip.props['data-happier-activity-spinner']).split('.')[0];
+        };
+
+        expect(await styleInSkin()).toBe('braille');
+        expect(await styleInSkin({ variant: 'wave' })).toBe('wave');
+        localSettingValues.loadingIndicatorStyle = 'relay';
+        expect(await styleInSkin()).toBe('relay');
+    });
+
+    it('draws the mark a place in a skin has of its own only while the user has chosen none', async () => {
+        const mark = async () => {
+            const { ActivitySpinner } = await import('./ActivitySpinner');
+            const screen = await renderScreen(<ActivitySpinner testID="spinner" placeMark={{ styleId: 'walkingPig', size: 21 }} size={12} />);
+            return { pig: screen.findByTestId('spinner:pig') !== null, width: flattenStyle(screen.findByTestId('spinner')?.props.style).width };
+        };
+
+        expect(await mark()).toEqual({ pig: true, width: 21 });
+        localSettingValues.loadingIndicatorStyle = 'relay';
+        expect(await mark()).toEqual({ pig: false, width: 12 });
+    });
+
+    it('squares the dots in a skin that is drawn from square ones', async () => {
+        const { ActivitySpinner } = await import('./ActivitySpinner');
+        const { ThemeSkinContext } = await import('@/theme/skins/ThemeSkinContext');
+        const sheet = async (skin: ThemeSkin) => {
+            const screen = await renderScreen(<ThemeSkinContext.Provider value={skin}><ActivitySpinner /></ThemeSkinContext.Provider>);
+            return frameSheetFor(screen.findAllByType('span' as never)[0] as unknown as { props: Record<string, unknown> });
+        };
+
+        const round = await sheet(STANDARD_THEME_SKIN);
+        const square = await sheet({ ...STANDARD_THEME_SKIN, pixelArt: true });
+        expect(round).not.toContain('<rect');
+        expect(square).not.toContain('<circle');
+        expect(square.split('<rect').length).toBe(round.split('<circle').length);
+    });
+
+    it('walks the pig in two steps at the chosen speed, and lets it stand where nothing should move', async () => {
+        const pig = async (props: Record<string, unknown> = {}) => {
+            const { ActivitySpinner } = await import('./ActivitySpinner');
+            const screen = await renderScreen(<ActivitySpinner testID="spinner" variant="walkingPig" size={21} {...props} />);
+            expect(screen.findByTestId('spinner')?.props.accessibilityLabel).toBeTruthy();
+            const steps = screen.findByTestId('spinner:pig:steps');
+            const { animationDuration, animationTimingFunction } = flattenStyle(steps?.props.style);
+            return { animationDuration, animationTimingFunction, poses: steps?.props.children };
+        };
+
+        expect(await pig()).toMatchObject({ animationDuration: '700ms', animationTimingFunction: 'steps(2, end)' });
+        localSettingValues.loadingIndicatorSpeed = 'slow';
+        expect((await pig()).animationDuration).toBe('933ms');
+        expect((await pig({ animationEnabled: false })).animationDuration).toBeUndefined();
+        vi.resetModules();
+        reducedMotionMatches = true;
+        expect((await pig()).animationDuration).toBeUndefined();
     });
 
     it('lets a caller preview a specific style regardless of the setting', async () => {

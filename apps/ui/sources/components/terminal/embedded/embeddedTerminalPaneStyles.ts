@@ -70,6 +70,7 @@ export const embeddedTerminalPaneStyles = StyleSheet.create((theme) => ({
         minHeight: 0,
         minWidth: 0,
         padding: 8,
+        backgroundColor: theme.colors.terminalScreen.background,
     },
     /** The terminal is the page: its text lines up with the title in the bar above. */
     terminalPage: {

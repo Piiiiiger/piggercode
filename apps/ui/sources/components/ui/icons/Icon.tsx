@@ -5,6 +5,8 @@ import type { StyleProp, ViewStyle } from 'react-native';
 
 import { HugeiconsIcon } from '@hugeicons/react-native';
 
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
+
 import { ICON_REGISTRY, type IconName } from './iconRegistry.generated';
 import { HUGE_ICON_REGISTRY, type HugeIconName } from './iconRegistryHuge.generated';
 import { useIconFamily, useIconStrokeWidth } from './iconFamily';
@@ -120,7 +122,8 @@ function hugeStrokeUnitsForSize(units: number, size: number): number {
 export const Icon = React.memo((props: IconProps) => {
     const { theme } = useUnistyles();
     const family = useIconFamily();
-    const strokeWidth = useIconStrokeWidth();
+    const appStrokeWidth = useIconStrokeWidth();
+    const strokeWidth = useThemeSkin().iconStroke ?? appStrokeWidth;
     const nominal = props.size ?? DEFAULT_SIZE_PX;
     const scale = ICON_INK_SCALE[props.name] ?? 1;
 

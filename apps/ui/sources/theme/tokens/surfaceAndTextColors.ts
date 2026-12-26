@@ -84,3 +84,21 @@ export const darkSurfaceColors: ThemeSurfaceColors = {
     pressedOverlay: 'rgba(255,255,255,0.036)',
     sectionTint: 'rgba(255,255,255,0.014)',
 };
+
+export type ThemeTerminalScreenColors = Readonly<{
+    background: string;
+    foreground: string;
+    cursor: string;
+    selection: string;
+}>;
+
+/** The terminal is part of the page: the page's color, ink and selection (`deriveThemeColors` keeps it so in every theme). */
+const terminalOnThePage = (surface: ThemeSurfaceColors, text: ThemeTextColors): ThemeTerminalScreenColors => ({
+    background: surface.base,
+    foreground: text.primary,
+    cursor: text.primary,
+    selection: surface.selected,
+});
+
+export const lightTerminalScreenColors = terminalOnThePage(lightSurfaceColors, lightTextColors);
+export const darkTerminalScreenColors = terminalOnThePage(darkSurfaceColors, darkTextColors);

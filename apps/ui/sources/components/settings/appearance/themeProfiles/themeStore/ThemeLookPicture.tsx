@@ -2,14 +2,17 @@ import * as React from 'react';
 import { View } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 
-import type { Theme } from '@/theme';
 import { resolveThemeProfile } from '@/theme/profiles/resolveThemeProfile';
+import { resolveThemeSkin } from '@/theme/skins/resolveThemeSkin';
+import type { ThemeSkinId } from '@/theme/skins/themeSkinId';
+
+import { BoldLookPicture } from './BoldLookPicture';
+import { FloatingLookPicture } from './FloatingLookPicture';
+import { Strokes, TerminalLines, type LookPictureProps, type Stroke } from './lookPictureParts';
+import { PixelLookPicture } from './PixelLookPicture';
+import { PrintLookPicture } from './PrintLookPicture';
+import { TerminalLookPicture } from './TerminalLookPicture';
 import type { ThemeStoreLook } from './themeStoreEntries';
-
-type Colors = Theme['colors'];
-
-/** Widths are percentages, so that the same picture fills a whole card or half of one. */
-type Stroke = readonly [color: (colors: Colors) => string, width: number];
 
 /** Sessions as the sidebar lists them: one that needs the user, the open one, a finished one and a quiet one. */
 const SESSIONS: ReadonlyArray<Readonly<{ dot: Stroke[0]; name: Stroke; open?: boolean }>> = [
@@ -19,50 +22,42 @@ const SESSIONS: ReadonlyArray<Readonly<{ dot: Stroke[0]; name: Stroke; open?: bo
     { dot: (c) => c.text.tertiary, name: [(c) => c.text.tertiary, 40] },
 ];
 
-/** What a terminal prints: a prompt, a path, plain output, numbers, a changed line, more names and the next prompt. */
-const TERMINAL_LINES: ReadonlyArray<Readonly<{ strokes: readonly Stroke[]; background?: (colors: Colors) => string }>> = [
-    { strokes: [[(c) => c.ansi.green, 7], [(c) => c.text.primary, 48]] },
-    { strokes: [[(c) => c.ansi.blue, 34], [(c) => c.text.secondary, 22]] },
-    { strokes: [[(c) => c.text.secondary, 40], [(c) => c.ansi.yellow, 12]] },
-    { strokes: [[(c) => c.diff.removed.foreground, 44]], background: (c) => c.diff.removed.background },
-    { strokes: [[(c) => c.diff.added.foreground, 58]], background: (c) => c.diff.added.background },
-    { strokes: [[(c) => c.ansi.magenta, 20], [(c) => c.ansi.cyan, 26], [(c) => c.ansi.red, 10]] },
-    { strokes: [[(c) => c.ansi.green, 7], [(c) => c.text.primary, 3]] },
-];
+const StandardLookPicture = ({ colors }: LookPictureProps) => (
+    <View style={styles.app}>
+        <View style={[styles.sidebar, { backgroundColor: colors.background.canvas }]}>
+            {SESSIONS.map((session, index) => (
+                <View key={index} style={[styles.session, session.open ? { backgroundColor: colors.surface.selected } : null]}>
+                    <View style={[styles.dot, { backgroundColor: session.dot(colors) }]} />
+                    <Strokes strokes={[session.name]} colors={colors} />
+                </View>
+            ))}
+        </View>
+        <View style={[styles.main, { backgroundColor: colors.surface.base, borderColor: colors.border.default }]}>
+            <View style={[styles.titleBar, { borderColor: colors.border.default }]}>
+                <Strokes strokes={[[(c) => c.text.primary, 36]]} colors={colors} />
+                <View style={[styles.button, { backgroundColor: colors.button.primary.background }]} />
+            </View>
+            <View style={styles.terminal}>
+                <TerminalLines colors={colors} />
+            </View>
+        </View>
+    </View>
+);
 
-const Strokes = (props: Readonly<{ strokes: readonly Stroke[]; colors: Colors }>) => props.strokes.map(([color, width], index) => (
-    <View key={index} style={[styles.stroke, { width: `${width}%`, backgroundColor: color(props.colors) }]} />
-));
+const LOOK_PICTURES: Readonly<Record<ThemeSkinId, React.ComponentType<LookPictureProps>>> = {
+    standard: StandardLookPicture,
+    terminal: TerminalLookPicture,
+    floating: FloatingLookPicture,
+    print: PrintLookPicture,
+    pixel: PixelLookPicture,
+    bold: BoldLookPicture,
+};
 
 /** The app in one look of a theme, painted with that theme's own colors. Decorative: the card says everything in words. */
 export const ThemeLookPicture = React.memo(function ThemeLookPicture({ mode, profile }: ThemeStoreLook) {
-    const { colors } = React.useMemo(() => resolveThemeProfile({ mode, profile }), [mode, profile]);
-
-    return (
-        <View style={styles.app}>
-            <View style={[styles.sidebar, { backgroundColor: colors.background.canvas }]}>
-                {SESSIONS.map((session, index) => (
-                    <View key={index} style={[styles.session, session.open ? { backgroundColor: colors.surface.selected } : null]}>
-                        <View style={[styles.dot, { backgroundColor: session.dot(colors) }]} />
-                        <Strokes strokes={[session.name]} colors={colors} />
-                    </View>
-                ))}
-            </View>
-            <View style={[styles.main, { backgroundColor: colors.surface.base, borderColor: colors.border.default }]}>
-                <View style={[styles.titleBar, { borderColor: colors.border.default }]}>
-                    <Strokes strokes={[[(c) => c.text.primary, 36]]} colors={colors} />
-                    <View style={[styles.button, { backgroundColor: colors.button.primary.background }]} />
-                </View>
-                <View style={styles.terminal}>
-                    {TERMINAL_LINES.map((line, index) => (
-                        <View key={index} style={[styles.line, line.background ? { backgroundColor: line.background(colors) } : null]}>
-                            <Strokes strokes={line.strokes} colors={colors} />
-                        </View>
-                    ))}
-                </View>
-            </View>
-        </View>
-    );
+    const theme = React.useMemo(() => resolveThemeProfile({ mode, profile }), [mode, profile]);
+    const Picture = LOOK_PICTURES[theme.skin];
+    return <Picture colors={theme.colors} skin={resolveThemeSkin(theme)} />;
 });
 
 const styles = StyleSheet.create(() => ({
@@ -110,16 +105,5 @@ const styles = StyleSheet.create(() => ({
         flex: 1,
         paddingTop: 5,
         overflow: 'hidden',
-    },
-    line: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        height: 11,
-        paddingHorizontal: 7,
-    },
-    stroke: {
-        height: 3,
-        borderRadius: 2,
     },
 }));

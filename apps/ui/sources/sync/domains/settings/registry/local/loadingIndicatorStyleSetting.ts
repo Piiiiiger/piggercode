@@ -3,8 +3,12 @@ import { z } from 'zod';
 /**
  * Which loading indicator `ActivitySpinner` draws.
  *
- * Every id except `classicRing` is a dot style: the Happier mark or H on a 3 × 3 grid with light moving
- * through it. `classicRing` keeps the original rotating ring for people who prefer it.
+ * Every id except the last two is a dot style: the Happier mark or H on a 3 × 3 grid with light moving
+ * through it, or the turning braille letter of terminal programs. `walkingPig` is PiggerCode's pig on its
+ * way, and `classicRing` keeps the original rotating ring for people who prefer it.
+ *
+ * The default id stands for "not chosen": under a theme whose skin has a mark of its own, it draws that
+ * one (`resolveLoadingIndicatorStyleId`). Any other id is the person's choice and wins everywhere.
  */
 export const LOADING_INDICATOR_STYLE_IDS = [
     'wave',
@@ -29,6 +33,8 @@ export const LOADING_INDICATOR_STYLE_IDS = [
     'hRadar',
     'hRipple',
     'hAurora',
+    'braille',
+    'walkingPig',
     'classicRing',
 ] as const;
 
@@ -44,6 +50,12 @@ export function isLoadingIndicatorStyleId(value: unknown): value is LoadingIndic
 
 export function normalizeLoadingIndicatorStyleId(value: unknown): LoadingIndicatorStyleId {
     return isLoadingIndicatorStyleId(value) ? value : DEFAULT_LOADING_INDICATOR_STYLE_ID;
+}
+
+/** The style drawn for a stored value under a skin, `skinStyleId` being the skin's own mark or null. */
+export function resolveLoadingIndicatorStyleId(stored: unknown, skinStyleId: LoadingIndicatorStyleId | null): LoadingIndicatorStyleId {
+    const styleId = normalizeLoadingIndicatorStyleId(stored);
+    return styleId === DEFAULT_LOADING_INDICATOR_STYLE_ID ? skinStyleId ?? styleId : styleId;
 }
 
 /**

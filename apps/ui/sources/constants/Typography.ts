@@ -40,6 +40,10 @@ function shouldPreferAppleSystemFontOnWeb(): boolean {
     return /Macintosh|iPhone|iPad|iPod/i.test(ua);
 }
 
+/** The fonts the terminal is drawn in on the web, and what stands beside it in the same type. */
+export const TERMINAL_WEB_FONT_STACK =
+    'Menlo, ui-monospace, SFMono-Regular, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+
 // Font family constants
 export const FontFamilies = {
     // Inter (default typography)
@@ -128,6 +132,23 @@ function defaultTypography(
         return { fontFamily, fontWeight: FontWeights.semiBold };
     }
     return { fontFamily };
+}
+
+type DefaultFontFace = keyof typeof FontFamilies.default;
+
+const BOLD_FONT_WEIGHTS: ReadonlySet<unknown> = new Set(['500', '600', '700', '800', '900', 500, 600, 700, 800, 900, 'bold', 'medium', 'semibold']);
+
+/**
+ * The other way round of `Typography.default(face)`: which default face a text is set in, on any platform. The web and
+ * Android name an Inter file, Apple's browsers the system fonts with a weight or slant, and iOS writes no family at all.
+ * Null for a text in another font (code, the logo). The one place that knows these forms.
+ */
+export function readDefaultFontFace(style: Pick<TextStyle, 'fontFamily' | 'fontWeight' | 'fontStyle'>): DefaultFontFace | null {
+    const { fontFamily, fontWeight, fontStyle } = style;
+    const named = (Object.keys(FontFamilies.default) as DefaultFontFace[]).find((face) => FontFamilies.default[face] === fontFamily);
+    if (named === undefined && fontFamily !== undefined && fontFamily !== APPLE_WEB_SYSTEM_FONT_STACK) return null;
+    if (named === 'italic' || fontStyle === 'italic') return 'italic';
+    return named === 'semiBold' || BOLD_FONT_WEIGHTS.has(fontWeight) ? 'semiBold' : 'regular';
 }
 
 /**

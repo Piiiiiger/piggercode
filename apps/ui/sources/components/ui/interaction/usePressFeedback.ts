@@ -44,11 +44,15 @@ export type PressFeedbackVisualState = Readonly<{
     hovered?: boolean;
 }>;
 
+export type PressFeedbackFills = Readonly<{ hovered: string; pressed: string }>;
+
 export type PressFeedbackOptions = Readonly<{
     tone?: PressFeedbackTone;
     disabled?: boolean;
     /** A persistently selected row, or a control that is toggled on. */
     selected?: boolean;
+    /** Instead of the theme's fills, for a control on a ground of another colour. */
+    fills?: PressFeedbackFills;
 }>;
 
 export type PressFeedback = Readonly<{
@@ -98,8 +102,8 @@ export function usePressFeedback(options: PressFeedbackOptions = {}): PressFeedb
     const selected = options.selected ?? false;
     const platform = resolvePressFeedbackPlatform();
 
-    const surfacePressed = theme.colors.surface.pressed;
-    const surfaceSelected = theme.colors.surface.selected;
+    const surfacePressed = options.fills?.hovered ?? theme.colors.surface.pressed;
+    const surfaceSelected = options.fills?.pressed ?? theme.colors.surface.selected;
     const surfacePressedOverlay = theme.colors.surface.pressedOverlay;
     const rippleColor = theme.colors.surface.ripple;
 

@@ -67,6 +67,7 @@ import { isTauriDesktop } from '@/utils/platform/tauri';
 import { installTauriExternalLinkClicks } from '@/utils/url/installTauriExternalLinkClicks';
 import { useIsTablet } from '@/utils/platform/responsive';
 import { ThemePreferenceTransitionHost } from '@/components/settings/appearance/ThemePreferenceTransitionHost';
+import { ThemeSkinProvider } from '@/theme/skins/ThemeSkinProvider';
 import { useTauriMainWindowBackgroundColor } from '@/desktop/window/useTauriMainWindowBackgroundColor';
 import { OnboardingShowcaseAutoShowMount } from '@/onboarding/showcase';
 import { DesktopBackgroundServiceCloseGuard } from '@/setup/DesktopBackgroundServiceCloseGuard';
@@ -769,10 +770,10 @@ function AppBoot(props: {
     }
 
     return (
-        <>
+        <ThemeSkinProvider>
             <FaviconPermissionIndicator />
             {providers}
-        </>
+        </ThemeSkinProvider>
     );
 }
 

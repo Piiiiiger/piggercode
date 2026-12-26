@@ -2,6 +2,8 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createExpoRouterMock, createModalModuleMock, renderScreen, standardCleanup } from '@/dev/testkit';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
+import { PageSkinContext } from '@/theme/skins/ThemeSkinContext';
 
 vi.mock('react-native', async () => {
     const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
@@ -42,5 +44,20 @@ describe('the icons at the right of a session', () => {
         await screen.pressByTestIdAsync('session-action-rail:projectMap');
         expect(details()).toMatchObject({ isOpen: false });
         expect([isSelected('projectMap'), isSelected('review')]).toEqual([false, false]);
+    });
+
+    it('are drawn in the colours that read where a skin lays them on a ground of its own', async () => {
+        const { page } = builtInThemeSkin('floatingLight').window!;
+        const { active, buttons } = page.sessionRail!.ground!;
+        const screen = await renderScreen(
+            <PageSkinContext.Provider value={page}>
+                <AppPaneProvider><SessionActionRail sessionId="s1" scopeId="session:s1" /></AppPaneProvider>
+            </PageSkinContext.Provider>,
+        );
+        const inks = (id: string) => screen.findByTestId(`session-action-rail:${id}`)!.findAll((node) => node.props.color).map((node) => node.props.color);
+        expect(new Set(inks('review'))).toEqual(new Set([buttons]));
+
+        await screen.pressByTestIdAsync('session-action-rail:review');
+        expect(new Set(inks('review'))).toEqual(new Set([active]));
     });
 });

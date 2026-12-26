@@ -2,6 +2,8 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createExpoRouterMock, flushHookEffects, renderScreen, standardCleanup } from '@/dev/testkit';
+import { builtInThemeSkin } from '@/dev/testkit/fixtures/themeSkinFixtures';
+import { PageSkinContext } from '@/theme/skins/ThemeSkinContext';
 
 vi.mock('@/assets/images/logotype-light.png', () => ({ default: 'logotype-light' }));
 vi.mock('@/assets/images/logotype-dark.png', () => ({ default: 'logotype-dark' }));
@@ -152,5 +154,19 @@ describe('/ (welcome) setup continuation', () => {
         await flushHookEffects({ cycles: 1, turns: 2 });
 
         expect(screen.findAllByType('MainView' as never)).toHaveLength(1);
+    });
+
+    it.each([['the desktop app', true], ['a browser', false]] as const)('closes the top of its frame itself in %s, having no bar', async (_where, desktop) => {
+        tauriDesktopState.value = desktop;
+        pendingSetupIntentState.value = null;
+        const Screen = (await import('@/app/(app)/index')).default;
+        const home = (framed: boolean) => (
+            <PageSkinContext.Provider value={framed ? builtInThemeSkin('terminalDark').window!.page : null}><Screen /></PageSkinContext.Provider>
+        );
+
+        const screen = await renderScreen(home(false));
+        expect(screen.findByTestId('page-bar-line')).toBeNull();
+        await screen.update(home(true));
+        expect(screen.findByTestId('page-bar-line')).not.toBeNull();
     });
 });

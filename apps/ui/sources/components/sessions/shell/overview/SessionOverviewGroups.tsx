@@ -7,6 +7,7 @@ import { Typography } from '@/constants/Typography';
 import type { MachineDisplayRenderable } from '@/sync/domains/machines/machineDisplayRenderable';
 import type { SessionListViewItem } from '@/sync/domains/session/listing/sessionListViewData';
 import { t } from '@/text';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { useIsTablet } from '@/utils/platform/responsive';
 
 import { resolveSessionListRowModelAdjacency } from '../row/buildSessionListRowModels';
@@ -100,6 +101,7 @@ export const SessionOverviewGroups = React.memo(function SessionOverviewGroups(p
     workspaceLabelsV1: Readonly<Record<string, string>>;
 }>) {
     const styles = stylesheet;
+    const skin = useThemeSkin().sessionList;
     const phone = !useIsTablet();
     const rootRef = React.useRef<View>(null);
     useHoldTreePlace(rootRef);
@@ -159,56 +161,62 @@ export const SessionOverviewGroups = React.memo(function SessionOverviewGroups(p
                     item.type === 'session' && readSessionOverviewGroup(item) === group
                 ));
                 const hiddenCount = collapsed ? 0 : total - groupRows.length;
+                const groupSkin = skin?.groups[group];
                 return (
-                    <View key={group} testID={`session-overview-group-${group}`}>
+                    <View key={group} testID={`session-overview-group-${group}`} style={groupSkin?.around}>
                         <SessionListSectionHeader
                             testID={`session-overview-header-${group}`}
+                            section={group}
                             title={t(TITLE_KEYS[group])}
                             count={total}
-                            tone={group === 'needsYou' ? 'accent' : 'quiet'}
                             collapsed={collapsed}
                             onToggle={() => onToggleCollapsed(groupKey)}
                         />
-                        {groupRows.map((item, index) => (
-                            <SessionListRowModelBoundary
-                                key={`${item.serverId ?? ''}:${item.session.id}`}
-                                {...rowProps}
-                                adjacency={resolveSessionListRowModelAdjacency(groupRows, index)}
-                                dataIndex={index}
-                                // These rows do not drag, drop, move or join a selection.
-                                dragEnabled={false}
-                                draggingSessionKey={null}
-                                folderActionsEnabled={false}
-                                getRowMoveActionHandlers={getNoMoveActions}
-                                getRowNativeContextMenuOpenChangeHandler={getMenuOpenChangeHandler}
-                                groupKey={groupKey}
-                                item={item}
-                                nativeContextMenuSessionKey={menuSessionKey}
-                                onDragStart={ignoreRowEvent}
-                                onRegisterTreeRowBounds={ignoreRowEvent}
-                                onUnregisterTreeRowBounds={ignoreRowEvent}
-                                prioritySessionRowKeys={NO_ROW_KEYS}
-                                rowStoreSubscriptionEnabled
-                                selectionDisabled
-                                settings={rowSettings}
-                                viewableSessionRowKeys={null}
-                            />
-                        ))}
-                        {hiddenCount > 0 ? (
-                            <Pressable
-                                testID={`session-overview-more-${group}`}
-                                style={[styles.more, phone ? styles.morePhone : null]}
-                                accessibilityRole="button"
-                                onPress={() => setRowLimits((limits) => ({
-                                    ...limits,
-                                    [group]: (limits[group] ?? ROWS_AT_FIRST) + ROWS_PER_PRESS,
-                                }))}
-                            >
-                                <Text style={styles.moreText}>
-                                    {t('sessionsList.overviewShowMore', { count: Math.min(hiddenCount, ROWS_PER_PRESS) })}
-                                </Text>
-                            </Pressable>
-                        ) : null}
+                        <View
+                            testID={`session-overview-frame-${group}`}
+                            style={groupSkin ? [groupSkin.rows, phone ? groupSkin.rowsPhone : null, collapsed ? groupSkin.rowsFolded : null] : null}
+                        >
+                            {groupRows.map((item, index) => (
+                                <SessionListRowModelBoundary
+                                    key={`${item.serverId ?? ''}:${item.session.id}`}
+                                    {...rowProps}
+                                    adjacency={resolveSessionListRowModelAdjacency(groupRows, index)}
+                                    dataIndex={index}
+                                    // These rows do not drag, drop, move or join a selection.
+                                    dragEnabled={false}
+                                    draggingSessionKey={null}
+                                    folderActionsEnabled={false}
+                                    getRowMoveActionHandlers={getNoMoveActions}
+                                    getRowNativeContextMenuOpenChangeHandler={getMenuOpenChangeHandler}
+                                    groupKey={groupKey}
+                                    item={item}
+                                    nativeContextMenuSessionKey={menuSessionKey}
+                                    onDragStart={ignoreRowEvent}
+                                    onRegisterTreeRowBounds={ignoreRowEvent}
+                                    onUnregisterTreeRowBounds={ignoreRowEvent}
+                                    prioritySessionRowKeys={NO_ROW_KEYS}
+                                    rowStoreSubscriptionEnabled
+                                    selectionDisabled
+                                    settings={rowSettings}
+                                    viewableSessionRowKeys={null}
+                                />
+                            ))}
+                            {hiddenCount > 0 ? (
+                                <Pressable
+                                    testID={`session-overview-more-${group}`}
+                                    style={[styles.more, skin?.footRow, phone ? styles.morePhone : null]}
+                                    accessibilityRole="button"
+                                    onPress={() => setRowLimits((limits) => ({
+                                        ...limits,
+                                        [group]: (limits[group] ?? ROWS_AT_FIRST) + ROWS_PER_PRESS,
+                                    }))}
+                                >
+                                    <Text style={styles.moreText}>
+                                        {t('sessionsList.overviewShowMore', { count: Math.min(hiddenCount, ROWS_PER_PRESS) })}
+                                    </Text>
+                                </Pressable>
+                            ) : null}
+                        </View>
                     </View>
                 );
             })}

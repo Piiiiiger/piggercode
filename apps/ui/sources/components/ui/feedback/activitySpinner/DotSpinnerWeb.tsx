@@ -6,6 +6,7 @@ import {
     buildDotSpinnerStillSvg,
     getDotSpinnerFrames,
     type DotSpinnerInk,
+    type SpinnerDotShape,
 } from './dotSpinnerFrames';
 import type { DotSpinnerStyleId, DotSpinnerTiming } from './dotSpinnerStyles';
 import type { DotSpinnerMotion } from './dotSpinnerMotion';
@@ -67,20 +68,21 @@ export function DotSpinnerWeb(props: Readonly<{
     timing: DotSpinnerTiming;
     size: number;
     ink: DotSpinnerInk;
+    shape: SpinnerDotShape;
     motion: DotSpinnerMotion;
     viewProps: ViewProps;
 }>) {
-    const { styleId, timing, size, ink, motion, viewProps } = props;
+    const { styleId, timing, size, ink, shape, motion, viewProps } = props;
     const frames = getDotSpinnerFrames(styleId, timing);
     const animate = motion === 'animate';
     const inkKey = encodeURIComponent(JSON.stringify('color' in ink ? { color: ink.color } : { aurora: ink.aurora }));
     // The strip's frames depend on the timing; the still pose does not.
-    const key = `${animate ? frames.key : styleId}-${animate ? 'strip' : 'still'}-${inkKey}`;
+    const key = `${animate ? frames.key : styleId}-${animate ? 'strip' : 'still'}${shape === 'square' ? '-square' : ''}-${inkKey}`;
     const stripRef = React.useRef<HTMLSpanElement | null>(null);
 
     useInsertionEffectSafe(() => {
-        injectFrameSheet(key, () => animate ? buildDotSpinnerFilmstripSvg(frames, ink) : buildDotSpinnerStillSvg(frames, ink));
-    }, [animate, frames, ink, key]);
+        injectFrameSheet(key, () => animate ? buildDotSpinnerFilmstripSvg(frames, ink, shape) : buildDotSpinnerStillSvg(frames, ink, shape));
+    }, [animate, frames, ink, key, shape]);
 
     React.useLayoutEffect(() => {
         if (animate) alignToDocumentClock(stripRef.current);
