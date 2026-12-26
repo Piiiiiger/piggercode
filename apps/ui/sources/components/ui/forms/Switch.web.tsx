@@ -45,6 +45,7 @@ export type AppSwitchProps = SwitchProps & {
 
 export const Switch = ({ value, disabled, onValueChange, style, compact, ...rest }: AppSwitchProps) => {
     const { theme } = useUnistyles();
+    const { track, thumb } = theme.colors.switch;
     const styles = stylesheet;
 
     const trackW = compact ? COMPACT_TRACK_WIDTH : TRACK_WIDTH;
@@ -71,7 +72,7 @@ export const Switch = ({ value, disabled, onValueChange, style, compact, ...rest
                     styles.track,
                     compact ? styles.trackCompact : null,
                     {
-                        backgroundColor: value ? theme.colors.switch.track.active : theme.colors.switch.track.inactive,
+                        backgroundColor: value ? track.active : track.inactive,
                     },
                 ]}
             >
@@ -80,7 +81,7 @@ export const Switch = ({ value, disabled, onValueChange, style, compact, ...rest
                         styles.thumb,
                         compact ? styles.thumbCompact : null,
                         {
-                            backgroundColor: theme.colors.switch.thumb.active,
+                            backgroundColor: value ? thumb.active : thumb.inactive,
                             transform: [{ translateX }],
                         },
                     ]}

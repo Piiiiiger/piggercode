@@ -10,6 +10,7 @@ export type AppSwitchProps = SwitchProps & {
 
 export const Switch = ({ compact, style, ...props }: AppSwitchProps) => {
     const { theme } = useUnistyles();
+    const { thumb } = theme.colors.switch;
     const inner = (
         <Deferred enabled={Platform.OS === 'android'}>
             <RNSwitch
@@ -17,9 +18,9 @@ export const Switch = ({ compact, style, ...props }: AppSwitchProps) => {
                 style={compact ? undefined : style}
                 trackColor={{ false: theme.colors.switch.track.inactive, true: theme.colors.switch.track.active }}
                 ios_backgroundColor={theme.colors.switch.track.inactive}
-                thumbColor={theme.colors.switch.thumb.active}
+                thumbColor={props.value ? thumb.active : thumb.inactive}
                 {...{
-                    activeThumbColor: theme.colors.switch.thumb.active,
+                    activeThumbColor: thumb.active,
                 }}
             />
         </Deferred>

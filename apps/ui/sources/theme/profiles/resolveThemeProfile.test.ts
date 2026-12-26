@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { darkTheme, lightTheme } from '@/theme';
 import { BUILT_IN_THEME_PROFILES } from './builtInThemeProfiles';
-import type { ThemeProfileV1 } from './themeProfileTypes';
+import type { ThemeProfileMode, ThemeProfileV1 } from './themeProfileTypes';
 import { clearEffectiveThemeCache, resolveThemeProfile } from './resolveThemeProfile';
 
 const profile = (overrides: ThemeProfileV1['overrides'], updatedAt = '2026-05-11T00:00:00.000Z'): ThemeProfileV1 => ({
@@ -174,6 +174,27 @@ describe('resolveThemeProfile', () => {
         expect(effectiveDark.colors.button.primary.gradient.colors).toEqual(darkTheme.colors.button.primary.gradient.colors);
         expect(effectiveDark.colors.fab.gradient.colors).toEqual(darkTheme.colors.fab.gradient.colors);
         expect(effectiveDark.colors.status).toEqual(darkTheme.colors.status);
+    });
+
+    it('draws the knob of a switch that is off as the one for "on" where its own does not show on the track', () => {
+        const offKnob = (mode: ThemeProfileMode, colors: Readonly<{ page?: string; track: string; off: string; on: string }>) => {
+            const overrides = {
+                ...(colors.page ? { 'surface.base': colors.page } : null),
+                'control.switch.track.inactive': colors.track,
+                'control.switch.thumb.inactive': colors.off,
+                'control.switch.thumb.active': colors.on,
+            };
+            return resolveThemeProfile({ mode, profile: profile({ light: {}, dark: {}, [mode]: overrides }) }).colors.switch.thumb.inactive;
+        };
+
+        expect(offKnob('dark', { track: '#666666', off: '#666666', on: '#FFFFFF' })).toBe('#FFFFFF');
+        // A track that lets the page through is as dark as the page makes it.
+        expect(offKnob('dark', { page: '#21222C', track: '#44475A75', off: '#6272A4', on: '#F8F8F2' })).toBe('#F8F8F2');
+        expect(offKnob('dark', { track: '#444444', off: 'transparent', on: '#FFFFFF' })).toBe('#FFFFFF');
+
+        expect(offKnob('dark', { track: '#2C313A', off: '#ABB2BF', on: '#FFFFFF' })).toBe('#ABB2BF');
+        // Neither shows well: the one that shows better.
+        expect(offKnob('light', { track: '#EBF0F4', off: '#8C959F', on: '#FFFFFF' })).toBe('#8C959F');
     });
 
     it('caches effective themes by mode, profile id, updated timestamp, and override hash', () => {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen } from '@/dev/testkit';
+import { flattenTestStyle, renderScreen } from '@/dev/testkit';
 
 
 const actEnvironmentGlobal = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
@@ -15,7 +15,7 @@ vi.mock('react-native', async () => {
 
 vi.mock('react-native-unistyles', async () => {
     const { createUnistylesMock } = await import('@/dev/testkit/mocks/unistyles');
-    return createUnistylesMock();
+    return createUnistylesMock({ theme: { colors: { switch: { track: { active: 'track on', inactive: 'track off' }, thumb: { active: 'knob on', inactive: 'knob off' } } } } });
 });
 
 describe('Switch.web', () => {
@@ -43,5 +43,16 @@ describe('Switch.web', () => {
         }
         expect(pressable.props.accessibilityRole).toBe('switch');
         expect(pressable.props['aria-checked']).toBe(true);
+    });
+
+    it('draws the knob of a switch that is off in the color for off', async () => {
+        const { Switch } = await import('./Switch.web');
+        const colorsOf = async (value: boolean) => {
+            const screen = await renderScreen(<Switch value={value} testID="settings-toggle" />);
+            return screen.findAllByType('View' as never).map((view) => flattenTestStyle(view.props.style).backgroundColor);
+        };
+
+        expect(await colorsOf(false)).toEqual(['track off', 'knob off']);
+        expect(await colorsOf(true)).toEqual(['track on', 'knob on']);
     });
 });

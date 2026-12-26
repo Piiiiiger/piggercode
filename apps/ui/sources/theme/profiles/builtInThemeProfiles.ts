@@ -105,7 +105,7 @@ export const BUILT_IN_THEME_PROFILES: readonly BuiltInThemeProfileDefinition[] =
                 'control.switch.track.active': '#8E5B26',
                 'control.switch.track.inactive': '#191C28',
                 'control.switch.thumb.active': '#E8C46F',
-                'control.switch.thumb.inactive': '#898892',
+                'control.switch.thumb.inactive': '#E8C46F',
                 'control.radio.active': '#E8C46F',
                 'control.radio.inactive': '#5D5C66',
                 'control.segmentedControl.trackBackground': '#0D0E14',

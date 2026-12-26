@@ -177,7 +177,7 @@ export const lightTheme = {
             },
             thumb: {
                 active: '#FFFFFF',
-                inactive: '#767577',
+                inactive: '#FFFFFF',
             },
         },
         fab: {
@@ -459,7 +459,7 @@ export const darkTheme = {
             },
             thumb: {
                 active: '#EFEFEF',
-                inactive: '#766C67',
+                inactive: '#EFEFEF',
             },
         },
         fab: {

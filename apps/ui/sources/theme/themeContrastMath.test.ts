@@ -10,8 +10,10 @@ import {
 } from '@/theme/themeContrastMath';
 
 describe('themeContrastMath', () => {
-    it('reads both hex forms and rgba, keeping alpha', () => {
+    it('reads every hex form and rgba, keeping alpha', () => {
         expect(parseThemeColor('#fff')).toEqual({ r: 255, g: 255, b: 255, a: 1 });
+        expect(parseThemeColor('#0f08')).toEqual({ r: 0, g: 255, b: 0, a: 136 / 255 });
+        expect(parseThemeColor('#44475A33')).toEqual({ r: 68, g: 71, b: 90, a: 0.2 });
         expect(parseThemeColor('#0059B3')).toEqual({ r: 0, g: 89, b: 179, a: 1 });
         expect(parseThemeColor('rgba(0, 122, 255, 0.10)')).toEqual({ r: 0, g: 122, b: 255, a: 0.1 });
     });

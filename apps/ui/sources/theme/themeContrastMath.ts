@@ -17,7 +17,7 @@
 
 export type ThemeContrastColor = Readonly<{ r: number; g: number; b: number; a: number }>;
 
-const HEX_PATTERN = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const HEX_PATTERN = /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const RGB_PATTERN = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/;
 
 export function parseThemeColor(value: string): ThemeContrastColor {
@@ -26,14 +26,14 @@ export function parseThemeColor(value: string): ThemeContrastColor {
     const hex = HEX_PATTERN.exec(normalized);
     if (hex) {
         const raw = hex[1] ?? '';
-        const expanded = raw.length === 3
+        const expanded = raw.length <= 4
             ? raw.split('').map((part) => `${part}${part}`).join('')
             : raw;
         return {
             r: Number.parseInt(expanded.slice(0, 2), 16),
             g: Number.parseInt(expanded.slice(2, 4), 16),
             b: Number.parseInt(expanded.slice(4, 6), 16),
-            a: 1,
+            a: expanded.length === 8 ? Number.parseInt(expanded.slice(6, 8), 16) / 255 : 1,
         };
     }
 

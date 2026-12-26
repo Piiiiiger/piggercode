@@ -49,7 +49,7 @@ export const classicDarkProfile = createBuiltInProfile('classicDark', 'Classic D
         'control.switch.track.active': '#1976D2',
         'control.switch.track.inactive': '#3a393f',
         'control.switch.thumb.active': '#FFFFFF',
-        'control.switch.thumb.inactive': '#767577',
+        'control.switch.thumb.inactive': '#FFFFFF',
         'control.radio.active': '#0A84FF',
         'control.radio.inactive': '#48484A',
         'control.segmentedControl.trackBackground': '#292929',

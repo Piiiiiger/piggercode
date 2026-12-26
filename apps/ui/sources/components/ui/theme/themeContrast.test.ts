@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { darkTheme, lightTheme } from '@/theme';
-import { getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
+import { BUILT_IN_THEME_PROFILES, getBuiltInThemeProfileDefinition } from '@/theme/profiles/builtInThemeProfiles';
 import { resolveThemeProfile } from '@/theme/profiles/resolveThemeProfile';
 import type { ThemeProfileV1 } from '@/theme/profiles/themeProfileTypes';
 import {
@@ -124,5 +124,15 @@ describe('state tint ink under theme profiles', () => {
 
         expect(lightTheme.colors.state.success.onTint).toEqual(expect.any(String));
         expect(theme.colors.state.success.onTint).toBe(lightTheme.colors.state.success.onTint);
+    });
+});
+
+describe('switch contrast', () => {
+    // Without a switch of its own a theme has the base theme's, which is the platform's: white on grey in light mode.
+    const profiles = BUILT_IN_THEME_PROFILES.filter(({ preferredMode, profile }) => profile.overrides[preferredMode]['control.switch.track.inactive']);
+
+    it.each(profiles)('shows the knob of a switch that is off in $presetId', ({ preferredMode: mode, profile }) => {
+        const { thumb, track } = resolveThemeProfile({ mode, profile }).colors.switch;
+        expect(themeContrastRatio(parseThemeColor(thumb.inactive), parseThemeColor(track.inactive))).toBeGreaterThanOrEqual(3);
     });
 });

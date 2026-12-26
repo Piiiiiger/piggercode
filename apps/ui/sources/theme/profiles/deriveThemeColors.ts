@@ -1,4 +1,5 @@
 import type { Theme } from '@/theme';
+import { compositeThemeColorOver, parseThemeColor, themeContrastRatio, type ThemeContrastColor } from '../themeContrastMath';
 import { createVerticalGradient } from '../verticalGradient';
 
 type ThemeControlGradient = Theme['colors']['button']['primary']['gradient'];
@@ -95,6 +96,26 @@ const deriveGlassSurface = (glassSurface: string, theme: Theme, baseTheme: Theme
     glassSurface === baseTheme.colors.surface.elevated ? theme.colors.surface.elevated : glassSurface
 );
 
+/** WCAG 1.4.11: what a part of a control needs to show on what is behind it. */
+const MIN_CONTROL_CONTRAST = 3;
+
+const paintOver = (color: string, backdrop: ThemeContrastColor): ThemeContrastColor => (
+    color.trim() === 'transparent' ? backdrop : compositeThemeColorOver(parseThemeColor(color), backdrop)
+);
+
+/**
+ * Until 0.4.0 a switch that was off showed the knob for "on", so a profile imported or copied before then can carry an
+ * "off" knob nobody ever saw, down to the very color of its track. Where it does not show there, the "on" knob is
+ * drawn as before, if that one shows better.
+ */
+const deriveSwitchOffKnob = ({ switch: { thumb, track }, surface }: Theme['colors'], baseTheme: Theme): string => {
+    const page = paintOver(surface.base, parseThemeColor(baseTheme.colors.surface.base));
+    const fill = paintOver(track.inactive, page);
+    const contrast = (knob: string) => themeContrastRatio(paintOver(knob, fill), fill);
+    const own = contrast(thumb.inactive);
+    return own < MIN_CONTROL_CONTRAST && contrast(thumb.active) > own ? thumb.active : thumb.inactive;
+};
+
 export const deriveThemeColors = (theme: Theme, baseTheme: Theme, explicitOverrides: ReadonlySet<string> = new Set()): Theme => ({
     ...theme,
     colors: {
@@ -119,6 +140,10 @@ export const deriveThemeColors = (theme: Theme, baseTheme: Theme, explicitOverri
         radio: {
             ...theme.colors.radio,
             dot: explicitOverrides.has('control.radio.dot') ? theme.colors.radio.dot : theme.colors.radio.active,
+        },
+        switch: {
+            ...theme.colors.switch,
+            thumb: { ...theme.colors.switch.thumb, inactive: deriveSwitchOffKnob(theme.colors, baseTheme) },
         },
         state: deriveStateColors(theme, baseTheme),
         glass: {
