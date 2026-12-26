@@ -47,6 +47,12 @@ const stylesheet = StyleSheet.create((theme) => ({
     topItemNamesOnly: {
         paddingVertical: 6,
     },
+    itemDense: {
+        paddingVertical: 0,
+    },
+    topItemDense: {
+        paddingVertical: 5,
+    },
     wire: {
         position: 'absolute',
         width: REACH,
@@ -108,7 +114,7 @@ export const ProjectMapBranch = React.memo(function ProjectMapBranch(props: Read
 export function ProjectMapItems(props: Readonly<{ nodes: ReadonlyArray<ProjectMapNode>; depth: number; side: ProjectMapSide }>) {
     const { nodes, depth, side } = props;
     const styles = stylesheet;
-    const { stacked, namesOnly } = useProjectMapCanvas();
+    const { stacked, namesOnly, dense } = useProjectMapCanvas();
     // The ＋ of the chosen card reaches over the parts around it, and those drawn later would cover it.
     const raisedId = useProjectMap(({ selectedId }) => (
         (selectedId !== null && nodes.find((node) => projectMapTrail(node, selectedId).length > 0)?.id) || null
@@ -141,6 +147,7 @@ export function ProjectMapItems(props: Readonly<{ nodes: ReadonlyArray<ProjectMa
                             styles.item,
                             isTop ? styles.topItem : null,
                             namesOnly ? (isTop ? styles.topItemNamesOnly : styles.itemNamesOnly) : null,
+                            dense ? (isTop ? styles.topItemDense : styles.itemDense) : null,
                             node.id === raisedId ? styles.raised : null,
                         ]}
                     >

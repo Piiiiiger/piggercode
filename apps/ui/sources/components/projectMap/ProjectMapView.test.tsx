@@ -11,12 +11,19 @@ import { clearTempData, peekTempData } from '@/utils/sessions/tempDataStore';
 
 import { createProjectMapTestMachine } from './projectMapTestHelpers';
 
+type OpenMenu = Readonly<{
+    items: ReadonlyArray<Readonly<{ id: string; rightElement?: unknown }>>;
+    onSelect: (id: string) => void;
+}>;
+
 const boundary = vi.hoisted(() => ({
     rpc: null as null | ((request: unknown) => Promise<unknown>),
     clipboard: [] as string[],
+    menu: null as OpenMenu | null,
     app: null as null | ReturnType<typeof import('@/dev/testkit/mocks/reactNative').createReactNativeAppStateEmitter>,
 }));
 const router = createExpoRouterMock();
+const modal = createModalModuleMock();
 
 vi.mock('react-native', async () => {
     const { createReactNativeAppStateEmitter, createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
@@ -39,7 +46,14 @@ vi.mock('expo-clipboard', () => ({
         return true;
     },
 }));
-vi.mock('@/modal', () => createModalModuleMock().module);
+vi.mock('@/modal', () => modal.module);
+// The popover portal is not rendered by the test renderer; the menu's items and selection are the contract.
+vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
+    DropdownMenu: (props: OpenMenu & { trigger: (args: { open: boolean; toggle: () => void }) => React.ReactNode }) => {
+        boundary.menu = props;
+        return React.createElement('DropdownMenu', null, props.trigger({ open: false, toggle: () => {} }));
+    },
+}));
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', () => ({
     machineRpcWithServerScope: (request: unknown) => boundary.rpc!(request),
 }));
@@ -94,6 +108,12 @@ const press = async (screen: RenderScreenResult, testID: string) => {
     await screen.pressByTestIdAsync(testID);
     await settled();
 };
+/** Presses an entry of the page's menu. */
+const choose = async (id: string) => {
+    act(() => boundary.menu!.onSelect(id));
+    await settled();
+};
+const menuEntry = (id: string) => boundary.menu!.items.find((item) => item.id === id);
 const has = (screen: RenderScreenResult, testID: string) => screen.findByTestId(testID) !== null;
 const value = (screen: RenderScreenResult, testID: string) => screen.findByTestId(testID)?.props.value;
 const promptText = (screen: RenderScreenResult) => String(screen.findByTestId('project-map-prompt')?.props.children ?? '');
@@ -106,9 +126,22 @@ const key = async (screen: RenderScreenResult, name: string, extra: Record<strin
     await settled();
     return event;
 };
+/** Escape pressed on the page, or in its panel, which has the key before a field in it. */
+const escape = async (screen: RenderScreenResult, extra: Record<string, unknown> = {}, inPanel = false) => {
+    const event = {
+        key: 'Escape', nativeEvent: { isComposing: false }, target: { tagName: 'DIV' }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...extra,
+    };
+    act(() => {
+        if (inPanel) screen.findByTestId('project-map-panel')!.props.onKeyDownCapture(event);
+        else screen.findByTestId('project-map-page')!.props.onKeyDown(event);
+    });
+    await settled();
+    return event;
+};
 
 beforeEach(() => {
     boundary.clipboard = [];
+    modal.spies.alert.mockClear();
     clearTempData();
     getPersistenceStorage().clearAll();
     router.spies.push.mockClear();
@@ -163,6 +196,69 @@ describe('the page with a map', () => {
         expect(value(screen, 'project-map-field-path')).toBe('src/pages');
     });
 
+    it('has the map to itself until something is chosen, and again once that is closed', async () => {
+        use({ files: { [FILE]: MAP } });
+        for (const width of [1100, 590, 390]) {
+            const screen = await openPage(width);
+            expect(has(screen, 'project-map-panel'), `${width}`).toBe(false);
+            await press(screen, 'project-map-item:Server');
+            expect(has(screen, 'project-map-panel'), `${width}`).toBe(true);
+            await press(screen, 'project-map-panel-close');
+            expect(has(screen, 'project-map-panel'), `${width}`).toBe(false);
+            expect(screen.findByTestId('project-map-item:Server')!.props['aria-selected'], `${width}`).toBe(false);
+
+            await press(screen, 'project-map-prompt-all');
+            expect(has(screen, 'project-map-panel'), `${width}`).toBe(true);
+            await press(screen, 'project-map-panel-close');
+            expect(has(screen, 'project-map-panel'), `${width}`).toBe(false);
+            await act(async () => screen.tree.unmount());
+        }
+    });
+
+    it('scrolls all of the panel where little of it can be seen, not only its middle', async () => {
+        use({ files: { [FILE]: MAP } });
+        const screen = await openPage();
+        await press(screen, 'project-map-prompt-all');
+        const scrolls = (testID: string) => screen.findByTestId('project-map-panel-scroll')!.findAll((node) => node.props.testID === testID).length > 0;
+        for (const [height, whole] of [[460, false], [120, true], [460, false]] as const) {
+            act(() => screen.findByTestId('project-map-panel')!.props.onLayout({ nativeEvent: { layout: { height } } }));
+            expect(scrolls('project-map-prompt'), `${height}`).toBe(true);
+            expect(scrolls('project-map-panel-close'), `${height}`).toBe(whole);
+            expect(scrolls('project-map-new-session'), `${height}`).toBe(whole);
+            expect(has(screen, 'project-map-panel-close'), `${height}`).toBe(true);
+            expect(has(screen, 'project-map-new-session'), `${height}`).toBe(true);
+        }
+    });
+
+    it('shows the prompt of an item only when there is something to do inside it', async () => {
+        use({ files: { [FILE]: MAP } });
+        const screen = await openPage();
+        await press(screen, 'project-map-item:Server');
+        expect(has(screen, 'project-map-prompt-section')).toBe(false);
+        expect(has(screen, 'project-map-new-session')).toBe(false);
+        await press(screen, 'project-map-item:Pages');
+        expect(promptText(screen)).toContain('Coupons');
+    });
+
+    it('says how much of the file is not on the map, also while nothing is chosen, and opens the text there', async () => {
+        use({ files: { [FILE]: MAP } });
+        const complete = await openPage();
+        expect(has(complete, 'project-map-off-map')).toBe(false);
+        await act(async () => complete.tree.unmount());
+
+        use({ files: { [FILE]: '# Shop\n\n- Pages\n\nWritten in spring.\nStill true.\n\n- Server\n' } });
+        const screen = await openPage();
+        await press(screen, 'project-map-off-map');
+        expect(value(screen, 'project-map-text')).toContain('Written in spring.');
+    });
+
+    it('explains itself from its menu', async () => {
+        use({ files: { [FILE]: MAP } });
+        await openPage();
+        await choose('guide');
+        expect(modal.spies.alert).toHaveBeenCalledTimes(1);
+    });
+
     it('saves a description when its field is left', async () => {
         use({ files: { [FILE]: MAP } });
         const screen = await openPage();
@@ -172,6 +268,36 @@ describe('the page with a map', () => {
         await act(async () => screen.findByTestId('project-map-field-about')!.props.onBlur());
         await settled();
         expect(computer.readText(FILE)).toContain('- Server：orders and money\n');
+    });
+
+    it.each([
+        ['in a browser', (at: number, place: object) => ({ timeStamp: at, nativeEvent: place })],
+        // There the event itself only says when it is handled.
+        ['on a phone', (at: number, place: object) => ({ timeStamp: Date.now(), nativeEvent: { timestamp: at, ...place } })],
+    ])('takes two quick presses in one place for a double one, by when they were made, %s', async (_where, eventOf) => {
+        use({ files: { [FILE]: MAP } });
+        const screen = await openPage();
+        const pressAt = async (at: number, handledAt: number, card = 'Server', y = 100) => {
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(handledAt);
+            act(() => screen.findByTestId(`project-map-item:${card}`)!.props.onPress(eventOf(at, { pageX: 40, pageY: y })));
+            clock.mockRestore();
+            await settled();
+            return screen.findByTestId('project-map-name-input')?.props.defaultValue ?? null;
+        };
+        expect(await pressAt(100, 9000)).toBe(null);
+        expect(await pressAt(1100, 9100)).toBe(null);
+        expect(await pressAt(1300, 9900)).toBe('Server');
+        await act(async () => { screen.findByTestId('project-map-name-input')!.props.onSubmitEditing(); });
+
+        // The first press may have moved another card to that place: the double one is still for the first.
+        expect(await pressAt(3000, 12000, 'Server', 100)).toBe(null);
+        expect(await pressAt(3200, 12200, 'Pages', 103)).toBe('Server');
+        await act(async () => { screen.findByTestId('project-map-name-input')!.props.onSubmitEditing(); });
+
+        // Two cards, one quickly after the other.
+        expect(await pressAt(5000, 14000, 'Server', 100)).toBe(null);
+        expect(await pressAt(5200, 14200, 'Pages', 121)).toBe(null);
+        expect(screen.findByTestId('project-map-item:Pages')!.props['aria-selected']).toBe(true);
     });
 
     it('turns a part that was filled in into a session with the prompt', async () => {
@@ -197,9 +323,17 @@ describe('the page with a map', () => {
     it('puts the whole map into the prompt only on request, without what is unticked', async () => {
         use({ files: { [FILE]: `${MAP}  - [ ] Refunds\n` } });
         const screen = await openPage();
-        await press(screen, 'project-map-scope:all');
+        await press(screen, 'project-map-prompt-all');
         expect(promptText(screen)).toContain('Refunds');
         await press(screen, 'project-map-tick:Refunds');
+        expect(promptText(screen)).toContain('Coupons');
+        expect(promptText(screen)).not.toContain('Refunds');
+
+        // What was left out stays left out while the panel is closed, and wherever the item comes up next.
+        await press(screen, 'project-map-panel-close');
+        await press(screen, 'project-map-item:Server');
+        expect(has(screen, 'project-map-no-prompt')).toBe(true);
+        await press(screen, 'project-map-prompt-all');
         expect(promptText(screen)).toContain('Coupons');
         expect(promptText(screen)).not.toContain('Refunds');
 
@@ -228,7 +362,7 @@ describe('the page with a map', () => {
     it('does not start a session from a map that is another one by now, but shows that one first', async () => {
         use({ files: { [FILE]: `${MAP}  - [ ] Refunds\n` } });
         const screen = await openPage();
-        await press(screen, 'project-map-scope:all');
+        await press(screen, 'project-map-prompt-all');
         computer.setFile(FILE, `${MAP}  - [x] Refunds\n`); // an agent finished it meanwhile
         await press(screen, 'project-map-new-session');
         expect(router.spies.push).not.toHaveBeenCalled();
@@ -352,7 +486,7 @@ describe('the page with a map', () => {
     it('takes changes made to the text, and drops them when they are not wanted', async () => {
         use({ files: { [FILE]: MAP } });
         const screen = await openPage();
-        await press(screen, 'project-map-open-text');
+        await choose('text');
         expect(value(screen, 'project-map-text')).toBe(MAP);
         act(() => screen.changeTextByTestId('project-map-text', `${MAP}- Phone app\n`));
         await press(screen, 'project-map-text-close');
@@ -360,7 +494,7 @@ describe('the page with a map', () => {
         expect(has(screen, 'project-map-item:Server')).toBe(true);
         expect(has(screen, 'project-map-item:Phone app')).toBe(false);
 
-        await press(screen, 'project-map-open-text');
+        await choose('text');
         act(() => screen.changeTextByTestId('project-map-text', `${MAP}- Phone app\n`));
         await press(screen, 'project-map-text-apply');
         layOut(screen);
@@ -371,7 +505,7 @@ describe('the page with a map', () => {
     it('goes on with a text that was not applied when the page was closed', async () => {
         use({ files: { [FILE]: MAP } });
         const first = await openPage();
-        await press(first, 'project-map-open-text');
+        await choose('text');
         act(() => first.changeTextByTestId('project-map-text', `${MAP}- Phone app\n`));
         await act(async () => first.tree.unmount());
 
@@ -397,7 +531,7 @@ describe('the page with a map', () => {
         }));
         act(() => boundary.app!.emit('background'));
         act(() => boundary.app!.emit('active')); // the file is read again
-        await press(screen, 'project-map-open-text');
+        await choose('text');
         arrive();
         await settled();
         act(() => screen.changeTextByTestId('project-map-text', `${MAP}- Bills\n`));
@@ -448,7 +582,7 @@ describe('the page with a map', () => {
             const wide = await openPage(width);
             await press(wide, 'project-map-item:Pages');
             expect(has(wide, 'project-map-add-below'), `${width}`).toBe(true);
-            expect(has(wide, 'project-map-names-only'), `${width}`).toBe(true);
+            expect(menuEntry('descriptions'), `${width}`).toBeDefined();
             expect(has(wide, 'project-map-add-todo-below'), `${width}`).toBe(false);
             await act(async () => wide.tree.unmount());
         }
@@ -457,6 +591,28 @@ describe('the page with a map', () => {
         await press(narrow, 'project-map-item:Pages');
         expect(has(narrow, 'project-map-add-below')).toBe(false);
         expect(has(narrow, 'project-map-add-todo-below')).toBe(true);
+        expect(menuEntry('descriptions')).toBeUndefined(); // a list always has them
+    });
+
+    it('stays as it is while another tab is in front of it', async () => {
+        use({ files: { [FILE]: MAP } });
+        const screen = await openPage();
+        layOut(screen, 0);
+        expect(menuEntry('descriptions')).toBeDefined(); // no list, which a page as narrow as that would have
+    });
+
+    it('leaves the descriptions out on request', async () => {
+        use({ files: { [FILE]: MAP } });
+        const screen = await openPage();
+        expect(menuEntry('descriptions')!.rightElement).toBeTruthy();
+        expect(screen.getTextContent()).toContain('what people see');
+        await choose('descriptions');
+        expect(menuEntry('descriptions')!.rightElement).toBeFalsy();
+        expect(screen.getTextContent()).not.toContain('what people see');
+        // The chosen card stays as large as it was: what it is for is said in the panel.
+        await press(screen, 'project-map-item:Pages');
+        expect(screen.getTextContent()).not.toContain('what people see');
+        expect(value(screen, 'project-map-field-about')).toBe('what people see');
     });
 });
 
@@ -531,11 +687,11 @@ describe('a map that follows its project', () => {
             () => { computer.maps.computer = 'slow'; },
         ]) {
             comes();
-            await press(screen, 'project-map-auto-update');
+            await choose('auto-update');
             await settled();
             expect(status(screen)).not.toBe('');
             said.add(status(screen));
-            await press(screen, 'project-map-auto-update');
+            await choose('auto-update');
             expect(status(screen)).toBe('');
         }
         expect(looks()).toBe(3);
@@ -583,11 +739,16 @@ describe('a map that follows its project', () => {
         expect(has(screen, 'project-map-update-retry')).toBe(false);
     });
 
-    it('has one switch for all maps, which is there while nothing is chosen', async () => {
+    it('has one switch for all maps in the menu, and none on a map that can only be read', async () => {
         const screen = await openPage();
-        expect(screen.findByTestId('project-map-auto-update')!.props['aria-checked']).toBe(true);
-        await press(screen, 'project-map-item:Pages');
-        expect(has(screen, 'project-map-auto-update')).toBe(false);
+        expect(menuEntry('auto-update')!.rightElement).toBeTruthy();
+        await choose('auto-update');
+        expect(menuEntry('auto-update')!.rightElement).toBeFalsy();
+        await act(async () => screen.tree.unmount());
+
+        use({ files: { [FILE]: '# Shop\n\n- Pages\n\n  ```\n  x\n\n- Server\n' } });
+        await openPage();
+        expect(menuEntry('auto-update')).toBeUndefined();
     });
 });
 
@@ -630,5 +791,25 @@ describe('the keyboard on the map', () => {
         expect(has(screen, 'project-map-name-input')).toBe(false);
         expect(value(screen, 'project-map-field-name')).toBe('Server');
         expect(computer.writes()).toEqual([]);
+    });
+
+    it('closes the panel with Escape, from the map and from a field, and keeps what was typed there', async () => {
+        use({ files: { [FILE]: MAP } });
+        const screen = await openPage();
+        await press(screen, 'project-map-item:Server');
+        act(() => screen.changeTextByTestId('project-map-field-about', 'orders'));
+        const composing = await escape(screen, { nativeEvent: { isComposing: true } }, true);
+        expect(composing.preventDefault).not.toHaveBeenCalled();
+        expect(has(screen, 'project-map-panel')).toBe(true);
+
+        expect((await escape(screen, {}, true)).preventDefault).toHaveBeenCalled();
+        expect(has(screen, 'project-map-panel')).toBe(false);
+        expect(computer.readText(FILE)).toContain('- Server：orders\n');
+
+        await press(screen, 'project-map-item:Server');
+        expect((await escape(screen)).preventDefault).toHaveBeenCalled();
+        expect(has(screen, 'project-map-panel')).toBe(false);
+        // With nothing left to close here, the key belongs to what is around the page.
+        expect((await escape(screen)).preventDefault).not.toHaveBeenCalled();
     });
 });

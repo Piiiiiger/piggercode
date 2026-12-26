@@ -3,21 +3,13 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 
 import type { ProjectMapStageHandle, ProjectMapStageProps } from './projectMapStageTypes';
+import { distanceIntoView } from './projectMapViewport';
 
 type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
 
 const measure = (view: View) => new Promise<Box>((resolve) => {
     view.measureInWindow((x, y, width, height) => resolve({ x, y, width, height }));
 });
-
-/** Room kept around a card that is scrolled to. */
-const MARGIN = 28;
-
-/** How far to scroll for a card from `at` to `at + size` to be inside a stage from 0 to `room`. */
-function distanceIntoView(at: number, size: number, room: number): number {
-    if (at < MARGIN || size > room) return at - MARGIN;
-    return Math.max(0, at + size + MARGIN - room);
-}
 
 const styles = StyleSheet.create({
     fill: { flex: 1 },
@@ -42,12 +34,18 @@ export const ProjectMapStage = React.forwardRef<ProjectMapStageHandle, ProjectMa
             if (y !== 0) down.current?.scrollTo({ y: Math.max(0, at.current.y + y), animated });
             if (x !== 0) across.current?.scrollTo({ x: Math.max(0, at.current.x + x), animated });
         };
+        // The map may just have been drawn anew, or the panel beside it: where things are is known one frame later.
+        const moveSoon = (...where: Parameters<typeof move>) => requestAnimationFrame(() => { void move(...where); });
         return {
-            reveal: (card) => { void move(card, distanceIntoView, true); },
-            // The map may just have been drawn anew: where things are is known one frame later.
-            centre: (card) => {
-                requestAnimationFrame(() => { void move(card, (from, size, space) => from + size / 2 - space / 2, false); });
+            reveal: (card) => {
+                moveSoon(card, distanceIntoView, true);
+                return null;
             },
+            centre: (card) => { moveSoon(card, (from, size, space) => from + size / 2 - space / 2, false); },
+            // Fingers need the cards as large as they are drawn, and nothing lies over the map.
+            room: () => null,
+            zoom: () => {},
+            fit: () => {},
         };
     }, []);
 
@@ -75,7 +73,7 @@ export const ProjectMapStage = React.forwardRef<ProjectMapStageHandle, ProjectMa
                 onContentSizeChange={(_width, height) => {
                     if (drawn.current) return;
                     drawn.current = true;
-                    onDrawn(room.current !== null && height <= room.current.height);
+                    onDrawn(0, room.current !== null && height <= room.current.height);
                 }}
             >
                 {stacked ? map : (

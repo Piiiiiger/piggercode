@@ -10,7 +10,7 @@ import { projectMapTrail } from '@/sync/domains/projectMap/projectMapEdits';
 import type { ProjectMapItemKind } from '@piggercode/protocol';
 import { t } from '@/text';
 
-import { projectMapItemTitle, useProjectMap, useProjectMapController, useProjectMapFolderName } from '../projectMapContext';
+import { useProjectMap, useProjectMapController } from '../projectMapContext';
 import { ProjectMapField } from './ProjectMapField';
 
 const stylesheet = StyleSheet.create((theme) => ({
@@ -36,7 +36,6 @@ export type ProjectMapItemEditorProps = Readonly<{
     itemId: string;
     /** The cards have no ＋ of their own: everything is added from here. */
     stacked: boolean;
-    nameField: React.Ref<{ focus: () => void }>;
 }>;
 
 /** What the chosen item says, to read, and to change on a map that may be changed. */
@@ -46,26 +45,20 @@ export function ProjectMapItemEditor(props: ProjectMapItemEditorProps) {
     const controller = useProjectMapController();
     const root = useProjectMap((state) => state.doc.root);
     const editable = useProjectMap((state) => state.editable);
-    const folderName = useProjectMapFolderName();
     const trail = projectMapTrail(root, itemId);
     const node = trail[trail.length - 1];
     if (!node) return null;
 
     const isProject = trail.length === 1;
     const done = () => { void controller.settleAndSave(); };
-    const where = isProject
-        ? t('projectMap.item.wholeProject')
-        : trail.slice(0, -1).map((above, index) => projectMapItemTitle(above, index === 0 ? folderName : undefined)).join(' › ');
     return (
         <View testID="project-map-item-editor" style={styles.editor}>
-            <Text style={styles.quiet}>{where}</Text>
             <ProjectMapField
                 testID="project-map-field-name"
                 label={t('projectMap.item.name')}
                 value={node.name}
                 onType={(text) => controller.type(itemId, 'name', text)}
                 onDone={done}
-                inputRef={props.nameField}
             />
             {isProject || !editable ? null : (
                 <SegmentedTabBar<ProjectMapItemKind>

@@ -7,13 +7,19 @@ import type { View } from 'react-native';
  */
 export type ProjectMapLayout = 'right' | 'both' | 'stacked';
 
+/** A press on a card, with its time in milliseconds by whatever clock the platform has for it. */
+export type ProjectMapPress = Readonly<{ id: string; at: number; x: number; y: number }>;
+
 /** What every card of one drawn map shares. */
 export type ProjectMapCanvasContextValue = Readonly<{
     stacked: boolean;
-    /** Descriptions show only on the selected card. */
+    /** The cards show no descriptions. */
     namesOnly: boolean;
+    /** Rows as close to each other as a mouse can tell them apart. */
+    dense: boolean;
     /** The cards on the screen, by item: to scroll to one, focus it, or find the one next to it. */
     cards: Map<string, View>;
+    lastPress: { current: ProjectMapPress | null };
 }>;
 
 const ProjectMapCanvasContext = React.createContext<ProjectMapCanvasContextValue | null>(null);

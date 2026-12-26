@@ -118,9 +118,9 @@ export function projectMapItemIsBlank(node: ProjectMapNode): boolean {
 
 /**
  * The to-dos of the chosen part (an item, or the whole map for the project's own id), in map order. A to-do
- * inside another to-do comes along with it instead of being listed again. Nothing chosen, nothing collected.
+ * inside another to-do comes along with it instead of being listed again.
  */
-export function collectProjectMapTodos(root: ProjectMapNode, scopeId: string | null): ReadonlyArray<ProjectMapTodo> {
+export function collectProjectMapTodos(root: ProjectMapNode, scopeId: string): ReadonlyArray<ProjectMapTodo> {
     const found: ProjectMapTodo[] = [];
     const walk = (node: ProjectMapNode, trail: ReadonlyArray<ProjectMapNode>, nearestPath: string, inScope: boolean) => {
         const here = inScope || node.id === scopeId;
@@ -131,7 +131,7 @@ export function collectProjectMapTodos(root: ProjectMapNode, scopeId: string | n
         const below = node === root ? trail : [...trail, node];
         for (const child of node.children) walk(child, below, node.path || nearestPath, here);
     };
-    if (scopeId !== null) walk(root, [], '', false);
+    walk(root, [], '', false);
     return found;
 }
 

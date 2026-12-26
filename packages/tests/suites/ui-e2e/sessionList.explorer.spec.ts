@@ -400,7 +400,14 @@ test.describe('ui e2e: session list folder explorer', () => {
       await mkdir(dirname(mapPath));
       await writeFile(mapPath, '# Shop\n\n- Pages `apps`: what people see\n  - Cart\n- Server\n', 'utf8');
       await page.getByTestId('project-map-generate').click();
-      await page.getByTestId('project-map-item:Pages').click();
+      const mapPanel = page.getByTestId('project-map-panel');
+      const pages = page.getByTestId('project-map-item:Pages');
+      await expect(pages).toBeVisible({ timeout: 30_000 });
+      await expect(mapPanel).toHaveCount(0);
+      await pages.click();
+      // The panel that comes with it lies beside it, not over it.
+      const [panelBox, pagesBox] = [(await mapPanel.boundingBox())!, (await pages.boundingBox())!];
+      expect(panelBox.x >= pagesBox.x + pagesBox.width || panelBox.x + panelBox.width <= pagesBox.x).toBe(true);
       await page.getByTestId('project-map-add-inside').click({ timeout: 30_000 });
       await page.keyboard.type('Coupons');
       await page.keyboard.press('Enter');
@@ -412,8 +419,14 @@ test.describe('ui e2e: session list folder explorer', () => {
       await expectNewSession('Pages › Coupons');
       await writeFile(mapPath, readFileSync(mapPath, 'utf8').replace('[ ] Coupons', '[x] Coupons'), 'utf8');
       await page.goBack();
-      await expect(page.getByTestId('project-map-no-prompt')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId('project-map-counts')).toContainText('1 done', { timeout: 60_000 });
       await expect(page.getByTestId('project-map-new-session')).toHaveCount(0);
+
+      // Escape puts the panel away, also from a field in it.
+      await page.getByTestId('project-map-item:Server').click();
+      await page.getByTestId('project-map-field-path').click();
+      await page.keyboard.press('Escape');
+      await expect(mapPanel).toHaveCount(0);
 
       // On a phone the name is typed within its card, and the panel below shows the new part from its beginning.
       await page.setViewportSize({ width: 390, height: 780 });

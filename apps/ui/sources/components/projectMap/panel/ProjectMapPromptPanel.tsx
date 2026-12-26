@@ -6,9 +6,7 @@ import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { CopiedPill } from '@/components/ui/copy/CopiedPill';
 import { Icon } from '@/components/ui/icons/Icon';
 import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
-import { SegmentedTabBar } from '@/components/ui/navigation/SegmentedTabBar';
 import { Text } from '@/components/ui/text/Text';
-import { Typography } from '@/constants/Typography';
 import { Modal } from '@/modal';
 import { collectProjectMapTodos } from '@/sync/domains/projectMap/projectMapEdits';
 import { projectMapFilePath } from '@piggercode/protocol';
@@ -24,12 +22,6 @@ const COPIED_MS = 2000;
 const stylesheet = StyleSheet.create((theme) => ({
     section: {
         gap: 10,
-    },
-    title: {
-        fontSize: 14,
-        lineHeight: 20,
-        color: theme.colors.text.primary,
-        ...Typography.default('semiBold'),
     },
     quiet: {
         fontSize: 12,
@@ -83,50 +75,31 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
 }));
 
-/** What the chosen part of the map (or, when asked for, all of it) says is still to do, as a prompt. */
-export function useProjectMapSelectedPrompt() {
+/** What an item, or without one the whole map, says is still to do, and that as a prompt. */
+export function useProjectMapScopedPrompt(itemId: string | null, leftOut: ReadonlySet<string>) {
     const root = useProjectMap((state) => state.doc.root);
-    const selectedId = useProjectMap((state) => state.selectedId);
     const folderName = useProjectMapFolderName();
     const { folder } = useProjectMapController().target;
-    const [scope, setScope] = React.useState<'selected' | 'all'>('selected');
-    const [leftOut, setLeftOut] = React.useState<ReadonlySet<string>>(new Set());
-
-    const scopeId = scope === 'all' ? root.id : selectedId;
+    const scopeId = itemId ?? root.id;
     const todos = React.useMemo(() => collectProjectMapTodos(root, scopeId), [root, scopeId]);
     const prompt = React.useMemo(
         () => buildProjectMapPrompt({ root, scopeId, leftOut, folderName, file: projectMapFilePath(folder) }),
         [folder, folderName, leftOut, root, scopeId],
     );
-    const toggle = React.useCallback((id: string) => {
-        setLeftOut((current) => {
-            const next = new Set(current);
-            if (!next.delete(id)) next.add(id);
-            return next;
-        });
-    }, []);
-    return { scope, setScope, scopeId, todos, leftOut, toggle, prompt };
+    return { todos, prompt };
 }
 
-type SelectedPrompt = ReturnType<typeof useProjectMapSelectedPrompt>;
+export type ProjectMapPromptSectionProps = ReturnType<typeof useProjectMapScopedPrompt> & Readonly<{
+    leftOut: ReadonlySet<string>;
+    onToggleLeftOut: (id: string) => void;
+}>;
 
 /** Chooses what goes into the prompt and shows it. */
-export function ProjectMapPromptSection(props: Readonly<{ selected: SelectedPrompt }>) {
-    const { scope, setScope, scopeId, todos, leftOut, toggle, prompt } = props.selected;
+export function ProjectMapPromptSection({ todos, prompt, leftOut, onToggleLeftOut }: ProjectMapPromptSectionProps) {
     const styles = stylesheet;
     const editable = useProjectMap((state) => state.editable);
     return (
-        <View testID="project-map-prompt-section" style={styles.section}>
-            <Text style={styles.title}>{t('projectMap.send.title')}</Text>
-            <SegmentedTabBar<'selected' | 'all'>
-                testIDPrefix="project-map-scope"
-                tabs={[
-                    { id: 'selected', label: t('projectMap.send.selected') },
-                    { id: 'all', label: t('projectMap.send.all') },
-                ]}
-                activeTabId={scope}
-                onSelectTab={setScope}
-            />
+        <>
             {todos.length > 0 ? (
                 <View>
                     {todos.map(({ node, trail }) => {
@@ -142,7 +115,7 @@ export function ProjectMapPromptSection(props: Readonly<{ selected: SelectedProm
                                 accessibilityLabel={title}
                                 accessibilityState={{ checked: isIn }}
                                 focusRingRadius={8}
-                                onPress={() => toggle(node.id)}
+                                onPress={() => onToggleLeftOut(node.id)}
                                 style={styles.todo}
                             >
                                 <Icon name={isIn ? 'check-square' : 'square'} size={18} color={isIn ? styles.tick.color : styles.tickOff.color} />
@@ -168,13 +141,11 @@ export function ProjectMapPromptSection(props: Readonly<{ selected: SelectedProm
                 </ScrollView>
             ) : (
                 <Text testID="project-map-no-prompt" style={styles.quiet}>
-                    {t(scopeId === null ? 'projectMap.send.pickFirst'
-                        : todos.length > 0 ? 'projectMap.send.noneTicked'
-                            : !editable ? 'projectMap.notice.readOnlyBody'
-                                : scope === 'all' ? 'projectMap.send.nothingAnywhere' : 'projectMap.send.nothingInside')}
+                    {t(todos.length > 0 ? 'projectMap.send.noneTicked'
+                        : editable ? 'projectMap.send.nothingAnywhere' : 'projectMap.notice.readOnlyBody')}
                 </Text>
             )}
-        </View>
+        </>
     );
 }
 

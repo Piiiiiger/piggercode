@@ -21,7 +21,7 @@ const MAP = `# 小店
 describe('buildProjectMapPrompt', () => {
     const { root } = parseProjectMap(MAP);
     const [front] = root.children;
-    const build = (scopeId: string | null, leftOut: string[] = [], from = root) => buildProjectMapPrompt({
+    const build = (scopeId: string, leftOut: string[] = [], from = root) => buildProjectMapPrompt({
         root: from, scopeId, leftOut: new Set(leftOut), folderName: 'shop', file: '/w/shop/.piggercode/project-map.md',
     });
 
@@ -49,8 +49,7 @@ describe('buildProjectMapPrompt', () => {
         expect(prompt).not.toContain('后台');
     });
 
-    it('takes the whole map only when asked to, and leaves out what was unticked', () => {
-        expect(build(null)).toBe('');
+    it('takes the whole map when asked to, and leaves out what was unticked', () => {
         const [dark] = front!.children;
         const prompt = build(root.id, [dark!.id]);
         expect(prompt).toContain('完成以下 2 项任务');

@@ -100,7 +100,6 @@ describe('editing the project map', () => {
         ]);
         expect(collectProjectMapTodos(root, byName(root, '乙一').id).map((todo) => todo.node.name)).toEqual(['乙一']);
         expect(collectProjectMapTodos(root, byName(root, '戊').id)).toEqual([]);
-        expect(collectProjectMapTodos(root, null)).toEqual([]);
         // One that says nothing yet is nothing to do.
         const empty = read('# A\n\n- [ ] \n- [ ]\n  备注\n');
         expect(collectProjectMapTodos(empty, empty.id).map((todo) => todo.node.note)).toEqual(['备注']);

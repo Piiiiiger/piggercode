@@ -42,7 +42,7 @@ A small web shop.
 - `- ` is there already, `- [ ]` is to be made, `- [x]` has been made.
 - Indented text below an item is its note. Deeper list items are inside it.
 - Text between two top-level items cannot be shown on the map. It goes on until the next item and stays where it
-  is; the page says how many such lines there are.
+  is; the line under the map says how many such lines there are, and opens the text.
 
 `packages/protocol/src/projectMap/projectMapFile.ts` is the only reader and writer of this format. It keeps
 every word of a file it reads. A map is changed on the map only when writing it leaves every other line of the file
@@ -65,9 +65,33 @@ paragraph in the middle of a branch, can be read on the map, and only its text c
 | State of an open map: editing, saving, undo, conflicts | `components/projectMap/projectMapController.ts` |
 | The prompt | `components/projectMap/projectMapPrompt.ts` |
 | Starting a session in the project | `components/projectMap/useProjectMapNewSession.ts` |
-| The page | `components/projectMap/ProjectMapView.tsx` |
+| The page: which of its views is shown, when the file is read again | `components/projectMap/ProjectMapView.tsx` |
+| The page with a map: toolbar, map, panel, the line under the map | `components/projectMap/ProjectMapWorkspace.tsx` |
+| Branches on one side or both, first look, keys, what is in view | `components/projectMap/map/ProjectMapCanvas.tsx` |
+| How large the map is shown, scrolling, zooming | `components/projectMap/map/ProjectMapStage.web.tsx`, `components/projectMap/map/projectMapViewport.ts`; tablets and phones: `ProjectMapStage.tsx` |
+| Where the panel lies | `components/projectMap/panel/projectMapPanelPlace.ts` |
 | The map beside a session | `components/projectMap/SessionProjectMapView.tsx` |
 | The folder a session works in | `sync/ops/sessionMachineTarget.ts` (`resolveSessionFolderFromState`) |
+
+## The page
+
+The map has the page to itself. A panel comes with what is chosen, and goes with it.
+
+- In a browser and in the desktop app all of the map is in view, made smaller when it has to be, down to 75 %. A larger
+  map is as wide as the page and is scrolled. Branches are on both sides of the project, unless the map could not be
+  read that way (its width at 75 % is more than the page has). The first look has the descriptions when all of the map
+  can be read with them, otherwise the names only.
+- Ctrl or ⌘ with the wheel, two fingers on a trackpad, and the buttons under the map zoom. The map then stays at that
+  scale until "Fit to window", which shows all of it however small that is. The empty ground can be dragged.
+- The panel lies over the map: on the side the chosen item is not on where there is room for it (320 px), otherwise
+  above or below. It covers the chosen item only on a page too low to have room for it anywhere. While it is open the
+  map can be moved out from under it. It shows the item and, when something inside it is to be done, the prompt for that.
+  "Generate prompt" in the toolbar shows the prompt for all of the map there. Close, Escape and a press on the empty
+  ground put it away; Escape with no panel open belongs to what is around the page.
+- What is unticked stays out of every prompt until it is ticked again or the page is left.
+- Up to 480 px the map is a list, and the panel is below it.
+- On tablets the map is drawn at its own size and scrolls both ways; the panel is beside the map, or below it up to
+  760 px.
 
 ## The first map
 

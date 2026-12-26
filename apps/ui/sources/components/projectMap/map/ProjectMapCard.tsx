@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Platform, Pressable, View, type ViewStyle } from 'react-native';
+import { Platform, Pressable, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 
 import { Icon } from '@/components/ui/icons/Icon';
@@ -17,13 +17,17 @@ import { projectMapItemTitle, useProjectMap, useProjectMapController, useProject
 import { useProjectMapCanvas } from './projectMapCanvasContext';
 
 /** Pressing a card again this soon renames it, the way a double click does. */
-const RENAME_PRESS_MS = 400;
+export const RENAME_PRESS_MS = 400;
+/** A finger does not come down on exactly the same spot twice. */
+const SAME_SPOT_PX = 20;
 
 const WEB_CARD_STYLE = Platform.OS === 'web'
     ? { outlineStyle: 'none', scrollMargin: 28, cursor: 'pointer' } as unknown as ViewStyle
     : null;
 
 const ADD_BUTTON_SIZE = 22;
+/** How far its middle is from the card: on the wire that comes from there, or goes there. */
+const ADD_BUTTON_REACH = 16;
 
 const stylesheet = StyleSheet.create((theme) => ({
     place: {
@@ -59,6 +63,13 @@ const stylesheet = StyleSheet.create((theme) => ({
         paddingHorizontal: 16,
         borderRadius: 13,
         backgroundColor: theme.colors.text.primary,
+    },
+    denseCard: {
+        paddingTop: 1,
+        paddingBottom: 2,
+    },
+    denseTopCard: {
+        paddingVertical: 5,
     },
     // On a narrow page the cards are rows: as wide as there is room for, and tall enough for a finger.
     stackedCard: {
@@ -164,6 +175,13 @@ const stylesheet = StyleSheet.create((theme) => ({
         borderWidth: 2,
         borderColor: theme.colors.focus.ring,
     },
+    // In dense rows a wider one would touch the names above and below.
+    selectedRingDense: {
+        top: -2,
+        right: -2,
+        bottom: -2,
+        left: -2,
+    },
     add: {
         position: 'absolute',
         zIndex: 2,
@@ -189,6 +207,15 @@ const stylesheet = StyleSheet.create((theme) => ({
         left: -16,
         marginTop: -ADD_BUTTON_SIZE / 2,
     },
+    // One more beside this one goes on the wire between it and the next, where it covers no name.
+    addBelowRight: {
+        bottom: -ADD_BUTTON_SIZE / 2,
+        left: -ADD_BUTTON_REACH - ADD_BUTTON_SIZE / 2,
+    },
+    addBelowLeft: {
+        bottom: -ADD_BUTTON_SIZE / 2,
+        right: -ADD_BUTTON_REACH - ADD_BUTTON_SIZE / 2,
+    },
     addUnder: {
         bottom: -16,
         left: '50%',
@@ -208,7 +235,7 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
     const { node, depth } = props;
     const styles = stylesheet;
     const controller = useProjectMapController();
-    const { stacked, namesOnly, cards } = useProjectMapCanvas();
+    const { stacked, namesOnly, dense, cards, lastPress } = useProjectMapCanvas();
     const isSelected = useProjectMap((state) => state.selectedId === node.id);
     const isNaming = useProjectMap((state) => state.namingId === node.id);
     const isFolded = useProjectMap((state) => state.foldedIds.has(node.id));
@@ -218,7 +245,6 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
     const folderName = useProjectMapFolderName();
     const byKeyboard = useIsKeyboardModality();
     const [focused, setFocused] = React.useState(false);
-    const lastPressAt = React.useRef(0);
 
     const { id } = node;
     const setCard = React.useCallback((card: View | null) => {
@@ -232,11 +258,18 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
     const inside = isProject ? 0 : projectMapItemsInside(node);
     const radius = CARD_RADIUS[Math.min(depth, 2)];
 
-    const press = () => {
-        const now = Date.now();
-        const again = now - lastPressAt.current < RENAME_PRESS_MS;
-        lastPressAt.current = now;
-        if (again) controller.startNaming(id);
+    const press = (event?: GestureResponderEvent) => {
+        // When it was pressed, which a phone says in the native event only: the second press may have waited until the
+        // first one had opened the panel.
+        const at = event?.nativeEvent?.timestamp ?? event?.timeStamp ?? Date.now();
+        const x = event?.nativeEvent?.pageX ?? NaN;
+        const y = event?.nativeEvent?.pageY ?? NaN;
+        const last = lastPress.current;
+        const isAgain = last !== null && Math.abs(at - last.at) < RENAME_PRESS_MS && Math.hypot(x - last.x, y - last.y) < SAME_SPOT_PX;
+        // The first press may have moved another card to that spot: both were for the one that was there.
+        const pressedId = isAgain ? last.id : id;
+        lastPress.current = { id: pressedId, at, x, y };
+        if (isAgain) controller.startNaming(pressedId);
         else controller.select(id);
     };
 
@@ -261,6 +294,7 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
                     styles.card,
                     depth === 1 ? styles.topCard : null,
                     isProject ? styles.projectCard : null,
+                    dense && !isProject ? (depth === 1 ? styles.denseTopCard : styles.denseCard) : null,
                     kind === 'todo' ? styles.todoCard : null,
                     kind === 'done' ? styles.doneCard : null,
                     stacked ? styles.stackedCard : null,
@@ -292,11 +326,16 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
                         </Pressable>
                     ) : null}
                 </View>
-                {node.desc && (!namesOnly || isSelected) ? (
+                {node.desc && !namesOnly ? (
                     <Text style={[styles.about, isProject ? styles.projectAbout : null]}>{node.desc}</Text>
                 ) : null}
             </Pressable>
-            {isSelected ? <View pointerEvents="none" style={[styles.selectedRing, { borderRadius: radius + 4 }]} /> : null}
+            {isSelected ? (
+                <View
+                    pointerEvents="none"
+                    style={[styles.selectedRing, { borderRadius: radius + 4 }, dense && depth > 1 ? styles.selectedRingDense : null]}
+                />
+            ) : null}
             {byKeyboard && focused && !isSelected ? <FocusRing visible radius={radius} /> : null}
             {isSelected && editable && !isNaming && !stacked ? (
                 <>
@@ -311,7 +350,7 @@ export const ProjectMapCard = React.memo(function ProjectMapCard(props: Readonly
                             testID="project-map-add-below"
                             label={t('projectMap.item.addBelow')}
                             onPress={() => controller.addBelow(id)}
-                            style={styles.addUnder}
+                            style={props.side === 'left' ? styles.addBelowLeft : styles.addBelowRight}
                         />
                     )}
                 </>

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 
 import { ToolbarButton } from '@/components/ui/buttons/ToolbarButton';
@@ -11,6 +11,7 @@ import { useSetting } from '@/sync/domains/state/storage';
 import { t } from '@/text';
 
 import { projectMapItemTitle, useProjectMap, useProjectMapController, useProjectMapFolderName } from './projectMapContext';
+import { ProjectMapMenu, type ProjectMapMenuProps } from './ProjectMapMenu';
 
 const stylesheet = StyleSheet.create((theme) => ({
     bar: {
@@ -18,19 +19,14 @@ const stylesheet = StyleSheet.create((theme) => ({
         flexWrap: 'wrap',
         alignItems: 'center',
         columnGap: 16,
-        rowGap: 8,
-        paddingVertical: 8,
+        rowGap: 6,
+        paddingVertical: 7,
         paddingHorizontal: 16,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: theme.colors.border.default,
-        backgroundColor: theme.colors.surface.base,
     },
     about: {
         flexGrow: 1,
         flexShrink: 1,
         minWidth: 160,
-    },
-    line: {
         flexDirection: 'row',
         flexWrap: 'wrap',
         alignItems: 'baseline',
@@ -50,12 +46,6 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
     retry: {
         color: theme.colors.text.link,
-    },
-    path: {
-        fontSize: 11,
-        lineHeight: 16,
-        color: theme.colors.text.secondary,
-        ...Typography.mono(),
     },
     tools: {
         flexDirection: 'row',
@@ -109,16 +99,12 @@ function ProjectMapStatus() {
     );
 }
 
-export type ProjectMapToolbarProps = Readonly<{
-    /** Where the file is, as the user would say it. */
-    place: string;
-    stacked: boolean;
-    namesOnly: boolean;
-    onNamesOnlyChange: (namesOnly: boolean) => void;
-    onOpenText: () => void;
+export type ProjectMapToolbarProps = ProjectMapMenuProps & Readonly<{
+    isWholePromptOpen: boolean;
+    onToggleWholePrompt: () => void;
 }>;
 
-export function ProjectMapToolbar(props: ProjectMapToolbarProps) {
+export function ProjectMapToolbar({ isWholePromptOpen, onToggleWholePrompt, ...menu }: ProjectMapToolbarProps) {
     const styles = stylesheet;
     const controller = useProjectMapController();
     const root = useProjectMap((state) => state.doc.root);
@@ -129,26 +115,22 @@ export function ProjectMapToolbar(props: ProjectMapToolbarProps) {
     return (
         <View style={styles.bar}>
             <View style={styles.about}>
-                <View style={styles.line}>
-                    <Text style={styles.name}>{projectMapItemTitle(root, folderName)}</Text>
-                    <Text testID="project-map-counts" style={styles.quiet}>{t('projectMap.counts', counts)}</Text>
-                    <ProjectMapStatus />
-                </View>
-                <Text testID="project-map-place" numberOfLines={1} ellipsizeMode="middle" style={styles.path}>{props.place}</Text>
+                <Text style={styles.name}>{projectMapItemTitle(root, folderName)}</Text>
+                <Text testID="project-map-counts" style={styles.quiet}>{t('projectMap.counts', counts)}</Text>
+                <ProjectMapStatus />
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.tools}>
+            <View style={styles.tools}>
                 <ToolbarButton testID="project-map-undo" label={t('projectMap.undo')} disabled={!canUndo} onPress={controller.undo} />
                 <ToolbarButton testID="project-map-redo" label={t('projectMap.redo')} disabled={!canRedo} onPress={controller.redo} />
-                {props.stacked ? null : (
-                    <ToolbarButton
-                        testID="project-map-names-only"
-                        label={t('projectMap.namesOnly')}
-                        active={props.namesOnly}
-                        onPress={() => props.onNamesOnlyChange(!props.namesOnly)}
-                    />
-                )}
-                <ToolbarButton testID="project-map-open-text" label={t('projectMap.asText')} onPress={props.onOpenText} />
-            </ScrollView>
+                <ToolbarButton
+                    testID="project-map-prompt-all"
+                    label={t('projectMap.send.title')}
+                    tone={counts.todo > 0 && !isWholePromptOpen ? 'primary' : 'default'}
+                    active={isWholePromptOpen}
+                    onPress={onToggleWholePrompt}
+                />
+                <ProjectMapMenu {...menu} />
+            </View>
         </View>
     );
 }

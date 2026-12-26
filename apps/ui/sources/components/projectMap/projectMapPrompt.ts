@@ -18,7 +18,7 @@ export function countProjectMapPromptItemsInside(node: ProjectMapNode, leftOut: 
  */
 export function buildProjectMapPrompt(params: Readonly<{
     root: ProjectMapNode;
-    scopeId: string | null;
+    scopeId: string;
     leftOut: ReadonlySet<string>;
     /** What the project is called when its map does not say. */
     folderName: string;

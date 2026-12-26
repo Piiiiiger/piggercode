@@ -2,13 +2,14 @@ import * as React from 'react';
 import { Platform, View } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 
-import { findProjectMapItem, placeProjectMapBranches } from '@/sync/domains/projectMap/projectMapEdits';
+import { findProjectMapItem, placeProjectMapBranches, projectMapTrail } from '@/sync/domains/projectMap/projectMapEdits';
 import { t } from '@/text';
 
+import type { ProjectMapInView, ProjectMapPanelPlace } from '../panel/projectMapPanelPlace';
 import { useProjectMap, useProjectMapController } from '../projectMapContext';
 import { nearestCard, type CardBox, type CardDirection } from './nearestCard';
 import { ProjectMapItems } from './ProjectMapBranch';
-import { ProjectMapCanvasProvider, type ProjectMapLayout } from './projectMapCanvasContext';
+import { ProjectMapCanvasProvider, type ProjectMapLayout, type ProjectMapPress } from './projectMapCanvasContext';
 import { ProjectMapCard } from './ProjectMapCard';
 import { ProjectMapStage } from './ProjectMapStage';
 import type { ProjectMapStageHandle } from './projectMapStageTypes';
@@ -20,16 +21,14 @@ const styles = StyleSheet.create({
         flexGrow: 1,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingTop: 40,
-        paddingBottom: 56,
-        paddingHorizontal: 18,
-        ...Platform.select({ web: { width: 'max-content', minWidth: '100%', minHeight: '100%' } as object, default: null }),
+        // Enough for the ＋ of a card at the edge.
+        paddingVertical: 14,
+        paddingHorizontal: 24,
     },
     mapStacked: {
         paddingTop: 14,
         paddingBottom: 30,
         paddingHorizontal: 14,
-        ...Platform.select({ web: { width: '100%' } as object, default: null }),
     },
     sides: {
         flexDirection: 'row',
@@ -41,24 +40,47 @@ const styles = StyleSheet.create({
     },
 });
 
-export type ProjectMapCanvasProps = Readonly<{
-    layout: ProjectMapLayout;
-    namesOnly: boolean;
-    onNamesOnlyChange: (namesOnly: boolean) => void;
-    /** Escape on the map: where typing goes next. */
-    onLeave: () => void;
+export type ProjectMapCanvasHandle = Readonly<{
+    /** One step larger or smaller, around what is chosen. */
+    zoom: (larger: boolean) => void;
+    /** All of the map in view. */
+    fit: () => void;
+    /** Gives the keyboard to the chosen card, or else to the project. */
+    focus: () => void;
 }>;
 
-/** The map, drawn. A page that gets another layout draws it anew. */
-export const ProjectMapCanvas = React.memo(function ProjectMapCanvas(props: ProjectMapCanvasProps) {
-    const { layout, namesOnly, onNamesOnlyChange, onLeave } = props;
-    const stacked = layout === 'stacked';
+export type ProjectMapCanvasProps = Readonly<{
+    /** `both` as far as the page is concerned: a map that could not be read that way has its branches on one side. */
+    layout: ProjectMapLayout;
+    /** How wide the page is. */
+    width: number;
+    namesOnly: boolean;
+    onNamesOnlyChange: (namesOnly: boolean) => void;
+    /** From where the panel lies over the map. */
+    covered: ProjectMapPanelPlace['side'] | null;
+    onScale: (scale: number) => void;
+    /** Another part of the map is looked at, or it is somewhere else on the page now. */
+    onInView: (inView: ProjectMapInView) => void;
+    onPressEmpty: () => void;
+}>;
+
+/** The map, drawn. */
+export const ProjectMapCanvas = React.memo(React.forwardRef<ProjectMapCanvasHandle, ProjectMapCanvasProps>(function ProjectMapCanvas(props, ref) {
+    const { width, namesOnly, onNamesOnlyChange, onScale, onInView, onPressEmpty } = props;
+    const stacked = props.layout === 'stacked';
     const controller = useProjectMapController();
     const root = useProjectMap((state) => state.doc.root);
     const selectedId = useProjectMap((state) => state.selectedId);
     const namingId = useProjectMap((state) => state.namingId);
     const [cards] = React.useState(() => new Map<string, View>());
+    const lastPress = React.useRef<ProjectMapPress | null>(null);
     const stage = React.useRef<ProjectMapStageHandle>(null);
+
+    // Whether a map can be read with branches on both sides is known once it is drawn that way. It is found out again for
+    // another width and with other cards, not while the map is worked on: then nothing should jump.
+    const [tooWide, setTooWide] = React.useState<Readonly<{ namesOnly: boolean; needsWidth: number }> | null>(null);
+    const isTooWide = tooWide !== null && tooWide.namesOnly === namesOnly && tooWide.needsWidth > width;
+    const layout = props.layout === 'both' && isTooWide ? 'right' : props.layout;
 
     const [sides, setSides] = React.useState(() => placeProjectMapBranches(root));
     const placed = placeProjectMapBranches(root, sides);
@@ -70,28 +92,58 @@ export const ProjectMapCanvas = React.memo(function ProjectMapCanvas(props: Proj
     // The first look is the whole project: with descriptions when they fit, otherwise the names, around the project.
     const [drawn, setDrawn] = React.useState(false);
     const [centred, setCentred] = React.useState(stacked);
-    const onDrawn = React.useCallback((fits: boolean) => {
-        onNamesOnlyChange(!stacked && !fits);
-        setDrawn(true);
-    }, [onNamesOnlyChange, stacked]);
+    const onDrawn = React.useCallback((needsWidth: number, fits: boolean) => {
+        if (layout === 'both' && needsWidth > width) setTooWide({ namesOnly, needsWidth });
+        else if (!drawn) {
+            onNamesOnlyChange(!stacked && !fits);
+            setDrawn(true);
+        }
+    }, [drawn, layout, namesOnly, onNamesOnlyChange, stacked, width]);
     React.useLayoutEffect(() => {
         if (!drawn || stacked) return;
         const { selectedId: chosen, doc } = controller.store.getState();
         const card = cards.get(chosen ?? doc.root.id);
         if (card) stage.current?.centre(card);
         setCentred(true);
-    }, [cards, controller, drawn, namesOnly, stacked]);
+    }, [cards, controller, drawn, layout, namesOnly, stacked]);
 
-    // What is chosen comes into view; after a key it also gets the keyboard, so the next key goes on from there.
+    const chosenId = namingId ?? selectedId;
+    const branchId = chosenId === null ? undefined : projectMapTrail(root, chosenId)[1]?.id;
+    const chosenSide = branchId === undefined ? null : isLeft(branchId) ? 'left' : 'right';
+    /** What is chosen comes into view, and the page learns where that is. */
+    const showChosen = React.useCallback(() => {
+        const card = cards.get(chosenId ?? '');
+        const at = (card && stage.current?.reveal(card)) ?? null;
+        const room = stage.current?.room();
+        if (room) onInView({ room, card: at, side: chosenSide });
+    }, [cards, chosenId, chosenSide, onInView]);
+    React.useLayoutEffect(() => {
+        if (centred) showChosen();
+    }, [centred, showChosen]);
+
+    const focusChosen = React.useCallback(() => {
+        const card = cards.get(selectedId ?? controller.store.getState().doc.root.id) as unknown as HTMLElement | undefined;
+        if (Platform.OS === 'web') card?.focus({ preventScroll: true });
+    }, [cards, controller, selectedId]);
+    // After a key what is chosen also gets the keyboard, so the next key goes on from there.
     const byKey = React.useRef(false);
     React.useLayoutEffect(() => {
-        const card = cards.get(namingId ?? selectedId ?? '');
-        if (card && centred) stage.current?.reveal(card);
-        if (byKey.current && namingId === null) {
-            byKey.current = false;
-            (cards.get(selectedId ?? controller.store.getState().doc.root.id) as unknown as HTMLElement | undefined)?.focus({ preventScroll: true });
-        }
-    }, [cards, centred, controller, namingId, selectedId]);
+        if (!byKey.current || namingId !== null) return;
+        byKey.current = false;
+        focusChosen();
+    }, [focusChosen, namingId]);
+
+    React.useImperativeHandle(ref, () => ({
+        zoom: (larger) => {
+            stage.current?.zoom(larger, cards.get(chosenId ?? '') ?? null);
+            showChosen();
+        },
+        fit: () => {
+            stage.current?.fit();
+            showChosen();
+        },
+        focus: focusChosen,
+    }), [cards, chosenId, focusChosen, showChosen]);
 
     const handleKey = (event: React.KeyboardEvent<HTMLElement>) => {
         // While an input method is choosing characters, Enter and Tab belong to it (Safari says 229 instead).
@@ -117,7 +169,8 @@ export const ProjectMapCanvas = React.memo(function ProjectMapCanvas(props: Proj
             return;
         }
         if (event.metaKey || event.ctrlKey || event.altKey || (event.target as HTMLElement).getAttribute('role') !== 'treeitem') return;
-        const id = state.selectedId ?? state.doc.root.id;
+        const focusedId = [...cards].find(([, card]) => (card as unknown) === event.target)?.[0];
+        const id = state.selectedId ?? focusedId ?? state.doc.root.id;
         const direction = ARROWS[key];
         if (direction) {
             act(() => {
@@ -127,21 +180,28 @@ export const ProjectMapCanvas = React.memo(function ProjectMapCanvas(props: Proj
                 controller.select(next ?? id);
             });
         } else if (key === ' ') act(() => controller.select(id));
-        else if (key === 'Escape') {
-            event.preventDefault();
-            controller.select(id);
-            onLeave();
-        } else if (!state.editable) return;
+        else if (!state.editable) return;
         else if (key === 'Tab' && !event.shiftKey) act(() => controller.addInside(id));
         else if (key === 'Enter') act(() => controller.addBelow(id));
         else if (key === 'F2') act(() => controller.startNaming(id));
         else if (key === 'Delete' || key === 'Backspace') act(() => controller.remove(id));
     };
 
-    const shared = React.useMemo(() => ({ stacked, namesOnly, cards }), [cards, namesOnly, stacked]);
+    const shared = React.useMemo(() => (
+        { stacked, namesOnly, dense: namesOnly && !stacked && Platform.OS === 'web', cards, lastPress }
+    ), [cards, namesOnly, stacked]);
     return (
         <ProjectMapCanvasProvider value={shared}>
-            <ProjectMapStage ref={stage} stacked={stacked} onDrawn={onDrawn} onPressEmpty={() => controller.select(null)}>
+            <ProjectMapStage
+                ref={stage}
+                stacked={stacked}
+                held={namingId !== null}
+                covered={props.covered}
+                onDrawn={onDrawn}
+                onScale={onScale}
+                onFitted={showChosen}
+                onPressEmpty={onPressEmpty}
+            >
                 <View
                     testID="project-map"
                     role="tree"
@@ -165,4 +225,4 @@ export const ProjectMapCanvas = React.memo(function ProjectMapCanvas(props: Proj
             </ProjectMapStage>
         </ProjectMapCanvasProvider>
     );
-});
+}));

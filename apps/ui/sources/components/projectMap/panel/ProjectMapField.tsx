@@ -52,7 +52,6 @@ export type ProjectMapFieldProps = Readonly<{
     /** Gives the map what was typed; returns it the way the map holds it. */
     onType: (text: string) => string;
     onDone: () => void;
-    inputRef?: React.Ref<{ focus: () => void }>;
 }>;
 
 /**
@@ -67,8 +66,7 @@ export function ProjectMapField(props: ProjectMapFieldProps) {
     const editable = useProjectMap((state) => state.editable);
     const [typed, setTyped] = React.useState<Readonly<{ text: string; held: string }> | null>(null);
     const [focused, setFocused] = React.useState(false);
-    const input = React.useRef<{ focus: () => void; blur: () => void }>(null);
-    React.useImperativeHandle(props.inputRef, () => ({ focus: () => input.current?.focus() }), []);
+    const input = React.useRef<{ blur: () => void }>(null);
 
     const value = typed && typed.held === props.value ? typed.text : props.value;
     const change = (text: string) => setTyped({ text, held: onType(text) });
