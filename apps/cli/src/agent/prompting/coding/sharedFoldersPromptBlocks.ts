@@ -6,7 +6,7 @@ import { listSharedFolderMounts, type SharedFolderMount } from '@/integrations/f
 import { logger } from '@/ui/logger';
 
 const SSH_PROXY_PERMISSION_GUIDANCE =
-  '- If PiggerCode reports `EPERM` or `EACCES` on the local SSH proxy socket before SSH connects, the remote command has not run. '
+  '- If SSH fails before connecting and PiggerCode reports a local SSH proxy socket permission or sandbox problem, the remote command has not run. '
   + 'If sandbox policy allows, use the normal approval flow to retry the same SSH command once outside the sandbox. '
   + 'If blocked, report the local permission error. The computer’s online status is unknown.';
 

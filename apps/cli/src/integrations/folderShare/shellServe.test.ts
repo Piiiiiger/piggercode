@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, connect, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -146,7 +146,7 @@ describe('`piggercode machine shared-folders connect <computer>`', () => {
     spare.close();
   });
 
-  it.each(['EPERM', 'EACCES', 'ENOTDIR'])('reports a local socket failure (%s) without waiting for another spare', async (errno) => {
+  it.each(['EPERM', 'EACCES'])('reports a local socket failure (%s) without waiting for another spare', async (errno) => {
     // Only the first OS connect fails with this code. An incorrect retry would see a missing spare instead.
     const denied = vi.spyOn(Socket.prototype, 'connect').mockImplementationOnce(function (this: Socket) {
       queueMicrotask(() => this.destroy(Object.assign(new Error('connect failed'), { code: errno })));
@@ -171,6 +171,37 @@ describe('`piggercode machine shared-folders connect <computer>`', () => {
     } finally {
       denied.mockRestore();
     }
+  });
+
+  it.runIf(process.platform === 'linux')('identifies a local block when even an absent socket reports refusal', async () => {
+    // Bun 1.4.2 in a restricted Linux sandbox reports ECONNREFUSED for every Unix connect.
+    const blocked = vi.spyOn(Socket.prototype, 'connect').mockImplementation(function (this: Socket) {
+      queueMicrotask(() => this.destroy(Object.assign(new Error('connect failed'), { code: 'ECONNREFUSED' })));
+      return this;
+    });
+    const errors: string[] = [];
+    try {
+      const code = await runSharedFolderShellConnect({
+        label: 'mac', shellDir: shellDir(), input: new PassThrough(), output: new PassThrough(),
+        reportError: (message) => errors.push(message), waitMs: 0,
+      });
+      expect(code).toBe(255);
+      expect(errors).toEqual([expect.stringMatching(/ECONNREFUSED.*sandbox/i)]);
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
+  it('identifies an invalid local socket directory', async () => {
+    const dir = shellDir();
+    writeFileSync(dir, '');
+    const errors: string[] = [];
+    const code = await runSharedFolderShellConnect({
+      label: 'mac', shellDir: dir, input: new PassThrough(), output: new PassThrough(),
+      reportError: (message) => errors.push(message), waitMs: 0,
+    });
+    expect(code).toBe(255);
+    expect(errors).toEqual([expect.stringContaining('ENOTDIR')]);
   });
 
   it('reports the missing spare after the wait expires', async () => {

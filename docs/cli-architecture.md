@@ -2566,7 +2566,9 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   writes the alias to `shell/<computer>.conf`; the top of `~/.ssh/config` includes `shell/ssh_config` once, so
   the alias's settings come first). The proxy waits for a missing, closing or busy spare. Other local
   socket errors immediately return 255 with the reason on stderr, before the remote command starts.
-  For a local permission denial (`EPERM` or `EACCES`), agents can request approval to retry that same
+  On Linux, Bun 1.4.2 can report `ECONNREFUSED` even for local permission failures. The proxy checks
+  that first refusal against a path that cannot exist (`/proc/self/fd/-1`). A second refusal there
+  indicates a possible local sandbox restriction. For local permission failures, agents can request approval to retry that same
   SSH command outside the sandbox where policy permits. Only after the proxy connects does the
   computer start `/usr/sbin/sshd -i` for that one SSH connection, after checking remote
   commands are still on, and open the next spare. The alias shares no master connection (`ControlMaster no`,

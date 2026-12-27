@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { renameSync, symlinkSync } from 'node:fs';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
@@ -166,6 +166,7 @@ export async function runSharedFolderShellConnect(params: Readonly<{
   }
   const socketPath = shellSocketPath(params.shellDir, params.label);
   const deadline = Date.now() + (params.waitMs ?? 15_000);
+  let checkedRefusal = false;
   for (;;) {
     const result = await openSocket(socketPath);
     if ('socket' in result) {
@@ -177,13 +178,20 @@ export async function runSharedFolderShellConnect(params: Readonly<{
         socket.once('error', () => resolve(0));
       });
     }
-    const { code } = result.error;
+    let { code } = result.error;
+    let sandboxSuspected = false;
+    if (code === 'ECONNREFUSED' && process.platform === 'linux' && !checkedRefusal) {
+      checkedRefusal = true;
+      const refusal = await checkLocalRefusal(socketPath);
+      code = refusal.code;
+      sandboxSuspected = refusal.sandboxSuspected;
+    }
     // A spare may be missing, closing or busy while its replacement is announced.
-    if (code !== 'ENOENT' && code !== 'ECONNREFUSED' && code !== 'EAGAIN') {
-      const denied = code === 'EPERM' || code === 'EACCES';
+    if (sandboxSuspected || (code !== 'ENOENT' && code !== 'ECONNREFUSED' && code !== 'EAGAIN')) {
+      const denied = sandboxSuspected || code === 'EPERM' || code === 'EACCES';
       params.reportError(
         `piggercode: cannot connect to the local SSH proxy socket for ${params.label} (${code ?? result.error.message}).`
-        + (denied ? ' Check local socket permissions or request approval to retry SSH outside the sandbox.' : ''),
+        + (denied ? ' Local permissions or a sandbox may block access. If permitted, request approval to retry SSH outside the sandbox.' : ''),
       );
       return 255;
     }
@@ -195,6 +203,23 @@ export async function runSharedFolderShellConnect(params: Readonly<{
       return 255;
     }
     await new Promise((resolve) => setTimeout(resolve, params.retryEveryMs ?? 500));
+  }
+}
+
+// Bun 1.4.2 can map EPERM and ENOTDIR to ECONNREFUSED. A negative descriptor
+// cannot exist, so an unrestricted connect to this Linux path would get ENOENT.
+async function checkLocalRefusal(socketPath: string) {
+  const probe = await openSocket('/proc/self/fd/-1');
+  if ('socket' in probe) probe.socket.destroy();
+  else if (probe.error.code === 'ECONNREFUSED') return { code: 'ECONNREFUSED', sandboxSuspected: true };
+  try {
+    await stat(socketPath);
+    return { code: 'ECONNREFUSED', sandboxSuspected: false };
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
+      return { code: error.code, sandboxSuspected: false };
+    }
+    throw error;
   }
 }
 
