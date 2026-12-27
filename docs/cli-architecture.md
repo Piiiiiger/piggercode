@@ -2527,10 +2527,10 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   path: that would act on the computer's own files through the mount (and through a dropped
   connection's, wait for it). What is inside a shared folder changes as anywhere else.
 - **Agents on the server are told.** On a machine with accepted computers,
-  `sharedFoldersPromptBlocks.ts` adds a block to coding sessions: each folder mounted now, as
-  `"~/code" here is "~/code" on computer machine id …` (the names quoted as data), how to find one
-  mounted later (`findmnt`, source `piggercode:<label>:<folder>`, the folder URI-encoded), and that
-  commands for it run there with `machine_command_run`.
+  `sharedFoldersPromptBlocks.ts` tells native terminal sessions where each mounted folder lives,
+  how to find later mounts (`findmnt`, source `piggercode:<label>:<folder>`, the folder URI-encoded),
+  and to run repository scans and builds on the owning computer over `ssh <computer>`.
+  Read-only runs retain their backend-specific tool restrictions.
 - **Pickers offer them first; the explorer marks them.** The server lists the folders mounted on it
   among its file-browser roots (`DAEMON_FILESYSTEM_LIST_ROOTS`, after its own; `sharedFolderRoots.ts`:
   its shared mounts, named by where they are, `~/code`, and whose they are — the root's
@@ -2564,8 +2564,11 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   `~/.piggercode/shared-folders/shell/<computer>.sock`. On the server, `ssh <computer>` reaches that
   socket through its ProxyCommand, `piggercode machine shared-folders connect <computer>` (the server
   writes the alias to `shell/<computer>.conf`; the top of `~/.ssh/config` includes `shell/ssh_config` once, so
-  the alias's settings come first). Only
-  then does the computer start `/usr/sbin/sshd -i` for that one SSH connection, after checking remote
+  the alias's settings come first). The proxy waits for a missing, closing or busy spare. Other local
+  socket errors immediately return 255 with the reason on stderr, before the remote command starts.
+  For a local permission denial (`EPERM` or `EACCES`), agents can request approval to retry that same
+  SSH command outside the sandbox where policy permits. Only after the proxy connects does the
+  computer start `/usr/sbin/sshd -i` for that one SSH connection, after checking remote
   commands are still on, and open the next spare. The alias shares no master connection (`ControlMaster no`,
   `ControlPath none`, whatever the rest of the config says): every `ssh` takes
   a fresh spare, so turning remote commands off stops the next command (one already running finishes).

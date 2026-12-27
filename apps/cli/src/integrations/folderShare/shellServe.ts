@@ -167,8 +167,9 @@ export async function runSharedFolderShellConnect(params: Readonly<{
   const socketPath = shellSocketPath(params.shellDir, params.label);
   const deadline = Date.now() + (params.waitMs ?? 15_000);
   for (;;) {
-    const socket = await openSocket(socketPath);
-    if (socket) {
+    const result = await openSocket(socketPath);
+    if ('socket' in result) {
+      const { socket } = result;
       return await new Promise<number>((resolve) => {
         params.input.pipe(socket);
         socket.pipe(params.output, { end: false });
@@ -176,10 +177,20 @@ export async function runSharedFolderShellConnect(params: Readonly<{
         socket.once('error', () => resolve(0));
       });
     }
+    const { code } = result.error;
+    // A spare may be missing, closing or busy while its replacement is announced.
+    if (code !== 'ENOENT' && code !== 'ECONNREFUSED' && code !== 'EAGAIN') {
+      const denied = code === 'EPERM' || code === 'EACCES';
+      params.reportError(
+        `piggercode: cannot connect to the local SSH proxy socket for ${params.label} (${code ?? result.error.message}).`
+        + (denied ? ' Check local socket permissions or request approval to retry SSH outside the sandbox.' : ''),
+      );
+      return 255;
+    }
     if (Date.now() >= deadline) {
       params.reportError(
-        `piggercode: ${params.label} is not connected. It connects while it shares folders with this machine,`
-        + ' is awake, and has remote commands on (piggercode machine remote-commands on).',
+        `piggercode: no SSH connection available for ${params.label} (${code}).`
+        + ' Check that the computer is awake, shares folders with this machine and has remote commands on.',
       );
       return 255;
     }
@@ -187,11 +198,11 @@ export async function runSharedFolderShellConnect(params: Readonly<{
   }
 }
 
-function openSocket(path: string): Promise<Socket | null> {
+function openSocket(path: string): Promise<{ socket: Socket } | { error: NodeJS.ErrnoException }> {
   return new Promise((resolve) => {
     const socket = connect(path);
-    socket.once('connect', () => resolve(socket));
-    socket.once('error', () => resolve(null));
+    socket.once('connect', () => resolve({ socket }));
+    socket.once('error', (error) => resolve({ error }));
   });
 }
 

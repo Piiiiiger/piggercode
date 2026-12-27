@@ -41,13 +41,15 @@ describe('piggercode machine shared-folders', () => {
     directories.push(home);
     process.env.HOME = home;
     process.env.SSH_ORIGINAL_COMMAND = 'cat ~/.ssh/id_ed25519';
+    // Vitest throws on process.exit(), which the command catches as a runtime failure.
+    const exit = vi.spyOn(process, 'exit').mockImplementation(vi.fn<typeof process.exit>());
     const stdout = vi.spyOn(process.stdout, 'write');
     const log = vi.spyOn(console, 'log');
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
     await runSharedFoldersSubcommand(['serve', '--label', 'laptop'], false);
 
-    expect(process.exitCode).toBe(2);
+    expect(exit).toHaveBeenCalledWith(2);
     expect(stdout).not.toHaveBeenCalled();
     expect(log).not.toHaveBeenCalled();
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('can only mount a folder'));

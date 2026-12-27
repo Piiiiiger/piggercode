@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer, connect, type Socket } from 'node:net';
+import { createServer, connect, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -146,7 +146,34 @@ describe('`piggercode machine shared-folders connect <computer>`', () => {
     spare.close();
   });
 
-  it('waits a moment for a spare, then says the computer is not connected', async () => {
+  it.each(['EPERM', 'EACCES', 'ENOTDIR'])('reports a local socket failure (%s) without waiting for another spare', async (errno) => {
+    // Only the first OS connect fails with this code. An incorrect retry would see a missing spare instead.
+    const denied = vi.spyOn(Socket.prototype, 'connect').mockImplementationOnce(function (this: Socket) {
+      queueMicrotask(() => this.destroy(Object.assign(new Error('connect failed'), { code: errno })));
+      return this;
+    });
+    const errors: string[] = [];
+    const output = new PassThrough();
+    const fromComputer = collect(output);
+    try {
+      const code = await runSharedFolderShellConnect({
+        label: 'mac',
+        shellDir: shellDir(),
+        input: new PassThrough(),
+        output,
+        reportError: (message) => errors.push(message),
+        waitMs: 120,
+        retryEveryMs: 20,
+      });
+      expect(code).toBe(255);
+      expect(errors).toEqual([expect.stringContaining(errno)]);
+      expect(fromComputer.text()).toBe('');
+    } finally {
+      denied.mockRestore();
+    }
+  });
+
+  it('reports the missing spare after the wait expires', async () => {
     const errors: string[] = [];
     const code = await runSharedFolderShellConnect({
       label: 'mac',
@@ -158,6 +185,6 @@ describe('`piggercode machine shared-folders connect <computer>`', () => {
       retryEveryMs: 20,
     });
     expect(code).toBe(255);
-    expect(errors.join('\n')).toContain('mac is not connected');
+    expect(errors).toEqual([expect.stringContaining('ENOENT')]);
   });
 });

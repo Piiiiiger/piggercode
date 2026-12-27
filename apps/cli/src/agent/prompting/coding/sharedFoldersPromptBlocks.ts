@@ -5,6 +5,11 @@ import { readAcceptedComputers, type AcceptedComputer } from '@/integrations/fol
 import { listSharedFolderMounts, type SharedFolderMount } from '@/integrations/folderShare/sharedFolderMounts';
 import { logger } from '@/ui/logger';
 
+const SSH_PROXY_PERMISSION_GUIDANCE =
+  '- If PiggerCode reports `EPERM` or `EACCES` on the local SSH proxy socket before SSH connects, the remote command has not run. '
+  + 'If sandbox policy allows, use the normal approval flow to retry the same SSH command once outside the sandbox. '
+  + 'If blocked, report the local permission error. The computer’s online status is unknown.';
+
 /**
  * Shared-folder guidance for native terminal sessions (`claude`, `codex`, `agy`), where the terminal runs
  * directly on the server without `machine_command_run` and reaches the user's computer over `ssh <computer>`
@@ -82,7 +87,8 @@ export function buildTerminalSharedFoldersPromptText(
     '- Read and edit individual files here as usual; changes land directly on that computer.',
     '- NEVER run repository-wide searches (`rg`, `grep`, `git grep`, `find`), `git status`/`git diff`, builds, typechecks, tests, or package managers locally against the `sshfs` mount: scanning a repository over SSHFS stalls I/O for minutes and leaves background tasks hung.',
     '- Instead, run searches, git commands, builds, and tests directly on that computer over SSH (`ssh <computer> \'cd <folder-on-that-computer> && <command>\'`). That shell is non-interactive, so use `zsh -lc` or `bash -lc` when user PATH tools (Homebrew, nvm, cargo) are needed, and keep output bounded.',
-    '- If the folder is empty or `ssh <computer>` reports that remote commands are off or the computer is offline, stop and tell the user rather than scanning locally or falling back to unrelated files on this machine.',
+    SSH_PROXY_PERMISSION_GUIDANCE,
+    '- If the folder is empty, no SSH connection is available, or remote commands are off, stop and report what failed. Never scan the mount locally or fall back to unrelated files.',
   ].join('\n');
 }
 
@@ -129,5 +135,6 @@ export async function resolveReadOnlyExecutionRunSharedFoldersPrompt(params: Rea
       : []),
     '- NEVER run repository-wide or directory-wide scans (`rg`, `grep -r`, `ugrep`, directory `Grep`, `Glob`, `find`, `git status`, `git diff`) locally against the SSHFS mount: scanning directories over SSHFS stalls FUSE I/O for minutes.',
     toolGuidance,
+    ...(isCodex && computers.length > 0 ? [SSH_PROXY_PERMISSION_GUIDANCE] : []),
   ].join('\n');
 }
