@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUnistyles } from 'react-native-unistyles';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 
@@ -16,11 +15,10 @@ import type { AttachmentDraft } from '@/components/sessions/attachments/attachme
 import { SessionDetailsPanel } from '@/components/sessions/panes/SessionDetailsPanel';
 import {
     createSessionCommitDetailsTab,
-    createSessionDetailsTerminalTab,
     createSessionFileDetailsTab,
-    createSessionScmReviewDetailsTab,
     createSessionScmStashDetailsTab,
 } from '@/components/sessions/panes/details/sessionDetailsTabBuilders';
+import { openSessionReview } from '@/components/sessions/panes/sessionPaneActions';
 import { SessionBrowseFilesSurface } from '@/components/sessions/panes/surfaces/SessionBrowseFilesSurface';
 import { SessionGitSurface } from '@/components/sessions/panes/surfaces/SessionGitSurface';
 import { SessionTerminalSurface } from '@/components/sessions/panes/surfaces/SessionTerminalSurface';
@@ -43,7 +41,6 @@ export type SessionCockpitSurfaceScreenProps = Readonly<{
     scopeId: string;
     surface: SessionMobileSurface;
     routeServerId?: string | null;
-    safeAreaPadding?: boolean;
     jumpToSeq?: number | null;
     paneUrlState?: SessionPaneUrlState | null;
     initialAttachmentDrafts?: readonly AttachmentDraft[] | null;
@@ -150,33 +147,14 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
     }, []);
 
     const openDetailsRoute = React.useCallback((
-        target: SessionPaneUrlDetailsTarget,
+        target: Extract<SessionPaneUrlDetailsTarget, { kind: 'file' | 'commit' }>,
         intent?: { intent: 'pinned' },
     ) => {
         deferOnWeb(() => {
-            const currentPane = paneRef.current;
-            if (target.kind === 'file') {
-                currentPane.openDetailsTab(createSessionFileDetailsTab(target.path), intent);
-                openDetailsSurface();
-                return;
-            }
+            const tab = target.kind === 'file' ? createSessionFileDetailsTab(target.path) : createSessionCommitDetailsTab(target.sha);
+            if (!tab) return;
 
-            if (target.kind === 'commit') {
-                const tab = createSessionCommitDetailsTab(target.sha);
-                if (!tab) return;
-
-                currentPane.openDetailsTab(tab, intent);
-                openDetailsSurface();
-                return;
-            }
-
-            if (target.kind === 'terminal') {
-                currentPane.openDetailsTab(createSessionDetailsTerminalTab(), intent);
-                openDetailsSurface();
-                return;
-            }
-
-            currentPane.openDetailsTab(createSessionScmReviewDetailsTab(), intent);
+            paneRef.current.openDetailsTab(tab, intent);
             openDetailsSurface();
         });
     }, [openDetailsSurface]);
@@ -197,8 +175,11 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
     }, [openDetailsRoute]);
 
     const openReviewAllChanges = React.useCallback(() => {
-        openDetailsRoute({ kind: 'scmReview' }, { intent: 'pinned' });
-    }, [openDetailsRoute]);
+        deferOnWeb(() => {
+            openSessionReview(paneRef.current, 'changes');
+            openDetailsSurface();
+        });
+    }, [openDetailsSurface]);
 
     const openStashDetails = React.useCallback(() => {
         deferOnWeb(() => {
@@ -239,7 +220,7 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
 
     if (props.surface === 'browse') {
         return renderSessionChrome(
-            <SessionCockpitFullscreenSurface screenTestID="session-files-screen" safeAreaPadding={false}>
+            <SessionCockpitFullscreenSurface screenTestID="session-files-screen">
                 <React.Suspense fallback={<SessionCockpitLoadingFallback color={theme.colors.text.secondary} />}>
                     <SessionBrowseFilesSurface
                         scopeId={props.scopeId}
@@ -254,7 +235,7 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
 
     if (props.surface === 'git') {
         return renderSessionChrome(
-            <SessionCockpitFullscreenSurface screenTestID="session-git-screen" safeAreaPadding={false}>
+            <SessionCockpitFullscreenSurface screenTestID="session-git-screen">
                 <React.Suspense fallback={<SessionCockpitLoadingFallback color={theme.colors.text.secondary} />}>
                     <SessionGitSurface
                         sessionId={props.sessionId}
@@ -272,7 +253,7 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
 
     if (props.surface === 'terminal' && terminalTabAvailable) {
         return renderSessionChrome(
-            <SessionCockpitFullscreenSurface screenTestID="session-terminal-screen" safeAreaPadding={false}>
+            <SessionCockpitFullscreenSurface screenTestID="session-terminal-screen">
                 <React.Suspense fallback={<SessionCockpitLoadingFallback color={theme.colors.text.secondary} />}>
                     <SessionTerminalSurface sessionId={props.sessionId} scopeId={props.scopeId} />
                 </React.Suspense>
@@ -280,30 +261,16 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
         );
     }
 
-    if (props.safeAreaPadding === false) {
-        // Cockpit fullscreen details: reserve the overlay bar like the other
-        // surfaces so the panel's bottom content clears it.
-        return renderSessionChrome(
-            <SessionCockpitFullscreenSurface screenTestID="session-details-screen" safeAreaPadding={false}>
-                <SessionDetailsPanel
-                    sessionId={props.sessionId}
-                    scopeId={props.scopeId}
-                    presentation="screen"
-                    showHeaderActions={false}
-                />
-            </SessionCockpitFullscreenSurface>,
-        );
-    }
-
     return renderSessionChrome(
-        <View testID="session-details-screen" style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+        <SessionCockpitFullscreenSurface screenTestID="session-details-screen">
             <SessionDetailsPanel
                 sessionId={props.sessionId}
                 scopeId={props.scopeId}
-                presentation={undefined}
+                presentation="screen"
+                isFocused={isFocused && props.routeFocused !== false}
                 showHeaderActions={false}
             />
-        </View>,
+        </SessionCockpitFullscreenSurface>,
     );
 });
 
@@ -315,13 +282,10 @@ const SessionCockpitLoadingFallback = React.memo((props: Readonly<{ color: strin
 
 const SessionCockpitFullscreenSurface = React.memo((props: Readonly<{
     screenTestID: string;
-    safeAreaPadding?: boolean;
     children: React.ReactNode;
 }>) => {
     const { theme } = useUnistyles();
-    const safeArea = useSafeAreaInsets();
     const bottomChromeHeight = useSessionCockpitBottomChromeHeight();
-    const safeAreaPaddingEnabled = props.safeAreaPadding !== false;
 
     // Cockpit fullscreen surfaces (files/git/terminal/details) sit under the
     // floating overlay bar, so reserve its height at the screen level — this keeps
@@ -330,12 +294,6 @@ const SessionCockpitFullscreenSurface = React.memo((props: Readonly<{
     // slides away on dismiss. Then zero the height for descendants so nested scroll
     // content doesn't reserve it a second time. `bottomChromeHeight` is 0 when the
     // bar is hidden, collapsing the reservation.
-    const body = safeAreaPaddingEnabled ? props.children : (
-        <SessionCockpitBottomChromeHeightContext.Provider value={0}>
-            {props.children}
-        </SessionCockpitBottomChromeHeightContext.Provider>
-    );
-
     return (
         <View
             testID={props.screenTestID}
@@ -344,11 +302,12 @@ const SessionCockpitFullscreenSurface = React.memo((props: Readonly<{
                 minHeight: 0,
                 minWidth: 0,
                 backgroundColor: theme.colors.surface.base,
-                paddingTop: safeAreaPaddingEnabled ? safeArea.top : 0,
-                paddingBottom: safeAreaPaddingEnabled ? safeArea.bottom : bottomChromeHeight,
+                paddingBottom: bottomChromeHeight,
             }}
         >
-            {body}
+            <SessionCockpitBottomChromeHeightContext.Provider value={0}>
+                {props.children}
+            </SessionCockpitBottomChromeHeightContext.Provider>
         </View>
     );
 });

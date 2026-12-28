@@ -283,7 +283,6 @@ describe('/session/[id]/details', () => {
         expect(cockpit.props.sessionId).toBe('session-1');
         expect(cockpit.props.scopeId).toBe('session:session-1');
         expect(cockpit.props.surface).toBe('tabs');
-        expect(cockpit.props.safeAreaPadding).toBe(false);
         expect(cockpit.props.routeServerId).toBe('server-b');
         const routeSurface = screen.findByTestId('session-cockpit-route-screen');
         expect(getStyleValue(routeSurface?.props.style, 'paddingTop')).toBe(0);
@@ -315,7 +314,11 @@ describe('/session/[id]/details', () => {
         const panel = screen.findByType('SessionDetailsPanel' as any);
         expect(panel.props.sessionId).toBe('session-1');
         expect(panel.props.scopeId).toBe('session:session-1');
-        expect(panel.props.presentation).toBe('screen');
+        expect(panel.props).toMatchObject({ presentation: 'screen', isFocused: true });
+
+        isFocused = false;
+        const covered = await renderScreen(<Screen />);
+        expect(covered.findByType('SessionDetailsPanel' as any).props.isFocused).toBe(false);
     });
 
     it('hydrates the session for deep links by requesting session visibility', async () => {

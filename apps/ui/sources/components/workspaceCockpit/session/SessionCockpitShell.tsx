@@ -15,7 +15,6 @@ type SessionCockpitShellProps = Readonly<{
     scopeId: string;
     surface: SessionMobileSurface;
     routeServerId?: string | null;
-    safeAreaPadding?: boolean;
     jumpToSeq?: number | null;
     paneUrlState?: SessionPaneUrlState | null;
     initialAttachmentDrafts?: readonly AttachmentDraft[] | null;
@@ -39,7 +38,6 @@ export const SessionCockpitShell = React.memo((props: SessionCockpitShellProps) 
                 scopeId={props.scopeId}
                 initialSurface={props.surface}
                 routeServerId={props.routeServerId}
-                safeAreaPadding={props.safeAreaPadding}
                 jumpToSeq={props.jumpToSeq}
                 paneUrlState={props.paneUrlState}
                 initialAttachmentDrafts={props.initialAttachmentDrafts}

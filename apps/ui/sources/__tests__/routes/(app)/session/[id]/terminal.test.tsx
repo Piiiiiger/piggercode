@@ -228,7 +228,6 @@ describe('/session/[id]/terminal', () => {
         expect(cockpit.props.sessionId).toBe('session-1');
         expect(cockpit.props.scopeId).toBe('session:session-1');
         expect(cockpit.props.surface).toBe('terminal');
-        expect(cockpit.props.safeAreaPadding).toBe(false);
         expect(cockpit.props.terminalTabAvailable).toBe(true);
         const routeSurface = screen.findByTestId('session-cockpit-route-screen');
         expect(getStyleValue(routeSurface?.props.style, 'paddingTop')).toBe(0);

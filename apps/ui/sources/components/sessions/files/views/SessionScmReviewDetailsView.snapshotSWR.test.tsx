@@ -17,6 +17,7 @@ const invalidateFromAutoRefreshSpy = vi.hoisted(() => vi.fn());
 const invalidateFromAutoRefreshAndAwaitSpy = vi.hoisted(() => vi.fn());
 const invalidateFromMutationAndAwaitSpy = vi.hoisted(() => vi.fn());
 const invalidateFromUserSpy = vi.hoisted(() => vi.fn());
+const adaptivePollingSpy = vi.hoisted(() => vi.fn());
 
 const mockSession = {
     id: 'session-1',
@@ -129,7 +130,7 @@ vi.mock('@/scm/diffCache/useScmDiffCacheLimits', () => ({
 }));
 
 vi.mock('@/scm/refresh/useScmAdaptivePolling', () => ({
-    useScmAdaptivePolling: () => {},
+    useScmAdaptivePolling: adaptivePollingSpy,
 }));
 
 vi.mock('@/components/ui/scroll/useScrollEdgeFades', () => ({
@@ -168,6 +169,7 @@ describe('SessionScmReviewDetailsView (snapshot SWR)', () => {
         invalidateFromAutoRefreshAndAwaitSpy.mockClear();
         invalidateFromMutationAndAwaitSpy.mockClear();
         invalidateFromUserSpy.mockClear();
+        adaptivePollingSpy.mockClear();
         mockSnapshot = null;
     });
 
@@ -224,6 +226,17 @@ describe('SessionScmReviewDetailsView (snapshot SWR)', () => {
         expect(invalidateFromAutoRefreshSpy).toHaveBeenCalledTimes(1);
         expect(invalidateFromAutoRefreshSpy).toHaveBeenCalledWith('s1');
         expect(invalidateFromUserSpy).not.toHaveBeenCalled();
+    });
+
+    it('refreshes by itself only while one looks at it', async () => {
+        const { SessionScmReviewDetailsView } = await import('./SessionScmReviewDetailsView');
+        mockSnapshot = { repo: { isRepo: true }, entries: [], totals: {}, capabilities: {} };
+
+        const { tree } = await renderScreen(<SessionScmReviewDetailsView sessionId="s1" scopeId="session:s1" />);
+        expect(adaptivePollingSpy).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+
+        act(() => tree.update(<SessionScmReviewDetailsView sessionId="s1" scopeId="session:s1" isActive={false} />));
+        expect(adaptivePollingSpy).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
     });
 
     it('enables review comments for SCM review diffs when the session has a workspace scope', async () => {

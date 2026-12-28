@@ -45,7 +45,7 @@ vi.mock('@/components/sessions/terminal/SessionEmbeddedTerminalPane', () => ({
 vi.mock('./SessionDetailsPanelDetailViews', () => ({
     SessionCommitDetailsViewForPanel: (props: any) => React.createElement('SessionCommitDetailsViewForPanel', props),
     SessionFileDetailsViewForPanel: (props: any) => React.createElement('SessionFileDetailsViewForPanel', props),
-    SessionScmReviewDetailsViewForPanel: (props: any) => React.createElement('SessionScmReviewDetailsViewForPanel', props),
+    SessionReviewDetailsViewForPanel: (props: any) => React.createElement('SessionReviewDetailsViewForPanel', props),
     SessionScmStashDetailsViewForPanel: (props: any) => React.createElement('SessionScmStashDetailsViewForPanel', props),
     SessionSubagentDetailsViewForPanel: (props: any) => React.createElement('SessionSubagentDetailsViewForPanel', props),
 }));

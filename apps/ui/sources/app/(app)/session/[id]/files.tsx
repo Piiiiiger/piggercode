@@ -112,7 +112,6 @@ export default function FilesScreenRoute() {
                         surface="browse"
                         routeServerId={routeScope.serverId ?? undefined}
                         routeHydrationState={routeHydrationState}
-                        safeAreaPadding={false}
                     />
                 ) : (
                     <SessionRightPanel

@@ -22,11 +22,6 @@ export const saplingScmUiPlugin: ScmUiBackendPlugin = {
         return {
             defaultMode: 'pending',
             availableModes: [...availableModes],
-            labels: {
-                included: 'Included',
-                pending: 'Pending',
-                both: 'Combined',
-            },
         };
     },
     commitActionConfig(snapshot) {

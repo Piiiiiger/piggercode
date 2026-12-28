@@ -3,6 +3,7 @@ import { useSessionCockpitSurfaceNavigation } from '@/components/workspaceCockpi
 import { useRouter } from 'expo-router';
 
 import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
+import { openSessionReview, selectSessionReviewSection } from '@/components/sessions/panes/sessionPaneActions';
 import { resolveSessionPaneScopeId } from '@/components/sessions/panes/sessionPaneScopeId';
 
 import { resolveSessionOpenPlacement, type SessionOpenTarget } from './sessionOpenTarget';
@@ -68,6 +69,14 @@ export function useOpenSessionTarget(params: Readonly<{
                 ...(current && typeof current === 'object' ? current : {}),
                 activeSubTabId: 'commit',
             });
+        }
+        if (target.kind === 'review') {
+            if (target.section) selectSessionReviewSection(pane, target.section);
+            if (cockpit || placement.kind === 'detailsTab') {
+                openSessionReview(pane);
+                cockpit?.switchSurface('tabs');
+                return true;
+            }
         }
         if (cockpit && (target.kind === 'fileBrowser' || target.kind === 'sourceControl')) {
             cockpit.switchSurface(target.kind === 'fileBrowser' ? 'browse' : 'git');

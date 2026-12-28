@@ -3,6 +3,8 @@ import renderer, { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { installSessionDetailsPanelCommonModuleMocks } from '../sessionDetailsPanelTestHelpers';
+import { getSessionReviewSection, selectSessionReviewSection } from '../sessionPaneActions';
+import { createSessionPaneHarness, type SessionPaneHarness } from '../sessionPaneTestHarness';
 import type { SessionRightPanelGitCommitTabContentProps } from './SessionRightPanelGitCommitTabContent';
 
 
@@ -102,10 +104,9 @@ installSessionDetailsPanelCommonModuleMocks({
     },
 });
 
+let pane: SessionPaneHarness | null = null;
 vi.mock('@/components/appShell/panes/hooks/useAppPaneScope', () => ({
-    useAppPaneScope: () => ({
-        scopeState: {},
-    }),
+    useAppPaneScope: () => pane ?? { scopeState: {} },
 }));
 
 vi.mock('./useSessionRightPanelGitTabState', () => ({
@@ -209,6 +210,7 @@ vi.mock('./SessionRightPanelGitHistoryTab', () => ({
 
 describe('SessionRightPanelGitView (keep mounted sub-tabs)', () => {
     beforeEach(() => {
+        pane = null;
         setActiveGitSubTabSpy.mockClear();
         gitSubTabsBarSpy.mockClear();
         gitCommitTabContentSpy.mockClear();
@@ -268,6 +270,20 @@ describe('SessionRightPanelGitView (keep mounted sub-tabs)', () => {
         expect(nextProps.openFileInDetailsPinned).toBe(firstProps.openFileInDetailsPinned);
         expect(nextProps.onOpenReviewAllChanges).toBe(firstProps.onOpenReviewAllChanges);
         expect(nextProps.onOpenStashDetails).toBe(firstProps.onOpenStashDetails);
+    }, SLOW_TEST_TIMEOUT_MS);
+
+    it('opens the review at the changes, whatever part of it was open last', async () => {
+        const { SessionRightPanelGitView } = await import('./SessionRightPanelGitView');
+        const panes = createSessionPaneHarness();
+        pane = panes;
+        selectSessionReviewSection(panes, 'models');
+
+        activeGitSubTab = 'commit';
+        await renderScreen(<SessionRightPanelGitView sessionId="s1" scopeId="session:s1" />);
+        act(() => gitCommitTabContentSpy.mock.calls.at(-1)?.[0].onOpenReviewAllChanges());
+
+        expect(panes.scopeState?.details).toMatchObject({ isOpen: true, activeTabKey: 'scmReview:working', tabs: [{ isPinned: true }] });
+        expect(getSessionReviewSection(panes)).toBe('changes');
     }, SLOW_TEST_TIMEOUT_MS);
 
     it('does not update inactive keep-mounted commit content on unrelated parent rerenders', async () => {

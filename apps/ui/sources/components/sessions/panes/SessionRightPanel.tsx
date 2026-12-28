@@ -8,7 +8,6 @@ import { Typography } from '@/constants/Typography';
 import { IconAction } from '@/components/ui/buttons/IconAction';
 import { SegmentedTabBar, SEGMENTED_TAB_ICON_SIZE_PX, type SegmentedTab } from '@/components/ui/navigation/SegmentedTabBar';
 import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
-import { SessionAuditDiscussionSurface } from '@/components/sessions/auditDiscussion/SessionAuditDiscussionSurface';
 import { SessionBrowseFilesSurface } from '@/components/sessions/panes/surfaces/SessionBrowseFilesSurface';
 import { SessionGitSurface } from '@/components/sessions/panes/surfaces/SessionGitSurface';
 import { SessionTerminalSurface } from '@/components/sessions/panes/surfaces/SessionTerminalSurface';
@@ -82,9 +81,9 @@ export const SessionRightPanel = React.memo((props: SessionRightPanelProps) => {
     const closeButtonAtStart = props.presentation === 'screen' && Platform.OS !== 'web';
     const savedTab = scopeState?.right.activeTabId ?? null;
     // A tab the panel no longer offers (a terminal on a machine without one, or an older saved
-    // transcript-navigation or agents tab) opens git instead.
+    // transcript-navigation, agents or audit tab) opens git instead.
     const activeTab: RightTabId =
-        savedTab === 'files' || savedTab === 'audit' || (savedTab === 'terminal' && terminalTabAvailable)
+        savedTab === 'files' || (savedTab === 'terminal' && terminalTabAvailable)
             ? savedTab
             : 'git';
 
@@ -149,19 +148,6 @@ export const SessionRightPanel = React.memo((props: SessionRightPanelProps) => {
                                 sessionId={props.sessionId}
                                 onOpenFile={openFileInDetails}
                                 onOpenFilePinned={openFileInDetailsPinned}
-                            />
-                        </React.Suspense>
-                    </RightTabSurface>
-                    <RightTabSurface
-                        isActive={activeTab === 'audit'}
-                        testID={resolveOptionalSessionScreenTestId(sessionScreenTestIdsEnabled, 'session-rightpanel-surface-audit')}
-                    >
-                        <React.Suspense fallback={<PaneLoadingFallback color={theme.colors.text.secondary} />}>
-                            <SessionAuditDiscussionSurface
-                                sessionId={props.sessionId}
-                                scopeId={props.scopeId}
-                                serverId={props.serverId}
-                                isActive={activeTab === 'audit' && Boolean(scopeState?.right.isOpen)}
                             />
                         </React.Suspense>
                     </RightTabSurface>

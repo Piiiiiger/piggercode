@@ -104,6 +104,8 @@ describe('SessionRightPanel (core tabs)', () => {
 
         expect(screen.findByTestId('session-rightpanel-tab:git')).toBeTruthy();
         expect(screen.findByTestId('session-rightpanel-tab:files')).toBeTruthy();
+        // What other models say about the plan is a part of Review.
+        expect(screen.findByTestId('session-rightpanel-tab:audit')).toBeNull();
         expect(screen.findByTestId('session-rightpanel-tab:terminal')).toBeNull();
 
         const gitSurface = findHostByTestId(screen, 'session-rightpanel-surface-git');
@@ -112,7 +114,7 @@ describe('SessionRightPanel (core tabs)', () => {
         expect(findHostByTestId(screen, 'session-rightpanel-surface-files')).toBeNull();
     });
 
-    it.each(['agents', 'navigation'])('opens git for a %s tab saved by an older version, and saves git instead', async (savedTab) => {
+    it.each(['agents', 'navigation', 'audit'])('opens git for a %s tab saved by an older version, and saves git instead', async (savedTab) => {
         scopeState = { right: { isOpen: true, activeTabId: savedTab, tabState: {} } };
         const { SessionRightPanel } = await import('./SessionRightPanel');
 

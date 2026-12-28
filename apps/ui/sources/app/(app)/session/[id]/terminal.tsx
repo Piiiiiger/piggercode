@@ -123,7 +123,6 @@ export default function TerminalScreenRoute() {
                         surface="terminal"
                         routeServerId={routeScope.serverId ?? undefined}
                         routeHydrationState={routeHydrationState}
-                        safeAreaPadding={false}
                         terminalTabAvailable={terminalTabAvailable}
                     />
                 ) : (

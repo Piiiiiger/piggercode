@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { flushHookEffects, renderHook } from '@/dev/testkit';
+import { createDeferred, flushHookEffects, renderHook, type Deferred } from '@/dev/testkit';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -136,5 +136,41 @@ describe('useScmAdaptivePolling', () => {
         await flushHookEffects({ cycles: 1, advanceTimersMs: 2000 });
 
         expect(invalidateAndAwait).toHaveBeenCalledTimes(3);
+    });
+
+    it('leaves one refresh after another when it goes off, and on again, while a refresh is under way', async () => {
+        const { useScmAdaptivePolling } = await import('./useScmAdaptivePolling');
+        const refreshes: Deferred<void>[] = [];
+        const invalidateAndAwait = vi.fn(() => {
+            const refresh = createDeferred<void>();
+            refreshes.push(refresh);
+            return refresh.promise;
+        });
+        const later = (advanceTimersMs: number) => flushHookEffects({ cycles: 1, advanceTimersMs });
+        const hook = await renderHook((props: Readonly<{ enabled: boolean }>) => {
+            useScmAdaptivePolling({
+                enabled: props.enabled,
+                baseIntervalMs: 1000,
+                stepIntervalMs: 0,
+                maxIntervalMs: 1000,
+                getSignature: () => 'sig1',
+                invalidateAndAwait,
+            });
+        }, { initialProps: { enabled: true }, flushOptions: { cycles: 0 } });
+        expect(refreshes).toHaveLength(1);
+
+        await hook.rerender({ enabled: false });
+        refreshes[0].resolve();
+        await later(5000);
+        expect(refreshes).toHaveLength(1);
+
+        await hook.rerender({ enabled: true });
+        await hook.rerender({ enabled: false });
+        await hook.rerender({ enabled: true });
+        expect(refreshes).toHaveLength(3);
+        refreshes[1].resolve();
+        refreshes[2].resolve();
+        await later(1000);
+        expect(refreshes).toHaveLength(4);
     });
 });

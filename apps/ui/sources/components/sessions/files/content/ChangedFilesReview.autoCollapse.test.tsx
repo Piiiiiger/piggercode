@@ -143,7 +143,6 @@ vi.mock('@/scm/registry/scmUiBackendRegistry', () => ({
             diffModeConfig: () => ({
                 defaultMode: 'pending',
                 availableModes: ['pending'],
-                labels: { pending: 'Pending' },
             }),
         }),
     },

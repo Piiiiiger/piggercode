@@ -3,8 +3,8 @@ import { SessionPaneLazyLoader } from './SessionPaneLazyLoader';
 import type { SessionProjectMapViewProps } from '@/components/projectMap/SessionProjectMapView';
 import type { SessionCommitDetailsViewProps } from '@/components/sessions/files/views/SessionCommitDetailsView';
 import type { SessionFileDetailsViewProps } from '@/components/sessions/files/views/SessionFileDetailsView';
-import type { SessionScmReviewDetailsViewProps } from '@/components/sessions/files/views/SessionScmReviewDetailsView';
 import type { SessionScmStashDetailsViewProps } from '@/components/sessions/files/views/SessionScmStashDetailsView';
+import type { SessionReviewDetailsViewProps } from '@/components/sessions/reviews/SessionReviewDetailsView';
 
 
 const loadSessionFileDetailsView = async () => (await import('@/components/sessions/files/views/SessionFileDetailsView')).SessionFileDetailsView;
@@ -19,10 +19,10 @@ export function SessionCommitDetailsViewForPanel(props: SessionCommitDetailsView
     return <SessionPaneLazyLoader testID="session-commit-details-loading" load={loadSessionCommitDetailsView} props={props} />;
 }
 
-const loadSessionScmReviewDetailsView = async () => (await import('@/components/sessions/files/views/SessionScmReviewDetailsView')).SessionScmReviewDetailsView;
+const loadSessionReviewDetailsView = async () => (await import('@/components/sessions/reviews/SessionReviewDetailsView')).SessionReviewDetailsView;
 
-export function SessionScmReviewDetailsViewForPanel(props: SessionScmReviewDetailsViewProps) {
-    return <SessionPaneLazyLoader testID="session-scm-review-details-loading" load={loadSessionScmReviewDetailsView} props={props} />;
+export function SessionReviewDetailsViewForPanel(props: SessionReviewDetailsViewProps) {
+    return <SessionPaneLazyLoader testID="session-review-details-loading" load={loadSessionReviewDetailsView} props={props} />;
 }
 
 const loadSessionScmStashDetailsView = async () => (await import('@/components/sessions/files/views/SessionScmStashDetailsView')).SessionScmStashDetailsView;

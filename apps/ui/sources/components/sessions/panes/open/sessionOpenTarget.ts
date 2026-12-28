@@ -1,6 +1,7 @@
 import type { DetailsTab } from '@/components/appShell/panes/model/appPaneReducer';
 import { PANE_SIZING_DEFAULTS } from '@/components/appShell/panes/layout/paneSizing';
-import { createSessionFileDetailsTab } from '@/components/sessions/panes/details/sessionDetailsTabBuilders';
+import { createSessionFileDetailsTab, createSessionScmReviewDetailsTab } from '@/components/sessions/panes/details/sessionDetailsTabBuilders';
+import type { SessionReviewSection } from '@/components/sessions/panes/sessionPaneActions';
 import { resolvePaneLayout } from '@/components/ui/panels/paneBreakpoints';
 import { buildScopedSessionRouteHref } from '@/hooks/session/sessionRouteServerScope';
 
@@ -38,6 +39,8 @@ export type SessionOpenTarget =
     /** The workspace file browser — the right pane's Files tab, or its own screen. */
     | Readonly<{ kind: 'fileBrowser'; revealPath?: string }>
     | Readonly<{ kind: 'sourceControl' }>
+    /** The review page, at one of its parts or at the one that was open last. */
+    | Readonly<{ kind: 'review'; section?: SessionReviewSection }>
     /**
      * The workspace shell terminal, in the sidebar. The `bottom` and `details` dock locations are a
      * user preference the caller resolves; only the sidebar location asks this question, because
@@ -143,6 +146,11 @@ export function resolveSessionOpenPlacement(params: Readonly<{
         case 'sourceControl': {
             if (!canLayoutHostSessionPane(layout, 'right')) return route('/git');
             return { kind: 'rightTab', tabId: 'git' };
+        }
+        case 'review': {
+            const tab = createSessionScmReviewDetailsTab();
+            if (!canLayoutHostSessionPane(layout, 'details')) return route('/details', { details: tab.kind });
+            return { kind: 'detailsTab', tab };
         }
         case 'terminal': {
             if (!canLayoutHostSessionPane(layout, 'right')) return route('/terminal');

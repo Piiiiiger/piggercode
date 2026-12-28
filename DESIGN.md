@@ -383,7 +383,7 @@ Do not use:
 - two words for one thing. The form of address is 你, and the established Chinese terms are:
   - sessions: 代理 (agent), 子代理 (subagent, execution run), 提供商 (provider), 会话 (session), 本轮 / 一轮 (turn), 对话记录 (transcript), 待发送队列 (pending queue);
   - computers and accounts: 机器 (machine), 此电脑 (this computer), Relay (the relay server, never 服务器), 账号 (account), 账号池 (account pool), 自动切换 (automatic account switch), 登录 (sign in, authenticate), 额度 (quota, usage limit), 密钥 (secret, key);
-  - code: 源代码管理 (source control), 更改 (change), 差异 (diff), 工作树 (worktree), 拉取请求 (pull request), 储藏 (stash);
+  - code: 源代码管理 (source control), 更改 (change), 差异 (diff), 审阅 (review), 模型审阅 (model review, the “audit discussion” of the code), 工作树 (worktree), 拉取请求 (pull request), 储藏 (stash);
   - actions: 新建 (a file, folder, session, or task), 共享 (share), 停用 (turn off), 点击 (tap, click).
 - Chinese texts use Chinese punctuation, and put names, page paths, and quoted words in “ ”: 在“设置 → 功能”中启用. A label before a value goes through `common.labeled`, not through a colon in the code. Commands stand as they are typed, without backticks.
 

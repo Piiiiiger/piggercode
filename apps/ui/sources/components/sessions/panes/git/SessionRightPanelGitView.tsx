@@ -52,10 +52,8 @@ import { useSessionRightPanelGitOpenDetails } from './useSessionRightPanelGitOpe
 import type { SourceControlRemoteAction } from '@/components/sessions/sourceControl/remoteActions/SourceControlRemoteActionsRail';
 import type { ScmCommitAdjacentPushAction } from '@/components/sessions/sourceControl/commitComposer/ScmCommitComposerCard';
 import type { Theme } from '@/theme';
-import {
-    createSessionScmReviewDetailsTab,
-    createSessionScmStashDetailsTab,
-} from '@/components/sessions/panes/details/sessionDetailsTabBuilders';
+import { createSessionScmStashDetailsTab } from '@/components/sessions/panes/details/sessionDetailsTabBuilders';
+import { openSessionReview } from '@/components/sessions/panes/sessionPaneActions';
 
 export type SessionRightPanelGitViewProps = Readonly<{
     sessionId: string;
@@ -328,8 +326,8 @@ export const SessionRightPanelGitView = React.memo((props: SessionRightPanelGitV
     }, []);
 
     const defaultOpenReviewAllChanges = React.useCallback(() => {
-        pane.openDetailsTab(createSessionScmReviewDetailsTab(), { intent: 'pinned' });
-    }, [pane.openDetailsTab]);
+        openSessionReview(pane, 'changes');
+    }, [pane]);
 
     const defaultOpenStashDetails = React.useCallback(() => {
         pane.openDetailsTab(createSessionScmStashDetailsTab(), { intent: 'pinned' });

@@ -179,10 +179,9 @@ export default function SessionDetailsScreenRoute() {
                         surface="tabs"
                         routeServerId={routeScope.serverId ?? undefined}
                         routeHydrationState={routeHydrationState}
-                        safeAreaPadding={false}
                     />
                 ) : (
-                    <SessionDetailsPanel sessionId={sessionId} scopeId={scopeId} presentation="screen" onRequestClose={onRequestClose} />
+                    <SessionDetailsPanel sessionId={sessionId} scopeId={scopeId} presentation="screen" isFocused={isFocused} onRequestClose={onRequestClose} />
                 )
             ) : (
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>

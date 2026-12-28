@@ -205,7 +205,6 @@ describe('/session/[id]/files', () => {
         expect(cockpit.props.sessionId).toBe('session-1');
         expect(cockpit.props.scopeId).toBe('session:session-1');
         expect(cockpit.props.surface).toBe('browse');
-        expect(cockpit.props.safeAreaPadding).toBe(false);
         expect(cockpit.props.routeServerId).toBeUndefined();
         const routeSurface = screen.findByTestId('session-cockpit-route-screen');
         expect(getStyleValue(routeSurface?.props.style, 'paddingTop')).toBe(0);

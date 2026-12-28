@@ -68,6 +68,18 @@ describe('resolveSessionOpenPlacement', () => {
         })).toEqual({ kind: 'route', href: '/session/s1/file?path=src%2Fapi.ts' });
     });
 
+    it('opens Review beside the session where a details pane fits, and as its screen where it does not', () => {
+        const target = { kind: 'review', section: 'models' } as const;
+        expect(resolveSessionOpenPlacement({ sessionId: 's1', target, layout: DESKTOP })).toEqual({
+            kind: 'detailsTab',
+            tab: expect.objectContaining({ key: 'scmReview:working', kind: 'scmReview' }),
+        });
+        for (const layout of [PHONE, PANES_OFF]) {
+            expect(resolveSessionOpenPlacement({ sessionId: 's1', serverId: 'srv_2', target, layout }))
+                .toEqual({ kind: 'route', href: '/session/s1/details?serverId=srv_2&details=scmReview' });
+        }
+    });
+
     it('opens the sidebar terminal in the right pane where one exists, and as its screen where it cannot', () => {
         expect(resolveSessionOpenPlacement({
             sessionId: 's1',

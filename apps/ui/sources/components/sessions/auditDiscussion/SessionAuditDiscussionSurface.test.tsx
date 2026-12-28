@@ -385,7 +385,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
 
     const { SessionAuditToolbarControl } = await import('./SessionAuditToolbarControl');
     const { useSessionAuditSwitch } = await import('./useSessionAuditSwitch');
-    const openPanelSpy = vi.fn();
+    const openSpy = vi.fn();
     function BarAudit(props: Readonly<{ sessionId: string; serverId?: string }>) {
       return (
         <SessionAuditToolbarControl
@@ -393,7 +393,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
           glyphSize={16}
           iconOnly={false}
           audit={useSessionAuditSwitch(props)}
-          onOpenAuditPanel={openPanelSpy}
+          onOpen={openSpy}
         />
       );
     }
@@ -440,7 +440,7 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
       }),
     );
     expect(stopSessionSpy).not.toHaveBeenCalled();
-    expect(openPanelSpy).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
 
     setSessionInStore('sess-legacy', null);
     sessionRpcSpy.mockResolvedValueOnce({

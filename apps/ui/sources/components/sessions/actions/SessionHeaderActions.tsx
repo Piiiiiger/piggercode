@@ -3,13 +3,12 @@ import { Keyboard, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { useAppPaneActionRailVisible } from '@/components/appShell/panes/hooks/useAppPaneActionRailVisible';
-import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
 import { ActionOperationActivityButton } from '@/components/inbox/actionOperations/ActionOperationActivityButton';
 import { BAR_ICON_ACTION, PHONE_BAR_ICON_ACTION } from '@/components/navigation/shell/barIconAction';
 import { SessionAuditToolbarControl } from '@/components/sessions/auditDiscussion/SessionAuditToolbarControl';
 import { useSessionAuditSwitch } from '@/components/sessions/auditDiscussion/useSessionAuditSwitch';
 import { useSessionTerminalActions } from '@/components/sessions/nativeTerminal/sessionTerminalActions';
-import { useSessionOpenLayout } from '@/components/sessions/panes/open/useSessionOpenLayout';
+import { useOpenSessionTarget } from '@/components/sessions/panes/open/useOpenSessionTarget';
 import { useSessionTerminalAction } from '@/components/sessions/terminal/useSessionTerminalAction';
 import { IconAction } from '@/components/ui/buttons/IconAction';
 import type { DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
@@ -49,14 +48,8 @@ export const SessionHeaderActions = React.memo(function SessionHeaderActions(pro
     const actionRailVisible = useAppPaneActionRailVisible(props.paneScopeId);
     const cockpit = useSessionCockpitChromeRegistration();
     const cockpitOwnsSession = cockpit?.sessionId === props.sessionId;
-    const layout = useSessionOpenLayout();
-    const pane = useAppPaneScope(props.paneScopeId);
-    const { openRight, setRightTab } = pane;
-    const panesAvailable = layout.multiPaneEnabled && layout.deviceType !== 'phone' && !cockpitOwnsSession;
-    const openAuditPanel = React.useMemo(() => panesAvailable ? () => {
-        openRight({ tabId: 'audit' });
-        setRightTab('audit');
-    } : null, [openRight, panesAvailable, setRightTab]);
+    const openTarget = useOpenSessionTarget({ sessionId: props.sessionId, scopeId: props.paneScopeId, serverId: props.serverId });
+    const openModelReview = React.useCallback(() => { openTarget({ kind: 'review', section: 'models' }); }, [openTarget]);
 
     const workspaceToggleId = resolveMobileWorkspaceExperienceToggleActionId(workspace.mobileWorkspaceExperience);
     const showShell = shell.available && !actionRailVisible && !(cockpitOwnsSession && cockpit?.terminalTabAvailable);
@@ -64,11 +57,11 @@ export const SessionHeaderActions = React.memo(function SessionHeaderActions(pro
         const actions: { id: string; title: string; icon: IconName; disabled?: boolean; run: () => void }[] = [
             { id: 'header.sessionInfo', title: t('sessionInfo.title'), icon: 'info', run: onOpenSessionInfo },
         ];
+        if (!actionRailVisible) {
+            actions.push({ id: 'header.review', title: t('files.toolbar.review'), icon: 'file-diff', run: () => { openTarget({ kind: 'review' }); } });
+        }
         if (terminal && phone) {
             actions.push({ id: 'header.audit', title: audit.label, icon: 'shield-check', disabled: audit.switching, run: audit.toggle });
-        }
-        if (terminal && openAuditPanel && !actionRailVisible) {
-            actions.push({ id: 'header.auditPanel', title: t('auditDiscussion.toolbar.openSettings'), icon: 'sliders-horizontal', run: openAuditPanel });
         }
         if (terminal) {
             actions.push({ id: 'header.clearTerminal', title: t('sessionNativeTerminal.clearScreen'), icon: 'backspace', run: terminal.clear });
@@ -88,7 +81,7 @@ export const SessionHeaderActions = React.memo(function SessionHeaderActions(pro
             });
         }
         return actions;
-    }, [actionRailVisible, audit.label, audit.switching, audit.toggle, onOpenSessionInfo, openAuditPanel, phone, shell.onPress, showShell, terminal, workspace, workspaceToggleId]);
+    }, [actionRailVisible, audit.label, audit.switching, audit.toggle, onOpenSessionInfo, openTarget, phone, shell.onPress, showShell, terminal, workspace, workspaceToggleId]);
     const menuItems = React.useMemo((): readonly DropdownMenuItem[] => menuActions.map((action) => ({
         id: action.id,
         title: action.title,
@@ -105,7 +98,7 @@ export const SessionHeaderActions = React.memo(function SessionHeaderActions(pro
         <View style={styles.row}>
             {phone ? null : <SessionHeaderAccountMenu sessionId={props.sessionId} session={props.session} />}
             {terminal && (!phone || audit.enabled) ? (
-                <SessionAuditToolbarControl {...button} glyphSize={glyphSize} audit={audit} iconOnly={phone} onOpenAuditPanel={openAuditPanel} />
+                <SessionAuditToolbarControl {...button} glyphSize={glyphSize} audit={audit} iconOnly={phone} onOpen={openModelReview} />
             ) : null}
             <ActionOperationActivityButton
                 {...button}

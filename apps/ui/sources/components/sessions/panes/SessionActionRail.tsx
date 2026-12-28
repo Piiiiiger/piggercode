@@ -85,7 +85,7 @@ export const SessionActionRail = React.memo((props: Readonly<{
                 <Icon name={action.icon} size={18} color={action.active ? activeColor : buttonColor} />
                 {action.id === 'git' ? <SessionGitActionRailBadge badge={gitBadge} /> : null}
                 {(action.badgeCount ?? 0) > 0 ? (
-                    <TabBadge size="compact" variant="count" value={action.badgeCount ?? 0} tone="neutral" testID={`session-action-rail:${action.id}:badge`} />
+                    <TabBadge size="compact" variant="count" value={action.badgeCount ?? 0} testID={`session-action-rail:${action.id}:badge`} />
                 ) : null}
             </View>
         </IconAction>
@@ -101,11 +101,11 @@ export const SessionActionRail = React.memo((props: Readonly<{
                         icon: tab.icon,
                         active: !rightPaneHiddenByDetails && Boolean(pane.scopeState?.right.isOpen && (pane.scopeState.right.activeTabId ?? 'git') === tab.id),
                         onPress: () => selectSessionRightTab(pane, tab.id, rightPaneHiddenByDetails),
-                        badgeCount: tab.id === 'audit' ? (auditSummary?.pendingUserDecisionCount ?? 0) : tab.badgeCount,
                     })}
                     {tab.id === 'git' ? renderAction({
                         id: 'review', label: t('files.toolbar.review'), icon: 'file-diff',
                         active: isSessionDetailsTabInFront(pane, SESSION_DETAILS_SCM_REVIEW_TAB_KEY), onPress: () => toggleSessionReview(pane),
+                        badgeCount: auditSummary?.pendingUserDecisionCount ?? 0,
                     }) : null}
                     {tab.id === 'files' ? renderAction({
                         id: 'projectMap', label: t('projectMap.title'), icon: 'graph',

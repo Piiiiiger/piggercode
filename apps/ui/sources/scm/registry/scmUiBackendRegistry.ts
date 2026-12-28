@@ -24,11 +24,6 @@ const fallbackPlugin: ScmUiBackendPlugin = {
         return {
             defaultMode: availableModes.includes('pending') ? 'pending' : (availableModes[0] ?? 'pending'),
             availableModes: [...availableModes],
-            labels: {
-                included: 'Included',
-                pending: 'Pending',
-                both: 'Combined',
-            },
         };
     },
     commitActionConfig(snapshot) {

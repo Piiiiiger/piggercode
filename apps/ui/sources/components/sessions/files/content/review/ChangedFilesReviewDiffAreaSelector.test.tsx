@@ -9,6 +9,7 @@ vi.mock('react-native-unistyles', async () => {
     const { createUnistylesMock } = await import('@/dev/testkit/mocks/unistyles');
     return createUnistylesMock();
 });
+vi.mock('@/text', async () => (await import('@/dev/testkit/mocks/text')).createTextModuleMock({ translate: (key) => key }));
 vi.mock('react-native-reanimated', async () => {
     const { createReanimatedModuleMock } = await import('@/dev/testkit/mocks/reanimated');
     const { View, Text, ScrollView } = await import('react-native');
@@ -27,11 +28,12 @@ it('maps a selected diff area and retains trailing actions for a single area', a
     const { ChangedFilesReviewDiffAreaSelector } = await import('./ChangedFilesReviewDiffAreaSelector');
     const { DropdownMenu } = await import('@/components/ui/forms/dropdown/DropdownMenu');
     const onChange = vi.fn();
-    const labels = { pending: 'Pending', included: 'Included', both: 'Combined' };
     const multiAreaScreen = await renderScreen(
-        <ChangedFilesReviewDiffAreaSelector theme={theme} diffArea="both" availableModes={['included', 'pending', 'both']} labels={labels} onChange={onChange} />,
+        <ChangedFilesReviewDiffAreaSelector theme={theme} diffArea="both" availableModes={['included', 'pending', 'both']} onChange={onChange} />,
     );
     const menu = multiAreaScreen.findByType(DropdownMenu);
+    expect(menu.props.items.map((item: { title: string }) => item.title)).toEqual(['files.diffModes.included', 'files.diffModes.pending', 'files.diffModes.combined']);
+    expect(multiAreaScreen.findByTestId('scm-review-diff-area-menu')?.props.accessibilityLabel).toBe('files.diffModes.combined');
     act(() => menu.props.onSelect('pending'));
     expect(onChange).toHaveBeenCalledWith('pending');
 
@@ -40,7 +42,6 @@ it('maps a selected diff area and retains trailing actions for a single area', a
             theme={theme}
             diffArea="pending"
             availableModes={['pending']}
-            labels={labels}
             onChange={onChange}
             trailingElement={<TrailingAction testID="trailing" />}
         />,

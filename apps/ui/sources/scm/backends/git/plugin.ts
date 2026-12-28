@@ -39,11 +39,6 @@ export const gitScmUiPlugin: ScmUiBackendPlugin = {
         return {
             defaultMode,
             availableModes: [...availableModes],
-            labels: {
-                included: 'Included',
-                pending: 'Pending',
-                both: 'Combined',
-            },
         };
     },
     commitActionConfig(snapshot) {

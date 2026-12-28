@@ -264,7 +264,7 @@ export const AUDIT_SETTLED_DISCUSSION_RULES = [
   '- `questionsForUser` or `disputedPointIds` not empty: those choices are the user’s. Explain each in the user’s language and in plain words, without point ids or audit terms: the options, why each side holds its view, what each option changes, and which you recommend. Then end your turn and wait for the answer; do not act on those choices before it.',
   '- After the user answers: continue the original task as decided, without another audit for that answer unless it adds new work or widens the scope.',
   '- `"aborted"`: the user cancelled the discussion. Continue the task without it and without asking about it.',
-  '- If `audit_start` hands back a discussion that belongs to an earlier task, ask the user to cancel it in the audit panel, then call `audit_start` again.',
+  '- If `audit_start` hands back a discussion that belongs to an earlier task, ask the user to cancel it in the app (Review → Model review; 审阅 → 模型审阅), then call `audit_start` again.',
 ].join('\n');
 
 export function buildSessionAuditTurnPromptContent(params: Readonly<{

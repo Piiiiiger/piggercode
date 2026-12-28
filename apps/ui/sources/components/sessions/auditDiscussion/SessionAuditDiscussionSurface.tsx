@@ -14,6 +14,8 @@ import {
 import { resolveBuiltInAgentTitle } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { Switch } from '@/components/ui/forms/Switch';
+import { resolveItemGroupContentHorizontalInsetPx } from '@/components/ui/lists/itemGroupSpacing';
+import { useLayoutMaxWidth } from '@/components/ui/layout/layout';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { useActiveServerSnapshot } from '@/hooks/server/useActiveServerSnapshot';
@@ -145,6 +147,7 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
   }>,
 ) {
   const { theme } = useUnistyles();
+  const contentMaxWidth = useLayoutMaxWidth();
   const [loadingInitial, setLoadingInitial] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
@@ -345,7 +348,7 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
 
   return (
     <View style={styles.root} testID="session-audit-discussion-surface">
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { maxWidth: contentMaxWidth }]}>
         {/* 1. Simple Session ON / OFF Switch Card */}
         <View style={styles.toggleCard}>
           <View style={styles.toggleHeaderRow}>
@@ -606,6 +609,8 @@ export const SessionAuditDiscussionSurface = React.memo(function SessionAuditDis
   );
 });
 
+const LIST_INSET_PX = resolveItemGroupContentHorizontalInsetPx();
+
 const styles = StyleSheet.create((theme) => ({
   root: {
     flex: 1,
@@ -614,7 +619,10 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface.base,
   },
   scrollContent: {
-    padding: 12,
+    width: '100%',
+    alignSelf: 'center',
+    paddingTop: 12,
+    paddingHorizontal: LIST_INSET_PX,
     gap: 12,
     paddingBottom: 28,
   },
@@ -778,6 +786,6 @@ const styles = StyleSheet.create((theme) => ({
     ...Typography.default(),
   },
   settingsWrapper: {
-    marginHorizontal: -4,
+    marginHorizontal: -LIST_INSET_PX,
   },
 }));

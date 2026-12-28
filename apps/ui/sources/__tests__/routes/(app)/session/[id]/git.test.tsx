@@ -196,7 +196,6 @@ describe('/session/[id]/git', () => {
         expect(cockpit.props.sessionId).toBe('session-1');
         expect(cockpit.props.scopeId).toBe('session:session-1');
         expect(cockpit.props.surface).toBe('git');
-        expect(cockpit.props.safeAreaPadding).toBe(false);
         expect(cockpit.props.routeServerId).toBe('server-b');
         const routeSurface = screen.findByTestId('session-cockpit-route-screen');
         expect(getStyleValue(routeSurface?.props.style, 'paddingTop')).toBe(0);

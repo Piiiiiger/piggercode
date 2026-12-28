@@ -5,8 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppPaneProvider } from '@/components/appShell/panes/AppPaneProvider';
 import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
+import { getSessionReviewSection, selectSessionReviewSection } from '@/components/sessions/panes/sessionPaneActions';
 import { renderScreen, standardCleanup } from '@/dev/testkit';
 import {
+    SessionCockpitBottomChromeHeightContext,
     SessionCockpitChromeRegistryProvider,
     useSessionCockpitChromeRegistration,
     useSessionCockpitDismissingSessionId,
@@ -23,12 +25,6 @@ import {
 const routerPushSpy = vi.hoisted(() => vi.fn());
 const pathnameState = vi.hoisted(() => ({
     pathname: '/session/s_1/git',
-}));
-const safeAreaInsetsMock = vi.hoisted(() => ({
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
 }));
 const navigationFocusState = vi.hoisted(() => ({
     isFocused: true,
@@ -71,7 +67,7 @@ vi.mock('@react-navigation/native', () => ({
 }));
 
 vi.mock('react-native-safe-area-context', () => ({
-    useSafeAreaInsets: () => safeAreaInsetsMock,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
 vi.mock('@/sync/domains/state/storage', async () => {
@@ -118,6 +114,7 @@ function PaneScopeProbe(props: Readonly<{ scopeId: string }>) {
     const pane = useAppPaneScope(props.scopeId);
 
     return React.createElement('PaneScopeProbe', {
+        pane,
         scopeState: pane.scopeState,
         closeDetailsTab: pane.closeDetailsTab,
     });
@@ -277,10 +274,6 @@ describe('SessionCockpitSurfaceScreen', () => {
         navigationEventsState.addListener.mockClear();
         bottomTabsState.navigations = [];
         navigationFocusState.isFocused = true;
-        safeAreaInsetsMock.top = 0;
-        safeAreaInsetsMock.bottom = 0;
-        safeAreaInsetsMock.left = 0;
-        safeAreaInsetsMock.right = 0;
         routerPushSpy.mockClear();
     });
 
@@ -419,9 +412,6 @@ describe('SessionCockpitSurfaceScreen', () => {
     });
 
     it('reuses the session chrome for fullscreen cockpit surfaces', async () => {
-        safeAreaInsetsMock.top = 24;
-        safeAreaInsetsMock.bottom = 12;
-
         const screen = await renderScreen(
             <AppPaneProvider>
                 <CockpitSurfaceHarness
@@ -429,7 +419,6 @@ describe('SessionCockpitSurfaceScreen', () => {
                     scopeId="session:s_1"
                     surface="terminal"
                     routeServerId="server-b"
-                    safeAreaPadding={false}
                     terminalTabAvailable
                 />
             </AppPaneProvider>,
@@ -438,12 +427,24 @@ describe('SessionCockpitSurfaceScreen', () => {
         const sessionView = screen.tree.findByType('SessionView' as never);
         expect(sessionView.props.id).toBe('s_1');
         expect(sessionView.props.routeServerId).toBe('server-b');
+        expect(screen.findByTestId('session-terminal-screen')).toBeTruthy();
+    });
 
-        const terminalScreen = screen.tree.findByProps({ testID: 'session-terminal-screen' } as never);
-        expect(flattenStyle(terminalScreen.props.style)).toMatchObject({
-            paddingTop: 0,
-            paddingBottom: 0,
-        });
+    it.each([
+        ['browse', 'session-files-screen'],
+        ['git', 'session-git-screen'],
+        ['terminal', 'session-terminal-screen'],
+        ['tabs', 'session-details-screen'],
+    ] as const)('keeps the end of the %s surface above the bar at the bottom', async (surface, testID) => {
+        const screen = await renderScreen(
+            <AppPaneProvider>
+                <SessionCockpitBottomChromeHeightContext.Provider value={56}>
+                    <CockpitSurfaceHarness sessionId="s_1" scopeId="session:s_1" surface={surface} terminalTabAvailable />
+                </SessionCockpitBottomChromeHeightContext.Provider>
+            </AppPaneProvider>,
+        );
+        const surfaceScreen = screen.tree.findByProps({ testID } as never);
+        expect(flattenStyle(surfaceScreen.props.style)).toMatchObject({ paddingBottom: 56 });
     });
 
     it('keeps git surface detail-opening callbacks stable across cockpit rerenders', async () => {
@@ -485,14 +486,13 @@ describe('SessionCockpitSurfaceScreen', () => {
         expect(nextGitSurface.props.onOpenStashDetails).toBe(firstProps.onOpenStashDetails);
     });
 
-    it('uses screen presentation for details when the route owns safe-area padding', async () => {
+    it('uses screen presentation for details', async () => {
         const screen = await renderScreen(
             <AppPaneProvider>
                 <CockpitSurfaceHarness
                     sessionId="s_1"
                     scopeId="session:s_1"
                     surface="tabs"
-                    safeAreaPadding={false}
                     terminalTabAvailable
                 />
             </AppPaneProvider>,
@@ -501,6 +501,25 @@ describe('SessionCockpitSurfaceScreen', () => {
         const detailsPanel = screen.tree.findByType('SessionDetailsPanel' as never);
         expect(detailsPanel.props.presentation).toBe('screen');
         expect(detailsPanel.props.showHeaderActions).toBe(false);
+    });
+
+    it('has the details page in front exactly while its surface and the session\'s screen are', async () => {
+        const isInFront = async (surfaceFocused: boolean, routeFocused: boolean) => {
+            navigationFocusState.isFocused = surfaceFocused;
+            const screen = await renderScreen(
+                <AppPaneProvider>
+                    <CockpitSurfaceHarness sessionId="s_1" scopeId="session:s_1" surface="tabs" routeFocused={routeFocused} terminalTabAvailable />
+                </AppPaneProvider>,
+            );
+            const panel = screen.tree.findByType('SessionDetailsPanel' as never);
+            // Not the pane's open state: going to the terminal and back leaves it closed.
+            expect(panel.props.presentation).toBe('screen');
+            return panel.props.isFocused;
+        };
+        expect(await isInFront(true, true)).toBe(true);
+        expect(await isInFront(false, true)).toBe(false);
+        // The session's info covers the whole session, and its pages stay as they are behind it.
+        expect(await isInFront(true, false)).toBe(false);
     });
 
     it('opens file details on the internal details tab without pushing a sibling stack route', async () => {
@@ -597,6 +616,26 @@ describe('SessionCockpitSurfaceScreen', () => {
 
         expect(routerPushSpy).not.toHaveBeenCalled();
         expect(bottomTabsState.navigations).toContain('tabs');
+    });
+
+    it('opens the review from Git at the changes, whatever part of it was open last', async () => {
+        const screen = await renderScreen(
+            <AppPaneProvider>
+                <CockpitSurfaceHarness sessionId="s_1" scopeId="session:s_1" surface="git" terminalTabAvailable />
+                <PaneScopeProbe scopeId="session:s_1" />
+            </AppPaneProvider>,
+        );
+        const pane = () => screen.tree.findByType('PaneScopeProbe' as never).props.pane as ReturnType<typeof useAppPaneScope>;
+        await act(async () => selectSessionReviewSection(pane(), 'models'));
+
+        await act(async () => {
+            screen.tree.findByType('SessionGitSurface' as never).props.onOpenReviewAllChanges();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(bottomTabsState.navigations).toContain('tabs');
+        expect(pane().scopeState?.details.activeTabKey).toBe('scmReview:working');
+        expect(getSessionReviewSection(pane())).toBe('changes');
     });
 
     it('closes the details presentation when returning to chat from an opened review', async () => {

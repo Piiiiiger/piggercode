@@ -88,6 +88,7 @@ function useMountedReviewInitialState(
 export type SessionScmReviewDetailsViewProps = Readonly<{
     sessionId: string;
     scopeId: string;
+    isActive?: boolean;
 }>;
 
 export const SessionScmReviewDetailsView = React.memo((props: SessionScmReviewDetailsViewProps) => {
@@ -215,7 +216,7 @@ export const SessionScmReviewDetailsView = React.memo((props: SessionScmReviewDe
     });
 
     useScmAdaptivePolling({
-        enabled: Boolean(props.sessionId) && effectiveSnapshot?.repo.isRepo === true,
+        enabled: props.isActive !== false && Boolean(props.sessionId) && effectiveSnapshot?.repo.isRepo === true,
         baseIntervalMs,
         stepIntervalMs: baseIntervalMs,
         maxIntervalMs,

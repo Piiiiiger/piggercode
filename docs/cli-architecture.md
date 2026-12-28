@@ -2729,6 +2729,10 @@ above the replaceable provider child process in `runNativeTerminalSession.ts`:
   auditor could run: after both high-tier slots, or at the end of a single slot's cascade (whose skipped auditors'
   reasons also land in `failureNotes`). That fallback checks the actual leased account's remaining quota before spawning and skips
   any candidate account whose known remaining quota is `< 15%` (`outcome: 'unavailable'`) without blocking for user confirmation.
+- **Where the app shows it.** The discussion is one of the two parts of a session's Review page
+  (`apps/ui/sources/components/sessions/reviews/SessionReviewDetailsView.tsx`), beside the changed files. The app calls it
+  模型审阅 / Model review, and an auditor 审阅模型 / reviewer. The session's bar keeps the switch, and says what a discussion
+  is at while one runs or waits; pressing that opens this part.
 
 ## Implementation references
 - CLI entry: `apps/cli/src/index.ts`

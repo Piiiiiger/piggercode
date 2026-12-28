@@ -837,7 +837,6 @@ function ChangedFilesReviewInner(props: ChangedFilesReviewProps) {
         changedFilesViewMode,
         diffArea,
         diffConfig.availableModes,
-        diffConfig.labels,
         reviewFiles.length,
         setDiffArea,
         suppressedInferredCount,
@@ -956,7 +955,6 @@ function ChangedFilesReviewInner(props: ChangedFilesReviewProps) {
                     theme={theme}
                     diffArea={diffArea}
                     availableModes={diffConfig.availableModes}
-                    labels={diffConfig.labels}
                     onChange={setDiffArea}
                     inline
                 />

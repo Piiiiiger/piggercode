@@ -117,8 +117,8 @@ vi.mock('@/components/sessions/files/views/SessionFileDetailsView', () => ({
     SessionFileDetailsView: (props: any) => React.createElement('SessionFileDetailsView', props),
 }));
 
-vi.mock('@/components/sessions/files/views/SessionScmReviewDetailsView', () => ({
-    SessionScmReviewDetailsView: () => React.createElement('SessionScmReviewDetailsView'),
+vi.mock('@/components/sessions/reviews/SessionReviewDetailsView', () => ({
+    SessionReviewDetailsView: () => React.createElement('SessionReviewDetailsView'),
 }));
 
 const unpinDetailsTab = vi.fn();
@@ -158,7 +158,7 @@ describe('SessionDetailsPanel (keep mounted tabs)', () => {
         const screen = await renderSessionDetailsPanel();
 
         expect(screen.findAllByType('SessionFileDetailsView')).toHaveLength(1);
-        expect(screen.findAllByType('SessionScmReviewDetailsView')).toHaveLength(1);
+        expect(screen.findAllByType('SessionReviewDetailsView')).toHaveLength(1);
     });
 
     it('keeps inactive web tab contents mounted but removes their controls from layout and accessibility', async () => {

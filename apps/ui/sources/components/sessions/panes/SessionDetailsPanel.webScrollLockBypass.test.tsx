@@ -31,7 +31,7 @@ vi.mock('./SessionDetailsPanelDetailViews', async () => {
     return {
         SessionCommitDetailsViewForPanel: DetailView,
         SessionFileDetailsViewForPanel: DetailView,
-        SessionScmReviewDetailsViewForPanel: DetailView,
+        SessionReviewDetailsViewForPanel: DetailView,
         SessionScmStashDetailsViewForPanel: DetailView,
     };
 });

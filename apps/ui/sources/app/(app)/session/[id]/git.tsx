@@ -109,7 +109,6 @@ export default function SessionGitScreenRoute() {
                         surface="git"
                         routeServerId={routeScope.serverId ?? undefined}
                         routeHydrationState={routeHydrationState}
-                        safeAreaPadding={false}
                     />
                 ) : (
                     <SessionRightPanel

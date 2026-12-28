@@ -52,8 +52,8 @@ vi.mock('@/components/sessions/files/views/SessionCommitDetailsView', () => ({
     SessionCommitDetailsView: () => React.createElement('SessionCommitDetailsView'),
 }));
 
-vi.mock('@/components/sessions/files/views/SessionScmReviewDetailsView', () => ({
-    SessionScmReviewDetailsView: () => React.createElement('SessionScmReviewDetailsView'),
+vi.mock('@/components/sessions/reviews/SessionReviewDetailsView', () => ({
+    SessionReviewDetailsView: () => React.createElement('SessionReviewDetailsView'),
 }));
 
 vi.mock('@/components/sessions/terminal/SessionEmbeddedTerminalPane', () => ({

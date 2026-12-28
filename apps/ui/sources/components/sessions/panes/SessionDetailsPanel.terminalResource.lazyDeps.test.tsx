@@ -68,7 +68,7 @@ vi.mock('@/components/sessions/files/views/SessionFileDetailsView', () => {
     throw new Error('file details view should not be imported for terminal-only details rendering');
 });
 
-vi.mock('@/components/sessions/files/views/SessionScmReviewDetailsView', () => {
+vi.mock('@/components/sessions/reviews/SessionReviewDetailsView', () => {
     throw new Error('scm review details view should not be imported for terminal-only details rendering');
 });
 

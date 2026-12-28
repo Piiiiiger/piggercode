@@ -26,6 +26,26 @@ function toggleDetailsTab(pane: DetailsToggle, tab: Parameters<AppPaneScopeApi['
     else pane.openDetailsTab(tab, { intent: 'pinned' });
 }
 
+/** The two parts of the review page: the code changes, and what other models say about the plan. */
+export type SessionReviewSection = 'changes' | 'models';
+
+// An entry of its own beside the changes page's: that page writes its entry whole, also as it leaves the screen.
+const SESSION_REVIEW_SECTION_STATE_KEY = 'scmReview:section';
+
+export function getSessionReviewSection(pane: Pick<AppPaneScopeApi, 'scopeState'>): SessionReviewSection {
+    return pane.scopeState?.details.tabState[SESSION_REVIEW_SECTION_STATE_KEY] === 'models' ? 'models' : 'changes';
+}
+
+export function selectSessionReviewSection(pane: Pick<AppPaneScopeApi, 'setDetailsTabState'>, section: SessionReviewSection) {
+    pane.setDetailsTabState(SESSION_REVIEW_SECTION_STATE_KEY, section);
+}
+
+/** Without a section it opens at the part that was open last. */
+export function openSessionReview(pane: Pick<AppPaneScopeApi, 'openDetailsTab' | 'setDetailsTabState'>, section?: SessionReviewSection) {
+    if (section) selectSessionReviewSection(pane, section);
+    pane.openDetailsTab(createSessionScmReviewDetailsTab(), { intent: 'pinned' });
+}
+
 export function toggleSessionReview(pane: DetailsToggle) {
     toggleDetailsTab(pane, createSessionScmReviewDetailsTab());
 }

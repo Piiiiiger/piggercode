@@ -58,8 +58,8 @@ vi.mock('@/components/sessions/files/views/SessionCommitDetailsView', () => ({
     SessionCommitDetailsView: (props: any) => React.createElement('SessionCommitDetailsView', props),
 }));
 
-vi.mock('@/components/sessions/files/views/SessionScmReviewDetailsView', () => ({
-    SessionScmReviewDetailsView: (props: any) => React.createElement('SessionScmReviewDetailsView', props),
+vi.mock('@/components/sessions/reviews/SessionReviewDetailsView', () => ({
+    SessionReviewDetailsView: (props: any) => React.createElement('SessionReviewDetailsView', props),
 }));
 
 vi.mock('@/components/sessions/files/views/SessionScmStashDetailsView', () => ({
@@ -69,7 +69,7 @@ vi.mock('@/components/sessions/files/views/SessionScmStashDetailsView', () => ({
 vi.mock('./SessionDetailsPanelDetailViews', () => ({
     SessionCommitDetailsViewForPanel: (props: any) => React.createElement('SessionCommitDetailsView', props),
     SessionFileDetailsViewForPanel: (props: any) => React.createElement('SessionFileDetailsView', props),
-    SessionScmReviewDetailsViewForPanel: (props: any) => React.createElement('SessionScmReviewDetailsView', props),
+    SessionReviewDetailsViewForPanel: (props: any) => React.createElement('SessionReviewDetailsView', props),
     SessionScmStashDetailsViewForPanel: (props: any) => React.createElement('SessionScmStashDetailsView', props),
     SessionSubagentDetailsViewForPanel: (props: any) => React.createElement('SessionSubagentDetailsView', props),
 }));
@@ -169,7 +169,7 @@ describe('SessionDetailsPanel (native details loading)', () => {
 
         expect(tree).toBeTruthy();
         expect(tree!.root.findAllByType('SessionFileDetailsView' as any)).toHaveLength(1);
-        expect(tree!.root.findAllByType('SessionScmReviewDetailsView' as any)).toHaveLength(0);
+        expect(tree!.root.findAllByType('SessionReviewDetailsView' as any)).toHaveLength(0);
 
         act(() => {
             tree!.unmount();

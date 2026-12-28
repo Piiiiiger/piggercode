@@ -32,9 +32,8 @@ export type SegmentedTab<T extends string = string> = Readonly<{
      */
     icon?: React.ReactNode;
     /**
-     * Live count riding the tab's top-right corner; nothing renders at zero or below. A count, not
-     * a word: an iconic bar in a narrow pane has no room for a second string, and the number is the
-     * part that changes.
+     * How many things in the tab wait for the user, beside its label or at the corner of its icon;
+     * nothing renders at zero or below.
      */
     badgeCount?: number;
     /**
@@ -103,8 +102,15 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
     // Only wraps content that actually carries a badge, so an unbadged bar keeps its current tree.
     tabBadgeAnchor: {
+        flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
+        gap: 5,
+    },
+    badgeBesideLabel: {
+        position: 'relative',
+        top: 0,
+        right: 0,
     },
 }));
 
@@ -190,7 +196,7 @@ function SegmentedTabBarInner<T extends string>(props: SegmentedTabBarProps<T>) 
                                     <TabBadge
                                         variant="count"
                                         value={badgeCount}
-                                        tone="neutral"
+                                        style={iconOnly ? undefined : styles.badgeBesideLabel}
                                         testID={props.testIDPrefix ? `${props.testIDPrefix}:${tab.id}:badge` : undefined}
                                     />
                                 </View>

@@ -2,6 +2,8 @@ import * as React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppPaneProvider, useAppPaneContext } from '@/components/appShell/panes/AppPaneProvider';
+import { getSessionReviewSection } from '@/components/sessions/panes/sessionPaneActions';
+import { SessionCockpitSurfaceNavigationProvider } from '@/components/workspaceCockpit/session/SessionCockpitSurfaceNavigation';
 import { pressTestInstanceAsync, renderScreen } from '@/dev/testkit';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,6 +112,34 @@ describe('useOpenSessionTarget', () => {
         const scope = observedState.scopes['session:s1'];
         expect(scope.right.activeTabId).toBe('git');
         expect(scope.right.tabState.git.activeSubTabId).toBe('commit');
+    });
+
+    it.each(['beside the session', 'as the phone\'s own page', 'as a screen'])('opens Review at the part it is asked for: %s', async (where) => {
+        const switchSurface = vi.fn();
+        if (where !== 'beside the session') {
+            layoutState.deviceType = 'phone';
+            layoutState.platformOS = 'ios';
+        }
+        const opener = <OpenerHost target={{ kind: 'review', section: 'models' }} />;
+        const screen = await renderScreen(
+            <AppPaneProvider>
+                {where === 'as the phone\'s own page' ? (
+                    <SessionCockpitSurfaceNavigationProvider value={{ switchSurface, returnToPreviousSurface: vi.fn() }}>{opener}</SessionCockpitSurfaceNavigationProvider>
+                ) : opener}
+                <Probe />
+            </AppPaneProvider>,
+        );
+        await pressTestInstanceAsync(screen.findByTestId('open')!, 'open');
+
+        const scopeState = observedState.scopes['session:s1'];
+        expect(getSessionReviewSection({ scopeState })).toBe('models');
+        if (where === 'as a screen') {
+            expect(routerPushSpy).toHaveBeenCalledExactlyOnceWith('/session/s1/details?details=scmReview');
+            return;
+        }
+        expect(routerPushSpy).not.toHaveBeenCalled();
+        expect(scopeState.details).toMatchObject({ activeTabKey: 'scmReview:working', tabs: [{ isPinned: true }] });
+        expect(switchSurface.mock.calls).toEqual(where === 'as the phone\'s own page' ? [['tabs']] : []);
     });
 
     it('does nothing at all for a target that resolves nowhere', async () => {

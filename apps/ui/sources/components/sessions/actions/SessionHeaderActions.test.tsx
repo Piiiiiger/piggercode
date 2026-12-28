@@ -9,6 +9,7 @@ import {
 
 import { AppPaneProvider, useAppPaneContext } from '@/components/appShell/panes/AppPaneProvider';
 import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
+import { getSessionReviewSection } from '@/components/sessions/panes/sessionPaneActions';
 import { createSessionFixture, renderScreen } from '@/dev/testkit';
 import { storage } from '@/sync/domains/state/storage';
 
@@ -178,13 +179,16 @@ describe('SessionHeaderActions', () => {
 
     it('puts what the icon rail opens into the menu where there is no rail', async () => {
         const bar = await renderBar();
-        expect(bar.menuIds()).toEqual(['header.sessionInfo', 'header.auditPanel', 'header.clearTerminal', 'header.shell']);
+        expect(bar.menuIds()).toEqual(['header.sessionInfo', 'header.review', 'header.clearTerminal', 'header.shell']);
 
-        await bar.choose('header.auditPanel');
-        expect(bar.pane().scopeState?.right).toMatchObject({ isOpen: true, activeTabId: 'audit' });
+        await bar.choose('header.review');
+        expect(bar.pane().scopeState?.details).toMatchObject({ isOpen: true, activeTabKey: 'scmReview:working' });
+        expect(getSessionReviewSection(bar.pane())).toBe('changes');
 
         environment.terminalFeature = false;
         expect((await renderBar()).menuIds()).not.toContain('header.shell');
+        // An ended session has no terminal on its page, and still its changes and what was said about them.
+        expect((await renderBar({ terminal: false })).menuIds()).toContain('header.review');
     });
 
     it('keeps a phone\'s bar to a few icons: the account and the audit switch are in the menu', async () => {
@@ -194,7 +198,7 @@ describe('SessionHeaderActions', () => {
         expect(bar.screen.findByTestId('session-native-terminal-audit-toggle')).toBeNull();
         expect(bar.screen.findByTestId('session-native-terminal-restart')).not.toBeNull();
         // Its page has a tab for the terminal panel.
-        expect(bar.menuIds()).toEqual(['header.sessionInfo', 'header.audit', 'header.clearTerminal', 'header.openMobileWorkspaceClassic']);
+        expect(bar.menuIds()).toEqual(['header.sessionInfo', 'header.review', 'header.audit', 'header.clearTerminal', 'header.openMobileWorkspaceClassic']);
 
         await bar.choose('header.audit');
         expect(environment.toggleAudit).toHaveBeenCalledExactlyOnceWith({ sessionId: 's1', enabled: true, serverId: 'server-1' });
@@ -217,7 +221,8 @@ describe('SessionHeaderActions', () => {
         const waiting = await renderBar({ rail: true, audit: { status: 'awaiting_user' } });
         expect(waiting.screen.findByTestId('session-native-terminal-audit-activity')?.props.accessibilityLabel).toBe('auditDiscussion.toolbar.awaitingDecision');
         await waiting.screen.pressByTestIdAsync('session-native-terminal-audit-activity');
-        expect(waiting.pane().scopeState?.right).toMatchObject({ isOpen: true, activeTabId: 'audit' });
+        expect(waiting.pane().scopeState?.details).toMatchObject({ isOpen: true, activeTabKey: 'scmReview:working' });
+        expect(getSessionReviewSection(waiting.pane())).toBe('models');
         expect(environment.toggleAudit).not.toHaveBeenCalled();
     });
 });

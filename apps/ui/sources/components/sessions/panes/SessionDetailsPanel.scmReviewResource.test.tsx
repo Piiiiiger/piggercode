@@ -39,6 +39,7 @@ vi.mock('@/constants/Typography', () => ({
     Typography: { default: () => ({}), mono: () => ({}), eyebrow: () => ({}), keyHint: () => ({}) },
 }));
 
+let detailsOpen = true;
 vi.mock('@/components/appShell/panes/hooks/useAppPaneScope', () => ({
     useAppPaneScope: () => ({
         closeDetails: vi.fn(),
@@ -47,7 +48,7 @@ vi.mock('@/components/appShell/panes/hooks/useAppPaneScope', () => ({
         setActiveDetailsTab: vi.fn(),
         scopeState: {
             details: {
-                isOpen: true,
+                isOpen: detailsOpen,
                 activeTabKey: 'scmReview:working',
                 tabs: [
                     {
@@ -65,10 +66,10 @@ vi.mock('@/components/appShell/panes/hooks/useAppPaneScope', () => ({
 }));
 
 const reviewViewSpy = vi.fn();
-vi.mock('@/components/sessions/files/views/SessionScmReviewDetailsView', () => ({
-    SessionScmReviewDetailsView: (props: any) => {
+vi.mock('@/components/sessions/reviews/SessionReviewDetailsView', () => ({
+    SessionReviewDetailsView: (props: any) => {
         reviewViewSpy(props);
-        return React.createElement('SessionScmReviewDetailsView');
+        return React.createElement('SessionReviewDetailsView');
     },
 }));
 
@@ -81,7 +82,7 @@ vi.mock('@/components/sessions/files/views/SessionFileDetailsView', () => ({
 }));
 
 describe('SessionDetailsPanel (scm review resource)', () => {
-    it('renders SessionScmReviewDetailsView for scmReview tabs', async () => {
+    it('renders SessionReviewDetailsView for scmReview tabs', async () => {
         const { SessionDetailsPanel } = await import('./SessionDetailsPanel');
         reviewViewSpy.mockClear();
 
@@ -90,13 +91,27 @@ describe('SessionDetailsPanel (scm review resource)', () => {
 
         expect(tree).toBeTruthy();
         expect(reviewViewSpy).toHaveBeenCalledTimes(1);
-        expect(reviewViewSpy.mock.calls[0]?.[0]?.sessionId).toBe('s1');
+        expect(reviewViewSpy.mock.calls[0]?.[0]).toEqual({ sessionId: 's1', scopeId: 'session:s1', isActive: true });
+    });
+
+    it('counts a page that fills a screen as in front while that screen is, whatever the pane\'s open state says', async () => {
+        const { SessionDetailsPanel } = await import('./SessionDetailsPanel');
+        detailsOpen = false;
+        try {
+            for (const [isFocused, isActive] of [[true, true], [false, false]]) {
+                reviewViewSpy.mockClear();
+                await renderScreen(<SessionDetailsPanel sessionId="s1" scopeId="session:s1" presentation="screen" isFocused={isFocused} />);
+                expect(reviewViewSpy.mock.lastCall?.[0].isActive).toBe(isActive);
+            }
+        } finally {
+            detailsOpen = true;
+        }
     });
 
     it('places the dedicated screen close action before the tab strip on native', async () => {
         const { SessionDetailsPanel } = await import('./SessionDetailsPanel');
 
-        const screen = await renderScreen(<SessionDetailsPanel sessionId="s1" scopeId="session:s1" presentation="screen" />);
+        const screen = await renderScreen(<SessionDetailsPanel sessionId="s1" scopeId="session:s1" presentation="screen" isFocused />);
         const root = screen.findByTestId('session-details-panel-root');
         if (!root) throw new Error('Expected session details panel root to render');
 

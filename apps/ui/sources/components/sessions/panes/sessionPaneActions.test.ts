@@ -1,30 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { appPaneReduce, createAppPaneState, type AppPaneAction } from '@/components/appShell/panes/model/appPaneReducer';
-import type { AppPaneScopeApi } from '@/components/appShell/panes/hooks/useAppPaneScope';
 import {
     createSessionFileDetailsTab,
     SESSION_DETAILS_PROJECT_MAP_TAB_KEY,
     SESSION_DETAILS_SCM_REVIEW_TAB_KEY,
 } from './details/sessionDetailsTabBuilders';
-import { isSessionDetailsTabInFront, selectSessionRightTab, toggleSessionProjectMap, toggleSessionReview } from './sessionPaneActions';
-
-function paneHarness() {
-    const scopeId = 'session:rail';
-    let state = appPaneReduce(createAppPaneState({ maxScopesInMemory: 3 }), { type: 'activateScope', scopeId });
-    const dispatch = (action: AppPaneAction) => { state = appPaneReduce(state, action); };
-    const pane: Pick<AppPaneScopeApi, 'scopeState' | 'openRight' | 'closeRight' | 'openDetailsTab' | 'closeDetails'> = {
-        get scopeState() { return state.scopes[scopeId]; },
-        openRight: (options) => dispatch({ type: 'openRight', scopeId, tabId: options?.tabId }),
-        closeRight: () => dispatch({ type: 'closeRight', scopeId }),
-        openDetailsTab: (tab, options) => dispatch({ type: 'openDetailsTab', scopeId, tab, openAs: options?.intent === 'pinned' ? 'pinned' : 'preview' }),
-        closeDetails: () => dispatch({ type: 'closeDetails', scopeId }),
-    };
-    return pane;
-}
+import {
+    getSessionReviewSection,
+    isSessionDetailsTabInFront,
+    openSessionReview,
+    selectSessionReviewSection,
+    selectSessionRightTab,
+    toggleSessionProjectMap,
+    toggleSessionReview,
+} from './sessionPaneActions';
+import { createSessionPaneHarness } from './sessionPaneTestHarness';
 
 describe('session pane rail actions', () => {
     it('reveals an occluded sidebar without deleting Review or closing the selected sidebar tab', () => {
-        const pane = paneHarness();
+        const pane = createSessionPaneHarness();
         pane.openRight({ tabId: 'files' });
         toggleSessionReview(pane);
         selectSessionRightTab(pane, 'files', true);
@@ -33,7 +26,7 @@ describe('session pane rail actions', () => {
         expect(pane.scopeState?.details.tabs).toHaveLength(1);
     });
     it('toggles the selected right pane closed and reopens or switches tabs', () => {
-        const pane = paneHarness();
+        const pane = createSessionPaneHarness();
         selectSessionRightTab(pane, 'files');
         expect(pane.scopeState?.right).toMatchObject({ isOpen: true, activeTabId: 'files' });
         selectSessionRightTab(pane, 'files');
@@ -44,7 +37,7 @@ describe('session pane rail actions', () => {
     });
 
     it.each([false, true])('preserves sidebar open=%s when pinning, hiding, and refocusing Review', (rightOpen) => {
-        const pane = paneHarness();
+        const pane = createSessionPaneHarness();
         if (rightOpen) pane.openRight({ tabId: 'files' });
         const originalRight = pane.scopeState?.right;
         pane.openDetailsTab(createSessionFileDetailsTab('README.md'), { intent: 'pinned' });
@@ -64,7 +57,7 @@ describe('session pane rail actions', () => {
     });
 
     it('brings the project map in front of Review, puts it away with the same action, and keeps both', () => {
-        const pane = paneHarness();
+        const pane = createSessionPaneHarness();
         toggleSessionReview(pane);
         toggleSessionProjectMap(pane);
         expect(isSessionDetailsTabInFront(pane, SESSION_DETAILS_PROJECT_MAP_TAB_KEY)).toBe(true);
@@ -77,5 +70,25 @@ describe('session pane rail actions', () => {
         toggleSessionReview(pane);
         expect(isSessionDetailsTabInFront(pane, SESSION_DETAILS_SCM_REVIEW_TAB_KEY)).toBe(true);
         expect(pane.scopeState?.details.tabs).toHaveLength(2);
+    });
+
+    it('opens Review at the part that was open last, unless it is asked for one', () => {
+        const pane = createSessionPaneHarness();
+        toggleSessionReview(pane);
+        expect(getSessionReviewSection(pane)).toBe('changes');
+
+        selectSessionReviewSection(pane, 'models');
+        // The changes page saves its own state whole, also a moment after one has left it.
+        pane.setDetailsTabState(SESSION_DETAILS_SCM_REVIEW_TAB_KEY, { scrollTop: 120 });
+        pane.closeDetailsTab(SESSION_DETAILS_SCM_REVIEW_TAB_KEY);
+        toggleSessionReview(pane);
+        expect(getSessionReviewSection(pane)).toBe('models');
+
+        openSessionReview(pane);
+        expect(getSessionReviewSection(pane)).toBe('models');
+        openSessionReview(pane, 'changes');
+        expect(getSessionReviewSection(pane)).toBe('changes');
+        expect(isSessionDetailsTabInFront(pane, SESSION_DETAILS_SCM_REVIEW_TAB_KEY)).toBe(true);
+        expect(pane.scopeState?.details.tabs).toEqual([expect.objectContaining({ key: SESSION_DETAILS_SCM_REVIEW_TAB_KEY, isPinned: true })]);
     });
 });

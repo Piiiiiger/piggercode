@@ -21,11 +21,12 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
         glyphSize: number;
         /** A phone's bar has room for the shield alone. */
         iconOnly: boolean;
-        onOpenAuditPanel: (() => void) | null;
+        /** Opens what is said there. */
+        onOpen: () => void;
     }>,
 ) {
     const { theme } = useUnistyles();
-    const { audit, onOpenAuditPanel } = props;
+    const { audit } = props;
     const ground = useSessionBarSkin()?.ground;
     const waitsForUser = audit.activity === 'awaitingUser';
     const color = ground?.buttons ?? (waitsForUser
@@ -38,8 +39,7 @@ export const SessionAuditToolbarControl = React.memo(function SessionAuditToolba
                 <PressableSurface
                     testID="session-native-terminal-audit-activity"
                     accessibilityLabel={audit.label}
-                    disabled={!onOpenAuditPanel}
-                    onPress={onOpenAuditPanel ?? undefined}
+                    onPress={props.onOpen}
                     focusRingRadius={ACTIVITY_RADIUS_PX}
                     fills={ground?.fills}
                     style={styles.activity}
