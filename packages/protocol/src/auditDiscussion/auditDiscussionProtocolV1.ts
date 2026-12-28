@@ -74,6 +74,8 @@ export type AuditEvidenceRefV1 = z.infer<typeof AuditEvidenceRefV1Schema>;
 export const AuditBriefV1Schema = z
   .object({
     kind: z.enum(['proposal', 'diff']),
+    /** The topic the user reads in the app. `goal` and `summary` are written for the auditor. CLI <= 0.3.86 sent none. */
+    title: z.string().trim().min(1).max(500).optional(),
     goal: z.string().trim().min(1).max(8_000),
     ownerPaths: z.array(z.string().trim().min(1).max(1024)).max(100).default([]),
     summary: z.string().trim().min(1).max(32_000),
@@ -93,6 +95,8 @@ export const AuditParticipantRecordV1Schema = z
     sameProviderAdversarial: z.boolean().default(false),
     badges: z.array(AuditBadgeCodeSchema).default([]),
     fallbackReason: z.string().nullable().optional(),
+    /** What this auditor concluded in its round, in its own words. Absent when its answer could not be read, and from CLI <= 0.3.86. */
+    conclusion: z.string().trim().min(1).optional(),
   })
   .passthrough();
 export type AuditParticipantRecordV1 = z.infer<typeof AuditParticipantRecordV1Schema>;
@@ -220,6 +224,9 @@ export const AuditDiscussionPointV1Schema = z
   .passthrough();
 export type AuditDiscussionPointV1 = z.infer<typeof AuditDiscussionPointV1Schema>;
 
+/** Opens the note of a round that ended with its session, not with an auditor's failure. Released ledgers contain it. */
+export const AUDIT_ROUND_INTERRUPTED_NOTE = 'Session reopened after interrupted';
+
 export const AuditRoundRecordV1Schema = z
   .object({
     round: z.number().int().min(1),
@@ -289,6 +296,72 @@ export const AuditDiscussionLedgerV1Schema = z
   })
   .passthrough();
 export type AuditDiscussionLedgerV1 = z.infer<typeof AuditDiscussionLedgerV1Schema>;
+
+/** One auditor slot: the last conclusion given in it with its round, or `round: null` and who held it last. */
+export type AuditSlotConclusionV1 = Readonly<{ participant: AuditParticipantRecordV1; round: number | null }>;
+
+/**
+ * Every auditor slot with its last conclusion. Another agent may hold a slot in the next round, so a conclusion comes
+ * with the participant recorded in its own round, never with the slot's present holder.
+ */
+export function collectAuditSlotConclusions(
+  ledger: Pick<AuditDiscussionLedgerV1, 'participants' | 'roundsHistory'>,
+): AuditSlotConclusionV1[] {
+  const bySlot = new Map<string, AuditSlotConclusionV1>();
+  for (const participant of ledger.participants) bySlot.set(participant.slotId, { participant, round: null });
+  for (const { round, participants } of ledger.roundsHistory) {
+    for (const participant of participants) {
+      if (participant.conclusion) bySlot.set(participant.slotId, { participant, round });
+    }
+  }
+  return Array.from(bySlot.values());
+}
+
+/**
+ * Disagreements left for the user: unresolved blocker/major points whose latest primary reply is `defend`, with no
+ * auditor `contest` after it. A revision (adopted), an unanswered point, or a defence contested again before the
+ * primary could answer (an interrupted discussion) is unfinished work, not a disagreement.
+ */
+export function collectDisputedActionablePointIds(points: readonly AuditDiscussionPointV1[]): string[] {
+  return points
+    .filter((p) => {
+      if (p.severity !== 'blocker' && p.severity !== 'major') return false;
+      if (p.status !== 'open' && p.status !== 'disputed') return false;
+      const lastReply = p.primaryReplies[p.primaryReplies.length - 1];
+      if (lastReply?.action !== 'defend') return false;
+      return !p.auditorVerdicts.some((v) => v.verdict === 'contest' && v.round > lastReply.round);
+    })
+    .map((p) => p.pointId);
+}
+
+export type AuditUserQuestionV1 = Readonly<{
+  pointId: string;
+  question: string;
+  options: readonly string[];
+}>;
+
+/** What the primary put to the user, except where CLI <= 0.3.67 already recorded the user's decision. */
+export function collectQuestionsForUser(points: readonly AuditDiscussionPointV1[]): AuditUserQuestionV1[] {
+  const questions: AuditUserQuestionV1[] = [];
+  for (const point of points) {
+    if (point.status === 'user_decided') continue;
+    const lastReply = point.primaryReplies[point.primaryReplies.length - 1];
+    if (
+      lastReply?.action === 'ask_user'
+      && typeof lastReply.question === 'string'
+      && lastReply.question.trim().length > 0
+      && Array.isArray(lastReply.options)
+      && lastReply.options.length >= 2
+    ) {
+      questions.push({
+        pointId: point.pointId,
+        question: lastReply.question,
+        options: lastReply.options,
+      });
+    }
+  }
+  return questions;
+}
 
 export const AuditSessionStateFileV1Schema = z
   .object({

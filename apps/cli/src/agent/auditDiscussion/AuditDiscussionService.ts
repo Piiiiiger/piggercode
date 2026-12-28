@@ -6,7 +6,10 @@ import {
   AUDIT_COMMITTED_MUTATIONS_MAX,
   AUDIT_RECENT_ARCHIVED_MAX,
   AUDIT_WAIT_MAX_TIMEOUT_SECONDS,
+  AUDIT_ROUND_INTERRUPTED_NOTE,
   AuditSessionStateFileV1Schema,
+  collectDisputedActionablePointIds,
+  collectQuestionsForUser,
   projectSessionAuditDiscussionSummaryV1,
   type AuditAckInputV1,
   type AuditAgentId,
@@ -19,6 +22,7 @@ import {
   type AuditSessionStateFileV1,
   type AuditStartInputV1,
   type AuditStatusInputV1,
+  type AuditUserQuestionV1,
   type AuditWaitInputV1,
   type SessionAuditAbortRequestV1,
   type SessionAuditDiscussionSummaryV1,
@@ -58,12 +62,6 @@ export type AuditRoundExecutor = (params: Readonly<{
   buildPrompt: (ctx: Readonly<{ sameProviderAdversarial: boolean }>) => string;
   signal: AbortSignal;
 }>) => Promise<readonly AuditRoundSlotExecutionResult[]>;
-
-export type AuditUserQuestionV1 = Readonly<{
-  pointId: string;
-  question: string;
-  options: readonly string[];
-}>;
 
 export type AuditCoordinatorResponse = Readonly<{
   status: string;
@@ -118,50 +116,12 @@ function isTerminalDiscussionStatus(status: AuditDiscussionLedgerV1['status']): 
 }
 
 /**
- * Disagreements left for the user: unresolved blocker/major points whose latest primary reply is `defend`, with no
- * auditor `contest` after it. A revision (adopted), an unanswered point, or a defence contested again before the
- * primary could answer (an interrupted discussion) is unfinished work, not a disagreement.
- */
-function collectDisputedActionablePointIds(points: readonly AuditDiscussionPointV1[]): string[] {
-  return points
-    .filter((p) => {
-      if (p.severity !== 'blocker' && p.severity !== 'major') return false;
-      if (p.status !== 'open' && p.status !== 'disputed') return false;
-      const lastReply = p.primaryReplies[p.primaryReplies.length - 1];
-      if (lastReply?.action !== 'defend') return false;
-      return !p.auditorVerdicts.some((v) => v.verdict === 'contest' && v.round > lastReply.round);
-    })
-    .map((p) => p.pointId);
-}
-
-/**
  * A decision the user made under CLI <= 0.3.67 (its `decide()` wrote `finalDirective`) that the primary has not yet
  * confirmed with `audit_ack`. Nothing writes one any more; this delivery path, `ack()` and the `audit_ack` tool can go
  * once no ledger can still hold an unconfirmed directive.
  */
 function hasUnacknowledgedDirective(ledger: AuditDiscussionLedgerV1 | null): ledger is AuditDiscussionLedgerV1 {
   return ledger !== null && ledger.directiveRevision !== null && ledger.ackedDirectiveRevision !== ledger.directiveRevision;
-}
-
-function collectQuestionsForUser(points: readonly AuditDiscussionPointV1[]): AuditUserQuestionV1[] {
-  const questions: AuditUserQuestionV1[] = [];
-  for (const point of points) {
-    const lastReply = point.primaryReplies[point.primaryReplies.length - 1];
-    if (
-      lastReply?.action === 'ask_user'
-      && typeof lastReply.question === 'string'
-      && lastReply.question.trim().length > 0
-      && Array.isArray(lastReply.options)
-      && lastReply.options.length >= 2
-    ) {
-      questions.push({
-        pointId: point.pointId,
-        question: lastReply.question,
-        options: lastReply.options,
-      });
-    }
-  }
-  return questions;
 }
 
 function appendCommittedMutation(
@@ -218,7 +178,7 @@ export class AuditDiscussionService {
                         completedAtMs: nowMs,
                         failureNotes: [
                           ...r.failureNotes,
-                          `Session reopened after interrupted ${current.status} discussion`,
+                          `${AUDIT_ROUND_INTERRUPTED_NOTE} ${current.status} discussion`,
                         ],
                       }
                     : r,
@@ -1044,9 +1004,10 @@ export class AuditDiscussionService {
 
     let nextPointIndex = current.points.length + 1;
     for (const slot of succeeded) {
-      participants.push(slot.participant);
+      let participant = slot.participant;
       try {
         const parsed = parseAuditRound1ModelResponse(slot.rawOutput);
+        participant = { ...participant, conclusion: parsed.summary };
         validAuditorCount += 1;
         if (parsed.verdict === 'issues_found') {
           for (const rawPoint of parsed.points) {
@@ -1074,6 +1035,7 @@ export class AuditDiscussionService {
           `${slot.participant.effectiveAgentId}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+      participants.push(participant);
     }
 
     if (validAuditorCount === 0) {
@@ -1134,9 +1096,10 @@ export class AuditDiscussionService {
     let validAuditorCount = 0;
 
     for (const slot of succeeded) {
-      participants.push(slot.participant);
+      let participant = slot.participant;
       try {
         const parsed = parseAuditFollowUpModelResponse(slot.rawOutput);
+        participant = { ...participant, conclusion: parsed.summary };
         validAuditorCount += 1;
 
         for (const v of parsed.verdicts) {
@@ -1185,6 +1148,7 @@ export class AuditDiscussionService {
           `${slot.participant.effectiveAgentId}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+      participants.push(participant);
     }
 
     if (validAuditorCount === 0) {

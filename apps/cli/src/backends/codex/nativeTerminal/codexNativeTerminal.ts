@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { TerminalControlCapture } from '@piggercode/agents';
 import type { TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
-import { AUDIT_SETTLED_DISCUSSION_RULES } from '@/agent/auditDiscussion/auditPrompts';
+import { AUDIT_BRIEF_WRITING_RULES, AUDIT_SETTLED_DISCUSSION_RULES } from '@/agent/auditDiscussion/auditPrompts';
 import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { addCodexSessionMcpServers, CODEX_AUDIT_MCP_SERVER_NAME } from '@/backends/codex/utils/codexSessionMcpServers';
 import { resolveConfiguredCodexHome } from '@/backends/codex/utils/resolveConfiguredCodexHome';
@@ -245,7 +245,7 @@ export type CodexNativeTerminalAuditLaunchConfig = Readonly<{
 }>;
 
 const CODEX_AUDIT_DEVELOPER_INSTRUCTIONS = [
-  'Before modifying repository files or delivering a non-trivial root-cause bug diagnosis or implementation plan, classify task importance (`"standard"` for routine features, bugfixes, localized root-cause diagnosis, or plans; `"high"` for architectural, protocol/persistence, security, or multi-package changes/incidents; skip audit only for casual chat, simple Q&A, quick status checks, or 1-line copy tweaks) and call `mcp__piggercode__audit_start` with `{ requestId, tier, brief }` (write `brief.goal` and `brief.summary` in the user’s language).',
+  'Before modifying repository files or delivering a non-trivial root-cause bug diagnosis or implementation plan, classify task importance (`"standard"` for routine features, bugfixes, localized root-cause diagnosis, or plans; `"high"` for architectural, protocol/persistence, security, or multi-package changes/incidents; skip audit only for casual chat, simple Q&A, quick status checks, or 1-line copy tweaks) and call `mcp__piggercode__audit_start` with `{ requestId, tier, brief }`. ' + AUDIT_BRIEF_WRITING_RULES,
   'If `audit_start` returns `{"status":"disabled"}`, session audit is off for the current task only — proceed directly with zero further audit calls on this turn, and re-check `mcp__piggercode__audit_start` on the next non-trivial user task in case audit was toggled on mid-session; otherwise poll `mcp__piggercode__audit_wait(timeoutSeconds=45)` and respond via `mcp__piggercode__audit_reply` (applying the Deletion Test rather than blindly conceding; `ask_user` only for a genuine product choice that the user alone can make) until status settles.',
   'If `audit_start` returns `unacked_directive_pending`, the user already decided an earlier discussion: follow its `finalDirective`, confirm it with `mcp__piggercode__audit_ack` (`discussionId`, a unique `ackId`, `directiveRevision`), then call `audit_start` again.',
   AUDIT_SETTLED_DISCUSSION_RULES,

@@ -2,11 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { collectAuditSlotConclusions, type AuditAgentId } from '@piggercode/protocol';
 
 import {
   AuditDiscussionService,
   type AuditRoundExecutor,
+  type AuditRoundSlotExecutionResult,
 } from './AuditDiscussionService';
+import { AUDIT_BRIEF_WRITING_RULES } from './auditPrompts';
 
 describe('AuditDiscussionService (U1a)', () => {
   let tempDir: string;
@@ -103,6 +106,7 @@ describe('AuditDiscussionService (U1a)', () => {
 
     await service.setMode('standard');
     expect(readFileSync(promptFilePath, 'utf8')).toContain('audit_start');
+    expect(readFileSync(promptFilePath, 'utf8')).toContain(AUDIT_BRIEF_WRITING_RULES);
 
     const start1 = await service.start({
       requestId: 'start-1',
@@ -642,6 +646,87 @@ describe('AuditDiscussionService (U1a)', () => {
     ]);
   });
 
+  it('keeps what each auditor concluded with the round and the agent it came from, whoever holds the slot later', async () => {
+    const answer = (slotId: string, agentId: AuditAgentId, response: unknown): AuditRoundSlotExecutionResult => ({
+      outcome: 'succeeded',
+      participant: {
+        slotId,
+        requestedAgentId: 'codex',
+        effectiveAgentId: agentId,
+        effectiveModelId: null,
+        sameProviderAdversarial: false,
+        badges: [],
+      },
+      rawOutput: typeof response === 'string' ? response : JSON.stringify(response),
+    });
+    const issue = { severity: 'major', title: 'Missing guard', claim: 'Null reaches the caller.', evidenceRefs: [] };
+    const accepted = [{ pointId: 'P1', verdict: 'accept', rationale: 'The guard is there.' }];
+
+    const discuss = async (sessionId: string, rounds: ReadonlyArray<readonly AuditRoundSlotExecutionResult[]>) => {
+      const service = new AuditDiscussionService({
+        sessionId,
+        primaryAgentId: 'agy',
+        workspaceRoot,
+        ledgerFilePath: join(tempDir, 'sessions', sessionId, 'audit-ledger.json'),
+        initialMode: 'on',
+        executeRound: async ({ round }) => rounds[round - 1]!,
+      });
+      const started = await service.start({
+        requestId: 'start-1',
+        tier: 'high',
+        brief: { kind: 'proposal', title: 'Guard the owner', goal: 'All the background …', ownerPaths: [], summary: 'Plan', risksOrAssumptions: [] },
+      });
+      const first = await service.wait({ discussionId: started.discussionId!, afterRevision: started.revision!, timeoutSeconds: 10 });
+      const replied = await service.reply({
+        discussionId: started.discussionId!,
+        replyId: 'reply-1',
+        expectedRevision: first.revision!,
+        deltaSummary: 'Added the guard',
+        items: [{ pointId: 'P1', action: 'revise', deltaSummary: 'Added the guard' }],
+      });
+      await service.wait({ discussionId: started.discussionId!, afterRevision: replied.revision!, timeoutSeconds: 10 });
+      // Read back from the file, as after a restart
+      const reopened = new AuditDiscussionService({
+        sessionId,
+        primaryAgentId: 'agy',
+        workspaceRoot,
+        ledgerFilePath: join(tempDir, 'sessions', sessionId, 'audit-ledger.json'),
+        executeRound: async () => [],
+      }).status({}).ledger!;
+      expect(reopened.brief.title).toBe('Guard the owner');
+      return collectAuditSlotConclusions(reopened).map(({ participant, round }) => [participant.slotId, participant.effectiveAgentId, participant.conclusion, round]);
+    };
+
+    const firstRound = [
+      answer('auditor-1', 'codex', { verdict: 'issues_found', summary: 'One guard is missing.', points: [issue] }),
+      answer('auditor-2', 'claude', 'I could not finish.'),
+    ];
+
+    // The first slot goes to another agent, which has its own say; the second one answers this time
+    await expect(discuss('sess-taken-over', [
+      firstRound,
+      [
+        answer('auditor-1', 'claude', { summary: 'The guard is right.', verdicts: accepted, newPoints: [] }),
+        answer('auditor-2', 'claude', { summary: 'Nothing left.', verdicts: accepted, newPoints: [] }),
+      ],
+    ])).resolves.toEqual([
+      ['auditor-1', 'claude', 'The guard is right.', 2],
+      ['auditor-2', 'claude', 'Nothing left.', 2],
+    ]);
+
+    // The new agent's answer cannot be read: the slot still shows the first agent's words under the first agent's name
+    await expect(discuss('sess-unreadable', [
+      firstRound,
+      [
+        answer('auditor-1', 'claude', 'Sorry, no JSON.'),
+        answer('auditor-2', 'claude', { summary: 'Nothing left.', verdicts: accepted, newPoints: [] }),
+      ],
+    ])).resolves.toEqual([
+      ['auditor-1', 'codex', 'One guard is missing.', 1],
+      ['auditor-2', 'claude', 'Nothing left.', 2],
+    ]);
+  });
+
   it('lists only still-defended points as disputed when the follow-up audit round cannot run (a revised point is adopted, not disputed)', async () => {
     const executeRound: AuditRoundExecutor = async ({ round }) => {
       if (round === 1) {
@@ -1085,6 +1170,8 @@ describe('AuditDiscussionService (U1a)', () => {
     const first = open();
     const decided = first.status({}).ledger!;
     expect(decided.status).toBe('converged');
+    // The question of a point the user has decided is not put again
+    expect(first.status({}).questionsForUser ?? []).toEqual([]);
     // Claude and agy read it from the per-turn prompt, with how to confirm it
     expect(readFileSync(promptFilePath, 'utf8')).toContain('Keep deleted sessions for 30 days.');
     expect(readFileSync(promptFilePath, 'utf8')).toContain('audit_ack');

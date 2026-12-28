@@ -13,8 +13,53 @@ import {
   SessionAuditModeSchema,
   buildAcpConfigOptionOverridesV1,
   coerceAuditDiscussionSettingsV1,
+  collectAuditSlotConclusions,
+  collectDisputedActionablePointIds,
+  collectQuestionsForUser,
   isSessionAuditEnabled,
+  type AuditDiscussionPointV1,
+  type AuditParticipantRecordV1,
+  type AuditPrimaryReplyEntryV1,
 } from '../index.js';
+
+function participant(slotId: string, agentId: 'claude' | 'codex' | 'agy', conclusion?: string): AuditParticipantRecordV1 {
+  return {
+    slotId,
+    requestedAgentId: agentId,
+    effectiveAgentId: agentId,
+    effectiveModelId: null,
+    sameProviderAdversarial: false,
+    badges: [],
+    ...(conclusion ? { conclusion } : {}),
+  };
+}
+
+function roundRecord(round: number, participants: AuditParticipantRecordV1[]) {
+  return { round, startedAtMs: round, completedAtMs: round, deltaSummary: null, participants, noMaterialIssues: false, failureNotes: [] };
+}
+
+function discussedPoint(
+  pointId: string,
+  status: AuditDiscussionPointV1['status'],
+  lastReply: AuditPrimaryReplyEntryV1,
+  overrides: Partial<AuditDiscussionPointV1> = {},
+): AuditDiscussionPointV1 {
+  return {
+    pointId,
+    createdRound: 1,
+    raisedBySlotId: 'auditor-1',
+    raisedByAgentId: 'codex',
+    severity: 'major',
+    title: pointId,
+    claim: pointId,
+    evidenceRefs: [],
+    status,
+    primaryReplies: [lastReply],
+    auditorVerdicts: [],
+    userDecision: null,
+    ...overrides,
+  };
+}
 
 describe('auditDiscussion protocol contracts', () => {
   it('exposes canonical session audit RPC methods, on/off session mode, and agent-classified start tier', () => {
@@ -267,5 +312,49 @@ describe('auditDiscussion protocol contracts', () => {
       updatedAtMs: 2_000,
     });
     expect(parsedLedger.success).toBe(true);
+  });
+
+  it('takes a topic for the user beside the brief, and still reads a brief without one', () => {
+    const brief = { kind: 'proposal', goal: 'Everything the auditor has to know …', summary: 'The plan' };
+
+    const withoutTopic = AuditStartInputV1Schema.parse({ requestId: 'start-1', brief });
+    expect(withoutTopic.brief.title).toBeUndefined();
+
+    const withTopic = AuditStartInputV1Schema.parse({ requestId: 'start-2', brief: { ...brief, title: '  Fix the token fence ' } });
+    expect(withTopic.brief.title).toBe('Fix the token fence');
+  });
+
+  it('gives every auditor slot its last conclusion together with the agent that wrote it', () => {
+    const conclusions = collectAuditSlotConclusions({
+      // The merged list names who held a slot last: claude took the first slot over, and its answer could not be read.
+      participants: [participant('auditor-1', 'claude'), participant('auditor-2', 'agy'), participant('auditor-3', 'codex')],
+      roundsHistory: [
+        roundRecord(1, [participant('auditor-1', 'codex', 'One issue.'), participant('auditor-2', 'agy', 'Two issues.')]),
+        roundRecord(2, [participant('auditor-1', 'claude'), participant('auditor-2', 'agy', 'Both are fixed.'), participant('auditor-3', 'codex')]),
+      ],
+    });
+
+    expect(conclusions.map(({ participant: { slotId, effectiveAgentId, conclusion }, round }) => ({ slotId, effectiveAgentId, conclusion, round }))).toEqual([
+      { slotId: 'auditor-1', effectiveAgentId: 'codex', conclusion: 'One issue.', round: 1 },
+      { slotId: 'auditor-2', effectiveAgentId: 'agy', conclusion: 'Both are fixed.', round: 2 },
+      { slotId: 'auditor-3', effectiveAgentId: 'codex', conclusion: undefined, round: null },
+    ]);
+  });
+
+  it('leaves to the user what the models did not settle, and nothing the user has already decided', () => {
+    const question = { round: 1, action: 'ask_user' as const, question: 'Which one?', options: ['A', 'B'], atMs: 1 };
+    const defence = { round: 2, action: 'defend' as const, rationale: 'It is handled.', atMs: 1 };
+    const points = [
+      discussedPoint('P1', 'resolved', question),
+      // Decided in the panel of CLI 0.3.67; the question stays its last reply.
+      discussedPoint('P2', 'user_decided', question, {
+        userDecision: { pointId: 'P2', decision: 'accept_primary', decidedAtMs: 2 },
+      }),
+      discussedPoint('P3', 'disputed', defence),
+      discussedPoint('P4', 'resolved', defence),
+    ];
+
+    expect(collectQuestionsForUser(points)).toEqual([{ pointId: 'P1', question: 'Which one?', options: ['A', 'B'] }]);
+    expect(collectDisputedActionablePointIds(points)).toEqual(['P3']);
   });
 });

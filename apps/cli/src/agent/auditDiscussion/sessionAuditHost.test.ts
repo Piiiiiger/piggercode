@@ -18,7 +18,7 @@ import {
 } from '@/mcp/mcpToolCallRequestOptions';
 import { registerSessionAuditRpcHandlers } from '@/rpc/handlers/auditDiscussion';
 import { AuditDiscussionService } from './AuditDiscussionService';
-import { buildAuditRound1Prompt, buildAuditRoundFollowUpPrompt } from './auditPrompts';
+import { AUDIT_BRIEF_WRITING_RULES, buildAuditRound1Prompt, buildAuditRoundFollowUpPrompt } from './auditPrompts';
 import { createNativeTerminalAuditHost, seedPromptHookStateForReopenedConversation } from './createNativeTerminalAuditHost';
 import { startSessionAuditLocalServer, type SessionAuditLocalServer } from './startSessionAuditLocalServer';
 import { createNativeTerminalActivityReporter } from '@/terminal/nativeTerminal/nativeTerminalActivityReporter';
@@ -444,6 +444,7 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
     const codexDevInstr = codexLaunch.args.find((a) => a.startsWith('developer_instructions='));
     expect(codexDevInstr).toBeDefined();
     expect(codexDevInstr).toMatch(/current task|next non-trivial/i);
+    expect(codexDevInstr).toContain(AUDIT_BRIEF_WRITING_RULES);
     expect(readFileSync(globalCodexConfig, 'utf8')).toBe('# untouched\n');
 
     // Verify Agy launch wiring: --add-dir=<stateDir> with .agents/hooks.json & SKILL.md, cleaned on stop, zero ~/.gemini writes

@@ -253,6 +253,13 @@ export function buildAuditRoundFollowUpPrompt(params: Readonly<{
 }
 
 /**
+ * How the primary fills in the brief of `audit_start`. One text for every agent: the per-turn prompt (Claude, agy) and
+ * Codex's developer instructions both use it.
+ */
+export const AUDIT_BRIEF_WRITING_RULES =
+  '`brief.title` is the topic the user reads in the app: say only what is changed or checked, in the user’s language, within about 20 Chinese characters or 8 English words, without background, instructions, or paths. `brief.goal` and `brief.summary` are for the auditors; write them in the user’s language too.';
+
+/**
  * What the primary does once a discussion settles. The auditors and the primary settle what they can between them;
  * only a disagreement still defended after the last round, or a question the primary put to the user, reaches the user.
  * One text for every agent: the per-turn prompt (Claude, agy) and Codex's developer instructions both use it.
@@ -309,7 +316,7 @@ export function buildSessionAuditTurnPromptContent(params: Readonly<{
         '- `"tier": "standard"` (normal task): routine feature additions, localized bug fixes, root-cause diagnosis of a specific bug/error, implementation planning, single-module refactors, or UI adjustments.',
         '- `"tier": "high"` (high-importance task): multi-package or architectural changes/plans, complex cross-subsystem incident diagnosis, protocol/schema/persistence/migration changes, auth/security/process-lifecycle logic, or high-blast-radius refactors.',
         'Workflow for `"standard"` and `"high"` tasks (invoke via `mcp__piggercode__audit_*` MCP tools or the `piggercode-audit` CLI skill):',
-        '1. Inspect the relevant canonical owners first, then call `audit_start` with `{ "requestId": "<unique-id>", "tier": "standard" | "high", "brief": { "kind": "proposal" | "diff", "goal": "...", "ownerPaths": [...], "summary": "...", "risksOrAssumptions": [...] } }` (write `goal` and `summary` in the user’s language).',
+        '1. Inspect the relevant canonical owners first, then call `audit_start` with `{ "requestId": "<unique-id>", "tier": "standard" | "high", "brief": { "kind": "proposal" | "diff", "title": "...", "goal": "...", "ownerPaths": [...], "summary": "...", "risksOrAssumptions": [...] } }`. ' + AUDIT_BRIEF_WRITING_RULES,
         '2. Poll `audit_wait({ discussionId, afterRevision, timeoutSeconds: 45 })` until status leaves `"running"`.',
         '3. While status is `"awaiting_primary"` (including the final reconciliation reply after `maxRounds`), evaluate every open/disputed blocker/major point critically: apply the Deletion Test, `revise` genuine flaws, `defend` sound designs with workspace `path` + `lineStart..lineEnd` evidence, or `ask_user` only for a genuine product choice that the user alone can make, via `audit_reply`; then `audit_wait` if status returns `"running"`.',
         '4. ' + AUDIT_SETTLED_DISCUSSION_RULES,
