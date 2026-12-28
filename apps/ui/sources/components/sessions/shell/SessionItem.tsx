@@ -689,7 +689,7 @@ const stylesheet = StyleSheet.create((theme) => ({
     swipeActionText: {
         marginTop: 4,
         fontSize: 12,
-        color: theme.colors.button.primary.tint,
+        color: theme.colors.surface.base,
         textAlign: 'center',
         ...Typography.default('semiBold'),
     },
@@ -2004,7 +2004,7 @@ const SessionItemContent = React.memo(
 
         const renderRightActions = () => (
             <Pressable style={styles.swipeAction} onPress={handleSwipeAction} disabled={mutatingSession}>
-                <Icon name="archive" size={20} color={theme.colors.button.primary.tint} />
+                <Icon name="archive" size={20} color={theme.colors.surface.base} />
                 <Text style={styles.swipeActionText} numberOfLines={2}>
                     {t('sessionInfo.archiveSession')}
                 </Text>

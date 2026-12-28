@@ -382,7 +382,7 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
                                 opacity: isReverting || !canRevert || Boolean(inFlightScmOperation) ? 0.6 : 1,
                             }}
                         >
-                            <Text style={{ color: 'white', fontSize: 12, ...Typography.default('semiBold') }}>{t('files.commitDetails.revert.button')}</Text>
+                            <Text style={{ color: theme.colors.surface.base, fontSize: 12, ...Typography.default('semiBold') }}>{t('files.commitDetails.revert.button')}</Text>
                         </Pressable>
                         {!canRevert && (
                             <Text style={{ marginTop: 6, color: theme.colors.text.secondary, fontSize: 12, ...Typography.default() }}>

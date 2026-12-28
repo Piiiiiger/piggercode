@@ -35,7 +35,7 @@ const styles = StyleSheet.create((theme) => ({
         alignItems: 'center',
     },
     periodButtonActive: {
-        backgroundColor: theme.colors.accent.blue,
+        backgroundColor: theme.colors.button.primary.background,
     },
     periodText: {
         fontSize: 14,
@@ -104,7 +104,7 @@ const styles = StyleSheet.create((theme) => ({
         backgroundColor: theme.colors.border.default,
     },
     metricButtonActive: {
-        backgroundColor: theme.colors.accent.blue,
+        backgroundColor: theme.colors.button.primary.background,
     },
     metricText: {
         fontSize: 14,

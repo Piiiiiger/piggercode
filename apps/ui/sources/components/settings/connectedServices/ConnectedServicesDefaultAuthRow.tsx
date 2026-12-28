@@ -422,7 +422,7 @@ const stylesheet = StyleSheet.create((theme) => ({
         paddingVertical: 8,
         paddingHorizontal: 12,
         borderRadius: 8,
-        backgroundColor: theme.colors.accent.blue,
+        backgroundColor: theme.colors.button.primary.background,
     },
     suggestionPrimaryLabel: {
         fontSize: 13,

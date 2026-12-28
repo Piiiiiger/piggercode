@@ -45,7 +45,7 @@ const styles = StyleSheet.create((theme) => ({
         color: theme.colors.text.secondary,
     },
     countText: {
-        color: theme.colors.button.primary.tint,
+        color: theme.colors.surface.base,
         fontSize: 8,
         fontVariant: ['tabular-nums'],
         ...Typography.default('semiBold'),

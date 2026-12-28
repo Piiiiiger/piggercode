@@ -187,7 +187,7 @@ describe('UsagePanel settings behavior', () => {
         const activePeriodText = findTextNodeByContent(screen, 'Last 7 days');
 
         expect(flattenTestStyle(activePeriodButton?.props?.style)).toMatchObject({
-            backgroundColor: 'usage-accent-blue',
+            backgroundColor: 'usage-button-background',
         });
         expect(flattenTestStyle(activePeriodText?.props?.style)).toMatchObject({
             color: 'usage-button-tint',

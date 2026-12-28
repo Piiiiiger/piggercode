@@ -99,7 +99,7 @@ export function SourceControlOperationsLogSection(props: SourceControlOperations
                                     backgroundColor: entry.status === 'success' ? theme.colors.state.success.foreground : theme.colors.state.neutral.foreground,
                                 }}
                             >
-                                <Text style={{ fontSize: 10, color: 'white', ...Typography.default('semiBold') }}>
+                                <Text style={{ fontSize: 10, color: theme.colors.surface.base, ...Typography.default('semiBold') }}>
                                     {t(`files.sourceControlOperationsLog.status.${entry.status}`)}
                                 </Text>
                             </View>

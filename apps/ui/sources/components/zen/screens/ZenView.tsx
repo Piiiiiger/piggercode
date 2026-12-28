@@ -225,7 +225,7 @@ export const ZenView = React.memo(() => {
                             style={[styles.actionButton, { backgroundColor: theme.colors.button.primary.background }]}
                         >
                             <Icon name="hammer" size={20} color={theme.colors.button.primary.tint} />
-                            <Text style={styles.actionButtonText}>{t('zen.view.workOnTask')}</Text>
+                            <Text style={[styles.actionButtonText, { color: theme.colors.button.primary.tint }]}>{t('zen.view.workOnTask')}</Text>
                         </Pressable>
 
                         <Pressable
@@ -240,8 +240,8 @@ export const ZenView = React.memo(() => {
                             onPress={handleDelete}
                             style={[styles.actionButton, { backgroundColor: theme.colors.state.danger.foreground }]}
                         >
-                            <Icon name="trash" size={20} color={theme.colors.button.primary.tint} />
-                            <Text style={styles.actionButtonText}>{t('zen.view.delete')}</Text>
+                            <Icon name="trash" size={20} color={theme.colors.surface.base} />
+                            <Text style={[styles.actionButtonText, { color: theme.colors.surface.base }]}>{t('zen.view.delete')}</Text>
                         </Pressable>
                     </View>
 
@@ -331,7 +331,6 @@ const styles = StyleSheet.create((theme) => ({
         gap: 8,
     },
     actionButtonText: {
-        color: '#FFFFFF',
         fontSize: 16,
         fontWeight: '500',
         ...Typography.default(),

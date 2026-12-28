@@ -93,6 +93,7 @@ describe('FileActionToolbar', () => {
                 subtle: '#f0f0f0',
             },
             input: { background: '#f2f2f2' },
+            button: { primary: { background: '#000', tint: '#fff' } },
             text: {
                 primary: '#111',
                 secondary: '#666',

@@ -153,14 +153,15 @@ export function AppBlockingScreen(props: Readonly<{
                   style={({ pressed }) => [
                     styles.primaryButton,
                     {
-                      backgroundColor: pressed ? theme.colors.surface.pressed : theme.colors.accent.blue,
+                      backgroundColor: theme.colors.button.primary.background,
+                      opacity: pressed ? 0.8 : 1,
                       borderColor: theme.colors.border.default,
                     },
                   ]}
                 >
                   <TextBlock
                     text={action.label}
-                    style={[styles.primaryButtonText, { color: theme.colors.overlay.foreground }]}
+                    style={[styles.primaryButtonText, { color: theme.colors.button.primary.tint }]}
                   />
                 </Pressable>
               );

@@ -450,11 +450,11 @@ export function FileActionToolbar(props: FileActionToolbarProps) {
                             paddingHorizontal: 12,
                             paddingVertical: 8,
                             borderRadius: 10,
-                            backgroundColor: theme.colors.text.link,
+                            backgroundColor: theme.colors.button.primary.background,
                             opacity: Boolean(fileEditorBusy) || !fileEditorDirty ? 0.6 : 1,
                         }}
                     >
-                        <Text style={{ color: 'white', fontSize: 13, ...Typography.default('semiBold') }}>
+                        <Text style={{ color: theme.colors.button.primary.tint, fontSize: 13, ...Typography.default('semiBold') }}>
                             {t('common.save')}
                         </Text>
                     </Pressable>
