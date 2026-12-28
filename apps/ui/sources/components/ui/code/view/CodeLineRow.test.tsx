@@ -7,6 +7,7 @@ import {
     renderScreen,
 } from '@/dev/testkit';
 import { flattenTestStyle } from '@/dev/testkit/harness/popoverHarness';
+import { Typography } from '@/constants/Typography';
 import { installCodeViewCommonModuleMocks } from './codeViewTestHelpers';
 
 
@@ -353,5 +354,26 @@ describe('CodeLineRow', () => {
 
         expect(flattened.some((s: any) => s?.backgroundColor === theme.colors.diff.inlineAdded.background)).toBe(true);
         expect(JSON.stringify(screen.tree.toJSON())).toContain('x');
+    });
+
+    it.each([
+        ['highlighted', 'simple', {}, undefined],
+        ['highlighted in full', 'advanced', {}, [{ text: 'const', color: '#111' }, { text: ' x = 1;', color: '#222' }]],
+        ['with its changed words marked', 'simple', { renderIntraLineDiffSegments: [{ text: 'const ', kind: 'context' }, { text: 'x', kind: 'added' }] }, undefined],
+    ] as const)('sets every piece of a line %s in the code font', async (_name, mode, line, advancedTokens) => {
+        const { CodeLineRow } = await import('./CodeLineRow');
+        const screen = await renderScreen(<CodeLineRow
+            line={{
+                id: '1', sourceIndex: 0, kind: 'add', oldLine: null, newLine: 1, renderPrefixText: '+',
+                renderCodeText: 'const x = 1;', renderIsHeaderLine: false, selectable: false, ...line,
+            }}
+            selected={false}
+            syntaxHighlighting={{ mode, language: 'typescript', maxLineLength: 10_000 }}
+            advancedTokens={advancedTokens}
+        />);
+        const code = screen.tree.findAll((node) => String(node.type) === 'Text' && flattenTestStyle(node.props.style).fontFamily === Typography.mono().fontFamily).at(-1)!;
+        const pieces = code.findAll((node) => String(node.type) === 'Text' && typeof node.props.children === 'string');
+        expect(pieces.length).toBeGreaterThan(1);
+        expect(pieces.map((piece) => flattenTestStyle(piece.props.style).fontFamily)).toEqual(pieces.map(() => undefined));
     });
 });

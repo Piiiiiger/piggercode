@@ -110,7 +110,7 @@ export const CodeBlockView = React.memo<CodeBlockViewProps>(({
                 {tokensByLine.map((row, rowIndex) => (
                     <React.Fragment key={rowIndex}>
                         {row.map((token, tokenIndex) => (
-                            <Text key={tokenIndex} selectable={selectable} style={{ color: token.color }}>
+                            <Text key={tokenIndex} useDefaultTypography={false} selectable={selectable} style={{ color: token.color }}>
                                 {token.text}
                             </Text>
                         ))}

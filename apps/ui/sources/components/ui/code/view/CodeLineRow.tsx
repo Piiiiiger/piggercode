@@ -204,6 +204,7 @@ export function CodeLineRow(props: {
                             {line.renderPrefixText}
                         </Text>
                     ) : null}
+                    {/* What it is made of has no font of its own: it takes this one's. */}
                     <Text
                         numberOfLines={wrapLines ? undefined : 1}
                         ellipsizeMode={wrapLines ? undefined : 'clip'}
@@ -211,7 +212,7 @@ export function CodeLineRow(props: {
                     >
                         {(props.syntaxHighlighting?.mode === 'advanced' && props.advancedTokens && !line.renderIsHeaderLine)
                             ? props.advancedTokens.map((token, idx) => (
-                                <Text key={idx} style={{ color: token.color }}>
+                                <Text key={idx} useDefaultTypography={false} style={{ color: token.color }}>
                                     {token.text}
                                 </Text>
                             ))
@@ -232,6 +233,7 @@ export function CodeLineRow(props: {
                                     return (
                                         <Text
                                             key={segIndex}
+                                            useDefaultTypography={false}
                                             selectable={line.selectable}
                                             style={segment.kind === 'context' ? null : { backgroundColor: segmentBg, borderRadius: 3 }}
                                         >
@@ -239,6 +241,7 @@ export function CodeLineRow(props: {
                                                 ? tokens.map((tok, tokIndex) => (
                                                     <Text
                                                         key={tokIndex}
+                                                        useDefaultTypography={false}
                                                         selectable={line.selectable}
                                                         style={{
                                                             color: resolveTokenColorWithFallback(segmentFg, tok.type),
@@ -249,7 +252,7 @@ export function CodeLineRow(props: {
                                                     </Text>
                                                 ))
                                                 : (
-                                                    <Text selectable={line.selectable} style={{ color: segmentFg }}>
+                                                    <Text useDefaultTypography={false} selectable={line.selectable} style={{ color: segmentFg }}>
                                                         {segment.text}
                                                     </Text>
                                                 )}
@@ -260,6 +263,7 @@ export function CodeLineRow(props: {
                                 ? simpleTokens.map((token, idx) => (
                                     <Text
                                         key={idx}
+                                        useDefaultTypography={false}
                                         style={{
                                             color: renderTokenColor(token.type),
                                             fontWeight: token.type === 'keyword' ? '600' : '400',
