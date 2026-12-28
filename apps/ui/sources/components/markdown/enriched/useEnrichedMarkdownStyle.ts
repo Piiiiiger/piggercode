@@ -1,11 +1,14 @@
 import * as React from 'react';
-import { type StyleProp, type TextStyle } from 'react-native';
+import { Platform, type StyleProp, type TextStyle } from 'react-native';
 import type { EnrichedMarkdownTextProps, MarkdownStyle } from 'react-native-enriched-markdown';
 import { useUnistyles } from 'react-native-unistyles';
 
-import { Typography } from '@/constants/Typography';
+import { FontWeights, Typography } from '@/constants/Typography';
 import { useLocalSetting } from '@/sync/domains/state/storage';
+import { setDefaultFace } from '@/components/ui/text/skinTextFont';
 import { scaleTextStyle } from '@/components/ui/text/uiFontScale';
+import type { ThemeSkin, ThemeSkinFonts } from '@/theme/skins/themeSkin';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import type { MarkdownRenderingProfile } from '../rendering/MarkdownRenderingProfile';
 
 type ThemeColors = Readonly<{
@@ -29,6 +32,16 @@ export type EnrichedMarkdownStyleBundle = Readonly<{
     containerStyle: NonNullable<EnrichedMarkdownTextProps['containerStyle']>;
 }>;
 
+type ContainerStyle = EnrichedMarkdownStyleBundle['containerStyle'];
+
+const CONTAINER_STYLE: ContainerStyle = { width: '100%' };
+
+/**
+ * A word longer than its line, such as a path, goes on in the next one. The web renderer has no rule for that, and the
+ * browser's own lets the word run out of the page; phones break it by themselves.
+ */
+const WEB_CONTAINER_STYLE: ContainerStyle & Readonly<{ overflowWrap: 'break-word' }> = { width: '100%', overflowWrap: 'break-word' };
+
 function roundTo2(value: number): number {
     return Math.round(value * 100) / 100;
 }
@@ -41,18 +54,10 @@ function readNumber(value: unknown, fallback: number): number {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function readFontFamily(style: TextStyle): string | undefined {
-    return typeof style.fontFamily === 'string' ? style.fontFamily : undefined;
-}
-
 function readFontWeight(style: TextStyle): string | undefined {
     if (typeof style.fontWeight === 'string') return style.fontWeight;
     if (typeof style.fontWeight === 'number') return String(style.fontWeight);
     return undefined;
-}
-
-function readFontStyle(style: TextStyle): 'normal' | 'italic' | undefined {
-    return style.fontStyle === 'normal' || style.fontStyle === 'italic' ? style.fontStyle : undefined;
 }
 
 function readTextAlign(style: TextStyle): NonNullable<TextStyle['textAlign']> | undefined {
@@ -85,13 +90,6 @@ function flattenTextStyle(style: unknown): TextStyle {
     return style;
 }
 
-function blockFontFace(style: TextStyle): { fontFamily?: string; fontWeight?: string } {
-    return {
-        fontFamily: readFontFamily(style),
-        fontWeight: readFontWeight(style),
-    };
-}
-
 function scaledMetric(base: number, multiplier: number): number {
     return roundTo2(base * multiplier);
 }
@@ -100,6 +98,7 @@ export function buildEnrichedMarkdownStyle(params: Readonly<{
     colors: ThemeColors;
     profile: MarkdownRenderingProfile;
     uiFontScale: number;
+    skin: Pick<ThemeSkin, 'fonts' | 'fontSizeStep'>;
     textStyle?: StyleProp<TextStyle>;
 }>): EnrichedMarkdownStyleBundle {
     const uiFontScale = typeof params.uiFontScale === 'number' && Number.isFinite(params.uiFontScale)
@@ -126,22 +125,18 @@ export function buildEnrichedMarkdownStyle(params: Readonly<{
     const h2LineHeight = Math.max(baseLineHeight, scaledMetric(h2FontSize, 1.35));
     const h3LineHeight = Math.max(baseLineHeight, scaledMetric(h3FontSize, 1.4));
     const h6LineHeight = Math.max(scaledMetric(baseLineHeight, 0.875), scaledMetric(h6FontSize, 1.4));
-    const defaultTypography = Typography.default();
-    const semiBoldTypography = Typography.default('semiBold');
-    const italicTypography = Typography.default('italic');
     const monoTypography = Typography.mono();
-    const defaultFace = blockFontFace(defaultTypography);
-    const semiBoldFace = blockFontFace(semiBoldTypography);
-
-    const headingBase = {
-        ...semiBoldFace,
-        color: baseColor,
+    const setBlock = (face: keyof ThemeSkinFonts, fontSize: number) => {
+        const font = setDefaultFace(face, fontSize, params.skin);
+        return { fontFamily: font.fontFamily, fontWeight: readFontWeight(font), fontSize: font.fontSize };
     };
+    const body = setBlock('regular', baseFontSize);
+    const bold = setBlock('semiBold', baseFontSize);
+    const italic = setDefaultFace('italic', baseFontSize, params.skin);
 
     const markdownStyle: MarkdownStyle = {
         paragraph: {
-            ...defaultFace,
-            fontSize: baseFontSize,
+            ...body,
             lineHeight: baseLineHeight,
             color: baseColor,
             textAlign,
@@ -149,59 +144,60 @@ export function buildEnrichedMarkdownStyle(params: Readonly<{
             marginBottom: 8,
         },
         h1: {
-            ...headingBase,
-            fontSize: h1FontSize,
+            ...setBlock('semiBold', h1FontSize),
+            color: baseColor,
             lineHeight: h1LineHeight,
             marginTop: 18,
             marginBottom: 10,
         },
         h2: {
-            ...headingBase,
-            fontSize: h2FontSize,
+            ...setBlock('semiBold', h2FontSize),
+            color: baseColor,
             lineHeight: h2LineHeight,
             marginTop: 16,
             marginBottom: 8,
         },
         h3: {
-            ...headingBase,
-            fontSize: h3FontSize,
+            ...setBlock('semiBold', h3FontSize),
+            color: baseColor,
             lineHeight: h3LineHeight,
             marginTop: 14,
             marginBottom: 8,
         },
         h4: {
-            ...headingBase,
-            fontSize: baseFontSize,
+            ...bold,
+            color: baseColor,
             lineHeight: baseLineHeight,
             marginTop: 10,
             marginBottom: 6,
         },
         h5: {
-            ...headingBase,
-            fontSize: baseFontSize,
+            ...bold,
+            color: baseColor,
             lineHeight: baseLineHeight,
             marginTop: 8,
             marginBottom: 6,
         },
         h6: {
-            ...headingBase,
-            fontSize: h6FontSize,
+            ...setBlock('semiBold', h6FontSize),
+            color: baseColor,
             lineHeight: h6LineHeight,
             marginTop: 8,
             marginBottom: 6,
         },
         strong: {
-            fontFamily: readFontFamily(semiBoldTypography),
-            fontWeight: readFontFamily(semiBoldTypography) ? 'normal' : 'bold',
+            fontFamily: bold.fontFamily,
+            // A face with a file of its own names no weight, or the plain one: more on top would smear it.
+            fontWeight: bold.fontWeight === undefined || bold.fontWeight === FontWeights.regular ? 'normal' : 'bold',
             color: baseColor,
         },
         em: {
-            fontFamily: readFontFamily(italicTypography),
-            fontStyle: readFontFamily(italicTypography) ? 'normal' : readFontStyle(italicTypography) ?? 'italic',
+            fontFamily: italic.fontFamily,
+            fontStyle: italic.fontStyle ?? 'normal',
             color: baseColor,
         },
         link: {
-            fontFamily: readFontFamily(defaultTypography),
+            fontFamily: body.fontFamily,
             color: params.colors.text.link,
             underline: true,
         },
@@ -224,8 +220,7 @@ export function buildEnrichedMarkdownStyle(params: Readonly<{
             padding: 12,
         },
         blockquote: {
-            ...defaultFace,
-            fontSize: baseFontSize,
+            ...body,
             lineHeight: baseLineHeight,
             color: params.colors.text.secondary,
             borderColor: params.colors.border.default,
@@ -234,8 +229,7 @@ export function buildEnrichedMarkdownStyle(params: Readonly<{
             backgroundColor: 'transparent',
         },
         list: {
-            ...defaultFace,
-            fontSize: baseFontSize,
+            ...body,
             lineHeight: baseLineHeight,
             color: baseColor,
             markerColor: baseColor,
@@ -263,11 +257,10 @@ export function buildEnrichedMarkdownStyle(params: Readonly<{
             color: baseColor,
         },
         table: {
-            ...defaultFace,
-            fontSize: baseFontSize,
+            ...body,
             lineHeight: baseLineHeight,
             color: baseColor,
-            headerFontFamily: readFontFamily(semiBoldTypography),
+            headerFontFamily: bold.fontFamily,
             headerBackgroundColor: params.colors.surface.inset,
             headerTextColor: baseColor,
             rowEvenBackgroundColor: 'transparent',
@@ -300,9 +293,7 @@ export function buildEnrichedMarkdownStyle(params: Readonly<{
 
     return {
         markdownStyle,
-        containerStyle: {
-            width: '100%',
-        },
+        containerStyle: Platform.OS === 'web' ? WEB_CONTAINER_STYLE : CONTAINER_STYLE,
     };
 }
 
@@ -312,11 +303,13 @@ export function useEnrichedMarkdownStyle(params: Readonly<{
 }>): EnrichedMarkdownStyleBundle {
     const { theme } = useUnistyles();
     const uiFontScale = useLocalSetting('uiFontScale') ?? 1;
+    const skin = useThemeSkin();
 
     return React.useMemo(() => buildEnrichedMarkdownStyle({
         colors: theme.colors,
         profile: params.profile,
         textStyle: params.textStyle,
         uiFontScale,
-    }), [params.profile, params.textStyle, theme.colors, uiFontScale]);
+        skin,
+    }), [params.profile, params.textStyle, skin, theme.colors, uiFontScale]);
 }

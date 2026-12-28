@@ -4,10 +4,12 @@ import { useUnistyles } from 'react-native-unistyles';
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
 
+import { setDefaultFace } from '@/components/ui/text/skinTextFont';
 import { TextInput } from '@/components/ui/text/Text';
 import { useLocalSetting } from '@/sync/store/hooks';
 import { resolveCodeEditorFontMetrics } from '@/components/ui/code/editor/codeEditorFontMetrics';
 import { getDefaultFont, getMonoFont } from '@/constants/Typography';
+import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 
 import type {
     LinkBubbleState,
@@ -69,6 +71,7 @@ export type { MarkdownEditorSurfaceRef } from './TiptapWebViewSurface.native';
 export const TiptapEditorSurface = React.forwardRef<MarkdownEditorSurfaceRef, MarkdownEditorProps>(
     function TiptapEditorSurface(props, ref) {
         const { theme } = useUnistyles();
+        const skin = useThemeSkin();
         const uiFontScale = useLocalSetting('uiFontScale');
         const fontMetrics = React.useMemo(
             () => resolveCodeEditorFontMetrics({ uiFontScale }),
@@ -483,16 +486,18 @@ export const TiptapEditorSurface = React.forwardRef<MarkdownEditorSurfaceRef, Ma
         // a real `.ProseMirror` contenteditable, so its typography + focus-outline
         // removal must be REAL CSS — RN-web inline styles on the EditorContent
         // wrapper don't reach the inner h1/p/code/etc. The CSS mirrors MarkdownView
-        // (`buildEnrichedMarkdownStyle`) via the shared builder + the app fonts, so
-        // the rich editor reads identically to the app's markdown rendering. Scoped
-        // to `proseClass` so it never leaks; recomputed on theme/scale change.
+        // (`buildEnrichedMarkdownStyle`) via the shared builder + the fonts of the
+        // skin, so the rich editor reads identically to the app's markdown rendering.
+        // Scoped to `proseClass` so it never leaks; recomputed on theme/scale change.
         React.useEffect(() => {
             if (typeof document === 'undefined') return;
             const css = buildMarkdownProseCss(`.${proseClass}`, {
                 fonts: {
-                    body: getDefaultFont(),
-                    heading: getDefaultFont('semiBold'),
+                    body: skin.fonts?.regular.fontFamily ?? getDefaultFont(),
+                    heading: skin.fonts?.semiBold.fontFamily ?? getDefaultFont('semiBold'),
+                    headingWeight: skin.fonts?.semiBold.fontWeight,
                     mono: getMonoFont(),
+                    fitSize: (px) => setDefaultFace('regular', px, skin).fontSize,
                 },
                 colors: {
                     text: theme.colors.text.primary,
@@ -513,6 +518,7 @@ export const TiptapEditorSurface = React.forwardRef<MarkdownEditorSurfaceRef, Ma
             };
         }, [
             proseClass,
+            skin,
             uiFontScale,
             theme.colors.text.primary,
             theme.colors.text.secondary,

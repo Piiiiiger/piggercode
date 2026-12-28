@@ -25,8 +25,12 @@ export type MarkdownProseFonts = Readonly<{
     body: string;
     /** Heading + strong face (semibold). */
     heading: string;
+    /** The weight `heading` is drawn in; the app default face's semibold without it. */
+    headingWeight?: string | number;
     /** Inline code + code-block face (monospace). */
     mono: string;
+    /** The size nearest to a wanted one that `body` and `heading` can be set in; without it, any. */
+    fitSize?: (px: number) => number;
 }>;
 
 export type MarkdownProseColors = Readonly<{
@@ -68,6 +72,8 @@ export function buildMarkdownProseCss(scopeSelector: string, input: MarkdownPros
         ? input.uiFontScale
         : 1;
     const { fonts, colors } = input;
+    const fit = fonts.fitSize ?? ((px: number) => px);
+    const headingWeight = fonts.headingWeight ?? SEMIBOLD_WEIGHT;
 
     // Mirrors buildEnrichedMarkdownStyle: base 16 / lineHeight 24, scaled.
     const base = round2(16 * scale);
@@ -87,17 +93,17 @@ export function buildMarkdownProseCss(scopeSelector: string, input: MarkdownPros
 
     const s = scopeSelector;
     return [
-        `${s} { font-family: ${fonts.body}; font-size: ${base}px; line-height: ${baseLh}px; color: ${colors.text}; }`,
+        `${s} { font-family: ${fonts.body}; font-size: ${fit(base)}px; line-height: ${baseLh}px; color: ${colors.text}; }`,
         // Kill the browser's default focus ring on the contenteditable (web).
         `${s}:focus, ${s}:focus-visible { outline: none; }`,
         `${s} p { margin: 0 0 8px; }`,
-        `${s} h1, ${s} h2, ${s} h3, ${s} h4, ${s} h5, ${s} h6 { font-family: ${fonts.heading}; font-weight: ${SEMIBOLD_WEIGHT}; color: ${colors.text}; }`,
-        `${s} h1 { font-size: ${h1}px; line-height: ${h1Lh}px; margin: 18px 0 10px; }`,
-        `${s} h2 { font-size: ${h2}px; line-height: ${h2Lh}px; margin: 16px 0 8px; }`,
-        `${s} h3 { font-size: ${h3}px; line-height: ${h3Lh}px; margin: 14px 0 8px; }`,
-        `${s} h4, ${s} h5 { font-size: ${base}px; line-height: ${baseLh}px; margin: 10px 0 6px; }`,
-        `${s} h6 { font-size: ${h6}px; line-height: ${h6Lh}px; margin: 8px 0 6px; }`,
-        `${s} strong { font-family: ${fonts.heading}; font-weight: ${SEMIBOLD_WEIGHT}; }`,
+        `${s} h1, ${s} h2, ${s} h3, ${s} h4, ${s} h5, ${s} h6 { font-family: ${fonts.heading}; font-weight: ${headingWeight}; color: ${colors.text}; }`,
+        `${s} h1 { font-size: ${fit(h1)}px; line-height: ${h1Lh}px; margin: 18px 0 10px; }`,
+        `${s} h2 { font-size: ${fit(h2)}px; line-height: ${h2Lh}px; margin: 16px 0 8px; }`,
+        `${s} h3 { font-size: ${fit(h3)}px; line-height: ${h3Lh}px; margin: 14px 0 8px; }`,
+        `${s} h4, ${s} h5 { font-size: ${fit(base)}px; line-height: ${baseLh}px; margin: 10px 0 6px; }`,
+        `${s} h6 { font-size: ${fit(h6)}px; line-height: ${h6Lh}px; margin: 8px 0 6px; }`,
+        `${s} strong { font-family: ${fonts.heading}; font-weight: ${headingWeight}; }`,
         `${s} em { font-style: italic; }`,
         `${s} a { color: ${colors.link}; text-decoration: underline; }`,
         `${s} ul, ${s} ol { margin: 0 0 8px; padding-left: ${listIndent}px; }`,

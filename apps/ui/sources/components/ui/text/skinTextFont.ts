@@ -1,6 +1,6 @@
 import { Platform, type TextStyle } from 'react-native';
 
-import { readDefaultFontFace } from '@/constants/Typography';
+import { readDefaultFontFace, Typography } from '@/constants/Typography';
 import type { ThemeSkin, ThemeSkinFonts } from '@/theme/skins/themeSkin';
 
 type FontKey = 'fontFamily' | 'fontWeight' | 'fontStyle' | 'fontSize';
@@ -52,6 +52,16 @@ export function resolveSkinTextFont(
     });
     if (!face) return null;
     return fontSizeStep ? { ...fonts[face], ...fitToDots(style, fontSizeStep, pageScale) } : fonts[face];
+}
+
+/** A default face at its final size, as the skin sets it: for words that the app's `Text` does not draw. */
+export function setDefaultFace(
+    face: keyof ThemeSkinFonts,
+    fontSize: number,
+    skin: Pick<ThemeSkin, 'fonts' | 'fontSizeStep'>,
+): Pick<TextStyle, 'fontFamily' | 'fontWeight' | 'fontStyle'> & Readonly<{ fontSize: number }> {
+    const own = { ...Typography.default(face), fontSize };
+    return { ...own, ...resolveSkinTextFont(own, skin, false, 1) };
 }
 
 /** Whether what is inside this text inherits a font of its own, on the one platform where the default font has no name. */
