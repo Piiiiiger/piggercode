@@ -10,6 +10,7 @@ import {
 } from '@piggercode/protocol';
 
 import { resolveBuiltInAgentTitle } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
+import { AgentIcon } from '@/agents/registry/AgentIcon';
 import { useNewSessionPreflightModelsState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPreflightModelsState';
 import {
   getModelDropdownMenuItems,
@@ -21,6 +22,9 @@ import { Modal } from '@/modal';
 import { getActiveServerSnapshot } from '@/sync/domains/server/serverRuntime';
 import { t } from '@/text';
 import { fireAndForget } from '@/utils/system/fireAndForget';
+
+/** The model and effort rows belong to the reviewer's row above them. */
+const DEPENDENT_ROW_STYLE = { paddingLeft: 32 } as const;
 
 const AUTO_MODEL_ITEM_ID = '__auto__';
 const CUSTOM_MODEL_ITEM_ID = '__custom__';
@@ -83,7 +87,7 @@ export const AuditSlotPresetPicker = React.memo(function AuditSlotPresetPicker(
         id: agentId,
         title: resolveBuiltInAgentTitle(agentId) ?? agentId,
         subtitle: t(`auditDiscussion.settings.providerSubtitles.${agentId}` as const),
-        icon: <Icon name="robot" size={20} color={theme.colors.text.secondary} />,
+        icon: <AgentIcon agentId={agentId} size={20} />,
       })),
     ];
     if (props.allowOff) {
@@ -329,9 +333,6 @@ export const AuditSlotPresetPicker = React.memo(function AuditSlotPresetPicker(
   const showModelPicker = props.value.targetMode === 'provider' && Boolean(props.value.agentId);
   const showEffortPicker = showModelPicker && props.value.agentId !== 'agy';
 
-  const providerTitle =
-    props.value.agentId ? resolveBuiltInAgentTitle(props.value.agentId) ?? props.value.agentId : '';
-
   return (
     <>
       <DropdownMenu
@@ -352,6 +353,7 @@ export const AuditSlotPresetPicker = React.memo(function AuditSlotPresetPicker(
           detailFormatter: () => selectedTargetLabel,
           itemProps: {
             testID: `audit-slot-${props.tier}-${props.slotKey}-target-trigger`,
+            subtitleLines: 0,
           },
         }}
         items={targetMenuItems as any}
@@ -371,12 +373,12 @@ export const AuditSlotPresetPicker = React.memo(function AuditSlotPresetPicker(
           rowKind="item"
           popoverBoundaryRef={props.popoverBoundaryRef}
           itemTrigger={{
-            title: t('auditDiscussion.settings.modelTitle', { provider: providerTitle }),
-            subtitle: t('auditDiscussion.settings.modelSubtitle'),
+            title: t('auditDiscussion.settings.modelTitle'),
             showSelectedSubtitle: false,
             detailFormatter: () => selectedModelDetailLabel,
             itemProps: {
               testID: `audit-slot-${props.tier}-${props.slotKey}-model-trigger`,
+              style: DEPENDENT_ROW_STYLE,
             },
           }}
           items={modelMenuItems as any}
@@ -396,14 +398,14 @@ export const AuditSlotPresetPicker = React.memo(function AuditSlotPresetPicker(
           rowKind="item"
           popoverBoundaryRef={props.popoverBoundaryRef}
           itemTrigger={{
-            title: t('auditDiscussion.settings.effortTitle', { provider: providerTitle }),
-            subtitle: t('auditDiscussion.settings.effortSubtitle'),
+            title: t('auditDiscussion.settings.effortTitle'),
             showSelectedSubtitle: false,
             detailFormatter: () =>
               effortChoices.find((c) => c.value === currentEffort)?.name
               ?? (currentEffort || t('auditDiscussion.settings.effortAutoLabel')),
             itemProps: {
               testID: `audit-slot-${props.tier}-${props.slotKey}-effort-trigger`,
+              style: DEPENDENT_ROW_STYLE,
             },
           }}
           items={effortMenuItems as any}

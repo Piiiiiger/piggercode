@@ -6,7 +6,10 @@ import {
   RPC_ERROR_CODES,
   SESSION_AUDIT_DISCUSSION_SUMMARY_METADATA_KEY,
   SESSION_RPC_METHODS,
+  projectSessionAuditDiscussionSummaryV1,
   type AuditDiscussionLedgerV1,
+  type AuditDiscussionPointV1,
+  type AuditParticipantRecordV1,
   type SessionAuditDiscussionSummaryV1,
 } from '@piggercode/protocol';
 
@@ -308,8 +311,17 @@ vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
   DropdownMenu: (props: any) => React.createElement('DropdownMenu', props),
 }));
 
-vi.mock('@/components/ui/icons/Icon', () => ({
+vi.mock('@/components/ui/icons/Icon', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/ui/icons/Icon')>()),
   Icon: (props: any) => React.createElement('Icon', props),
+}));
+
+vi.mock('@/agents/registry/AgentIcon', () => ({
+  AgentIcon: (props: any) => React.createElement('AgentIcon', props),
+}));
+
+vi.mock('@/components/markdown/MarkdownView', () => ({
+  MarkdownView: (props: any) => React.createElement('MarkdownView', props, props.markdown),
 }));
 
 describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & Right-Panel Settings', () => {
@@ -806,5 +818,176 @@ describe('Session Audit Simple Toggle, StrictMode Lifecycle, Scope Isolation & R
     )[0];
     expect(stdTargetTrigger).toBeDefined();
     expect(stdTargetTrigger!.props.popoverBoundaryRef).toBeNull();
+  });
+
+  describe('what the page tells about a review', () => {
+    const AUDITOR_BRIEF = 'Everything the reviewing model has to know before it starts.';
+    const auditor = (
+      agentId: AuditParticipantRecordV1['effectiveAgentId'],
+      conclusion?: string,
+    ): AuditParticipantRecordV1 => ({
+      slotId: 'auditor-1',
+      requestedAgentId: agentId,
+      effectiveAgentId: agentId,
+      effectiveModelId: null,
+      sameProviderAdversarial: false,
+      badges: [],
+      ...(conclusion ? { conclusion } : {}),
+    });
+    const roundRecord = (round: number, participants: AuditParticipantRecordV1[]) => ({
+      round, startedAtMs: 1, completedAtMs: 2, deltaSummary: null, participants, noMaterialIssues: false, failureNotes: [],
+    });
+    const settledPoint = (overrides: Partial<AuditDiscussionPointV1>): AuditDiscussionPointV1 => ({
+      ...buildLedger().points[0]!,
+      raisedByAgentId: 'codex',
+      status: 'resolved',
+      primaryReplies: [{ round: 1, action: 'revise', deltaSummary: 'The order is changed.', atMs: 900 }],
+      auditorVerdicts: [],
+      ...overrides,
+    });
+
+    async function renderReview(ledger: AuditDiscussionLedgerV1) {
+      const summary = projectSessionAuditDiscussionSummaryV1({ mode: 'on', ledger });
+      setSessionInStore(ledger.sessionId, summary);
+      sessionRpcSpy.mockResolvedValue({ ok: true, mode: 'on', summary, ledger });
+      const { SessionAuditDiscussionSurface } = await import('./SessionAuditDiscussionSurface');
+      const screen = await renderScreen(<SessionAuditDiscussionSurface sessionId={ledger.sessionId} isActive={true} />);
+      await act(async () => {
+        await flushHookEffects();
+      });
+      return screen;
+    }
+
+    it('shows the topic, the result and each reviewer’s own conclusion, and the texts between the models only when asked', async () => {
+      const screen = await renderReview(buildLedger({
+        sessionId: 'sess-read',
+        status: 'converged',
+        round: 2,
+        pendingUserAction: null,
+        brief: { kind: 'proposal', title: 'Order of the `epoch` check', goal: AUDITOR_BRIEF, ownerPaths: [], summary: 'Plan', risksOrAssumptions: [] },
+        // Claude holds the reviewer's place now, but the only conclusion was Codex's.
+        participants: [auditor('claude')],
+        roundsHistory: [roundRecord(1, [auditor('codex', 'One check comes too late.')]), roundRecord(2, [auditor('claude')])],
+        points: [settledPoint({}), settledPoint({ pointId: 'P2', severity: 'minor', title: 'Name `it` better', primaryReplies: [] })],
+      }));
+
+      const closed = screen.getTextContent();
+      expect(closed).toContain('Order of the epoch check');
+      expect(screen.findByTestId('audit-point-row:P2')!.props.title).toBe('Name it better');
+      expect(closed).toContain('auditDiscussion.standing.agreed');
+      expect(closed).toContain('One check comes too late.');
+      expect(screen.findByTestId('audit-reviewer:auditor-1')!.findAllByType('AgentIcon' as any).map((icon) => icon.props.agentId)).toEqual(['codex']);
+      expect(closed).not.toContain(AUDITOR_BRIEF);
+      expect(closed).not.toContain('Check committedMutations before expectedRevision.');
+
+      await screen.pressByTestIdAsync('audit-point-row:P1');
+      const opened = screen.getTextContent();
+      expect(opened).toContain('Check committedMutations before expectedRevision.');
+      expect(opened).toContain('The order is changed.');
+
+      await screen.pressByTestIdAsync('audit-brief-toggle');
+      expect(screen.getTextContent()).toContain(AUDITOR_BRIEF);
+    });
+
+    it('names the round of a conclusion only where a later round went by without one', async () => {
+      const review = (sessionId: string, lastRound: AuditParticipantRecordV1) => renderReview(buildLedger({
+        sessionId,
+        status: 'converged',
+        round: 2,
+        pendingUserAction: null,
+        participants: [lastRound],
+        roundsHistory: [roundRecord(1, [auditor('codex', 'One check comes too late.')]), roundRecord(2, [lastRound])],
+        points: [],
+      }));
+      const firstRound = 'auditDiscussion.review.round:{"round":1}';
+
+      expect((await review('sess-latest', auditor('codex', 'Nothing is left.'))).getTextContent()).not.toContain('auditDiscussion.review.round:');
+      expect((await review('sess-earlier', auditor('codex'))).getTextContent()).toContain(firstRound);
+    });
+
+    it('names the kind of review where the record has no topic, and never the text written for the reviewer', async () => {
+      const screen = await renderReview(buildLedger({
+        sessionId: 'sess-untitled',
+        status: 'converged',
+        pendingUserAction: null,
+        brief: { kind: 'diff', goal: AUDITOR_BRIEF, ownerPaths: [], summary: 'Diff', risksOrAssumptions: [] },
+        points: [],
+      }));
+
+      expect(screen.findByTestId('audit-review-title')!.props.children).toBe('auditDiscussion.review.diff');
+      expect(screen.getTextContent()).not.toContain(AUDITOR_BRIEF);
+      expect(screen.getTextContent()).toContain('auditDiscussion.standingDetail.noIssues');
+    });
+
+    it('leaves a question to the user even though the models agreed on the rest', async () => {
+      const screen = await renderReview(buildLedger({
+        sessionId: 'sess-question',
+        status: 'converged',
+        pendingUserAction: null,
+        points: [settledPoint({
+          primaryReplies: [{ round: 1, action: 'ask_user', question: 'Keep the old order?', options: ['Yes', 'No'], atMs: 900 }],
+        })],
+      }));
+
+      const text = screen.getTextContent();
+      expect(text).toContain('auditDiscussion.standing.forUser');
+      expect(text).not.toContain('auditDiscussion.standing.agreed');
+      expect(screen.findByTestId('audit-point-row:P1')!.props.subtitle).toContain('auditDiscussion.points.outcome.question');
+    });
+
+    it('says so when a review could not be cancelled, and lets the user try again', async () => {
+      const running = buildLedger({ sessionId: 'sess-cancel', status: 'running', pendingUserAction: null });
+      const screen = await renderReview(running);
+      sessionRpcSpy.mockResolvedValue({ ok: false, error: 'The file is locked' });
+
+      await screen.pressByTestIdAsync('audit-abort-button');
+      expect(screen.findByTestId('audit-cancel-error-banner')).toBeTruthy();
+      expect(screen.getTextContent()).toContain('auditDiscussion.errors.cancelFailed');
+      expect(screen.getTextContent()).toContain('auditDiscussion.standing.reviewing');
+
+      sessionRpcSpy.mockResolvedValue({ ok: true, status: 'aborted', ledger: { ...running, revision: 5, status: 'aborted' } });
+      await screen.pressByTestIdAsync('audit-cancel-retry-button');
+      expect(screen.findByTestId('audit-cancel-error-banner')).toBeNull();
+      expect(screen.getTextContent()).toContain('auditDiscussion.standing.cancelled');
+    });
+
+    it('keeps a late failure to cancel out of the next review', async () => {
+      const screen = await renderReview(buildLedger({ sessionId: 'sess-late', discussionId: 'disc-first', status: 'running', pendingUserAction: null }));
+      const lateAnswer = createDeferred<unknown>();
+      sessionRpcSpy.mockReturnValue(lateAnswer.promise);
+      await screen.pressByTestIdAsync('audit-abort-button');
+
+      const next = buildLedger({ sessionId: 'sess-late', discussionId: 'disc-second', revision: 1, status: 'running', pendingUserAction: null });
+      const summary = projectSessionAuditDiscussionSummaryV1({ mode: 'on', ledger: next });
+      sessionRpcSpy.mockResolvedValue({ ok: true, mode: 'on', summary, ledger: next });
+      await act(async () => {
+        setSessionInStore('sess-late', summary);
+        await flushHookEffects();
+      });
+      await act(async () => {
+        lateAnswer.resolve({ ok: false, error: 'The file is locked' });
+        await flushHookEffects();
+      });
+
+      expect(screen.findByTestId('audit-abort-button')).toBeTruthy();
+      expect(screen.findByTestId('audit-cancel-error-banner')).toBeNull();
+    });
+
+    it('tells that a review is over while its session is not running, and why the rest is missing', async () => {
+      setSessionInStore('sess-ended', buildSummary({ status: 'converged', pendingUserDecisionCount: 0, pendingUserReason: null }), { active: false });
+      const { SessionAuditDiscussionSurface } = await import('./SessionAuditDiscussionSurface');
+      const screen = await renderScreen(<SessionAuditDiscussionSurface sessionId="sess-ended" isActive={true} />);
+
+      const text = screen.getTextContent();
+      expect(text).toContain('auditDiscussion.standing.ended');
+      expect(text).toContain('auditDiscussion.standingDetail.sessionNotRunning');
+      expect(sessionRpcSpy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        setSessionInStore('sess-ended', buildSummary({ discussionId: null, status: null, ledgerRevision: 0 }), { active: false });
+        await flushHookEffects();
+      });
+      expect(screen.getTextContent()).toContain('auditDiscussion.empty.onTitle');
+    });
   });
 });

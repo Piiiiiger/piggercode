@@ -1,23 +1,22 @@
 import * as React from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import {
   isSessionAuditEnabled,
   RPC_ERROR_CODES,
-  type AuditBadgeCode,
   type AuditDiscussionLedgerV1,
-  type AuditDiscussionPointV1,
-  type AuditParticipantRecordV1,
   type SessionAuditDiscussionSummaryV1,
 } from '@piggercode/protocol';
 
-import { resolveBuiltInAgentTitle } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
+import { SessionWarningActionBanner } from '@/components/sessions/shell/SessionWarningActionBanner';
+import { EmptyState } from '@/components/ui/empty/EmptyState';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { Switch } from '@/components/ui/forms/Switch';
-import { resolveItemGroupContentHorizontalInsetPx } from '@/components/ui/lists/itemGroupSpacing';
+import { Icon, ICON_SIZE } from '@/components/ui/icons/Icon';
 import { useLayoutMaxWidth } from '@/components/ui/layout/layout';
-import { Text } from '@/components/ui/text/Text';
-import { Typography } from '@/constants/Typography';
+import { Item } from '@/components/ui/lists/Item';
+import { resolveItemGroupContentHorizontalInsetPx } from '@/components/ui/lists/itemGroupSpacing';
+import { ItemList } from '@/components/ui/lists/ItemList';
 import { useActiveServerSnapshot } from '@/hooks/server/useActiveServerSnapshot';
 import { getStorage } from '@/sync/domains/state/storage';
 import {
@@ -29,92 +28,15 @@ import { useSessionServerId } from '@/sync/store/hooks';
 import { t } from '@/text';
 import { describeFailure } from '@/utils/errors/describeFailure';
 
+import { SessionAuditPoints } from './SessionAuditPoints';
+import { describeAuditReview } from './sessionAuditPresentation';
+import { SessionAuditHeadFrame, SessionAuditReviewHead, SessionAuditStanding } from './SessionAuditReviewHead';
 import { toggleSessionAuditEnabled } from './toggleSessionAuditEnabled';
 import { useSessionAuditSummary } from './useSessionAuditSummary';
 
 const LazyAuditDiscussionSettingsSection = React.lazy(async () => {
   const mod = await import('@/components/settings/auditDiscussion/AuditDiscussionSettingsSection');
   return { default: mod.AuditDiscussionSettingsSection };
-});
-
-function translateAuditBadge(code: AuditBadgeCode): string {
-  switch (code) {
-    case 'same_provider_adversarial':
-      return t('auditDiscussion.badges.sameProviderAdversarial');
-    case 'preset_fallback_to_auto':
-      return t('auditDiscussion.badges.presetFallbackToAuto');
-    case 'cross_provider_fallback':
-      return t('auditDiscussion.badges.crossProviderFallback');
-    case 'quota_unknown':
-      return t('auditDiscussion.badges.quotaUnknown');
-  }
-}
-
-function translatePointStatus(status: AuditDiscussionPointV1['status']): string {
-  switch (status) {
-    case 'resolved':
-      return t('auditDiscussion.pointStatus.resolved');
-    case 'user_decided':
-      return t('auditDiscussion.pointStatus.userDecided');
-    case 'disputed':
-      return t('auditDiscussion.pointStatus.disputed');
-    default:
-      return t('auditDiscussion.pointStatus.open');
-  }
-}
-
-const AuditParticipantRow = React.memo(function AuditParticipantRow(
-  props: Readonly<{ participant: AuditParticipantRecordV1 }>,
-) {
-  const { participant } = props;
-  const title = resolveBuiltInAgentTitle(participant.effectiveAgentId) ?? participant.effectiveAgentId;
-  return (
-    <View style={styles.participantRow}>
-      <Text style={styles.participantTitle}>
-        {title}
-        {participant.effectiveModelId ? ` · ${participant.effectiveModelId}` : ''}
-        {participant.effectiveReasoningEffort ? ` (${participant.effectiveReasoningEffort})` : ''}
-      </Text>
-      {participant.badges.length > 0 ? (
-        <View style={styles.badgesRow}>
-          {participant.badges.map((badge) => (
-            <View key={badge} style={styles.badgeChip} testID={`audit-badge:${badge}`}>
-              <Text style={styles.badgeText}>{translateAuditBadge(badge)}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
-});
-
-const AuditPointRow = React.memo(function AuditPointRow(
-  props: Readonly<{ point: AuditDiscussionPointV1 }>,
-) {
-  const { point } = props;
-  const auditorTitle = resolveBuiltInAgentTitle(point.raisedByAgentId) ?? point.raisedByAgentId;
-  const latestPrimaryReply = point.primaryReplies[point.primaryReplies.length - 1] ?? null;
-  const primarySummary =
-    latestPrimaryReply?.deltaSummary
-    ?? latestPrimaryReply?.rationale
-    ?? latestPrimaryReply?.question
-    ?? null;
-
-  return (
-    <View style={styles.resolvedPointRow} testID={`audit-point-row:${point.pointId}`}>
-      <Text style={styles.resolvedPointHeader}>
-        {point.pointId} · {point.title} · {translatePointStatus(point.status)}
-      </Text>
-      <Text style={styles.resolvedPointClaim}>
-        {t('common.labeled', { label: auditorTitle, value: point.claim })}
-      </Text>
-      {primarySummary ? (
-        <Text style={styles.primaryReplySummary}>
-          {t('common.labeled', { label: t('auditDiscussion.panel.primaryStanceLabel'), value: primarySummary })}
-        </Text>
-      ) : null}
-    </View>
-  );
 });
 
 type CommitReadLedgerInput = Readonly<{
@@ -153,6 +75,8 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
   const [retryCount, setRetryCount] = React.useState(0);
   const [switchingMode, setSwitchingMode] = React.useState(false);
   const [mutating, setMutating] = React.useState(false);
+  /** With the review it was meant for, since the session may be at its next one when the answer arrives. */
+  const [cancelFailure, setCancelFailure] = React.useState<Readonly<{ discussionId: string; message: string }> | null>(null);
 
   const latestReadSeqRef = React.useRef(0);
   const retainedLedgerRef = React.useRef<AuditDiscussionLedgerV1 | null>(props.retainedLedger);
@@ -279,13 +203,19 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
     if (!ledger) return;
     const expectedDiscussionId = ledger.discussionId;
     setMutating(true);
+    setCancelFailure(null);
     void sessionAuditAbort(
       sessionId,
       { discussionId: expectedDiscussionId },
       { serverId: effectiveServerId },
     )
       .then((res) => {
-        if (res.ok && 'ledger' in res && res.ledger) {
+        if (!res.ok) {
+          setCancelFailure({
+            discussionId: expectedDiscussionId,
+            message: describeFailure(t('auditDiscussion.errors.cancelFailed'), res),
+          });
+        } else if ('ledger' in res && res.ledger) {
           setLoadError(null);
           commitMutationLedger(
             activationId,
@@ -299,144 +229,101 @@ const ActiveAuditSurfaceBody = React.memo(function ActiveAuditSurfaceBody(
       });
   }, [activationId, commitMutationLedger, effectiveServerId, ledger, sessionId]);
 
-  const statusText = React.useMemo(() => {
-    if (switchingMode) {
-      return t('auditDiscussion.toolbar.reconnecting');
-    }
-    const status = ledger?.status ?? summary?.status ?? null;
-    const round = ledger?.round ?? summary?.round ?? 1;
-    const maxRounds = ledger?.maxRounds ?? summary?.maxRounds ?? 2;
-    if (!status) {
-      return enabled ? t('auditDiscussion.status.idle') : t('auditDiscussion.status.disabled');
-    }
-    switch (status) {
-      case 'running':
-        return t('auditDiscussion.status.running', { round, maxRounds });
-      case 'awaiting_primary':
-        return t('auditDiscussion.status.awaitingPrimary', { round, maxRounds });
-      case 'awaiting_user':
-        // Only CLI <= 0.3.67 writes this status: it waits for a decision in this panel, which no longer exists.
-        return t('auditDiscussion.status.awaitingUserLegacy');
-      case 'converged':
-        return t('auditDiscussion.status.converged');
-      case 'incomplete':
-        return t('auditDiscussion.status.incomplete');
-      case 'aborted':
-        return t('auditDiscussion.status.aborted');
-    }
-  }, [
-    enabled,
-    ledger?.round,
-    ledger?.maxRounds,
-    ledger?.status,
-    summary?.maxRounds,
-    summary?.round,
-    summary?.status,
-    switchingMode,
-  ]);
+  const sessionRunning = sessionRunToken !== null;
+  const review = React.useMemo(
+    () => describeAuditReview({ ledger, summary, sessionRunning }),
+    [ledger, sessionRunning, summary],
+  );
+  const canCancel =
+    sessionRunning
+    && (ledger?.status === 'running' || ledger?.status === 'awaiting_primary' || ledger?.status === 'awaiting_user');
+  const cancelError = canCancel && cancelFailure?.discussionId === ledger?.discussionId ? cancelFailure?.message : null;
 
-  const recognizedTierLabel =
-    ledger?.tier === 'high'
-      ? t('auditDiscussion.panel.recognizedHighTier')
-      : t('auditDiscussion.panel.recognizedStandardTier');
-
-  const canAbortDiscussion =
-    ledger !== null
-    && (ledger.status === 'running'
-      || ledger.status === 'awaiting_primary'
-      || ledger.status === 'awaiting_user');
+  let content: React.ReactNode;
+  if (ledger && review) {
+    content = (
+      <React.Fragment key={ledger.discussionId}>
+        <SessionAuditReviewHead
+          ledger={ledger}
+          state={review}
+          cancelling={mutating}
+          onCancel={canCancel ? handleAbort : undefined}
+        />
+        <SessionAuditPoints ledger={ledger} sessionRunning={sessionRunning} />
+      </React.Fragment>
+    );
+  } else if (loadingInitial) {
+    content = (
+      <View style={styles.loading}>
+        <ActivitySpinner size="small" color={theme.colors.text.secondary} />
+      </View>
+    );
+  } else if (review) {
+    content = (
+      <SessionAuditHeadFrame>
+        <SessionAuditStanding
+          state={review}
+          note={sessionRunning ? null : t('auditDiscussion.standingDetail.sessionNotRunning')}
+        />
+      </SessionAuditHeadFrame>
+    );
+  } else if (!loadError) {
+    content = (
+      <View style={styles.empty}>
+        <EmptyState
+          icon={<Icon name="shield-check" size={ICON_SIZE.lg} color={theme.colors.text.secondary} />}
+          title={t(enabled ? 'auditDiscussion.empty.onTitle' : 'auditDiscussion.empty.offTitle')}
+          subtitle={t(enabled ? 'auditDiscussion.empty.onBody' : 'auditDiscussion.empty.offBody')}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root} testID="session-audit-discussion-surface">
-      <ScrollView contentContainerStyle={[styles.scrollContent, { maxWidth: contentMaxWidth }]}>
-        {/* 1. Simple Session ON / OFF Switch Card */}
-        <View style={styles.toggleCard}>
-          <View style={styles.toggleHeaderRow}>
-            <View style={styles.toggleTitleCol}>
-              <Text style={styles.toggleCardTitle}>{t('auditDiscussion.panel.sessionSwitchTitle')}</Text>
-              <Text style={styles.statusBannerText}>{statusText}</Text>
-            </View>
-            {switchingMode ? (
-              <ActivitySpinner size="small" color={theme.colors.accent.indigo} />
-            ) : (
-              <Switch
-                testID="session-audit-panel-switch"
-                value={enabled}
-                onValueChange={handleToggleSessionAudit}
-              />
-            )}
-          </View>
-          {canAbortDiscussion ? (
-            <Pressable
-              testID="audit-abort-button"
-              disabled={mutating}
-              onPress={handleAbort}
-              style={styles.abortBtn}
-            >
-              <Text style={styles.abortBtnText}>{t('auditDiscussion.panel.abortButton')}</Text>
-            </Pressable>
-          ) : null}
-        </View>
-
+      <ItemList>
         {loadError ? (
-          <View style={styles.errorBanner} testID="audit-load-error-banner">
-            <Text style={styles.errorBannerText}>{loadError}</Text>
-            <Pressable
-              testID="audit-load-retry-button"
-              accessibilityRole="button"
-              accessibilityLabel={t('common.retry')}
-              onPress={handleRetryLoad}
-              style={styles.retryBtn}
-            >
-              <Text style={styles.retryBtnText}>{t('common.retry')}</Text>
-            </Pressable>
+          <View style={[styles.banner, { maxWidth: contentMaxWidth }]}>
+            <SessionWarningActionBanner
+              testID="audit-load-error-banner"
+              body={loadError}
+              actionLabel={t('common.retry')}
+              actionTestID="audit-load-retry-button"
+              onActionPress={handleRetryLoad}
+            />
           </View>
         ) : null}
-
-        {/* 3. Active / Latest Discussion Record (shown only when a discussion exists) */}
-        {loadingInitial && !ledger ? (
-          <View style={styles.centeredBox}>
-            <ActivitySpinner size="small" color={theme.colors.text.secondary} />
-          </View>
-        ) : ledger ? (
-          <View style={styles.sectionBlock}>
-            <View style={styles.sectionCard}>
-              <View style={styles.goalHeaderRow}>
-                <Text style={styles.sectionLabel}>{t('auditDiscussion.panel.goalLabel')}</Text>
-                <View style={styles.tierBadge}>
-                  <Text style={styles.tierBadgeText}>{recognizedTierLabel}</Text>
-                </View>
-              </View>
-              <Text style={styles.goalText}>{ledger.brief.goal}</Text>
-            </View>
-
-            {ledger.participants.length > 0 ? (
-              <View style={styles.sectionCard}>
-                <Text style={styles.sectionLabel}>{t('auditDiscussion.panel.participantsLabel')}</Text>
-                {ledger.participants.map((participant) => (
-                  <AuditParticipantRow key={participant.slotId} participant={participant} />
-                ))}
-              </View>
-            ) : null}
-
-            {ledger.points.length > 0 ? (
-              <View style={styles.sectionCard}>
-                <Text style={styles.sectionLabel}>{t('auditDiscussion.panel.pointsLabel')}</Text>
-                {ledger.points.map((point) => (
-                  <AuditPointRow key={point.pointId} point={point} />
-                ))}
-              </View>
-            ) : null}
+        {cancelError ? (
+          <View style={[styles.banner, { maxWidth: contentMaxWidth }]}>
+            <SessionWarningActionBanner
+              testID="audit-cancel-error-banner"
+              body={cancelError}
+              actionLabel={t('common.retry')}
+              actionTestID="audit-cancel-retry-button"
+              onActionPress={handleAbort}
+            />
           </View>
         ) : null}
-
-        {/* 4. Inline Auditor Model & Thinking Effort Settings */}
-        <View style={styles.settingsWrapper}>
-          <React.Suspense fallback={null}>
-            <LazyAuditDiscussionSettingsSection popoverBoundaryRef={null} />
-          </React.Suspense>
-        </View>
-      </ScrollView>
+        {content}
+        <React.Suspense fallback={null}>
+          <LazyAuditDiscussionSettingsSection title={t('settings.title')} popoverBoundaryRef={null}>
+            <Item
+              title={t('auditDiscussion.settings.sessionEnabledTitle')}
+              showChevron={false}
+              onPress={switchingMode ? undefined : () => handleToggleSessionAudit(!enabled)}
+              rightElement={switchingMode ? (
+                <ActivitySpinner size="small" color={theme.colors.text.secondary} />
+              ) : (
+                <Switch
+                  testID="session-audit-panel-switch"
+                  value={enabled}
+                  onValueChange={handleToggleSessionAudit}
+                />
+              )}
+            />
+          </LazyAuditDiscussionSettingsSection>
+        </React.Suspense>
+      </ItemList>
     </View>
   );
 });
@@ -609,183 +496,25 @@ export const SessionAuditDiscussionSurface = React.memo(function SessionAuditDis
   );
 });
 
-const LIST_INSET_PX = resolveItemGroupContentHorizontalInsetPx();
-
 const styles = StyleSheet.create((theme) => ({
   root: {
     flex: 1,
     minHeight: 0,
     minWidth: 0,
-    backgroundColor: theme.colors.surface.base,
+    backgroundColor: theme.colors.background.canvas,
   },
-  scrollContent: {
+  banner: {
     width: '100%',
     alignSelf: 'center',
-    paddingTop: 12,
-    paddingHorizontal: LIST_INSET_PX,
-    gap: 12,
-    paddingBottom: 28,
+    paddingTop: 16,
+    paddingHorizontal: resolveItemGroupContentHorizontalInsetPx(),
   },
-  toggleCard: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.colors.border.default,
-    backgroundColor: theme.colors.surface.elevated,
-    gap: 10,
-  },
-  toggleHeaderRow: {
-    flexDirection: 'row',
+  loading: {
+    paddingVertical: 40,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
   },
-  toggleTitleCol: {
-    flex: 1,
-    gap: 4,
-  },
-  toggleCardTitle: {
-    fontSize: 15,
-    color: theme.colors.text.primary,
-    ...Typography.default('semiBold'),
-  },
-  statusBannerText: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: theme.colors.text.secondary,
-    ...Typography.default(),
-  },
-  abortBtn: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-    backgroundColor: theme.colors.state.danger.background,
-  },
-  abortBtnText: {
-    fontSize: 12,
-    color: theme.colors.state.danger.foreground,
-    ...Typography.default('semiBold'),
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.state.danger.border,
-    backgroundColor: theme.colors.surface.elevated,
-    gap: 10,
-  },
-  errorBannerText: {
-    flex: 1,
-    fontSize: 13,
-    color: theme.colors.state.danger.foreground,
-    ...Typography.default(),
-  },
-  retryBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: theme.colors.border.default,
-    backgroundColor: theme.colors.surface.base,
-  },
-  retryBtnText: {
-    fontSize: 12,
-    color: theme.colors.text.primary,
-    ...Typography.default('semiBold'),
-  },
-  centeredBox: {
-    paddingVertical: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sectionBlock: {
-    gap: 10,
-  },
-  sectionCard: {
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.border.default,
-    backgroundColor: theme.colors.surface.elevated,
-    gap: 8,
-  },
-  goalHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  tierBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: theme.colors.surface.inset,
-  },
-  tierBadgeText: {
-    fontSize: 11,
-    color: theme.colors.accent.indigo,
-    ...Typography.default('semiBold'),
-  },
-  sectionLabel: {
-    fontSize: 12,
-    color: theme.colors.text.secondary,
-    ...Typography.default('semiBold'),
-  },
-  goalText: {
-    fontSize: 13,
-    color: theme.colors.text.primary,
-    ...Typography.default(),
-  },
-  participantRow: {
-    gap: 4,
-    paddingVertical: 4,
-  },
-  participantTitle: {
-    fontSize: 13,
-    color: theme.colors.text.primary,
-    ...Typography.default('semiBold'),
-  },
-  badgesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  badgeChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: theme.colors.surface.inset,
-  },
-  badgeText: {
-    fontSize: 11,
-    color: theme.colors.text.secondary,
-    ...Typography.default(),
-  },
-  resolvedPointRow: {
-    paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border.subtle,
-    gap: 4,
-  },
-  resolvedPointHeader: {
-    fontSize: 12,
-    color: theme.colors.text.primary,
-    ...Typography.default('semiBold'),
-  },
-  resolvedPointClaim: {
-    fontSize: 12,
-    color: theme.colors.text.secondary,
-    ...Typography.default(),
-  },
-  primaryReplySummary: {
-    color: theme.colors.text.primary,
-    ...Typography.default(),
-  },
-  settingsWrapper: {
-    marginHorizontal: -LIST_INSET_PX,
+  empty: {
+    paddingTop: 36,
+    paddingBottom: 12,
   },
 }));

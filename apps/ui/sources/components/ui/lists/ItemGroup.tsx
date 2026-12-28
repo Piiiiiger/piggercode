@@ -18,6 +18,7 @@ import {
 import {
     ITEM_GROUP_CONTAINER_HORIZONTAL_PADDING_PX,
     ITEM_GROUP_CONTENT_MARGIN_HORIZONTAL_PX,
+    ITEM_GROUP_HEADER_PADDING_HORIZONTAL_PX,
     resolveItemGroupContentHorizontalInsetPx,
 } from './itemGroupSpacing';
 import { Text } from '@/components/ui/text/Text';
@@ -85,7 +86,7 @@ const stylesheet = StyleSheet.create((theme, runtime) => {
         header: {
             paddingTop: Platform.select({ ios: 26, default: 20 }),
             paddingBottom: Platform.select({ ios: 8, default: 8 }),
-            paddingHorizontal: Platform.select({ ios: 32, default: 24 }),
+            paddingHorizontal: Platform.select(ITEM_GROUP_HEADER_PADDING_HORIZONTAL_PX),
         },
         headerNoTitle: {
             paddingTop: Platform.select({ ios: 20, default: 16 }),
@@ -123,7 +124,7 @@ const stylesheet = StyleSheet.create((theme, runtime) => {
         footer: {
             paddingTop: Platform.select({ ios: 6, default: 8 }),
             paddingBottom: Platform.select({ ios: 8, default: 16 }),
-            paddingHorizontal: Platform.select({ ios: 32, default: 24 }),
+            paddingHorizontal: Platform.select(ITEM_GROUP_HEADER_PADDING_HORIZONTAL_PX),
         },
         footerText: {
             ...Typography.default('regular'),

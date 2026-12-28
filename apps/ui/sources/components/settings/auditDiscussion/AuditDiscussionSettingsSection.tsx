@@ -26,8 +26,11 @@ function slotsEqual(a: AuditSlotConfigV1, b: AuditSlotConfigV1): boolean {
   return effA === effB;
 }
 
+/** The model review's settings as one card. A host puts its own rows, which are not account settings, first. */
 export const AuditDiscussionSettingsSection = React.memo(function AuditDiscussionSettingsSection(
   props: Readonly<{
+    title?: string;
+    children?: React.ReactNode;
     popoverBoundaryRef?: React.RefObject<any> | null;
   }>,
 ) {
@@ -160,67 +163,54 @@ export const AuditDiscussionSettingsSection = React.memo(function AuditDiscussio
   );
 
   return (
-    <>
-      <ItemGroup
-        title={t('auditDiscussion.settings.defaultBehaviorGroupTitle')}
-        footer={t('auditDiscussion.settings.defaultBehaviorGroupFooter')}
-      >
-        <Item
-          testID="audit-default-enabled-item"
-          title={t('auditDiscussion.settings.defaultEnabledTitle')}
-          subtitle={t('auditDiscussion.settings.defaultEnabledSubtitle')}
-          showChevron={false}
-          onPress={() => handleToggleDefaultEnabled(!settings.defaultEnabled)}
-          rightElement={
-            <Switch
-              testID="audit-default-enabled-switch"
-              value={settings.defaultEnabled}
-              onValueChange={handleToggleDefaultEnabled}
-            />
-          }
-        />
-      </ItemGroup>
-      <ItemGroup
-        title={t('auditDiscussion.settings.standardGroupTitle')}
-        footer={t('auditDiscussion.settings.standardGroupFooter')}
-      >
-        <AuditSlotPresetPicker
-          tier="standard"
-          slotKey="slot1"
-          title={t('auditDiscussion.settings.standardSlot1Title')}
-          subtitle={t('auditDiscussion.settings.standardSlot1Subtitle')}
-          value={settings.slotsByTier.standard.slot1}
-          onChange={updateStandardSlot1}
-          preflightMachineId={preflightMachineId}
-          popoverBoundaryRef={props.popoverBoundaryRef}
-        />
-      </ItemGroup>
-      <ItemGroup
-        title={t('auditDiscussion.settings.highGroupTitle')}
-        footer={t('auditDiscussion.settings.highGroupFooter')}
-      >
-        <AuditSlotPresetPicker
-          tier="high"
-          slotKey="slot1"
-          title={t('auditDiscussion.settings.highSlot1Title')}
-          subtitle={t('auditDiscussion.settings.highSlot1Subtitle')}
-          value={settings.slotsByTier.high.slot1}
-          onChange={updateHighSlot1}
-          preflightMachineId={preflightMachineId}
-          popoverBoundaryRef={props.popoverBoundaryRef}
-        />
-        <AuditSlotPresetPicker
-          tier="high"
-          slotKey="slot2"
-          allowOff={true}
-          title={t('auditDiscussion.settings.highSlot2Title')}
-          subtitle={t('auditDiscussion.settings.highSlot2Subtitle')}
-          value={settings.slotsByTier.high.slot2}
-          onChange={updateHighSlot2}
-          preflightMachineId={preflightMachineId}
-          popoverBoundaryRef={props.popoverBoundaryRef}
-        />
-      </ItemGroup>
-    </>
+    <ItemGroup title={props.title ?? t('auditDiscussion.title')} footer={t('auditDiscussion.settings.footer')}>
+      {props.children}
+      <Item
+        testID="audit-default-enabled-item"
+        title={t('auditDiscussion.settings.defaultEnabledTitle')}
+        subtitle={t('auditDiscussion.settings.defaultEnabledSubtitle')}
+        subtitleLines={0}
+        showChevron={false}
+        onPress={() => handleToggleDefaultEnabled(!settings.defaultEnabled)}
+        rightElement={
+          <Switch
+            testID="audit-default-enabled-switch"
+            value={settings.defaultEnabled}
+            onValueChange={handleToggleDefaultEnabled}
+          />
+        }
+      />
+      <AuditSlotPresetPicker
+        tier="standard"
+        slotKey="slot1"
+        title={t('auditDiscussion.settings.standardSlot1Title')}
+        subtitle={t('auditDiscussion.settings.standardSlot1Subtitle')}
+        value={settings.slotsByTier.standard.slot1}
+        onChange={updateStandardSlot1}
+        preflightMachineId={preflightMachineId}
+        popoverBoundaryRef={props.popoverBoundaryRef}
+      />
+      <AuditSlotPresetPicker
+        tier="high"
+        slotKey="slot1"
+        title={t('auditDiscussion.settings.highSlot1Title')}
+        subtitle={t('auditDiscussion.settings.highSlot1Subtitle')}
+        value={settings.slotsByTier.high.slot1}
+        onChange={updateHighSlot1}
+        preflightMachineId={preflightMachineId}
+        popoverBoundaryRef={props.popoverBoundaryRef}
+      />
+      <AuditSlotPresetPicker
+        tier="high"
+        slotKey="slot2"
+        allowOff={true}
+        title={t('auditDiscussion.settings.highSlot2Title')}
+        subtitle={t('auditDiscussion.settings.highSlot2Subtitle')}
+        value={settings.slotsByTier.high.slot2}
+        onChange={updateHighSlot2}
+        preflightMachineId={preflightMachineId}
+        popoverBoundaryRef={props.popoverBoundaryRef}
+      />
+    </ItemGroup>
   );
 });
