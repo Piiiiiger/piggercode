@@ -29,6 +29,8 @@ export async function startConnectedServicesCodexDaemon(params: Readonly<{
   managedByThisMachine?: boolean;
   serverExtraEnv?: Record<string, string>;
   daemonExtraEnv?: Record<string, string>;
+  /** Puts into the daemon's home what it shall find there when it starts. */
+  prepareDaemonHome?: (daemonHomeDir: string) => Promise<unknown>;
 }>): Promise<StartedConnectedServicesCodexDaemonFixture> {
   const server = await startServerLight({
     testDir: params.testDir,
@@ -41,6 +43,7 @@ export async function startConnectedServicesCodexDaemon(params: Readonly<{
   const workspaceDir = join(params.testDir, 'workspace');
   await mkdir(daemonHomeDir, { recursive: true });
   await mkdir(workspaceDir, { recursive: true });
+  await params.prepareDaemonHome?.(daemonHomeDir);
 
   const machineKey = Uint8Array.from(randomBytes(32));
   const { serverId, machineId } = await seedCliDataKeyAuthForServer({

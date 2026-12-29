@@ -95,16 +95,18 @@ describe('core e2e: agy account usage', () => {
     // A login in the home of whoever runs the test would join the list.
     const home = join(testDir, 'home');
     await mkdir(home, { recursive: true });
+    // A login is a folder. Listing it starts nothing.
+    const addLogin = (daemonHomeDir: string, name: keyof typeof EMAILS) =>
+      mkdir(join(daemonHomeDir, 'agy-accounts', name), { recursive: true });
     fixture = await startConnectedServicesCodexDaemon({
       testDir,
       serverExtraEnv: features,
       daemonExtraEnv: { ...features, HOME: home, PATH: `${fakeAgyBin}:${process.env.PATH ?? ''}` },
+      // A daemon that finds no login when it starts keeps agy's own one in the list.
+      prepareDaemonHome: (daemonHomeDir) => addLogin(daemonHomeDir, 'first'),
     });
     const started = fixture;
-    // A login is a folder. Listing it starts nothing.
-    const addLogin = (name: keyof typeof EMAILS) => mkdir(join(started.daemonHomeDir, 'agy-accounts', name), { recursive: true });
     const withoutLimits = { email: null, observedAtMs: null, meters: [] };
-    await addLogin('first');
 
     ui = createUserScopedSocketCollector(started.serverBaseUrl, started.auth.token);
     ui.connect();
@@ -139,7 +141,7 @@ describe('core e2e: agy account usage', () => {
     const reported = { accountId: 'first', email: EMAILS.first, planTier: 'pro', meters: [{ meterId: 'gemini-5h', remainingFraction: 0.42 }] };
     expect(await read()).toMatchObject({ accounts: [reported] });
 
-    await addLogin('second');
+    await addLogin(started.daemonHomeDir, 'second');
     expect(await read()).toMatchObject({ accounts: [reported, { accountId: 'second', ...withoutLimits }] });
     await expect(readFile(join(fakeAgyBin, 'pids'), 'utf8')).rejects.toThrow();
 

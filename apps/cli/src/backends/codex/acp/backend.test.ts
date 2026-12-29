@@ -117,14 +117,16 @@ describe('createCodexAcpBackend', () => {
     const wrapper = join(dir, 'codex-acp');
     try {
       writeFileSync(agentScript, `
-        import { writeFileSync } from 'node:fs';
+        import { renameSync, writeFileSync } from 'node:fs';
         import { createInterface } from 'node:readline';
         const { OPENAI_API_KEY = null, CODEX_ACCESS_TOKEN = null, CODEX_HOME = null } = process.env;
         const started = { OPENAI_API_KEY, CODEX_ACCESS_TOKEN, CODEX_HOME, askedToSignIn: false };
         for await (const line of createInterface({ input: process.stdin })) {
           const { id, method } = JSON.parse(line);
           started.askedToSignIn ||= method === 'authenticate';
-          writeFileSync(${JSON.stringify(envFile)}, JSON.stringify(started));
+          // The test reads it while a later line may still be handled: never half a file.
+          writeFileSync(${JSON.stringify(`${envFile}.next`)}, JSON.stringify(started));
+          renameSync(${JSON.stringify(`${envFile}.next`)}, ${JSON.stringify(envFile)});
           const result = method === 'initialize' ? { protocolVersion: 1 } : { sessionId: 'test-session' };
           if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
         }
