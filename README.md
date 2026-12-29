@@ -10,7 +10,7 @@ PiggerCode 是一个自托管的工具。Claude Code、Codex 和 Antigravity CLI
 
 ## 安装
 
-需要 Linux（x64，glibc）或 macOS，并装好 tmux（Debian、Ubuntu 用 `sudo apt install tmux`，macOS 用 `brew install tmux`）。
+需要 Linux（x64，glibc）或 macOS，并装好 tmux（Debian、Ubuntu 用 `sudo apt install tmux`，macOS 用 `brew install tmux`，Intel Mac 上它要现场编译，很慢，可以改用 [MacPorts](https://www.macports.org) 的 `sudo port install tmux`）。
 
 1. 安装命令行工具。它只装在 `~/.piggercode` 里，不需要 root：
 

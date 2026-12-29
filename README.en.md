@@ -10,7 +10,7 @@ It is based on the open-source project [Happier](https://github.com/happier-dev/
 
 ## Install
 
-You need Linux (x64, glibc) or macOS, and tmux (`sudo apt install tmux` on Debian and Ubuntu, `brew install tmux` on macOS).
+You need Linux (x64, glibc) or macOS, and tmux (`sudo apt install tmux` on Debian and Ubuntu, `brew install tmux` on macOS; on an Intel Mac it compiles for a long time, and `sudo port install tmux` from [MacPorts](https://www.macports.org) is faster).
 
 1. Install the command line tool. It lives in `~/.piggercode` only and needs no root:
 
