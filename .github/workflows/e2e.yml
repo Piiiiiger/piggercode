@@ -30,7 +30,8 @@ jobs:
 
   browser:
     name: Browser, part ${{ matrix.part }} of 4
-    runs-on: ubuntu-latest
+    # The installed Playwright has no browser for Ubuntu 26.04 yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
