@@ -572,7 +572,8 @@ describe('followCodexTerminal: what a reopened conversation goes on with', () =>
       const { limitHits } = await follow({
         home, initialThreadId: FIRST, promptToEnter, isPromptFromUser: true, firstScreens, screen: CODEX_START_SCREEN, title: titleOf(FIRST),
         onTyped: () => {
-          refusedAt.push(Date.now());
+          // Never in the millisecond the text is entered in: Codex asks its service first.
+          refusedAt.push(Date.now() + 1);
           appendFileSync(file, turn(refusedAt[0]!, REFUSED));
         },
       });
