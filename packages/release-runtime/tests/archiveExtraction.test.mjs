@@ -1300,8 +1300,9 @@ test('extractArchivePayloadToDirectory rejects standalone tar symlinks and hardl
 
     await link(join(payloadDir, 'target'), join(payloadDir, 'hardlink'));
     const hardlinkArchivePath = join(rootDir, 'hardlink.tar.gz');
-    await tar.c(
-      { cwd: payloadDir, file: hardlinkArchivePath, gzip: true, portable: true },
+    // Written in one go: packing a file and its hard link side by side, tar now and then ends the archive twice.
+    tar.c(
+      { cwd: payloadDir, file: hardlinkArchivePath, gzip: true, portable: true, sync: true },
       ['target', 'hardlink'],
     );
     await assert.rejects(
